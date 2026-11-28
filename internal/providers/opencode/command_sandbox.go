@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"kingdom/internal/commandsandbox"
 	"kingdom/internal/execution/providerrequest"
@@ -30,11 +31,12 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 			return cfg, fmt.Errorf("resolve protected shell path: %w", err)
 		}
 		cfg.protectedPaths = append(cfg.protectedPaths, absolute)
-		resolved, err := filepath.EvalSymlinks(absolute)
-		if err == nil && resolved != absolute {
-			cfg.protectedPaths = append(cfg.protectedPaths, resolved)
-		} else if err != nil && !os.IsNotExist(err) {
+		resolved, err := resolveSandboxPath(absolute)
+		if err != nil {
 			return cfg, fmt.Errorf("resolve protected shell path: %w", err)
+		}
+		if resolved != absolute {
+			cfg.protectedPaths = append(cfg.protectedPaths, resolved)
 		}
 	}
 	for _, path := range toolchains {
@@ -50,7 +52,11 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 			return cfg, fmt.Errorf("invalid shell toolchain directory: %q", resolved)
 		}
 		for _, protected := range cfg.protectedPaths {
-			if pathWithin(resolved, protected) || pathWithin(protected, resolved) {
+			overlaps, err := sandboxPathsOverlap(resolved, protected)
+			if err != nil {
+				return cfg, fmt.Errorf("check protected toolchain paths: %w", err)
+			}
+			if overlaps {
 				return cfg, fmt.Errorf("shell toolchain overlaps a protected path: %q", resolved)
 			}
 		}
@@ -72,12 +78,20 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 		return nil, err
 	}
 	for _, path := range cfg.trustedServicePaths {
-		if pathWithin(root, path) || pathWithin(path, root) {
+		overlaps, err := sandboxPathsOverlap(root, path)
+		if err != nil {
+			return nil, fmt.Errorf("check trusted shell paths: %w", err)
+		}
+		if overlaps {
 			return nil, fmt.Errorf("shell workspace overlaps a trusted Kingdom or OpenCode path: %q", path)
 		}
 	}
 	for _, toolchain := range cfg.toolchains {
-		if pathWithin(root, toolchain) || pathWithin(toolchain, root) {
+		overlaps, err := sandboxPathsOverlap(root, toolchain)
+		if err != nil {
+			return nil, fmt.Errorf("check shell workspace and toolchain: %w", err)
+		}
+		if overlaps {
 			return nil, fmt.Errorf("shell toolchain overlaps the command workspace: %q", toolchain)
 		}
 	}
@@ -88,6 +102,12 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	for _, path := range protected {
 		if pathWithin(path, directory) {
 			return nil, fmt.Errorf("command working directory is reserved")
+		}
+	}
+	var configuredProtected []string
+	for _, path := range cfg.protectedPaths {
+		if pathWithin(root, path) {
+			configuredProtected = append(configuredProtected, path)
 		}
 	}
 	scratch, err := os.MkdirTemp("", "kingdom-shell-")
@@ -105,7 +125,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	}
 	sandbox := &commandSandbox{spec: processguardian.SandboxSpec{
 		Workspace: root, ScratchDir: resolvedScratch,
-		ProtectedPaths: protected, ToolchainRoots: cfg.toolchains,
+		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: cfg.toolchains,
 	}}
 	if len(claim.Network.AllowedDomains) == 0 {
 		return sandbox, nil
@@ -119,28 +139,41 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	}
 	sandbox.broker, err = commandsandbox.NewBroker(ctx, options)
 	if err != nil {
-		sandbox.close(true)
+		sandbox.close(processguardian.Result{Quiescent: true})
 		return nil, fmt.Errorf("start shell HTTPS broker: %w", err)
 	}
 	sandbox.spec.ProxyURL, sandbox.spec.ProxySocket = sandbox.broker.ProxyURL, sandbox.broker.SocketPath
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		sandbox.spec.BrokerReservation, err = sandbox.broker.DuplicateTCPListener()
 		if err != nil {
-			sandbox.close(true)
+			sandbox.close(processguardian.Result{Quiescent: true})
 			return nil, fmt.Errorf("reserve shell HTTPS broker endpoint: %w", err)
 		}
 	}
 	return sandbox, nil
 }
 
-func (s *commandSandbox) close(quiescent bool) {
+func (s *commandSandbox) close(result processguardian.Result) {
 	if s.broker != nil {
 		_ = s.broker.Close()
 	}
 	if s.spec.BrokerReservation != nil {
-		_ = s.spec.BrokerReservation.Close()
+		if result.Quiescent || result.ChildPID == 0 {
+			_ = s.spec.BrokerReservation.Close()
+		} else {
+			// Keep the address reserved if the guardian exits while the shell
+			// could still hold its native network permission.
+			go func(reservation *os.File, owner processguardian.Ownership) {
+				ticker := time.NewTicker(250 * time.Millisecond)
+				defer ticker.Stop()
+				for !processguardian.ManagedProcessAbsent(owner.ChildPID, owner.TreeID, owner.ChildIdentityToken, owner.TreeIdentityToken) {
+					<-ticker.C
+				}
+				_ = reservation.Close()
+			}(s.spec.BrokerReservation, result.Ownership)
+		}
 	}
-	if quiescent {
+	if result.Quiescent {
 		_ = os.RemoveAll(s.spec.ScratchDir)
 	}
 }
@@ -148,6 +181,60 @@ func (s *commandSandbox) close(quiescent bool) {
 func pathWithin(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+// Resolve the existing part of an operator path even if the file or directory
+// has yet to be created.
+func resolveSandboxPath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !os.IsNotExist(err) {
+		return resolved, err
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return "", err
+	}
+	resolved, err = resolveSandboxPath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, filepath.Base(path)), nil
+}
+
+func sandboxPathsOverlap(first, second string) (bool, error) {
+	if pathWithin(first, second) || pathWithin(second, first) {
+		return true, nil
+	}
+	// Lexical comparison cannot recognize alternate spellings on volumes that
+	// are case insensitive. Compare the actual objects in both ancestor chains.
+	for _, pair := range [][2]string{{first, second}, {second, first}} {
+		root, err := os.Stat(pair[0])
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		path, err := resolveSandboxPath(pair[1])
+		if err != nil {
+			return false, err
+		}
+		for {
+			info, err := os.Stat(path)
+			if err != nil && !os.IsNotExist(err) {
+				return false, err
+			}
+			if info != nil && os.SameFile(root, info) {
+				return true, nil
+			}
+			parent := filepath.Dir(path)
+			if path == parent {
+				break
+			}
+			path = parent
+		}
+	}
+	return false, nil
 }
 
 var shellReservedNames = []string{".git", ".kingdom", ".opencode", "opencode.json", "opencode.jsonc"}

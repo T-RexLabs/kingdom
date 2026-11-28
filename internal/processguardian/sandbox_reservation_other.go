@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !windows
 
 package processguardian
 
@@ -9,7 +9,7 @@ import (
 
 func attachGuardianReservation(_ *exec.Cmd, sandbox *SandboxSpec) error {
 	if sandbox != nil && sandbox.BrokerReservation != nil {
-		return fmt.Errorf("broker listener reservation is only supported by the Darwin guardian")
+		return fmt.Errorf("broker listener reservation is unsupported by this guardian")
 	}
 	return nil
 }

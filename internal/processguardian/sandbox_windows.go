@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,11 +17,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	flatbuffers "github.com/google/flatbuffers/go"
 	"golang.org/x/sys/windows"
 
+	"kingdom/internal/commandsandbox"
 	"kingdom/internal/securefs"
 )
 
@@ -72,7 +75,15 @@ func checkWindowsSandboxHost(proxy bool) error {
 }
 
 func probeSandbox(ctx context.Context, executable string) error {
-	command := exec.CommandContext(ctx, executable, HiddenSandboxMode, "probe")
+	return runWindowsSandboxProbeHelper(ctx, executable, "probe")
+}
+
+func probeSandboxProxy(ctx context.Context, executable string) error {
+	return runWindowsSandboxProbeHelper(ctx, executable, "probe-proxy")
+}
+
+func runWindowsSandboxProbeHelper(ctx context.Context, executable, mode string) error {
+	command := exec.CommandContext(ctx, executable, HiddenSandboxMode, mode)
 	command.Dir = filepath.Dir(executable)
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -82,18 +93,33 @@ func probeSandbox(ctx context.Context, executable string) error {
 }
 
 func dispatchSandboxHelper(args []string) int {
-	if len(args) != 1 || args[0] != "probe" {
+	if len(args) != 1 || (args[0] != "probe" && args[0] != "probe-proxy") {
 		fmt.Fprintln(os.Stderr, "invalid Windows sandbox helper request")
 		return 1
 	}
-	if err := runWindowsSandboxProbe(); err != nil {
+	if err := runWindowsSandboxProbe(args[0] == "probe-proxy"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
 }
 
-func runWindowsSandboxProbe() error {
+func runWindowsSandboxProbe(useProxy bool) error {
+	if err := checkWindowsSandboxHost(useProxy); err != nil {
+		return err
+	}
+	var proxyURL string
+	if useProxy {
+		if _, err := windowsSandboxPackageFamily(); err != nil {
+			return err
+		}
+		endpoint, closeProxy, err := startWindowsSandboxProxyProbe()
+		if err != nil {
+			return err
+		}
+		defer closeProxy()
+		proxyURL = endpoint
+	}
 	root, err := os.MkdirTemp("", "kingdom-psec-probe-")
 	if err != nil {
 		return err
@@ -153,7 +179,7 @@ func runWindowsSandboxProbe() error {
 		` & ` + windowsSandboxDirectProbe(curl, canary) + ` && exit /b 45` +
 		` & exit /b 0`
 	command := Command{Path: filepath.Join(system, "cmd.exe"), Args: []string{"/C", probe}, Dir: workspace, Sandbox: &SandboxSpec{
-		Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{protected},
+		Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{protected}, ProxyURL: proxyURL,
 	}}
 	process, thread, _, securityEnvironment, err := createSuspendedSandboxedCommand(command, job, input, output, output)
 	if err != nil {
@@ -181,9 +207,39 @@ func runWindowsSandboxProbe() error {
 		return fmt.Errorf("PSEC workspace access probe rejected host configuration (exit %d)", exit)
 	}
 	if finishCanary() {
-		return errors.New("PSEC allowed a direct host loopback connection during the offline probe")
+		return errors.New("PSEC allowed a connection to an unrelated host loopback port during the probe")
 	}
 	return nil
+}
+
+func startWindowsSandboxProxyProbe() (string, func(), error) {
+	listener, err := listenWindowsSandboxProbe()
+	if err != nil {
+		return "", nil, fmt.Errorf("listen for Windows sandbox HTTPS proxy probe: %w", err)
+	}
+	server := &http.Server{
+		ReadHeaderTimeout: 3 * time.Second,
+		WriteTimeout:      3 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if request.Method != http.MethodConnect || request.Host != "kingdom-probe.invalid:443" {
+				http.Error(w, "unexpected sandbox proxy probe request", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Proxy-Authenticate", `Basic realm="Kingdom shell"`)
+			http.Error(w, "proxy authorization required", http.StatusProxyAuthRequired)
+		}),
+	}
+	go func() { _ = server.Serve(listener) }()
+	return "http://" + listener.Addr().String(), func() {
+		_ = server.Close()
+		_ = listener.Close()
+	}, nil
+}
+
+func listenWindowsSandboxProbe() (net.Listener, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return commandsandbox.ListenLoopbackTCP(ctx)
 }
 
 func closeWindowsSecurityEnvironment(handle windows.Handle) {
@@ -473,7 +529,7 @@ func windowsSandboxDirectProbe(curl, endpoint string) string {
 // Check the TCP handshake itself. A client that reaches the canary must fail
 // the isolation check even when it receives no HTTP response.
 func startWindowsSandboxLoopbackCanary() (string, func() bool, error) {
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := listenWindowsSandboxProbe()
 	if err != nil {
 		return "", nil, err
 	}

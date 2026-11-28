@@ -45,4 +45,8 @@ func probeSandbox(context.Context, string) error {
 	return fmt.Errorf("native command sandbox is unsupported on this platform")
 }
 
+func probeSandboxProxy(ctx context.Context, executable string) error {
+	return probeSandbox(ctx, executable)
+}
+
 func dispatchSandboxHelper([]string) int { return 1 }

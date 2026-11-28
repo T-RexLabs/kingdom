@@ -1,4 +1,4 @@
-//go:build !darwin && !linux
+//go:build !darwin && !linux && !windows
 
 package commandsandbox
 
@@ -9,5 +9,5 @@ import (
 )
 
 func duplicateTCPListener(*net.TCPListener) (*os.File, error) {
-	return nil, fmt.Errorf("inheritable TCP listener reservations require macOS or Linux")
+	return nil, fmt.Errorf("TCP listener reservations are unsupported on this platform")
 }

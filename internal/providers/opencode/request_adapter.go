@@ -113,8 +113,12 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		if s.probeShell == nil {
 			return Prepared{}, fmt.Errorf("required shell sandbox is unavailable")
 		}
+		proxy, err := s.requests.authority.CommandRequiresProxy(ctx, req.AttemptID)
+		if err != nil {
+			return Prepared{}, err
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := s.probeShell(probeCtx)
+		err = s.probeShell(probeCtx, proxy)
 		cancel()
 		if err != nil {
 			return Prepared{}, err

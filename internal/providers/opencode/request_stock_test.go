@@ -75,7 +75,7 @@ func (h *stockHarness) startService(t *testing.T) {
 	}
 	// Protocol-only fixtures can exercise shell-capable profiles on hosts
 	// without containment. Tests that execute a shell use the real probe.
-	service.probeShell = func(context.Context) error { return nil }
+	service.probeShell = func(context.Context, bool) error { return nil }
 	h.service = service
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -331,7 +331,7 @@ func openText(text string) func(context.Context) (io.ReadCloser, error) {
 
 func TestStockManagedCommandRunsUnderTheGuardianAndIsClaimed(t *testing.T) {
 	h := newStockHarness(t)
-	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandbox
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner("attempt-sh", "inv-sh")
 	command := "echo guarded > guarded.txt && pwd"
 	req := h.builderRequest("inv-sh", "attempt-sh", "SHELL64:"+base64.StdEncoding.EncodeToString([]byte(command)))
@@ -597,7 +597,7 @@ func TestStockPlanningReadLoadsNestedInstructionsDuringItsStep(t *testing.T) {
 
 func TestStockCommandRunsInNestedWorkspaceDirectory(t *testing.T) {
 	h := newStockHarness(t)
-	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandbox
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	directory := filepath.Join(h.workspace, "packages", "app")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)

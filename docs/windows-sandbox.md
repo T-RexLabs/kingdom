@@ -17,7 +17,7 @@ Add-AppxPackage -Path .\kingdom-cli.msix
 
 In an administrator PowerShell session for the same Windows account, run `.\scripts\windows\InstallSandboxFirewall.ps1`. Run it again after installing a new package version to authorize its executable paths. Each installed version has its own rules for the two executables and IPv4 loopback connections on TCP ports 49152–65535.
 
-Launch Kingdom through the package's `kd.exe` or `kingdomd.exe` execution alias. Use `Get-Command kd.exe` to check that the alias in `%LOCALAPPDATA%\Microsoft\WindowsApps` takes precedence over a previously installed binary. Before releasing the shell, the guardian verifies that the sandbox can reach the exact broker endpoint and that another host loopback port remains blocked. Missing package identity, incompatible port selection, or a blocked broker aborts the launch. Commands whose role and node class have an empty allowlist use the offline policy.
+Launch Kingdom through the package's `kd.exe` or `kingdomd.exe` execution alias. Use `Get-Command kd.exe` to check that the alias in `%LOCALAPPDATA%\Microsoft\WindowsApps` takes precedence over a previously installed binary. Kingdom tests packaged broker access before dispatching shell-capable work with approved HTTPS destinations. Before releasing each shell, the guardian verifies that its sandbox can reach the exact broker endpoint and that another host loopback port remains blocked. Missing package identity or a blocked broker prevents the shell from running. Commands whose role and node class have an empty allowlist use the offline policy.
 
 ## Verify on Windows
 

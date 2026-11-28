@@ -34,6 +34,21 @@ func runGuardian(specFile, control, status, stdout, stderr, stdin *os.File) erro
 	if err := makeGuardianDescriptorsNonInheritable(specFile, control, status); err != nil {
 		return err
 	}
+	reservation, err := windowsGuardianBrokerReservation(spec)
+	if err != nil {
+		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
+	}
+	if reservation != 0 {
+		defer windows.Closesocket(reservation)
+	}
+	var pinned []windows.Handle
+	if spec.Command.Sandbox != nil {
+		pinned, err = pinWindowsSandboxProtectedAncestors(spec.Command.Sandbox)
+		if err != nil {
+			return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
+		}
+		defer closeWindowsSandboxProtectedAncestors(pinned)
+	}
 	jobName := "Local\\Kingdom-" + spec.GuardID
 	job, err := createWindowsGuardianJob(jobName)
 	if err != nil {
@@ -45,9 +60,22 @@ func runGuardian(specFile, control, status, stdout, stderr, stdin *os.File) erro
 			// Keep the native policy installed until the Job has been stopped.
 			// This also covers a failure publishing status or stop evidence.
 			_ = windows.TerminateJobObject(job, 1)
-			_, _ = waitForProcessesQuiescent(time.Duration(spec.CancelForceMS)*time.Millisecond, func() (uint32, error) {
-				return windowsJobActive(job)
-			})
+			if reservation != 0 || len(pinned) != 0 {
+				// A live job could still use the endpoint or move a protected
+				// directory once its host-only handle is closed.
+				closeFiles(status, stdout, stderr, stdin)
+				for {
+					active, err := windowsJobActive(job)
+					if err == nil && active == 0 {
+						break
+					}
+					time.Sleep(250 * time.Millisecond)
+				}
+			} else {
+				_, _ = waitForProcessesQuiescent(time.Duration(spec.CancelForceMS)*time.Millisecond, func() (uint32, error) {
+					return windowsJobActive(job)
+				})
+			}
 		}
 		_ = windows.CloseHandle(job)
 		closeWindowsSecurityEnvironment(securityEnvironment)

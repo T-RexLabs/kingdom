@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,7 +55,7 @@ type Service struct {
 	workDir    string
 	env        []string
 	runner     GuardianRunner
-	probeShell func(context.Context) error
+	probeShell func(context.Context, bool) error
 	// guardianRoot holds the durable stop evidence of the guardians this
 	// service starts.
 	guardianRoot string
@@ -121,10 +122,6 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	sandbox, err := newCommandSandboxConfig(cfg.ShellToolchainRoots, append(append([]string(nil), cfg.ShellProtectedPaths...), cfg.RuntimeRoot))
-	if err != nil {
-		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
-	}
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve trusted Kingdom executable: %w", err)
@@ -133,6 +130,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if path, err := exec.LookPath(binaryPath); err == nil {
 		trustedPaths = append(trustedPaths, path)
 	}
+	var configPaths []string
 	for _, variable := range env {
 		name, path, _ := strings.Cut(variable, "=")
 		if path == "" {
@@ -143,24 +141,35 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(workDir, path)
 			}
-			trustedPaths = append(trustedPaths, path)
+			configPaths = append(configPaths, path)
 		case "XDG_CONFIG_HOME":
 			if filepath.IsAbs(path) {
-				trustedPaths = append(trustedPaths, filepath.Join(path, "opencode"))
+				configPaths = append(configPaths, filepath.Join(path, "opencode"))
 			}
 		case "HOME":
 			if filepath.IsAbs(path) {
-				trustedPaths = append(trustedPaths, filepath.Join(path, ".config", "opencode"))
+				configPaths = append(configPaths, filepath.Join(path, ".config", "opencode"))
 			}
 		}
 	}
+	protectedPaths := append(slices.Clone(cfg.ShellProtectedPaths), cfg.RuntimeRoot)
+	protectedPaths = append(protectedPaths, configPaths...)
+	sandbox, err := newCommandSandboxConfig(cfg.ShellToolchainRoots, protectedPaths)
+	if err != nil {
+		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
+	}
+	trustedPaths = append(trustedPaths, configPaths...)
 	for _, path := range trustedPaths {
 		absolute, err := filepath.Abs(path)
 		if err != nil {
 			return nil, fmt.Errorf("resolve trusted service path: %w", err)
 		}
 		sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, absolute)
-		if canonical, err := filepath.EvalSymlinks(absolute); err == nil && canonical != absolute {
+		canonical, err := resolveSandboxPath(absolute)
+		if err != nil {
+			return nil, fmt.Errorf("resolve trusted service path %q: %w", absolute, err)
+		}
+		if canonical != absolute {
 			sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, canonical)
 		}
 	}
@@ -169,7 +178,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, fmt.Errorf("initialize OpenCode service guardian: %w", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandbox, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopLimit: 5 * time.Second, ctx: ctx, cancel: cancel}
+	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopLimit: 5 * time.Second, ctx: ctx, cancel: cancel}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err

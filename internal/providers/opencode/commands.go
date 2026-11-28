@@ -222,7 +222,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 	var result processguardian.Result
 	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim)
 	if err == nil {
-		defer func() { sandbox.close(result.Quiescent) }()
+		defer func() { sandbox.close(result) }()
 		command := shellCommand(in.Command, in.Cwd, b.env)
 		command.Sandbox = &sandbox.spec
 		handle, err = b.runner.Start(ctx, command, func(ctx context.Context, ownership processguardian.Ownership) error {

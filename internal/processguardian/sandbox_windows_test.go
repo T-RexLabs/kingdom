@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	flatbuffers "github.com/google/flatbuffers/go"
 	"golang.org/x/sys/windows"
@@ -116,6 +117,46 @@ func TestWindowsSandboxCommandEnvironment(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(env, " "), "malicious") || slices.Contains(env, "OpenAI_API_KEY=secret") || slices.Contains(env, "HTTP_PROXY=unsafe") {
 		t.Fatal("shell inherited host credentials, tool selection, or proxy")
+	}
+}
+
+func TestWindowsSandboxPinsProtectedAncestor(t *testing.T) {
+	workspace := t.TempDir()
+	parent := filepath.Join(workspace, "parent")
+	nested := filepath.Join(parent, "nested")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	protected := filepath.Join(nested, "protected")
+	if err := os.WriteFile(protected, []byte("protected"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handles, err := pinWindowsSandboxProtectedAncestors(&SandboxSpec{Workspace: workspace, ProtectedPaths: []string{protected}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeWindowsSandboxProtectedAncestors(handles) }()
+	if len(handles) != 2 {
+		t.Fatalf("pinned %d ancestors, want two", len(handles))
+	}
+	getHandleInformation := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetHandleInformation")
+	for _, handle := range handles {
+		var flags uint32
+		result, _, err := getHandleInformation.Call(uintptr(handle), uintptr(unsafe.Pointer(&flags)))
+		if result == 0 || flags&windows.HANDLE_FLAG_INHERIT != 0 {
+			t.Fatalf("protected ancestor handle must be non-inheritable: flags %#x, error %v", flags, err)
+		}
+	}
+	if err := os.Rename(parent, filepath.Join(workspace, "moved")); err == nil {
+		t.Fatal("a pinned ancestor could be renamed")
+	}
+	if err := os.WriteFile(filepath.Join(nested, "writable"), []byte("allowed"), 0o600); err != nil {
+		t.Fatalf("ordinary writes below a pinned ancestor must remain available: %v", err)
+	}
+	closeWindowsSandboxProtectedAncestors(handles)
+	handles = nil
+	if err := os.Rename(parent, filepath.Join(workspace, "moved")); err != nil {
+		t.Fatalf("the guardian did not release its path pins: %v", err)
 	}
 }
 

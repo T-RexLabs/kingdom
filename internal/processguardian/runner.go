@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,18 @@ func NewRunner(cfg Config) (*Runner, error) {
 func (r *Runner) ProbeSandbox(ctx context.Context) error {
 	if err := probeSandbox(ctx, r.executable); err != nil {
 		return fmt.Errorf("required shell sandbox is unavailable: %w", err)
+	}
+	return nil
+}
+
+// ProbeSandboxMode verifies native containment for the network mode selected
+// by the canonical attempt. Actual launches still install a per-command policy.
+func (r *Runner) ProbeSandboxMode(ctx context.Context, proxy bool) error {
+	if !proxy {
+		return r.ProbeSandbox(ctx)
+	}
+	if err := probeSandboxProxy(ctx, r.executable); err != nil {
+		return fmt.Errorf("required shell sandbox HTTPS access is unavailable: %w", err)
 	}
 	return nil
 }
@@ -139,7 +152,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 		return nil, fmt.Errorf("configure guardian process identity: %w", err)
 	}
 	configureGuardianIO(cmd, specReader, controlReader, statusWriter, stdoutWriter, stderrWriter, childStdinReader)
-	brokerReserved := command.Sandbox != nil && command.Sandbox.BrokerReservation != nil
+	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || runtime.GOOS == "windows")
 	if err := attachGuardianReservation(cmd, command.Sandbox); err != nil {
 		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
 		return nil, err
@@ -161,7 +174,12 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 		statuses.shutdown()
 	}
 
-	spec := wireSpec{Version: "v1", GuardID: guardID, Capability: capability, RuntimeRoot: r.runtimeRoot, CancelGraceMS: r.cancelGrace.Milliseconds(), CancelForceMS: r.cancelForce.Milliseconds(), Command: command}
+	reservation, err := brokerReservationForGuardian(cmd.Process.Pid, command.Sandbox)
+	if err != nil {
+		abortUnacknowledged()
+		return nil, err
+	}
+	spec := wireSpec{Version: "v1", GuardID: guardID, Capability: capability, RuntimeRoot: r.runtimeRoot, CancelGraceMS: r.cancelGrace.Milliseconds(), CancelForceMS: r.cancelForce.Milliseconds(), Command: command, BrokerReservation: reservation}
 	if err := writeFrameContext(ctx, specWriter, spec); err != nil {
 		abortUnacknowledged()
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -195,7 +213,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	if persist != nil {
 		if err := persistOwnership(ctx, persist, status.Ownership); err != nil {
 			_ = childStdinWriter.Close()
-			result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, brokerReserved, nil)
+			result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, retainGuardian, nil)
 			closeFiles(stdoutReader, stderrReader)
 			return nil, &LaunchError{Cause: errors.Join(fmt.Errorf("persist guardian ownership: %w", err), resultErr), Result: result, OwnershipPersisted: false}
 		}
@@ -203,7 +221,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	}
 	if err := ctx.Err(); err != nil {
 		_ = childStdinWriter.Close()
-		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, brokerReserved, nil)
+		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, retainGuardian, nil)
 		closeFiles(stdoutReader, stderrReader)
 		return nil, &LaunchError{Cause: errors.Join(err, resultErr), Result: result, OwnershipPersisted: ownershipPersisted}
 	}
@@ -213,7 +231,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	}
 	if err := writeControlContext(ctx, controlWriter, releaseCommand); err != nil {
 		_ = childStdinWriter.Close()
-		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, brokerReserved, nil)
+		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, retainGuardian, nil)
 		closeFiles(stdoutReader, stderrReader)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, &LaunchError{Cause: errors.Join(ctxErr, resultErr), Result: result, OwnershipPersisted: ownershipPersisted}
@@ -222,7 +240,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	}
 	if err := ctx.Err(); err != nil {
 		_ = childStdinWriter.Close()
-		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, brokerReserved, nil)
+		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, retainGuardian, nil)
 		closeFiles(stdoutReader, stderrReader)
 		return nil, &LaunchError{Cause: errors.Join(err, resultErr), Result: result, OwnershipPersisted: ownershipPersisted}
 	}
@@ -244,13 +262,13 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 		if err == nil && started.Type == "result" {
 			terminal = &started.Result
 		}
-		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, brokerReserved, terminal)
+		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, retainGuardian, terminal)
 		closeFiles(stdoutReader, stderrReader)
 		return nil, &LaunchError{Cause: errors.Join(cause, resultErr), Result: result, OwnershipPersisted: ownershipPersisted}
 	}
 	if err := ctx.Err(); err != nil {
 		_ = childStdinWriter.Close()
-		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, brokerReserved, nil)
+		result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, ownershipPersisted, retainGuardian, nil)
 		closeFiles(stdoutReader, stderrReader)
 		return nil, &LaunchError{Cause: errors.Join(err, resultErr), Result: result, OwnershipPersisted: ownershipPersisted}
 	}
@@ -371,7 +389,7 @@ func persistOwnership(ctx context.Context, persist PersistOwnership, ownership O
 	}
 }
 
-func (r *Runner) abortAcknowledgedLaunch(control *os.File, statuses *statusReaderHandle, guardian *exec.Cmd, ownership Ownership, durable, brokerReserved bool, terminal *Result) (Result, error) {
+func (r *Runner) abortAcknowledgedLaunch(control *os.File, statuses *statusReaderHandle, guardian *exec.Cmd, ownership Ownership, durable, retainGuardian bool, terminal *Result) (Result, error) {
 	_ = control.Close()
 	defer statuses.shutdown()
 	cleanupDone := make(chan error, 1)
@@ -428,10 +446,10 @@ func (r *Runner) abortAcknowledgedLaunch(control *os.File, statuses *statusReade
 		case guardianErr = <-guardianDone:
 			haveGuardian = true
 		case <-deadline.C:
-			if brokerReserved && !haveGuardian {
-				// The guardian holds the broker address until the command group
-				// stops. Its Wait goroutine can reap it after this call returns.
-				return r.localQuiescenceResult(ownership, durable, fmt.Errorf("guardian has not proved quiescence before the broker reservation deadline"))
+			if retainGuardian && !haveGuardian {
+				// The guardian may still hold the broker endpoint or protected
+				// directory handles. Its Wait goroutine can reap it later.
+				return r.localQuiescenceResult(ownership, durable, fmt.Errorf("sandbox guardian has not proved quiescence before the cancellation deadline"))
 			}
 			_ = guardian.Process.Kill()
 			if !haveCleanup {
@@ -598,7 +616,7 @@ func (h *handle) startWait() {
 				if received.err != nil {
 					err = received.err
 				}
-				defer h.guardian.Wait()
+				go h.guardian.Wait()
 				cleanupErr := terminateAcknowledgedTree(h.ownership, h.cancelGrace, h.cancelForce)
 				result := Result{Ownership: h.ownership, Forced: true, Quiescent: cleanupErr == nil, FailureCode: "guardian_failed", FailureText: "provider guardian exited before publishing quiescence"}
 				if cleanupErr == nil {
@@ -611,10 +629,12 @@ func (h *handle) startWait() {
 			terminal := received.status
 			if terminal.Type != "result" || terminal.Result.GuardID != h.guardID || !terminal.Result.Quiescent {
 				go h.guardian.Wait()
+				h.result.result = Result{Ownership: h.ownership}
 				h.result.err = errors.Join(fmt.Errorf("guardian returned unproven quiescence: %s", terminal.Error), terminateAcknowledgedTree(h.ownership, h.cancelGrace, h.cancelForce))
 				return
 			}
 			if err := h.guardian.Wait(); err != nil && terminal.Result.FailureText == "" {
+				h.result.result = Result{Ownership: h.ownership}
 				h.result.err = fmt.Errorf("wait for guardian: %w", err)
 				return
 			}
