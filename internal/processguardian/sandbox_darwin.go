@@ -166,10 +166,8 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if !withinSeatbeltRoot(spec.Command.Sandbox.Workspace, directory) {
 		return fmt.Errorf("Seatbelt working directory is outside the claimed workspace")
 	}
-	// The trusted helper inside Seatbelt keeps the readiness pipe until it
-	// verifies the kernel policy and execs the shell. The shell inherits stdio.
-	if _, err := unix.FcntlInt(execStatus.Fd(), unix.F_SETFD, 0); err != nil {
-		return fmt.Errorf("preserve Seatbelt readiness pipe: %w", err)
+	if err := prepareSeatbeltExecDescriptors(execStatus.Fd()); err != nil {
+		return err
 	}
 	return syscall.Exec(seatbeltExecutable, argv, env)
 }
@@ -233,7 +231,11 @@ func runSeatbeltHelper(args []string) error {
 		}
 		status := os.NewFile(4, "seatbelt-exec-status")
 		defer status.Close()
-		unix.CloseOnExec(4)
+		// The helper needs the pipe to verify Seatbelt and report readiness.
+		// Only stdio belongs in the managed shell's descriptor table.
+		if _, err := unix.FcntlInt(status.Fd(), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+			return fmt.Errorf("close Seatbelt readiness pipe on shell exec: %w", err)
+		}
 		if err := verifySeatbeltGroupRestriction(); err != nil {
 			return err
 		}
@@ -312,6 +314,10 @@ func seatbeltDenied(err error) bool {
 
 func probeSandbox(ctx context.Context, executable string) error {
 	return probeSeatbelt(ctx, executable, false)
+}
+
+func probeSandboxProxy(ctx context.Context, executable string) error {
+	return probeSeatbelt(ctx, executable, true)
 }
 
 func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {

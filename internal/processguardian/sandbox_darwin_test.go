@@ -14,7 +14,61 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
+	const childFlag = "KINGDOM_TEST_SEATBELT_DESCRIPTOR_CHILD"
+	const readinessFD, inheritedFD = 4, 64
+	if os.Getenv(childFlag) == "1" {
+		flags, err := unix.FcntlInt(inheritedFD, unix.F_GETFD, 0)
+		if err != nil || flags&unix.FD_CLOEXEC != 0 {
+			t.Fatalf("fixture did not inherit its test descriptor: flags %d, error %v", flags, err)
+		}
+		var limit unix.Rlimit
+		if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
+			t.Fatal(err)
+		}
+		limit.Cur = 32
+		if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := unix.FcntlInt(readinessFD, unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepareSeatbeltExecDescriptors(readinessFD); err != nil {
+			t.Fatal(err)
+		}
+		flags, err = unix.FcntlInt(inheritedFD, unix.F_GETFD, 0)
+		if err != nil || flags&unix.FD_CLOEXEC == 0 {
+			t.Fatalf("inherited descriptor was not marked close-on-exec: flags %d, error %v", flags, err)
+		}
+		flags, err = unix.FcntlInt(readinessFD, unix.F_GETFD, 0)
+		if err != nil || flags&unix.FD_CLOEXEC != 0 {
+			t.Fatalf("trusted readiness descriptor was not preserved: flags %d, error %v", flags, err)
+		}
+		return
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fixture.Close()
+	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestSeatbeltExecDescriptorAllowlist$")
+	command.Env = append(os.Environ(), childFlag+"=1")
+	command.ExtraFiles = make([]*os.File, inheritedFD-2)
+	command.ExtraFiles[readinessFD-3] = fixture
+	command.ExtraFiles[inheritedFD-3] = fixture
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("descriptor allowlist check: %v\n%s", err, output)
+	}
+}
 
 func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	workspace := filepath.Join(t.TempDir(), `work" ) (allow default)`)

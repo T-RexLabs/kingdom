@@ -1,18 +1,80 @@
 package processguardian
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
 // Descriptors 3 through 8 carry the ordinary Unix guardian IPC.
 const guardianBrokerReservationFD = 9
+
+// prepareSeatbeltExecDescriptors keeps stdio and the trusted helper's status
+// pipe. Seatbelt does not revoke access to already-open files or sockets.
+func prepareSeatbeltExecDescriptors(statusFD uintptr) error {
+	capacity, err := seatbeltDescriptorTable(nil)
+	if err != nil {
+		return err
+	}
+	if capacity == 0 {
+		return fmt.Errorf("Seatbelt descriptor table is empty")
+	}
+	descriptors := make([]seatbeltDescriptor, capacity)
+	count, err := seatbeltDescriptorTable(descriptors)
+	if err != nil {
+		return err
+	}
+	if count == 0 || count >= len(descriptors) {
+		return fmt.Errorf("Seatbelt descriptor table changed during launch")
+	}
+	for _, descriptor := range descriptors[:count] {
+		fd := uintptr(descriptor.number)
+		if fd <= 2 || fd == statusFD {
+			continue
+		}
+		// Trusted runtime descriptors may close between enumeration and fcntl.
+		// New descriptors opened by the Go runtime are already close-on-exec.
+		if _, err := unix.FcntlInt(fd, unix.F_SETFD, unix.FD_CLOEXEC); err != nil && !errors.Is(err, unix.EBADF) {
+			return fmt.Errorf("close Seatbelt descriptor %d on exec: %w", fd, err)
+		}
+	}
+	if _, err := unix.FcntlInt(statusFD, unix.F_SETFD, 0); err != nil {
+		return fmt.Errorf("preserve Seatbelt readiness pipe: %w", err)
+	}
+	return nil
+}
+
+// These records match XNU's proc_fdinfo. PROC_PIDLISTFDS enumerates the actual
+// open table, including entries above the current RLIMIT_NOFILE.
+type seatbeltDescriptor struct {
+	number int32
+	typ    uint32
+}
+
+func seatbeltDescriptorTable(descriptors []seatbeltDescriptor) (int, error) {
+	const (
+		procInfoCallPIDInfo = 2
+		procPIDListFDs      = 1
+		recordSize          = unsafe.Sizeof(seatbeltDescriptor{})
+	)
+	bytesRead, _, errno := syscall.Syscall6(unix.SYS_PROC_INFO, procInfoCallPIDInfo, uintptr(os.Getpid()), procPIDListFDs, 0,
+		uintptr(unsafe.Pointer(unsafe.SliceData(descriptors))), uintptr(len(descriptors))*recordSize)
+	if errno != 0 {
+		return 0, fmt.Errorf("enumerate Seatbelt descriptors: %w", errno)
+	}
+	if bytesRead%recordSize != 0 {
+		return 0, fmt.Errorf("invalid Seatbelt descriptor table length %d", bytesRead)
+	}
+	return int(bytesRead / recordSize), nil
+}
 
 func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 	if sandbox == nil || sandbox.ProxyURL == "" {
