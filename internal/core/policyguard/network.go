@@ -74,7 +74,14 @@ func normalizeNetworkPolicy(policy NetworkPolicy) (NetworkPolicy, []netip.Prefix
 	var deniedHosts []string
 	for _, host := range policy.GlobalDenies.Hostnames {
 		name := normalizeNetworkHost(host)
-		if _, err := netip.ParseAddr(name); err != nil && !validNetworkHostname(name) {
+		if address, err := netip.ParseAddr(name); err == nil {
+			// Treat literal address entries as exact dial-time denials too.
+			address = address.Unmap().WithZone("")
+			prefix := netip.PrefixFrom(address, address.BitLen())
+			if !slices.Contains(ranges, prefix) {
+				ranges = append(ranges, prefix)
+			}
+		} else if !validNetworkHostname(name) {
 			return NetworkPolicy{}, nil, fmt.Errorf("invalid globally denied network hostname %q", host)
 		}
 		deniedHosts = append(deniedHosts, name)

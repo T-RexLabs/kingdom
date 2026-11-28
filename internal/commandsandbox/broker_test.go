@@ -138,6 +138,60 @@ func TestBrokerRequiresPublicAddresses(t *testing.T) {
 	}
 }
 
+func TestBrokerRejectsLocalInterfaceAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		resolved netip.Addr
+		local    net.Addr
+		err      error
+	}{
+		{"mapped IPv4", netip.MustParseAddr("::ffff:8.8.8.8"), &net.IPNet{IP: net.ParseIP("8.8.8.8"), Mask: net.CIDRMask(24, 32)}, nil},
+		{"zoned IPv6", netip.MustParseAddr("2606:4700:4700::1111"), &net.IPAddr{IP: net.ParseIP("2606:4700:4700::1111"), Zone: "interface"}, nil},
+		{"enumeration failure", netip.MustParseAddr("8.8.8.8"), nil, errors.New("interfaces unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, proxy := startTestBroker(t, t.Context(), Options{
+				AllowedHosts: []string{approvedHost},
+				lookup: func(context.Context, string) ([]netip.Addr, error) {
+					return []netip.Addr{netip.MustParseAddr("1.1.1.1"), tc.resolved}, nil
+				},
+				interfaceAddrs: func() ([]net.Addr, error) { return []net.Addr{tc.local}, tc.err },
+				dial: func(context.Context, string, string) (net.Conn, error) {
+					t.Error("broker dialed after failing local address verification")
+					return nil, errors.New("unexpected dial")
+				},
+			})
+			connection := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), http.StatusBadGateway)
+			_ = connection.Close()
+		})
+	}
+}
+
+func TestBrokerRechecksLocalInterfaceAddressesBeforeDial(t *testing.T) {
+	checks := 0
+	broker := Broker{
+		lookup: publicLookup,
+		interfaceAddrs: func() ([]net.Addr, error) {
+			checks++
+			if checks == 1 {
+				return nil, nil
+			}
+			return []net.Addr{&net.IPAddr{IP: net.ParseIP("1.1.1.1")}}, nil
+		},
+		dial: func(context.Context, string, string) (net.Conn, error) {
+			t.Error("broker dialed an address newly assigned to the host")
+			return nil, errors.New("unexpected dial")
+		},
+	}
+	addresses, err := broker.resolve(t.Context(), approvedHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.connect(t.Context(), addresses); err == nil || checks != 2 {
+		t.Fatalf("dial check = %v with %d interface enumerations", err, checks)
+	}
+}
+
 func TestBrokerDeniesPlaintextAndDifferentTLSName(t *testing.T) {
 	var dials atomic.Int32
 	_, proxy := startTestBroker(t, t.Context(), Options{
@@ -243,6 +297,9 @@ func TestReadApprovedClientHelloAcceptsFragmentation(t *testing.T) {
 
 func startTestBroker(t *testing.T, ctx context.Context, opts Options) (*Broker, *url.URL) {
 	t.Helper()
+	if opts.interfaceAddrs == nil {
+		opts.interfaceAddrs = func() ([]net.Addr, error) { return nil, nil }
+	}
 	broker, err := NewBroker(ctx, opts)
 	if err != nil {
 		t.Fatal(err)

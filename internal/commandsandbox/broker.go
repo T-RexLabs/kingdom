@@ -40,8 +40,9 @@ type Options struct {
 	// SocketDir enables a Unix socket for a trusted namespace relay.
 	SocketDir string
 
-	lookup func(context.Context, string) ([]netip.Addr, error)
-	dial   func(context.Context, string, string) (net.Conn, error)
+	lookup         func(context.Context, string) ([]netip.Addr, error)
+	interfaceAddrs func() ([]net.Addr, error)
+	dial           func(context.Context, string, string) (net.Conn, error)
 }
 
 // Broker owns one isolated HTTPS proxy and all its tunnels for a command.
@@ -50,16 +51,17 @@ type Broker struct {
 	ProxyURL   string
 	SocketPath string
 
-	ctx        context.Context
-	cancel     context.CancelFunc
-	server     *http.Server
-	listener   net.Listener
-	socketDir  string
-	hosts      map[string]struct{}
-	denied     []netip.Prefix
-	credential []byte
-	lookup     func(context.Context, string) ([]netip.Addr, error)
-	dial       func(context.Context, string, string) (net.Conn, error)
+	ctx            context.Context
+	cancel         context.CancelFunc
+	server         *http.Server
+	listener       net.Listener
+	socketDir      string
+	hosts          map[string]struct{}
+	denied         []netip.Prefix
+	credential     []byte
+	lookup         func(context.Context, string) ([]netip.Addr, error)
+	interfaceAddrs func() ([]net.Addr, error)
+	dial           func(context.Context, string, string) (net.Conn, error)
 
 	mu          sync.Mutex
 	connections map[net.Conn]struct{}
@@ -97,17 +99,18 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	password := hex.EncodeToString(secret)
 
 	var socketDir, socketPath string
-	network, bindAddress := "tcp4", "127.0.0.1:0"
+	var listener net.Listener
+	var err error
 	if opts.SocketDir != "" {
-		var err error
 		socketDir, err = os.MkdirTemp(opts.SocketDir, "sp-")
 		if err != nil {
 			return nil, fmt.Errorf("create HTTPS proxy socket directory: %w", err)
 		}
 		socketPath = filepath.Join(socketDir, "proxy.sock")
-		network, bindAddress = "unix", socketPath
+		listener, err = net.Listen("unix", socketPath)
+	} else {
+		listener, err = ListenLoopbackTCP(parent)
 	}
-	listener, err := net.Listen(network, bindAddress)
 	if err != nil {
 		if socketDir != "" {
 			_ = os.RemoveAll(socketDir)
@@ -124,6 +127,9 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host+".")
 		}
 	}
+	if opts.interfaceAddrs == nil {
+		opts.interfaceAddrs = net.InterfaceAddrs
+	}
 	if opts.dial == nil {
 		dialer := &net.Dialer{Timeout: 4 * time.Second}
 		opts.dial = dialer.DialContext
@@ -134,7 +140,8 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 		ProxyURL: proxy.String(), SocketPath: socketPath,
 		ctx: ctx, cancel: cancel, listener: listener, socketDir: socketDir,
 		hosts: hosts, denied: slices.Clone(opts.DeniedCIDRs), credential: []byte(proxyUser + ":" + password),
-		lookup: opts.lookup, dial: opts.dial, connections: map[net.Conn]struct{}{},
+		lookup: opts.lookup, interfaceAddrs: opts.interfaceAddrs, dial: opts.dial,
+		connections: map[net.Conn]struct{}{},
 	}
 	b.server = &http.Server{
 		Handler: b, ReadHeaderTimeout: setupTimeout, WriteTimeout: setupTimeout, MaxHeaderBytes: 8 << 10,
@@ -302,6 +309,9 @@ func (b *Broker) resolve(ctx context.Context, host string) ([]netip.Addr, error)
 			}
 		}
 	}
+	if err := b.rejectLocalAddresses(addresses); err != nil {
+		return nil, err
+	}
 	return addresses, nil
 }
 
@@ -310,12 +320,45 @@ func (b *Broker) connect(ctx context.Context, addresses []netip.Addr) (net.Conn,
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		// A host address can change while the broker waits for ClientHello or
+		// tries another DNS answer. Check the selected address at dial time too.
+		if err := b.rejectLocalAddresses([]netip.Addr{address}); err != nil {
+			return nil, err
+		}
 		connection, err := b.dial(ctx, "tcp", net.JoinHostPort(address.Unmap().String(), "443"))
 		if err == nil {
 			return connection, nil
 		}
 	}
 	return nil, fmt.Errorf("dial approved HTTPS destination")
+}
+
+func (b *Broker) rejectLocalAddresses(addresses []netip.Addr) error {
+	interfaces, err := b.interfaceAddrs()
+	if err != nil {
+		return fmt.Errorf("enumerate host interface addresses: %w", err)
+	}
+	for _, interfaceAddress := range interfaces {
+		var ip net.IP
+		switch address := interfaceAddress.(type) {
+		case *net.IPNet:
+			ip = address.IP
+		case *net.IPAddr:
+			ip = address.IP
+		default:
+			return fmt.Errorf("unsupported host interface address type %T", address)
+		}
+		local, ok := netip.AddrFromSlice(ip)
+		if !ok {
+			return fmt.Errorf("invalid host interface address")
+		}
+		for _, address := range addresses {
+			if local.Unmap() == address.Unmap() {
+				return fmt.Errorf("host interface address for approved HTTPS destination")
+			}
+		}
+	}
+	return nil
 }
 
 func canonicalHostname(host string) (string, bool) {

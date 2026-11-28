@@ -71,6 +71,25 @@ func TestNetworkPolicyRejectsMisspelledFields(t *testing.T) {
 	}
 }
 
+func TestNetworkScopeDeniesLiteralHostnameEntriesAsAddresses(t *testing.T) {
+	guard, err := NewGuard(RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}, NetworkPolicy{
+		Mode: "deny_by_default",
+		GlobalDenies: NetworkGlobalDenies{
+			Hostnames:  []string{"8.8.4.4", "::ffff:8.8.4.4", "2606:4700:4700::1111"},
+			CIDRBlocks: []string{"8.8.4.4/32"},
+		},
+		Roles: map[string]NetworkRoleRule{"builder": {DefaultAllowedDomains: []string{"registry.example"}}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
+	want := []netip.Prefix{netip.MustParsePrefix("8.8.4.4/32"), netip.MustParsePrefix("2606:4700:4700::1111/128")}
+	if !scope.AllowsDomain("registry.example") || !slices.Equal(scope.DeniedCIDRs, want) {
+		t.Fatalf("approved names or dial-time denied addresses were not preserved: %+v", scope)
+	}
+}
+
 func TestNetworkPolicyRejectsMalformedDestinations(t *testing.T) {
 	role := RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}
 	for _, host := range []string{"*.example.com", "https://example.com", "example.com:443", "localhost", "127.0.0.1", "example..com"} {
