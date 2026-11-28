@@ -20,17 +20,17 @@ type CommandClaim struct {
 	Network     policyguard.NetworkScope
 }
 
+const selectCommandNetworkOwner = `SELECT nr.required_role,nr.node_id,wn.node_class
+	FROM attempt_executions ae
+	JOIN node_runs nr ON nr.node_run_id=ae.node_run_id AND nr.run_id=ae.run_id
+	JOIN workflow_runs wr ON wr.run_id=nr.run_id
+	JOIN workflow_nodes wn ON wn.workflow_definition_id=wr.workflow_definition_id AND wn.node_id=nr.node_id AND wn.required_role=nr.required_role`
+
 // Only the canonical run and its workflow definition can grant outbound
 // destinations. Neither a plugin nor the model supplies the role or class.
-func commandNetworkScope(ctx context.Context, q Reader, b Binding, guard *policyguard.Guard) (policyguard.NetworkScope, error) {
+func commandNetworkScope(row *sql.Row, guard *policyguard.Guard) (policyguard.NetworkScope, error) {
 	var role, node, class string
-	err := q.QueryRowContext(ctx, `SELECT nr.required_role,nr.node_id,wn.node_class
-		FROM provider_invocations pi
-		JOIN node_runs nr ON nr.node_run_id=pi.node_run_id AND nr.run_id=pi.run_id
-		JOIN workflow_runs wr ON wr.run_id=nr.run_id
-		JOIN workflow_nodes wn ON wn.workflow_definition_id=wr.workflow_definition_id AND wn.node_id=nr.node_id AND wn.required_role=nr.required_role
-		WHERE pi.provider_invocation_id=?`, b.Owner.InvocationID).Scan(&role, &node, &class)
-	if err != nil {
+	if err := row.Scan(&role, &node, &class); err != nil {
 		return policyguard.NetworkScope{}, fmt.Errorf("load managed command's canonical network scope: %w", err)
 	}
 	return guard.NetworkScope(role, workflow.ResolveNodeClass(node, class)), nil

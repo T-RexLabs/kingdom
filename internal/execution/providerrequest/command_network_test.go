@@ -29,6 +29,24 @@ func TestCommandClaimNetworkComesFromCanonicalWorkflowOwner(t *testing.T) {
 	}
 }
 
+func TestCommandPreflightUsesCanonicalAttemptBeforeInvocationActivation(t *testing.T) {
+	db, _, now := fixture(t, OwnerRun)
+	execSQL(t, db, `UPDATE attempt_executions SET state='queued',active_provider_invocation_id=NULL WHERE attempt_id='attempt'`)
+	execSQL(t, db, `DELETE FROM provider_invocations WHERE provider_invocation_id='inv'`)
+	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('correct','workflow','build','role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
+	offline := NewAuthority(db, nil)
+	if proxy, err := offline.CommandRequiresProxy(t.Context(), "attempt"); err != nil || proxy {
+		t.Fatalf("offline preflight mode = %v, error = %v", proxy, err)
+	}
+	configured := offline.WithCommandNetworkPolicy(testCommandNetworkPolicy(t))
+	if proxy, err := configured.CommandRequiresProxy(t.Context(), "attempt"); err != nil || !proxy {
+		t.Fatalf("brokered preflight mode = %v, error = %v", proxy, err)
+	}
+	if _, err := configured.CommandRequiresProxy(t.Context(), "unknown"); err == nil {
+		t.Fatal("preflight inferred a network mode without a canonical attempt")
+	}
+}
+
 func TestCommandClaimWithoutCanonicalNetworkOwnerRollsBack(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)

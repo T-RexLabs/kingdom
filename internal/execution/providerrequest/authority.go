@@ -36,6 +36,18 @@ func (a *Authority) WithCommandNetworkPolicy(guard *policyguard.Guard) *Authorit
 	return &configured
 }
 
+// CommandRequiresProxy selects the preflight mode from the attempt and its
+// workflow definition, before the invocation exists. Admission still checks
+// the bound owner in the command claim transaction.
+func (a *Authority) CommandRequiresProxy(ctx context.Context, attemptID string) (bool, error) {
+	if a.commandNetwork == nil {
+		return false, nil
+	}
+	row := a.db.QueryRowContext(ctx, selectCommandNetworkOwner+` WHERE ae.attempt_id=? AND ae.execution_mode='provider_backed'`, attemptID)
+	scope, err := commandNetworkScope(row, a.commandNetwork)
+	return len(scope.AllowedDomains) != 0, err
+}
+
 func (a *Authority) transact(ctx context.Context, identity providerexecution.RequestIdentity, body func(Binding, time.Time, *sql.Tx) error) error {
 	_, err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
 		b, err := ByIdentity(ctx, tx, identity)
@@ -92,7 +104,10 @@ func (a *Authority) ClaimCommand(ctx context.Context, call NativeCall) (CommandC
 		if err != nil || !claim.Execute || a.commandNetwork == nil {
 			return err
 		}
-		claim.Network, err = commandNetworkScope(ctx, tx, b, a.commandNetwork)
+		row := tx.QueryRowContext(ctx, selectCommandNetworkOwner+`
+			JOIN provider_invocations pi ON pi.attempt_id=ae.attempt_id AND pi.run_id=ae.run_id AND pi.node_run_id=ae.node_run_id
+			WHERE pi.provider_invocation_id=?`, b.Owner.InvocationID)
+		claim.Network, err = commandNetworkScope(row, a.commandNetwork)
 		return err
 	})
 	return claim, err
