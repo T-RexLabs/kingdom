@@ -16,7 +16,7 @@
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.26100.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Applications>
-    <Application Id="Kd" Executable="kd.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL" uap10:Subsystem="console">
+    <Application Id="Kd" Executable="kd.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL" uap10:Subsystem="console" uap10:SupportsMultipleInstances="true">
       <uap:VisualElements DisplayName="Kingdom" Description="Kingdom command line" BackgroundColor="transparent"
                           Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png" AppListEntry="none" />
       <Extensions>
@@ -25,7 +25,7 @@
         </uap5:Extension>
       </Extensions>
     </Application>
-    <Application Id="Daemon" Executable="kingdomd.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL" uap10:Subsystem="console">
+    <Application Id="Daemon" Executable="kingdomd.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL" uap10:Subsystem="console" uap10:SupportsMultipleInstances="true">
       <uap:VisualElements DisplayName="Kingdom" Description="Kingdom daemon" BackgroundColor="transparent"
                           Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png" AppListEntry="none" />
       <Extensions>

@@ -15,7 +15,8 @@ foreach ($program in 'kd.exe', 'kingdomd.exe') {
     if (!(Test-Path -LiteralPath $executable -PathType Leaf)) {
         throw "The installed Kingdom package is missing $program."
     }
-    $rule = "Kingdom.Sandbox.Broker.$program"
+    # Rules are machine-wide, while MSIX versions can differ across users.
+    $rule = "Kingdom.Sandbox.Broker.$($package.PackageFullName).$program"
     $existing = Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue
     if ($existing) { Remove-NetFirewallRule -InputObject $existing }
     New-NetFirewallRule -Name $rule -DisplayName "Kingdom Sandbox Broker ($program)" `
