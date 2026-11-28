@@ -15,14 +15,15 @@ import (
 )
 
 type wireSpec struct {
-	Version       string  `json:"version"`
-	GuardID       string  `json:"guard_id"`
-	Capability    string  `json:"capability"`
-	RuntimeRoot   string  `json:"runtime_root"`
-	Durable       bool    `json:"durable"`
-	CancelGraceMS int64   `json:"cancel_grace_ms"`
-	CancelForceMS int64   `json:"cancel_force_ms"`
-	Command       Command `json:"command"`
+	Version           string  `json:"version"`
+	GuardID           string  `json:"guard_id"`
+	Capability        string  `json:"capability"`
+	RuntimeRoot       string  `json:"runtime_root"`
+	Durable           bool    `json:"durable"`
+	CancelGraceMS     int64   `json:"cancel_grace_ms"`
+	CancelForceMS     int64   `json:"cancel_force_ms"`
+	Command           Command `json:"command"`
+	BrokerReservation []byte  `json:"broker_reservation,omitempty"`
 }
 
 type wireStatus struct {
@@ -115,7 +116,7 @@ func validateSandboxSpec(command Command) error {
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("sandbox working directory must be in the workspace")
 	}
-	for _, paths := range [][]string{sandbox.ProtectedPaths, sandbox.ToolchainRoots} {
+	for _, paths := range [][]string{sandbox.ProtectedPaths, sandbox.ConfiguredProtectedPaths, sandbox.ToolchainRoots} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 				return fmt.Errorf("sandbox path must be absolute and clean")

@@ -48,12 +48,15 @@ type Command struct {
 type SandboxSpec struct {
 	Workspace      string
 	ProtectedPaths []string
-	ToolchainRoots []string
-	ScratchDir     string
-	ProxyURL       string
-	ProxySocket    string
-	// BrokerReservation is inherited by the Darwin guardian, never sent on
-	// the wire or passed to the shell. The caller owns its copy.
+	// ConfiguredProtectedPaths identify host state whose absence must not
+	// cause its protection to be skipped inside a writable projection.
+	ConfiguredProtectedPaths []string `json:",omitempty"`
+	ToolchainRoots           []string
+	ScratchDir               string
+	ProxyURL                 string
+	ProxySocket              string
+	// BrokerReservation is shared with the native guardian and kept away
+	// from the shell. The caller owns its copy.
 	BrokerReservation *os.File `json:"-"`
 }
 

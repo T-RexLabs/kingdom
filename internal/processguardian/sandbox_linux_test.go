@@ -8,10 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
@@ -24,16 +27,17 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args, payload, err := linuxSandboxPlan(executable, Command{
+	args, payload, files, err := linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace, Env: []string{"TERM=dumb", "OPENAI_API_KEY=provider-key", "KINGDOM_PROCESS_INSTANCE=host-token"},
 		Sandbox: &SandboxSpec{Workspace: workspace, ProtectedPaths: []string{state}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer closeFiles(files...)
 	joined := strings.Join(args, "\x00")
 	for _, expected := range [][]string{
-		{"--bind", workspace, workspace},
+		{"--bind-fd", "9", workspace},
 		{"--tmpfs", state, "--remount-ro", state},
 		{"--unshare-pid"},
 		{"--unshare-net"},
@@ -66,7 +70,12 @@ func TestLinuxSandboxRejectsWorkspaceHardlinkToHostFile(t *testing.T) {
 	if err := os.Link(host, filepath.Join(workspace, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := linuxWorkspaceMasks(workspace, nil); err == nil || !strings.Contains(err.Error(), "hard link outside") {
+	rootFile, err := pinLinuxSandboxWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, nil, nil); err == nil || !strings.Contains(err.Error(), "hard link outside") {
 		t.Fatalf("expected an error for the workspace alias: %v", err)
 	}
 }
@@ -77,7 +86,7 @@ func TestLinuxSandboxRejectsProtectedSystemPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = linuxSandboxPlan(executable, Command{
+	_, _, _, err = linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
 		Sandbox: &SandboxSpec{Workspace: workspace, ProtectedPaths: []string{"/usr/kingdom-private-state"}},
 	})
@@ -92,7 +101,7 @@ func TestLinuxSandboxKeepsTemporaryDirectoryPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = linuxSandboxPlan(executable, Command{
+	_, _, _, err = linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
 		Sandbox: &SandboxSpec{Workspace: workspace, ToolchainRoots: []string{"/tmp"}},
 	})
@@ -108,13 +117,18 @@ func TestLinuxSandboxPinsAncestorsOfProtectedPaths(t *testing.T) {
 	if err := os.MkdirAll(protected, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	args, err := linuxWorkspaceMasks(workspace, []string{protected})
+	rootFile, err := pinLinuxSandboxWorkspace(workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--bind", parent, parent, "--tmpfs", protected, "--remount-ro", protected}
-	if !slices.Equal(args, want) {
-		t.Fatalf("mount arguments %q, want %q", args, want)
+	defer rootFile.Close()
+	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, []string{protected}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--tmpfs", protected, "--remount-ro", protected}
+	if !slices.Equal(args, want) || !slices.Equal(pins, []string{parent}) {
+		t.Fatalf("mount arguments %q, pins %q, want %q and %q", args, pins, want, parent)
 	}
 }
 
@@ -197,6 +211,9 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 		}
 		t.Fatalf("Kingdom Bubblewrap startup failed on a namespace-capable host: %v", err)
 	}
+	if err := probeSandboxProxy(ctx, runner.executable); err != nil {
+		t.Fatalf("Kingdom Bubblewrap proxy relay failed: %v", err)
+	}
 	workspace := t.TempDir()
 	host := filepath.Join(t.TempDir(), "host-file")
 	state := filepath.Join(workspace, ".kingdom")
@@ -240,4 +257,132 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(workspace, "leaked")); !os.IsNotExist(err) {
 		t.Fatalf("background process survived sandbox: %v", err)
 	}
+}
+
+func TestLinuxSandboxRequiresSafeBubblewrap(t *testing.T) {
+	for _, version := range []string{"bubblewrap 0.8.0", "bubblewrap 0.10.0", "bubblewrap 0.11.0", "invalid", "bubblewrap 0.dev"} {
+		if supportedBubblewrapVersion(version) {
+			t.Errorf("accepted Bubblewrap without safe mount destinations: %q", version)
+		}
+	}
+	for _, version := range []string{"bubblewrap 0.12.0\n", "bubblewrap 0.13.1", "bubblewrap 1.0.0"} {
+		if !supportedBubblewrapVersion(version) {
+			t.Errorf("rejected supported Bubblewrap: %q", version)
+		}
+	}
+}
+
+func TestLinuxSandboxVerifiesPinnedAncestorIdentity(t *testing.T) {
+	workspace := t.TempDir()
+	ancestor := filepath.Join(workspace, "nested")
+	if err := os.Mkdir(ancestor, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rootFile, err := pinLinuxSandboxWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	args, binds, files, err := linuxSandboxWorkspaceBinds(rootFile, workspace, []string{ancestor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFiles(files[1:]...)
+	if !slices.Equal(args, []string{"--bind-fd", "9", workspace, "--bind-fd", "10", ancestor}) {
+		t.Fatalf("unexpected Bubblewrap mount arguments %q", args)
+	}
+	if err := validateLinuxSandboxBinds(binds); err != nil {
+		t.Fatal(err)
+	}
+	binds[1].Inode++
+	if err := validateLinuxSandboxBinds(binds); err == nil || !strings.Contains(err.Error(), "mount identity changed") {
+		t.Fatalf("expected mismatched mount to prevent releasing namespace init: %v", err)
+	}
+}
+
+func TestLinuxSandboxRejectsMissingConfiguredPathWithoutCreatingPlaceholder(t *testing.T) {
+	workspace := t.TempDir()
+	rootFile, err := pinLinuxSandboxWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	state := filepath.Join(workspace, "state.db-wal")
+	projectOnly := filepath.Join(workspace, "opencode.json")
+	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, []string{projectOnly}, []string{state}); err == nil || !strings.Contains(err.Error(), "missing inside the writable workspace") {
+		t.Fatalf("expected missing configured state to block admission: %v", err)
+	}
+	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, []string{projectOnly}, nil)
+	if err != nil || len(args) != 0 || len(pins) != 0 {
+		t.Fatalf("missing project-only names should leave the workspace unmodified: %q %q %v", args, pins, err)
+	}
+	for _, name := range []string{state, projectOnly} {
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			t.Fatalf("mask construction changed host workspace path %q: %v", name, err)
+		}
+	}
+}
+
+func TestLinuxSandboxSocketFilter(t *testing.T) {
+	arch := uint32(unix.AUDIT_ARCH_X86_64)
+	if runtime.GOARCH == "arm64" {
+		arch = unix.AUDIT_ARCH_AARCH64
+	} else if runtime.GOARCH != "amd64" {
+		t.Skip("sandbox requires amd64 or arm64")
+	}
+	program, err := linuxSandboxFilterProgram()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		syscall, family, kind uint32
+		allowed               bool
+	}{
+		{unix.SYS_GETPID, 0, 0, true},
+		{unix.SYS_SOCKET, unix.AF_INET, unix.SOCK_DGRAM, true},
+		{unix.SYS_SOCKET, unix.AF_INET6, unix.SOCK_STREAM, true},
+		{unix.SYS_SOCKET, unix.AF_UNIX, unix.SOCK_STREAM, false},
+		{unix.SYS_SOCKETPAIR, unix.AF_UNIX, unix.SOCK_DGRAM | unix.SOCK_CLOEXEC, false},
+		{unix.SYS_SOCKETPAIR, unix.AF_UNIX, unix.SOCK_STREAM | unix.SOCK_NONBLOCK, true},
+		{unix.SYS_SOCKETPAIR, unix.AF_UNIX, unix.SOCK_SEQPACKET, true},
+		{unix.SYS_SOCKETPAIR, unix.AF_INET, unix.SOCK_STREAM, false},
+	} {
+		words := map[uint32]uint32{0: scenario.syscall, 4: arch, 16: scenario.family, 24: scenario.kind}
+		result := evaluateLinuxSandboxFilter(t, program, words)
+		if (result == unix.SECCOMP_RET_ALLOW) != scenario.allowed {
+			t.Errorf("socket filter decision %#x for syscall %d family %d type %d, expected allow=%v", result, scenario.syscall, scenario.family, scenario.kind, scenario.allowed)
+		}
+	}
+}
+
+func evaluateLinuxSandboxFilter(t *testing.T, program []unix.SockFilter, words map[uint32]uint32) uint32 {
+	t.Helper()
+	var register uint32
+	for pc := 0; pc < len(program); pc++ {
+		instruction := program[pc]
+		switch instruction.Code {
+		case unix.BPF_LD | unix.BPF_W | unix.BPF_ABS:
+			register = words[instruction.K]
+		case unix.BPF_ALU | unix.BPF_AND | unix.BPF_K:
+			register &= instruction.K
+		case unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K:
+			if register == instruction.K {
+				pc += int(instruction.Jt)
+			} else {
+				pc += int(instruction.Jf)
+			}
+		case unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K:
+			if register&instruction.K != 0 {
+				pc += int(instruction.Jt)
+			} else {
+				pc += int(instruction.Jf)
+			}
+		case unix.BPF_RET | unix.BPF_K:
+			return instruction.K
+		default:
+			t.Fatalf("unhandled filter instruction %#x", instruction.Code)
+		}
+	}
+	t.Fatal("socket filter ended without a decision")
+	return 0
 }

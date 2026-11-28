@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,37 +25,66 @@ var linuxRuntimeDirectories = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32"
 var linuxRuntimeFiles = []string{"/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf", "/etc/localtime", "/etc/os-release", "/etc/ssl/certs"}
 
 func bubblewrapExecutable() (string, error) {
+	var found bool
 	for _, path := range []string{"/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"} {
 		info, err := os.Stat(path)
 		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			return path, nil
+			found = true
+			version := exec.Command(path, "--version")
+			version.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
+			output, err := version.Output()
+			if err == nil && supportedBubblewrapVersion(string(output)) {
+				return path, nil
+			}
 		}
 	}
-	return "", fmt.Errorf("Bubblewrap was not found in system executable directories; install the bubblewrap package")
+	if !found {
+		return "", fmt.Errorf("Bubblewrap was not found in system executable directories; install Bubblewrap 0.12 or newer")
+	}
+	return "", fmt.Errorf("Bubblewrap 0.12 or newer is required for safe bind mount destinations")
 }
 
-func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandboxPayload, error) {
+func supportedBubblewrapVersion(output string) bool {
+	// Older releases resolved mount destinations through paths writable by a
+	// concurrent workspace process. FD source binds alone do not fix that.
+	name, version, found := strings.Cut(strings.TrimSpace(output), " ")
+	parts := strings.Split(version, ".")
+	if !found || name != "bubblewrap" || len(parts) < 2 {
+		return false
+	}
+	major, majorErr := strconv.ParseUint(parts[0], 10, 32)
+	minor, minorErr := strconv.ParseUint(parts[1], 10, 32)
+	return majorErr == nil && minorErr == nil && (major > 0 || minor >= 12)
+}
+
+func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandboxPayload, []*os.File, error) {
 	spec := command.Sandbox
 	workspace, err := canonicalLinuxDirectory(spec.Workspace)
 	if err != nil {
-		return nil, linuxSandboxPayload{}, fmt.Errorf("resolve Bubblewrap workspace: %w", err)
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("resolve Bubblewrap workspace: %w", err)
 	}
 	if workspace != filepath.Clean(spec.Workspace) {
-		return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap workspace must use its canonical path")
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap workspace must use its canonical path")
 	}
 	directory, err := canonicalLinuxDirectory(command.Dir)
 	if err != nil || !withinLinuxRoot(workspace, directory) {
-		return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap command directory is outside its workspace")
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap command directory is outside its workspace")
 	}
 	for _, guarded := range slices.Concat(linuxRuntimeDirectories, []string{"/dev", "/proc", "/etc", "/run", "/tmp"}) {
 		if withinLinuxRoot(workspace, guarded) || (guarded != "/tmp" && withinLinuxRoot(guarded, workspace)) {
-			return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap workspace overlaps reserved runtime path %q", guarded)
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap workspace overlaps reserved runtime path %q", guarded)
 		}
 	}
-	maskArgs, err := linuxWorkspaceMasks(workspace, spec.ProtectedPaths)
+	workspaceFile, err := pinLinuxSandboxWorkspace(workspace)
 	if err != nil {
-		return nil, linuxSandboxPayload{}, err
+		return nil, linuxSandboxPayload{}, nil, err
 	}
+	defer func() { closeFiles(workspaceFile) }()
+	maskArgs, pins, err := linuxWorkspaceMasks(workspaceFile, workspace, spec.ProtectedPaths, spec.ConfiguredProtectedPaths)
+	if err != nil {
+		return nil, linuxSandboxPayload{}, nil, err
+	}
+	protectedPaths := slices.Concat(spec.ProtectedPaths, spec.ConfiguredProtectedPaths)
 	args := []string{
 		"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net",
 		"--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--as-pid-1",
@@ -70,19 +100,19 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 				target = filepath.Join(filepath.Dir(path), target)
 			}
 			if !withinLinuxRoot("/usr", target) {
-				return nil, linuxSandboxPayload{}, fmt.Errorf("system runtime path %q has an unsupported symlink target", path)
+				return nil, linuxSandboxPayload{}, nil, fmt.Errorf("system runtime path %q has an unsupported symlink target", path)
 			}
 			args = append(args, "--symlink", link, path)
 		} else {
-			if err := verifyLinuxReadMount(path, spec.ProtectedPaths); err != nil {
-				return nil, linuxSandboxPayload{}, err
+			if err := verifyLinuxReadMount(path, protectedPaths); err != nil {
+				return nil, linuxSandboxPayload{}, nil, err
 			}
 			args = append(args, "--ro-bind-try", path, path)
 		}
 	}
 	for _, path := range linuxRuntimeFiles {
-		if err := verifyLinuxReadMount(path, spec.ProtectedPaths); err != nil {
-			return nil, linuxSandboxPayload{}, err
+		if err := verifyLinuxReadMount(path, protectedPaths); err != nil {
+			return nil, linuxSandboxPayload{}, nil, err
 		}
 		args = append(args, "--ro-bind-try", path, path)
 	}
@@ -90,31 +120,28 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 	for _, root := range spec.ToolchainRoots {
 		canonical, err := canonicalLinuxDirectory(root)
 		if err != nil {
-			return nil, linuxSandboxPayload{}, fmt.Errorf("resolve Bubblewrap toolchain root %q: %w", root, err)
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("resolve Bubblewrap toolchain root %q: %w", root, err)
 		}
 		if strings.Contains(canonical, ":") {
-			return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap toolchain path contains a PATH separator")
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap toolchain path contains a PATH separator")
 		}
 		if canonical == "/tmp" {
-			return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap toolchain cannot replace the private /tmp directory")
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap toolchain cannot replace the private /tmp directory")
 		}
-		for _, reserved := range slices.Concat([]string{workspace, "/proc", "/dev", "/run"}, spec.ProtectedPaths) {
+		for _, reserved := range slices.Concat([]string{workspace, "/proc", "/dev", "/run"}, protectedPaths) {
 			if withinLinuxRoot(canonical, reserved) || withinLinuxRoot(reserved, canonical) {
-				return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap toolchain path overlaps protected path %q", reserved)
+				return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap toolchain path overlaps protected path %q", reserved)
 			}
 		}
 		if !slices.Contains(paths, canonical) {
 			paths = append(paths, filepath.Join(canonical, "bin"), canonical)
 		}
-		if err := verifyLinuxReadMount(canonical, spec.ProtectedPaths); err != nil {
-			return nil, linuxSandboxPayload{}, err
+		if err := verifyLinuxReadMount(canonical, protectedPaths); err != nil {
+			return nil, linuxSandboxPayload{}, nil, err
 		}
 		args = append(args, "--ro-bind", canonical, canonical)
 	}
 	paths = append(paths, "/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin")
-	args = append(args, "--bind", workspace, workspace)
-	args = append(args, maskArgs...)
-	args = append(args, "--ro-bind", executable, linuxSandboxInit, "--remount-ro", "/", "--", linuxSandboxInit, HiddenSandboxMode)
 	payload := linuxSandboxPayload{
 		Path: command.Path, Args: command.Args, Dir: directory,
 		Env: []string{
@@ -136,18 +163,27 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 	if spec.ProxyURL != "" || spec.ProxySocket != "" {
 		proxy, err := url.Parse(spec.ProxyURL)
 		if err != nil || proxy.Scheme != "http" || proxy.Hostname() != "127.0.0.1" || proxy.Port() == "" || proxy.User == nil || !filepath.IsAbs(spec.ProxySocket) {
-			return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap proxy requires a private host socket and an authenticated sandbox loopback URL")
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap proxy requires a private host socket and an authenticated sandbox loopback URL")
 		}
 		port, err := strconv.Atoi(proxy.Port())
 		if err != nil || port < 1 || port > 65535 {
-			return nil, linuxSandboxPayload{}, fmt.Errorf("Bubblewrap proxy URL has an invalid port")
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap proxy URL has an invalid port")
 		}
 		payload.ProxyPort = port
 		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 			payload.Env = append(payload.Env, name+"="+spec.ProxyURL)
 		}
 	}
-	return args, payload, nil
+	mountArgs, binds, files, err := linuxSandboxWorkspaceBinds(workspaceFile, workspace, pins)
+	if err != nil {
+		return nil, linuxSandboxPayload{}, nil, err
+	}
+	payload.Binds = binds
+	args = append(args, mountArgs...)
+	args = append(args, maskArgs...)
+	args = append(args, "--ro-bind", executable, linuxSandboxInit, "--remount-ro", "/", "--", linuxSandboxInit, HiddenSandboxMode)
+	workspaceFile = nil // transferred to the caller in files
+	return args, payload, files, nil
 }
 
 func canonicalLinuxDirectory(path string) (string, error) {
@@ -176,45 +212,54 @@ func withinLinuxRoot(root, target string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, "../")
 }
 
-func linuxWorkspaceMasks(workspace string, protected []string) ([]string, error) {
-	protected = slices.Clone(protected)
+func linuxWorkspaceMasks(workspaceFile *os.File, workspace string, protected, configured []string) ([]string, []string, error) {
+	protected = slices.Concat(protected, configured)
+	required := make(map[string]bool, len(configured))
+	for _, path := range configured {
+		required[filepath.Clean(path)] = true
+	}
 	slices.Sort(protected)
 	var args []string
 	var masks []string
 	for _, path := range protected {
 		path = filepath.Clean(path)
 		if withinLinuxRoot(path, workspace) {
-			return nil, fmt.Errorf("Bubblewrap workspace is inside protected path %q", path)
+			return nil, nil, fmt.Errorf("Bubblewrap workspace is inside protected path %q", path)
 		}
 		if !withinLinuxRoot(workspace, path) || coveredByLinuxMask(masks, path) {
 			continue
 		}
-		info, err := os.Lstat(path)
+		relative, err := filepath.Rel(workspace, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		mode, err := linuxProtectedPathMode(workspaceFile, relative)
 		if errors.Is(err, fs.ErrNotExist) {
+			if required[path] {
+				return nil, nil, fmt.Errorf("configured protected Bubblewrap path %q is missing inside the writable workspace", path)
+			}
+			// A missing project-only name contains no live host state. A
+			// Bubblewrap mask would create that name in the host workspace.
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("inspect protected Bubblewrap path %q: %w", path, err)
+			return nil, nil, fmt.Errorf("inspect protected Bubblewrap path %q: %w", path, err)
 		}
-		canonical, err := filepath.EvalSymlinks(path)
-		if err != nil || canonical != path {
-			return nil, fmt.Errorf("protected Bubblewrap path %q must not traverse a symlink", path)
-		}
-		switch {
-		case info.IsDir():
+		switch mode {
+		case unix.S_IFDIR:
 			args = append(args, "--tmpfs", path, "--remount-ro", path)
-		case info.Mode().IsRegular():
+		case unix.S_IFREG:
 			args = append(args, "--ro-bind", "/dev/null", path)
 		default:
-			return nil, fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
+			return nil, nil, fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
 		}
 		masks = append(masks, path)
 	}
 	if err := verifyLinuxMountBoundaries(workspace, masks, false); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := verifyLinuxWorkspaceInputs(workspace, masks); err != nil {
-		return nil, err
+	if err := verifyLinuxWorkspaceInputs(workspaceFile, workspace, masks); err != nil {
+		return nil, nil, err
 	}
 	// A masked mountpoint cannot be replaced, but a writable ancestor could
 	// still be renamed. Self-bind each ancestor to pin its directory entry
@@ -228,18 +273,29 @@ func linuxWorkspaceMasks(workspace string, protected []string) ([]string, error)
 		}
 	}
 	slices.Sort(pins)
-	var mounts []string
-	for _, path := range pins {
-		mounts = append(mounts, "--bind", path, path)
+	return args, pins, nil
+}
+
+func linuxProtectedPathMode(workspaceFile *os.File, relative string) (uint32, error) {
+	parent := workspaceFile
+	if directory := filepath.Dir(relative); directory != "." {
+		var err error
+		parent, err = openLinuxMountDirectory(workspaceFile, directory)
+		if err != nil {
+			return 0, err
+		}
+		defer parent.Close()
 	}
-	return append(mounts, args...), nil
+	var stat unix.Stat_t
+	err := unix.Fstatat(int(parent.Fd()), filepath.Base(relative), &stat, unix.AT_SYMLINK_NOFOLLOW)
+	return stat.Mode & unix.S_IFMT, err
 }
 
 func coveredByLinuxMask(masks []string, path string) bool {
 	return slices.ContainsFunc(masks, func(root string) bool { return withinLinuxRoot(root, path) })
 }
 
-func verifyLinuxWorkspaceInputs(workspace string, masks []string) error {
+func verifyLinuxWorkspaceInputs(workspaceFile *os.File, workspace string, masks []string) error {
 	type inode struct{ device, number uint64 }
 	type linkCount struct {
 		path  string
@@ -247,10 +303,19 @@ func verifyLinuxWorkspaceInputs(workspace string, masks []string) error {
 		total uint64
 	}
 	links := map[inode]linkCount{}
-	err := filepath.WalkDir(workspace, func(path string, entry fs.DirEntry, err error) error {
+	// Walk through the pinned object even if the host names it differently
+	// during preparation. The trailing dot means the walk opens the directory
+	// itself rather than treating the proc descriptor link as a leaf.
+	scanRoot := fmt.Sprintf("/proc/self/fd/%d/.", workspaceFile.Fd())
+	err := filepath.WalkDir(scanRoot, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		relative, err := filepath.Rel(scanRoot, path)
+		if err != nil {
+			return err
+		}
+		path = filepath.Join(workspace, relative)
 		if coveredByLinuxMask(masks, path) {
 			if entry.IsDir() {
 				return filepath.SkipDir
@@ -355,7 +420,7 @@ func verifyLinuxMountBoundaries(root string, masks []string, rejectAlias bool) e
 // Bubblewrap reads a classic BPF program from fd 8. Restrict sockets to
 // isolated IP families and prevent access to the trusted namespace init's
 // private descriptors. Refuse ABIs that would reinterpret syscall numbers.
-func linuxSandboxFilter() (*os.File, error) {
+func linuxSandboxFilterProgram() ([]unix.SockFilter, error) {
 	var architecture uint32
 	switch runtime.GOARCH {
 	case "amd64":
@@ -369,6 +434,7 @@ func linuxSandboxFilter() (*os.File, error) {
 		loadWord  = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
 		jumpEqual = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
 		jumpBits  = unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K
+		andBits   = unix.BPF_ALU | unix.BPF_AND | unix.BPF_K
 		ret       = unix.BPF_RET | unix.BPF_K
 		deny      = unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)
 	)
@@ -388,13 +454,34 @@ func linuxSandboxFilter() (*os.File, error) {
 		instructions = append(instructions, unix.SockFilter{Code: jumpEqual, Jf: 1, K: syscallNumber}, unix.SockFilter{Code: ret, K: deny})
 	}
 	instructions = append(instructions,
-		unix.SockFilter{Code: jumpEqual, Jf: 4, K: unix.SYS_SOCKET},
+		unix.SockFilter{Code: jumpEqual, Jf: 5, K: unix.SYS_SOCKET},
 		unix.SockFilter{Code: loadWord, K: 16},
 		unix.SockFilter{Code: jumpEqual, Jt: 2, K: unix.AF_INET},
 		unix.SockFilter{Code: jumpEqual, Jt: 1, K: unix.AF_INET6},
 		unix.SockFilter{Code: ret, K: deny},
 		unix.SockFilter{Code: ret, K: unix.SECCOMP_RET_ALLOW},
+		// A connected AF_UNIX datagram socket can still address a different
+		// pathname. Local stream and seqpacket pairs retain ordinary internal
+		// IPC without introducing a route to filesystem sockets.
+		unix.SockFilter{Code: jumpEqual, Jf: 8, K: unix.SYS_SOCKETPAIR},
+		unix.SockFilter{Code: loadWord, K: 16},
+		unix.SockFilter{Code: jumpEqual, Jt: 1, K: unix.AF_UNIX},
+		unix.SockFilter{Code: ret, K: deny},
+		unix.SockFilter{Code: loadWord, K: 24},
+		unix.SockFilter{Code: andBits, K: 0x0f}, // SOCK_TYPE_MASK strips flags such as SOCK_CLOEXEC.
+		unix.SockFilter{Code: jumpEqual, Jt: 2, K: unix.SOCK_STREAM},
+		unix.SockFilter{Code: jumpEqual, Jt: 1, K: unix.SOCK_SEQPACKET},
+		unix.SockFilter{Code: ret, K: deny},
+		unix.SockFilter{Code: ret, K: unix.SECCOMP_RET_ALLOW},
 	)
+	return instructions, nil
+}
+
+func linuxSandboxFilter() (*os.File, error) {
+	instructions, err := linuxSandboxFilterProgram()
+	if err != nil {
+		return nil, err
+	}
 	fd, err := unix.MemfdCreate("kingdom-bubblewrap-seccomp", unix.MFD_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("create Bubblewrap syscall filter: %w", err)

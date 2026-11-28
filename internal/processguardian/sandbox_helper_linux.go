@@ -13,7 +13,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func dispatchSandboxHelper(_ []string) int {
+func dispatchSandboxHelper(args []string) int {
+	if len(args) == 2 && args[0] == linuxSandboxRelayProbe {
+		if err := checkLinuxSandboxProxy(args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, "Bubblewrap relay probe:", err)
+			return 125
+		}
+		return 0
+	}
 	code, err := runLinuxSandboxPayload()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Bubblewrap namespace init:", err)
@@ -42,6 +49,9 @@ func runLinuxSandboxPayload() (int, error) {
 	var payload linuxSandboxPayload
 	if err := readFrame(control, &payload); err != nil {
 		return 0, fmt.Errorf("read sandbox command: %w", err)
+	}
+	if err := validateLinuxSandboxBinds(payload.Binds); err != nil {
+		return 0, err
 	}
 	if payload.ProxyPort != 0 {
 		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: payload.ProxyPort})

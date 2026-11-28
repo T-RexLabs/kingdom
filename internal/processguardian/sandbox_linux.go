@@ -34,6 +34,7 @@ type linuxSandboxPayload struct {
 	Dir       string
 	Env       []string
 	ProxyPort int
+	Binds     []linuxSandboxBind
 }
 
 type linuxSandboxProcess struct {
@@ -42,6 +43,7 @@ type linuxSandboxProcess struct {
 	ready       *os.File
 	info        *os.File
 	relay       *os.File
+	binds       []*os.File
 	done        chan struct{}
 	waitErr     error
 	diagnostics sandboxDiagnostics
@@ -172,20 +174,23 @@ func startLinuxSandbox(executable string, command Command, stdin, stdout, stderr
 	}
 	defer closeFiles(controlRead, readyWrite, infoWrite, relayChild, filter)
 	process := &linuxSandboxProcess{control: controlWrite, ready: readyRead, info: infoRead, relay: relayHost, done: make(chan struct{})}
-	args, payload, err := linuxSandboxPlan(executable, command)
+	args, payload, binds, err := linuxSandboxPlan(executable, command)
 	if err != nil {
 		closeFiles(controlWrite, readyRead, infoRead, relayHost)
 		return nil, err
 	}
+	process.binds = binds
 	process.cmd = exec.Command(bwrap, args...)
 	process.cmd.Stdin = stdin
 	process.cmd.Stdout = stdout
 	process.cmd.Stderr = &process.diagnostics
 	process.cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
 	process.cmd.ExtraFiles = []*os.File{controlRead, readyWrite, relayChild, infoWrite, stderr, filter}
+	process.cmd.ExtraFiles = append(process.cmd.ExtraFiles, binds...)
 	process.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := process.cmd.Start(); err != nil {
 		closeFiles(controlWrite, readyRead, infoRead, relayHost)
+		closeFiles(binds...)
 		return nil, fmt.Errorf("start Bubblewrap: %w", err)
 	}
 	go func() {
@@ -229,6 +234,10 @@ func (p *linuxSandboxProcess) namespaceReady(ctx context.Context) (int, error) {
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	case result := <-ready:
+		if result.err == nil {
+			closeFiles(p.binds...)
+			p.binds = nil
+		}
 		return result.pid, result.err
 	}
 }
@@ -273,6 +282,7 @@ func (p *linuxSandboxProcess) setupError(err error) string {
 
 func (p *linuxSandboxProcess) close() {
 	closeFiles(p.control, p.ready, p.info, p.relay)
+	closeFiles(p.binds...)
 	select {
 	case <-p.done:
 		return
@@ -318,15 +328,19 @@ func probeSandbox(ctx context.Context, executable string) error {
 		return err
 	}
 	defer os.RemoveAll(root)
+	command := Command{
+		Path: "/bin/sh", Args: []string{"-c", "test -n \"$HOME\" && echo probe > workspace-probe && echo probe > \"$HOME/probe\""},
+		Dir: root, Sandbox: &SandboxSpec{Workspace: root},
+	}
+	return runLinuxSandboxProbe(ctx, executable, command)
+}
+
+func runLinuxSandboxProbe(ctx context.Context, executable string, command Command) error {
 	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
 	defer devNull.Close()
-	command := Command{
-		Path: "/bin/sh", Args: []string{"-c", "test -n \"$HOME\" && echo probe > workspace-probe && echo probe > \"$HOME/probe\""},
-		Dir: root, Sandbox: &SandboxSpec{Workspace: root},
-	}
 	process, err := startLinuxSandbox(executable, command, devNull, devNull, devNull)
 	if err != nil {
 		return err
