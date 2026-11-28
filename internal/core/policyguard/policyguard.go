@@ -1,9 +1,12 @@
 package policyguard
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -60,9 +63,10 @@ func (e *PolicyViolationError) Error() string {
 }
 
 type Guard struct {
-	rolePolicy    RolePolicy
-	networkPolicy NetworkPolicy
-	logger        DecisionLogger
+	rolePolicy          RolePolicy
+	networkPolicy       NetworkPolicy
+	deniedNetworkRanges []netip.Prefix
+	logger              DecisionLogger
 }
 
 func LoadFromFiles(rolePolicyPath, networkPolicyPath string, logger DecisionLogger) (*Guard, error) {
@@ -91,7 +95,11 @@ func NewGuard(rolePolicy RolePolicy, networkPolicy NetworkPolicy, logger Decisio
 		return nil, errors.New("role policy must define forbidden command classes")
 	}
 
-	return &Guard{rolePolicy: rolePolicy, networkPolicy: networkPolicy, logger: logger}, nil
+	networkPolicy, ranges, err := normalizeNetworkPolicy(networkPolicy)
+	if err != nil {
+		return nil, err
+	}
+	return &Guard{rolePolicy: rolePolicy, networkPolicy: networkPolicy, deniedNetworkRanges: ranges, logger: logger}, nil
 }
 
 func (g *Guard) Evaluate(ctx context.Context, action Action) error {
@@ -174,35 +182,20 @@ func (g *Guard) checkDomainsAllowed(ctx context.Context, action Action) error {
 		return nil
 	}
 
-	roleRules, ok := g.networkPolicy.Roles[action.RoleID]
-	if !ok {
+	if _, ok := g.networkPolicy.Roles[action.RoleID]; !ok {
 		return g.deny(ctx, action, fmt.Sprintf("network policy missing role %q", action.RoleID), "network_unallowlisted", "", "", "")
 	}
 
-	allowed := make(map[string]struct{})
-	for _, domain := range roleRules.DefaultAllowedDomains {
-		allowed[strings.ToLower(domain)] = struct{}{}
-	}
-	if override, ok := roleRules.NodeClassOverrides[action.NodeClass]; ok {
-		for _, domain := range override {
-			allowed[strings.ToLower(domain)] = struct{}{}
-		}
-	}
-
-	globalDeniedHosts := make(map[string]struct{}, len(g.networkPolicy.GlobalDenies.Hostnames))
-	for _, hostname := range g.networkPolicy.GlobalDenies.Hostnames {
-		globalDeniedHosts[strings.ToLower(hostname)] = struct{}{}
-	}
-
+	scope := g.NetworkScope(action.RoleID, action.NodeClass)
 	for _, requested := range action.Domains {
-		normalized := strings.ToLower(strings.TrimSpace(requested))
+		normalized := normalizeNetworkHost(requested)
 		if normalized == "" {
 			return g.deny(ctx, action, "network allowlist contains empty domain", "network_unallowlisted", "", "", "")
 		}
-		if _, denied := globalDeniedHosts[normalized]; denied {
+		if contains(g.networkPolicy.GlobalDenies.Hostnames, normalized) {
 			return g.deny(ctx, action, fmt.Sprintf("domain %q is globally denied", normalized), "network_unallowlisted", "", "", "")
 		}
-		if _, ok := allowed[normalized]; !ok {
+		if !scope.AllowsDomain(normalized) {
 			return g.deny(ctx, action, fmt.Sprintf("domain %q is not allowlisted for role %q node class %q", normalized, action.RoleID, action.NodeClass), "network_unallowlisted", "", "", "")
 		}
 	}
@@ -278,30 +271,19 @@ func loadNetworkPolicy(path string) (NetworkPolicy, error) {
 	}
 
 	var policy NetworkPolicy
-	if err := yaml.Unmarshal(raw, &policy); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&policy); err != nil {
 		return NetworkPolicy{}, fmt.Errorf("decode network policy %q: %w", path, err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return NetworkPolicy{}, fmt.Errorf("network policy %q must contain one YAML document", path)
 	}
 	if policy.Version == "" || policy.PolicyID == "" {
 		return NetworkPolicy{}, fmt.Errorf("network policy %q is missing required version/policy_id", path)
 	}
-	if policy.Roles == nil {
-		policy.Roles = map[string]NetworkRoleRule{}
-	}
-
-	for roleID, roleRule := range policy.Roles {
-		roleRule.DefaultAllowedDomains = canonicalize(roleRule.DefaultAllowedDomains)
-		if roleRule.NodeClassOverrides == nil {
-			roleRule.NodeClassOverrides = map[string][]string{}
-		}
-		for nodeClass, domains := range roleRule.NodeClassOverrides {
-			roleRule.NodeClassOverrides[nodeClass] = canonicalize(domains)
-		}
-		policy.Roles[roleID] = roleRule
-	}
-
-	policy.GlobalDenies.Hostnames = canonicalize(policy.GlobalDenies.Hostnames)
-	policy.GlobalDenies.CIDRBlocks = canonicalize(policy.GlobalDenies.CIDRBlocks)
-
+	applyOriginalNetworkPolicyDefaults(raw, policy)
 	return policy, nil
 }
 

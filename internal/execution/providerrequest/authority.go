@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/sqlitex"
 )
@@ -14,8 +15,9 @@ import (
 // Callers name a request by identity; the stored binding supplies its lease, and
 // the canonical owner checks inside every helper reject a superseded binding.
 type Authority struct {
-	db  *sql.DB
-	now func() time.Time
+	db             *sql.DB
+	now            func() time.Time
+	commandNetwork *policyguard.Guard
 }
 
 func NewAuthority(db *sql.DB, now func() time.Time) *Authority {
@@ -23,6 +25,15 @@ func NewAuthority(db *sql.DB, now func() time.Time) *Authority {
 		now = time.Now
 	}
 	return &Authority{db: db, now: now}
+}
+
+// WithCommandNetworkPolicy returns an authority that supplies approved
+// outbound destinations to newly admitted commands. An authority without a
+// network policy grants no outbound destinations.
+func (a *Authority) WithCommandNetworkPolicy(guard *policyguard.Guard) *Authority {
+	configured := *a
+	configured.commandNetwork = guard
+	return &configured
 }
 
 func (a *Authority) transact(ctx context.Context, identity providerexecution.RequestIdentity, body func(Binding, time.Time, *sql.Tx) error) error {
@@ -78,6 +89,10 @@ func (a *Authority) ClaimCommand(ctx context.Context, call NativeCall) (CommandC
 	err := a.transact(ctx, call.Identity, func(b Binding, now time.Time, tx *sql.Tx) (err error) {
 		call.BindingID = b.ID
 		claim, err = ClaimCommandTx(ctx, tx, call, now)
+		if err != nil || !claim.Execute || a.commandNetwork == nil {
+			return err
+		}
+		claim.Network, err = commandNetworkScope(ctx, tx, b, a.commandNetwork)
 		return err
 	})
 	return claim, err

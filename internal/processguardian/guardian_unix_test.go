@@ -3,11 +3,21 @@
 package processguardian
 
 import (
+	"errors"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestSandboxSetupFailureRetainsPrivateDiagnostic(t *testing.T) {
+	detail := strings.Repeat("a", maxNativeSandboxSetupDetail)
+	err := awaitUnixExec(strings.NewReader("E"+detail+"ignored"), true)
+	if !errors.Is(err, errNativeSandboxSetup) || err.Error() != errNativeSandboxSetup.Error()+": "+detail {
+		t.Fatalf("setup failure did not retain its bounded diagnostic: %v", err)
+	}
+}
 
 func TestManagedProcessAbsentTreatsReusedProcessGroupIDAsAbsent(t *testing.T) {
 	provider := exec.Command("sleep", "60")

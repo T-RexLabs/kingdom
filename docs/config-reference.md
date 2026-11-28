@@ -2,7 +2,7 @@
 
 Kingdom reads its local settings from `.kingdom/config.yaml` when `kd summon` starts. `kd init` creates this file with values that work for a local setup. Most operators can leave it as it is.
 
-Edit the file when you want to change where runs publish their work, whether Kingdom pauses for approval, or how it finds OpenCode. A setting in this file is a default for the local runtime. Changing it does not rewrite choices already saved on a run.
+Edit the file when you want to change where runs publish their work, whether Kingdom pauses for approval, which host toolchains a shell can read, or how Kingdom finds OpenCode. A setting in this file is a default for the local runtime. Changing it does not rewrite choices already saved on a run.
 
 Unknown fields are rejected. Keep the field names and nesting shown below.
 
@@ -67,17 +67,41 @@ github:
 
 `provider.binary_path` is optional. Set it when the `opencode` binary is not available on your `PATH`.
 
-Kingdom requires OpenCode V2 (2.x). It runs one local OpenCode server on loopback and uses it to list models and to run every planning and execution request. Configure provider sign-ins, API keys, and custom model endpoints in OpenCode. Kingdom does not copy or refresh those credentials, and it writes no OpenCode agent profiles or configuration into your project. The model selector supports custom provider and model IDs; a listed model can still fail if its provider is unavailable or access has changed. Refreshing the model list reads the catalog without restarting active OpenCode locations.
+Kingdom requires OpenCode V2 (2.x). It runs one local OpenCode server on loopback and uses it to list models and to run every planning and execution request. Configure provider sign-ins, API keys, custom model endpoints, and plugins in your user-level OpenCode configuration. Kingdom disables workspace OpenCode configuration and plugin discovery. Move any project-level provider definitions you want Kingdom to use into your user configuration. Kingdom leaves account credentials in OpenCode and writes its managed profiles through the server. A listed model can fail if its provider is unavailable or access has changed. Refreshing the model list reads the catalog without restarting active OpenCode locations.
 
 Kingdom gives each request its own temporary agent profile and installs a small plugin in its own state directory so it can admit and record the file and shell tools a request uses. Shell commands run under Kingdom's process supervision. Requests that call other tools are refused.
 
 Kingdom disables automatic formatting in the server. If administrator configuration overrides this setting, Kingdom reports a configuration error and does not start work. It also reports an error when the Kingdom plugin does not load or when the server's event stream is interrupted, because it can no longer prove what a request did. Interrupted work fails once nothing it started can still run. Until then the run stays blocked; see [Paused and blocked steps](how-runs-work.md#paused-and-blocked-steps). Explicit formatter commands remain separate from automatic formatting.
 
-#### Unsupported OpenCode Changes
+### Shell Sandbox
+
+Every managed shell command requires native isolation. A failed capability check blocks shell-capable work and reports the prerequisite that failed. Read-only planning and model discovery can still run through the shared OpenCode server.
+
+| Platform | Prerequisites |
+| --- | --- |
+| Linux | On AMD64 or ARM64, install Bubblewrap in a system executable directory. The kernel must allow user, PID, and network namespaces and support PID file descriptors. |
+| macOS | The OS must provide Seatbelt through `/usr/bin/sandbox-exec`. Kingdom checks that the profile can constrain descendants to its process group. Brokered HTTPS also requires Seatbelt to prove it can match the exact IPv4 loopback address and port. Builds that reject the exact address can run commands with an empty network allowlist. Tools that require the restricted process-spawn calls may fail. |
+| Windows | Use a serviced Windows 11 build with native ProcessContainer support. Approved HTTPS access requires Kingdom's Windows package identity and its broker firewall authorization. See [Windows Shell Sandbox](windows-sandbox.md). |
+
+Shells can read and write their prepared project files and private scratch space. Host credentials, Kingdom runtime state, and Git metadata are excluded. Commands that depend on repository metadata, such as `git status`, fail inside the shell.
+
+Set `provider.sandbox.toolchain_roots` to a list of absolute directories to make additional toolchains available read-only. Kingdom adds each directory and its `bin` subdirectory to the shell's `PATH`. The daemon accepts the same setting through the repeatable `--shell-toolchain-root` flag.
+
+```yaml
+provider:
+  engine: opencode
+  sandbox:
+    toolchain_roots:
+      - /opt/toolchains/go
+```
+
+Edit `.kingdom/policies/network_policy.yaml` to allow exact HTTPS hostnames by workflow role and node class. Restart Kingdom to apply the policy. The command-specific proxy checks the requested destination and TLS server name. Direct connections, non-HTTPS destinations, and local or private endpoints are blocked. Proxy-aware build tools can fetch from approved hosts on port 443. If a download redirects to a separate hostname, that destination needs its own grant.
+
+### Unsupported OpenCode Changes
 
 Kingdom runs its own OpenCode server beside any OpenCode you use yourself, but both use your OpenCode data directory and database. Sessions Kingdom creates appear there. Do not edit, delete, or continue those sessions, and do not change Kingdom's temporary agent profiles, from OpenCode's own interface or API: Kingdom proves what each request did from the events of its own session, and an outside change makes that proof impossible. Your own OpenCode plugins and configuration load in Kingdom's server too. A plugin that changes tool behavior, or a configuration that enables automatic formatting, is unsupported.
 
-#### Restarts
+### Restarts
 
 Restarting Kingdom stops its OpenCode server and every step that was running. [When Kingdom restarts](how-runs-work.md#when-kingdom-restarts) explains what happens to those runs and how to continue them.
 

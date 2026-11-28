@@ -22,7 +22,7 @@ Kingdom has no releases yet. Security fixes go to the latest `main`.
 
 Kingdom runs AI agents on your machine, as your user, in the project you start it in. Please read this before reporting.
 
-* **There is no sandbox yet.** Agents run shell commands and change files in your project with your permissions. Kingdom checks agent actions against its policies, but that is not operating-system isolation.
+* **Managed shells require native isolation.** Kingdom confines shell commands and their descendants to the prepared workspace, private scratch space, read-only tools, and explicitly approved HTTPS destinations. A host that cannot install the policy refuses shell-capable work. OpenCode's shared server and native file tools run with the application's permissions. Kingdom disables workspace OpenCode configuration and plugin discovery. Treat the provider and plugins from your user configuration as trusted. [Shell Sandbox Setup](docs/config-reference.md#shell-sandbox)
 * **Approvals are off by default.** A new setup moves through the plan and final approval gates without waiting for you. You can turn manual approvals on, or keep each run in its own Git worktree; see the [Config Reference](docs/config-reference.md).
 * **Your models see your code.** Prompts and project files go to the model providers you set up in OpenCode. What those providers do with your data is up to them.
 

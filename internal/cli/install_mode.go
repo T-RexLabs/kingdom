@@ -27,6 +27,7 @@ import (
 	"kingdom/internal/api"
 	"kingdom/internal/bootstrapassets"
 	"kingdom/internal/core/errorcatalog"
+	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/external"
@@ -129,6 +130,9 @@ type installConfig struct {
 		Engine         string `yaml:"engine"`
 		GovernanceMode string `yaml:"governance_mode"`
 		BinaryPath     string `yaml:"binary_path"`
+		Sandbox        struct {
+			ToolchainRoots []string `yaml:"toolchain_roots,omitempty"`
+		} `yaml:"sandbox,omitempty"`
 	} `yaml:"provider"`
 	GitHub struct {
 		SharedApp struct {
@@ -574,12 +578,18 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return err
 	}
 	bootstrapPaths := bootstrapPathsFromConfig(cfg)
+	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
+	if err != nil {
+		return fmt.Errorf("load shell network policy: %w", err)
+	}
 	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(cfg.KingdomHome, "runtime"))
 	providerService, err := opencode.NewService(opencode.ServiceConfig{
-		BinaryPath:  cfg.Provider.BinaryPath,
-		WorkDir:     filepath.Dir(cfg.KingdomHome),
-		RuntimeRoot: providerServiceRoot,
-		Requests:    providerrequest.NewAuthority(db, nil),
+		BinaryPath:          cfg.Provider.BinaryPath,
+		WorkDir:             filepath.Dir(cfg.KingdomHome),
+		RuntimeRoot:         providerServiceRoot,
+		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
+		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
+		ShellProtectedPaths: []string{cfg.KingdomHome, cfg.DBPath, cfg.DBPath + "-wal", cfg.DBPath + "-shm", resolvedConfigPath},
 	})
 	if err != nil {
 		return fmt.Errorf("configure OpenCode service: %w", err)

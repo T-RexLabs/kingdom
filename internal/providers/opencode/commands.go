@@ -69,25 +69,17 @@ type commandBridge struct {
 	authority *providerrequest.Authority
 	runner    GuardianRunner
 	env       []string
+	sandbox   commandSandboxConfig
 
 	mu            sync.Mutex
 	registrations map[providerexecution.RequestIdentity]*commandRegistration
 }
 
-func newCommandBridge(authority *providerrequest.Authority, runner GuardianRunner, env []string) *commandBridge {
-	return &commandBridge{authority: authority, runner: runner, env: commandEnvironment(env), registrations: map[providerexecution.RequestIdentity]*commandRegistration{}}
-}
-
-// commandEnvironment keeps provider and build configuration but drops the
-// variables that configure or authenticate Kingdom's own OpenCode server.
-func commandEnvironment(inherited []string) []string {
-	env := make([]string, 0, len(inherited))
-	for _, entry := range inherited {
-		if !strings.HasPrefix(entry, "OPENCODE_") && !strings.HasPrefix(entry, "KINGDOM_") {
-			env = append(env, entry)
-		}
+func newCommandBridge(authority *providerrequest.Authority, runner GuardianRunner, env []string, sandbox commandSandboxConfig) *commandBridge {
+	return &commandBridge{
+		authority: authority, runner: runner, env: commandEnvironment(env, sandbox.toolchains),
+		sandbox: sandbox, registrations: map[providerexecution.RequestIdentity]*commandRegistration{},
 	}
-	return env
 }
 
 func (b *commandBridge) register(identity providerexecution.RequestIdentity, registration *commandRegistration) error {
@@ -226,17 +218,29 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 	}
 	ordinal := int(claim.Ordinal)
 	started := time.Now().UTC().Format(time.RFC3339Nano)
-	handle, err := b.runner.Start(ctx, shellCommand(in.Command, in.Cwd, b.env), func(ctx context.Context, ownership processguardian.Ownership) error {
-		return registration.ownership(ctx, CommandGuardianOwnership{CommandOrdinal: ordinal, StartedAt: started, AcknowledgedAt: time.Now().UTC().Format(time.RFC3339Nano), Ownership: ownership})
-	})
+	var handle processguardian.Handle
 	var result processguardian.Result
+	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim)
+	if err == nil {
+		defer func() { sandbox.close(result.Quiescent) }()
+		command := shellCommand(in.Command, in.Cwd, b.env)
+		command.Sandbox = &sandbox.spec
+		handle, err = b.runner.Start(ctx, command, func(ctx context.Context, ownership processguardian.Ownership) error {
+			return registration.ownership(ctx, CommandGuardianOwnership{CommandOrdinal: ordinal, StartedAt: started, AcknowledgedAt: time.Now().UTC().Format(time.RFC3339Nano), Ownership: ownership})
+		})
+	}
 	if err == nil {
 		call.result.Output, call.result.Truncated, result, err = superviseCommand(ctx, handle)
 	} else {
 		var launch *processguardian.LaunchError
-		if errors.As(err, &launch) && launch.OwnershipPersisted {
+		if errors.As(err, &launch) {
 			result = launch.Result
 		} else {
+			// Any setup failure before the guardian acknowledges ownership
+			// leaves the sandbox payload gated.
+			result.Quiescent = true
+		}
+		if launch == nil || !launch.OwnershipPersisted {
 			// The guardian stops its tree before releasing the command whenever
 			// its ownership was not acknowledged and persisted, so the command
 			// never ran. The claim closes only if no guardian row exists, which
@@ -269,7 +273,11 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 // shellCommand runs the model's command line with the platform shell.
 func shellCommand(line, directory string, env []string) processguardian.Command {
 	if runtime.GOOS == "windows" {
-		return processguardian.Command{Path: "cmd.exe", Args: []string{"/C", line}, Dir: directory, Env: env}
+		systemRoot := os.Getenv("SystemRoot")
+		if !filepath.IsAbs(systemRoot) {
+			systemRoot = `C:\Windows`
+		}
+		return processguardian.Command{Path: filepath.Join(systemRoot, "System32", "cmd.exe"), Args: []string{"/D", "/C", line}, Dir: directory, Env: env}
 	}
 	return processguardian.Command{Path: "/bin/sh", Args: []string{"-c", line}, Dir: directory, Env: env}
 }

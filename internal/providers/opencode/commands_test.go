@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,13 +21,29 @@ func newTestBridge(t *testing.T, bound *boundRun) (*commandBridge, *[]int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridge := newCommandBridge(bound.authority, runner, os.Environ())
+	bridge := newCommandBridge(bound.authority, testCommandGuardian{t, runner}, os.Environ(), commandSandboxConfig{})
 	req := ExecuteRequest{}
 	ordinals := bound.guardianRecorder(&req, bound.attempt, bound.invoke)
 	if err := bridge.register(bound.identity, &commandRegistration{workspace: bound.workspace, ownership: req.OnCommandGuardianOwnership, quiescence: req.OnCommandGuardianQuiescence}); err != nil {
 		t.Fatal(err)
 	}
 	return bridge, ordinals
+}
+
+// These bridge tests exercise request claims and real guardian lifecycle on
+// the development host. Native containment has platform-specific fixtures.
+type testCommandGuardian struct {
+	t      *testing.T
+	runner *processguardian.Runner
+}
+
+func (g testCommandGuardian) Start(ctx context.Context, command processguardian.Command, persist processguardian.PersistOwnership) (processguardian.Handle, error) {
+	g.t.Helper()
+	if command.Sandbox == nil {
+		g.t.Error("managed shell command reached the guardian without a sandbox specification")
+	}
+	command.Sandbox = nil
+	return g.runner.Start(ctx, command, persist)
 }
 
 func shellCall(bound *boundRun, callID, command string) commandInput {
@@ -239,9 +256,14 @@ func TestCommandWithUnknownOutcomeAfterRestartIsNotRunAgain(t *testing.T) {
 	}
 }
 
-func TestCommandEnvironmentWithholdsKingdomServerSettings(t *testing.T) {
-	env := commandEnvironment([]string{"PATH=/bin", "OPENAI_API_KEY=provider", "OPENCODE_PASSWORD=secret", "OPENCODE_CONFIG_CONTENT={}", "KINGDOM_AUTHORITY_TOKEN=token"})
-	if strings.Join(env, ",") != "PATH=/bin,OPENAI_API_KEY=provider" {
+func TestCommandEnvironmentWithholdsHostCredentialsAndConfiguration(t *testing.T) {
+	env := commandEnvironment([]string{"PATH=/etc/profile", "OPENAI_API_KEY=provider", "OPENCODE_PASSWORD=secret", "KINGDOM_AUTHORITY_TOKEN=token", "HOME=/private", "HTTPS_PROXY=host", "LANG=C"}, nil)
+	if !slices.Contains(env, "LANG=C") || !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, "PATH=") }) ||
+		strings.ContainsAny(strings.Join(env, " "), "\r\n") || strings.Contains(strings.Join(env, " "), "/etc/profile") ||
+		slices.ContainsFunc(env, func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			return slices.Contains([]string{"OPENAI_API_KEY", "OPENCODE_PASSWORD", "KINGDOM_AUTHORITY_TOKEN", "HOME", "HTTPS_PROXY"}, key)
+		}) {
 		t.Fatalf("environment %v", env)
 	}
 }

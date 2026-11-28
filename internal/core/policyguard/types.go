@@ -20,6 +20,7 @@ type NetworkPolicy struct {
 	Version      string                     `yaml:"version"`
 	PolicyID     string                     `yaml:"policy_id"`
 	Mode         string                     `yaml:"mode"`
+	Notes        []string                   `yaml:"notes"`
 	GlobalDenies NetworkGlobalDenies        `yaml:"global_denies"`
 	Roles        map[string]NetworkRoleRule `yaml:"roles"`
 }

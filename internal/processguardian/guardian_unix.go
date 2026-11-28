@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func platformSupported() bool { return true }
@@ -29,6 +31,16 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	if err := validateWireSpec(spec); err != nil {
 		return err
 	}
+	if spec.Command.Sandbox != nil {
+		if handled, err := runNativeUnixGuardian(spec, control, status, stdout, stderr, childStdin); handled {
+			return err
+		}
+	}
+	reservation, err := guardianReservation(spec)
+	if err != nil {
+		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
+	}
+	defer closeFiles(reservation)
 
 	releaseRead, releaseWrite, err := os.Pipe()
 	if err != nil {
@@ -68,6 +80,21 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		return fmt.Errorf("identify gated provider process: %w", err)
 	}
 	ownership := Ownership{GuardID: spec.GuardID, GuardianPID: os.Getpid(), GuardianIdentityToken: guardianIdentity, ChildPID: gate.Process.Pid, ChildIdentityToken: childIdentity, TreeID: gate.Process.Pid, TreeIdentityToken: childIdentity, Platform: "unix_process_group", QuiescenceCapability: spec.Capability}
+	if reservation != nil {
+		// The caller can revoke all proxy traffic immediately. Keep the listening
+		// socket owned until the native command group is proven absent, so its
+		// Seatbelt port exception cannot transfer to another listener.
+		defer func() {
+			closeFiles(stdout, stderr, childStdin)
+			for {
+				absent, _ := acknowledgedTreeAbsent(ownership)
+				if absent {
+					return
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
+		}()
+	}
 	if err := writeFrame(status, wireStatus{Type: "ownership", Ownership: ownership}); err != nil {
 		_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
 		_ = gate.Wait()
@@ -91,10 +118,32 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		return nil
 	}
 	_ = releaseWrite.Close()
-	var execStatus [1]byte
-	if _, err := execStatusRead.Read(execStatus[:]); err != io.EOF {
+	var controlDone <-chan struct{}
+	var execErr error
+	if spec.Command.Sandbox == nil {
+		execErr = awaitUnixExec(execStatusRead, false)
+	} else {
+		controlDone = awaitUnixOwnerStop(control)
+		execDone := make(chan error, 1)
+		go func() { execDone <- awaitUnixExec(execStatusRead, true) }()
+		select {
+		case <-controlDone:
+			_ = execStatusRead.Close()
+			_ = gate.Process.Kill()
+			result := waitAndQuiesce(gate, ownership, spec, true, "provider_cancelled", "guardian owner requested cancellation")
+			result.EvidenceSHA256, result.EvidenceJSON, _ = publishEvidence(spec, result)
+			return writeFrame(status, wireStatus{Type: "result", Result: result})
+		case execErr = <-execDone:
+		}
+	}
+	if execErr != nil {
 		_ = execStatusRead.Close()
-		result := waitAndQuiesce(gate, ownership, spec, true, "provider_exec_failed", "provider command failed before exec")
+		code := "provider_exec_failed"
+		if errors.Is(execErr, errNativeSandboxSetup) {
+			code = "sandbox_setup_failed"
+			_ = gate.Process.Kill()
+		}
+		result := waitAndQuiesce(gate, ownership, spec, true, code, execErr.Error())
 		result.EvidenceSHA256, result.EvidenceJSON, _ = publishEvidence(spec, result)
 		_ = writeFrame(status, wireStatus{Type: "result", Result: result})
 		return nil
@@ -108,8 +157,9 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- gate.Wait() }()
-	controlDone := make(chan byte, 1)
-	go func() { value, _ := readControl(control); controlDone <- value }()
+	if controlDone == nil {
+		controlDone = awaitUnixOwnerStop(control)
+	}
 	var waitErr error
 	forced := false
 	failureCode := ""
@@ -149,6 +199,41 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	return nil
 }
 
+var errNativeSandboxSetup = errors.New("native sandbox setup failed before the command ran")
+
+const maxNativeSandboxSetupDetail = 1024
+
+func awaitUnixExec(status io.Reader, sandboxed bool) error {
+	var marker [1]byte
+	if sandboxed {
+		if _, err := io.ReadFull(status, marker[:]); err != nil {
+			return errNativeSandboxSetup
+		}
+		if marker[0] == 'E' {
+			detail, err := io.ReadAll(io.LimitReader(status, maxNativeSandboxSetupDetail))
+			if err == nil && len(detail) > 0 {
+				return fmt.Errorf("%w: %s", errNativeSandboxSetup, detail)
+			}
+		}
+		if marker[0] != 'S' {
+			return errNativeSandboxSetup
+		}
+	}
+	if n, err := status.Read(marker[:]); n != 0 || err != io.EOF {
+		return fmt.Errorf("provider command failed before exec")
+	}
+	return nil
+}
+
+func awaitUnixOwnerStop(control io.Reader) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		_, _ = readControl(control)
+		close(done)
+	}()
+	return done
+}
+
 func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	defer closeFiles(release, childStdin)
 	if release == nil || childStdin == nil {
@@ -168,7 +253,7 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	if command[0] != 'R' {
 		return fmt.Errorf("invalid provider launch gate command")
 	}
-	if err := syscall.Dup2(int(childStdin.Fd()), int(os.Stdin.Fd())); err != nil {
+	if err := unix.Dup2(int(childStdin.Fd()), int(os.Stdin.Fd())); err != nil {
 		return fmt.Errorf("connect provider stdin: %w", err)
 	}
 	if err := syscall.SetNonblock(int(os.Stdin.Fd()), false); err != nil {
@@ -187,6 +272,14 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	// guardian crashes, leaving the provider tree unowned.
 	for fd := 5; fd < 32; fd++ {
 		_ = syscall.Close(fd)
+	}
+	if spec.Command.Sandbox != nil {
+		if err := execSandboxedUnixGate(spec, execStatus); err != nil {
+			detail := err.Error()
+			_, _ = io.WriteString(execStatus, "E"+detail[:min(len(detail), maxNativeSandboxSetupDetail)])
+			return err
+		}
+		return nil
 	}
 	argv := append([]string{spec.Command.Path}, spec.Command.Args...)
 	if err := os.Chdir(spec.Command.Dir); err != nil && spec.Command.Dir != "" {
@@ -257,10 +350,16 @@ func terminateGroup(ownership Ownership, graceMS, forceMS int64) error {
 }
 
 func terminateAcknowledgedTree(ownership Ownership, grace, force time.Duration) error {
+	if handled, err := terminateNativeUnixTree(ownership, grace, force); handled {
+		return err
+	}
 	return terminateGroup(ownership, grace.Milliseconds(), force.Milliseconds())
 }
 
 func acknowledgedTreeAbsent(ownership Ownership) (bool, error) {
+	if absent, handled, err := nativeUnixTreeAbsent(ownership); handled {
+		return absent, err
+	}
 	if ownership.TreeID <= 0 || ownership.ChildPID != ownership.TreeID || ownership.TreeIdentityToken == "" || ownership.ChildIdentityToken != ownership.TreeIdentityToken {
 		return false, fmt.Errorf("unix process-group identity is incomplete or inconsistent")
 	}

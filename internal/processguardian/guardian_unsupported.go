@@ -3,6 +3,7 @@
 package processguardian
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -39,3 +40,9 @@ func guardianFiles() (*os.File, *os.File, *os.File, *os.File, *os.File, *os.File
 	return nil, nil, nil, nil, nil, nil, fmt.Errorf("process guardian is unsupported on this platform")
 }
 func ManagedProcessAbsent(int, int, string, string) bool { return false }
+
+func probeSandbox(context.Context, string) error {
+	return fmt.Errorf("native command sandbox is unsupported on this platform")
+}
+
+func dispatchSandboxHelper([]string) int { return 1 }

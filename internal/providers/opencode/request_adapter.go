@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"kingdom/internal/core/providerexecution"
 )
@@ -106,6 +108,18 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	if err := requirePrepareRequest(req); err != nil {
 		return Prepared{}, err
 	}
+	actions := profileActions(req.Agent)
+	if slices.Contains(actions, "shell") {
+		if s.probeShell == nil {
+			return Prepared{}, fmt.Errorf("required shell sandbox is unavailable")
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := s.probeShell(probeCtx)
+		cancel()
+		if err != nil {
+			return Prepared{}, err
+		}
+	}
 	started, err := s.ready(ctx)
 	if err != nil {
 		return Prepared{}, err
@@ -127,7 +141,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 			return Prepared{}, err
 		}
 	}
-	p, err := newProfile(req.System, profileActions(req.Agent))
+	p, err := newProfile(req.System, actions)
 	if err != nil {
 		return Prepared{}, err
 	}

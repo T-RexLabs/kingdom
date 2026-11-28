@@ -35,32 +35,45 @@ func runGuardian(specFile, control, status, stdout, stderr, stdin *os.File) erro
 		return err
 	}
 	jobName := "Local\\Kingdom-" + spec.GuardID
-	jobNamePointer, err := windows.UTF16PtrFromString(jobName)
+	job, err := createWindowsGuardianJob(jobName)
 	if err != nil {
 		return err
 	}
-	job, err := windows.CreateJobObject(nil, jobNamePointer)
-	if err != nil {
-		return fmt.Errorf("create provider Job Object: %w", err)
-	}
-	defer windows.CloseHandle(job)
-	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-		return fmt.Errorf("configure provider Job Object: %w", err)
-	}
-	process, thread, pid, err := createSuspendedProvider(spec, stdin, stdout, stderr)
-	if err != nil {
-		return err
+	var process, thread, securityEnvironment windows.Handle
+	defer func() {
+		if securityEnvironment != 0 {
+			// Keep the native policy installed until the Job has been stopped.
+			// This also covers a failure publishing status or stop evidence.
+			_ = windows.TerminateJobObject(job, 1)
+			_, _ = waitForProcessesQuiescent(time.Duration(spec.CancelForceMS)*time.Millisecond, func() (uint32, error) {
+				return windowsJobActive(job)
+			})
+		}
+		_ = windows.CloseHandle(job)
+		closeWindowsSecurityEnvironment(securityEnvironment)
+	}()
+	var pid int
+	if spec.Command.Sandbox != nil {
+		process, thread, pid, securityEnvironment, err = createSuspendedSandboxedCommand(spec.Command, job, stdin, stdout, stderr)
+		if err != nil {
+			return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
+		}
+	} else {
+		process, thread, pid, err = createSuspendedWindowsProcess(spec.Command, stdin, stdout, stderr, 0, 0)
+		if err != nil {
+			return err
+		}
+		if err := windows.AssignProcessToJobObject(job, process); err != nil {
+			_ = windows.TerminateProcess(process, 1)
+			_, _ = windows.WaitForSingleObject(process, windows.INFINITE)
+			_ = windows.CloseHandle(thread)
+			_ = windows.CloseHandle(process)
+			return fmt.Errorf("assign provider to Job Object: %w", err)
+		}
 	}
 	_ = stdin.Close()
 	defer windows.CloseHandle(process)
 	defer windows.CloseHandle(thread)
-	if err := windows.AssignProcessToJobObject(job, process); err != nil {
-		_ = windows.TerminateProcess(process, 1)
-		_, _ = windows.WaitForSingleObject(process, windows.INFINITE)
-		return fmt.Errorf("assign provider to Job Object: %w", err)
-	}
 	guardianIdentity, err := windowsProcessIdentity(windows.CurrentProcess(), os.Getpid())
 	if err != nil {
 		return fmt.Errorf("identify guardian process: %w", err)
@@ -78,8 +91,8 @@ func runGuardian(specFile, control, status, stdout, stderr, stdin *os.File) erro
 		return publishWindowsResult(status, spec, ownership, job, process, true, "launch_aborted", "provider launch gate was not released")
 	}
 	spec.Durable = command == 'D'
-	if _, err := windows.ResumeThread(thread); err != nil {
-		return publishWindowsResult(status, spec, ownership, job, process, true, "release_failed", err.Error())
+	if prior, err := windows.ResumeThread(thread); err != nil || prior != 1 {
+		return publishWindowsResult(status, spec, ownership, job, process, true, "release_failed", fmt.Sprintf("release suspended process (suspend count %d): %v", prior, err))
 	}
 	if err := writeFrame(status, wireStatus{Type: "started"}); err != nil {
 		_ = windows.TerminateJobObject(job, 1)
@@ -90,13 +103,35 @@ func runGuardian(specFile, control, status, stdout, stderr, stdin *os.File) erro
 	go func() { _, _ = windows.WaitForSingleObject(process, windows.INFINITE); close(finished) }()
 	select {
 	case <-finished:
-		if active, _ := windowsJobActive(job); active != 0 {
+		if active, queryErr := windowsJobActive(job); queryErr != nil || active != 0 {
 			return publishWindowsResult(status, spec, ownership, job, process, true, "provider_descendant_leak", "provider leader exited while Job Object remained active")
 		}
 		return publishWindowsResult(status, spec, ownership, job, process, false, "", "")
 	case <-controlEOF(control):
 		return publishWindowsResult(status, spec, ownership, job, process, true, "provider_cancelled", "guardian owner requested cancellation")
 	}
+}
+
+func createWindowsGuardianJob(name string) (windows.Handle, error) {
+	var jobName *uint16
+	var err error
+	if name != "" {
+		jobName, err = windows.UTF16PtrFromString(name)
+		if err != nil {
+			return 0, err
+		}
+	}
+	job, err := windows.CreateJobObject(nil, jobName)
+	if err != nil {
+		return 0, fmt.Errorf("create provider Job Object: %w", err)
+	}
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		_ = windows.CloseHandle(job)
+		return 0, fmt.Errorf("configure provider Job Object: %w", err)
+	}
+	return job, nil
 }
 
 func runGate(io.Reader, *os.File, *os.File) error {
@@ -212,32 +247,45 @@ func openWindowsJobObject(name *uint16) (windows.Handle, error) {
 	return windows.Handle(handle), nil
 }
 
-func createSuspendedProvider(spec wireSpec, stdin, stdout, stderr *os.File) (windows.Handle, windows.Handle, int, error) {
-	app, err := windows.UTF16PtrFromString(spec.Command.Path)
+func createSuspendedWindowsProcess(command Command, stdin, stdout, stderr *os.File, securityEnvironment, job windows.Handle) (windows.Handle, windows.Handle, int, error) {
+	app, err := windows.UTF16PtrFromString(command.Path)
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	parts := append([]string{syscall.EscapeArg(spec.Command.Path)}, spec.Command.Args...)
+	parts := append([]string{syscall.EscapeArg(command.Path)}, command.Args...)
 	for index := range parts[1:] {
 		parts[index+1] = syscall.EscapeArg(parts[index+1])
 	}
-	line, err := windows.UTF16PtrFromString(strings.Join(parts, " "))
+	commandLine := strings.Join(parts, " ")
+	if securityEnvironment != 0 {
+		shellArgs := command.Args
+		if len(shellArgs) == 3 && strings.EqualFold(shellArgs[0], "/D") {
+			shellArgs = shellArgs[1:]
+		}
+		if len(shellArgs) != 2 || !strings.EqualFold(shellArgs[0], "/C") {
+			return 0, 0, 0, fmt.Errorf("Windows sandbox requires a single cmd.exe shell command")
+		}
+		// cmd.exe uses its own argument parser. /D disables AutoRun from
+		// the registry, and /S strips the wrapper's outer pair of quotes.
+		commandLine = parts[0] + ` /D /S /C "` + shellArgs[1] + `"`
+	}
+	line, err := windows.UTF16FromString(commandLine)
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	if len(windows.UTF16PtrToString(line)) > 32766 {
+	if len(line) > 32767 {
 		return 0, 0, 0, fmt.Errorf("guarded command exceeds Windows command-line limit")
 	}
 	var dir *uint16
-	if spec.Command.Dir != "" {
-		dir, err = windows.UTF16PtrFromString(spec.Command.Dir)
+	if command.Dir != "" {
+		dir, err = windows.UTF16PtrFromString(command.Dir)
 		if err != nil {
 			return 0, 0, 0, err
 		}
 	}
 	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{})), Flags: windows.STARTF_USESTDHANDLES, StdInput: windows.Handle(stdin.Fd()), StdOutput: windows.Handle(stdout.Fd()), StdErr: windows.Handle(stderr.Fd())}
 	info := windows.ProcessInformation{}
-	environment, err := windowsEnvironmentBlock(spec.Command.Env)
+	environment, err := windowsEnvironmentBlock(command.Env)
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -245,7 +293,12 @@ func createSuspendedProvider(spec wireSpec, stdin, stdout, stderr *os.File) (win
 	if len(environment) > 0 {
 		environmentPointer = &environment[0]
 	}
-	if err := windows.CreateProcess(app, line, nil, nil, true, windows.CREATE_SUSPENDED|windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT, environmentPointer, dir, &startup, &info); err != nil {
+	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_NO_WINDOW | windows.CREATE_UNICODE_ENVIRONMENT)
+	if securityEnvironment != 0 {
+		if err := createWindowsProcessContainer(app, &line[0], environmentPointer, dir, startup, flags, securityEnvironment, job, &info); err != nil {
+			return 0, 0, 0, err
+		}
+	} else if err := windows.CreateProcess(app, &line[0], nil, nil, true, flags, environmentPointer, dir, &startup, &info); err != nil {
 		return 0, 0, 0, err
 	}
 	return info.Process, info.Thread, int(info.ProcessId), nil

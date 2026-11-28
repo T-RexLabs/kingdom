@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"time"
 )
 
@@ -26,6 +27,7 @@ func (e *LaunchError) Unwrap() error { return e.Cause }
 const (
 	HiddenGuardianMode = "--kingdom-process-guardian"
 	HiddenGateMode     = "--kingdom-process-gate"
+	HiddenSandboxMode  = "--kingdom-process-sandbox"
 
 	maxWireBytes = 4 << 20
 )
@@ -34,10 +36,25 @@ const (
 // pipes. Prompt/input payload belongs on Handle.Stdin, never in Args or the
 // bounded guardian wire specification.
 type Command struct {
-	Path string
-	Args []string
-	Dir  string
-	Env  []string
+	Path    string
+	Args    []string
+	Dir     string
+	Env     []string
+	Sandbox *SandboxSpec `json:",omitempty"`
+}
+
+// SandboxSpec comes from the trusted command bridge. All filesystem paths
+// are absolute host paths. An empty ProxyURL requests network isolation.
+type SandboxSpec struct {
+	Workspace      string
+	ProtectedPaths []string
+	ToolchainRoots []string
+	ScratchDir     string
+	ProxyURL       string
+	ProxySocket    string
+	// BrokerReservation is inherited by the Darwin guardian, never sent on
+	// the wire or passed to the shell. The caller owns its copy.
+	BrokerReservation *os.File `json:"-"`
 }
 
 // Ownership identifies the process group acknowledged before the caller lets

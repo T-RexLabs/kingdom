@@ -1,0 +1,233 @@
+package processguardian
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+func dispatchSandboxHelper(_ []string) int {
+	code, err := runLinuxSandboxPayload()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Bubblewrap namespace init:", err)
+		return 125
+	}
+	return code
+}
+
+func runLinuxSandboxPayload() (int, error) {
+	if os.Getpid() != 1 {
+		return 0, fmt.Errorf("sandbox helper did not become PID 1")
+	}
+	// The admitted shell runs as the same mapped UID. Prevent it from
+	// opening namespace init descriptors through /proc or process APIs.
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		return 0, fmt.Errorf("protect sandbox supervisor descriptors: %w", err)
+	}
+	control := os.NewFile(3, "sandbox-release")
+	status := os.NewFile(4, "sandbox-status")
+	relay := os.NewFile(5, "sandbox-relay")
+	stderr := os.NewFile(7, "sandbox-command-stderr")
+	defer closeFiles(control, status, relay, stderr)
+	for _, fd := range []int{3, 4, 5, 7} {
+		unix.CloseOnExec(fd)
+	}
+	var payload linuxSandboxPayload
+	if err := readFrame(control, &payload); err != nil {
+		return 0, fmt.Errorf("read sandbox command: %w", err)
+	}
+	if payload.ProxyPort != 0 {
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: payload.ProxyPort})
+		if err != nil {
+			return 0, fmt.Errorf("start sandbox proxy relay: %w", err)
+		}
+		defer listener.Close()
+		stream, err := linuxRelayConn(relay)
+		if err != nil {
+			return 0, err
+		}
+		defer stream.Close()
+		go sendLinuxProxyConnections(listener, stream)
+	}
+	if _, err := status.Write([]byte{linuxSandboxReady}); err != nil {
+		return 0, err
+	}
+	release, err := readControl(control)
+	if err != nil || release != 'R' {
+		return 125, nil
+	}
+	// The inherited control pipe has no copies in the workload. Its EOF
+	// also ends the namespace when the host guardian disappears.
+	go func() {
+		_, _ = readControl(control)
+		os.Exit(125)
+	}()
+
+	command := exec.Command(payload.Path, payload.Args...)
+	command.Dir = payload.Dir
+	command.Env = payload.Env
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, stderr
+	if err := command.Start(); err != nil {
+		return 0, fmt.Errorf("start sandboxed command: %w", err)
+	}
+	if _, err := status.Write([]byte{linuxSandboxStarted}); err != nil {
+		return 0, err
+	}
+	_ = stderr.Close()
+	code := 0
+	if err := command.Wait(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return 0, err
+		}
+		wait, ok := exit.Sys().(syscall.WaitStatus)
+		if ok && wait.Signaled() {
+			code = 128 + int(wait.Signal())
+		} else {
+			code = exit.ExitCode()
+		}
+	}
+	live, err := linuxNamespaceHasLiveDescendants()
+	if err != nil {
+		return 0, err
+	}
+	marker := byte(linuxSandboxComplete)
+	if live {
+		marker = linuxSandboxDescendantLeak
+	}
+	if _, err := status.Write([]byte{marker}); err != nil {
+		return 0, err
+	}
+	return code, nil
+}
+
+func linuxNamespaceHasLiveDescendants() (bool, error) {
+	for {
+		pid, err := unix.Wait4(-1, nil, unix.WNOHANG|unix.WALL, nil)
+		switch {
+		case errors.Is(err, unix.EINTR):
+			continue
+		case errors.Is(err, unix.ECHILD):
+			return false, nil
+		case err != nil:
+			return false, fmt.Errorf("check sandbox descendants: %w", err)
+		case pid == 0:
+			return true, nil
+		}
+	}
+}
+
+func linuxSandboxSocketPair() (*os.File, *os.File, error) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	return os.NewFile(uintptr(fds[0]), "sandbox-proxy-host"), os.NewFile(uintptr(fds[1]), "sandbox-proxy-namespace"), nil
+}
+
+func linuxRelayConn(file *os.File) (*net.UnixConn, error) {
+	conn, err := net.FileConn(file)
+	if err != nil {
+		return nil, fmt.Errorf("open sandbox proxy relay: %w", err)
+	}
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		_ = conn.Close()
+		return nil, fmt.Errorf("sandbox proxy relay is not a Unix socket")
+	}
+	return unixConn, nil
+}
+
+func sendLinuxProxyConnections(listener *net.TCPListener, relay *net.UnixConn) {
+	for {
+		conn, err := listener.AcceptTCP()
+		if err != nil {
+			return
+		}
+		file, err := conn.File()
+		_ = conn.Close()
+		if err != nil {
+			continue
+		}
+		_, _, err = relay.WriteMsgUnix([]byte{'C'}, unix.UnixRights(int(file.Fd())), nil)
+		_ = file.Close()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func forwardLinuxSandboxProxy(file *os.File, socketPath string) {
+	relay, err := linuxRelayConn(file)
+	_ = file.Close()
+	if err != nil {
+		return
+	}
+	defer relay.Close()
+	active := make(chan struct{}, 32)
+	packet := make([]byte, 1)
+	control := make([]byte, unix.CmsgSpace(4))
+	for {
+		_, controlLen, flags, _, err := relay.ReadMsgUnix(packet, control)
+		if err != nil {
+			return
+		}
+		messages, err := unix.ParseSocketControlMessage(control[:controlLen])
+		if err != nil {
+			return
+		}
+		for _, message := range messages {
+			fds, err := unix.ParseUnixRights(&message)
+			if err != nil {
+				continue
+			}
+			for _, fd := range fds {
+				unix.CloseOnExec(fd)
+				client := os.NewFile(uintptr(fd), "sandbox-proxy-connection")
+				if packet[0] != 'C' || flags&(unix.MSG_TRUNC|unix.MSG_CTRUNC) != 0 {
+					_ = client.Close()
+					continue
+				}
+				select {
+				case active <- struct{}{}:
+					go func() {
+						defer func() { <-active }()
+						forwardLinuxProxyStream(client, socketPath)
+					}()
+				default:
+					_ = client.Close()
+				}
+			}
+		}
+	}
+}
+
+func forwardLinuxProxyStream(file *os.File, socketPath string) {
+	conn, err := net.FileConn(file)
+	_ = file.Close()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	broker, err := net.DialTimeout("unix", socketPath, 2*time.Second)
+	if err != nil {
+		return
+	}
+	defer broker.Close()
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(broker, conn)
+		_ = broker.(*net.UnixConn).CloseWrite()
+		close(done)
+	}()
+	_, _ = io.Copy(conn, broker)
+	_ = conn.Close()
+	<-done
+}

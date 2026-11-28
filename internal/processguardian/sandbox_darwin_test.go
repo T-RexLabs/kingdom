@@ -1,0 +1,297 @@
+package processguardian
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
+	workspace := filepath.Join(t.TempDir(), `work" ) (allow default)`)
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protected := filepath.Join(workspace, ".git")
+	spec := SandboxSpec{
+		Workspace:      workspace,
+		ScratchDir:     t.TempDir(),
+		ProtectedPaths: []string{protected},
+		ProxyURL:       "http://user:command-secret@127.0.0.1:42371",
+	}
+	args, err := seatbeltArguments("/usr/local/bin/kd", spec, "launch", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := args[2]
+	if strings.Contains(profile, workspace) || strings.Contains(strings.Join(args, " "), "command-secret") {
+		t.Fatal("host path or broker credential appeared in the profile or arguments")
+	}
+	if !slices.Contains(args, "PATH_0="+workspace) || !slices.Contains(args, "PATH_3="+protected) {
+		t.Fatal("path parameters are missing")
+	}
+	for _, rule := range []string{"(deny default)", "SYS_setsid SYS_setpgid", "(with errno ENOSYS) (syscall-number SYS_posix_spawn)", `(remote tcp4 "127.0.0.1:42371")`} {
+		if !strings.Contains(profile, rule) {
+			t.Fatalf("missing profile restriction %q", rule)
+		}
+	}
+	if strings.Index(profile, "allow file-read* file-write*") > strings.Index(profile, "deny file-read* file-write*") {
+		t.Fatal("protected path deny must follow workspace allow")
+	}
+	for _, invalid := range []string{"http://localhost:123", "http://127.0.0.1:0", "http://127.0.0.1:123/path"} {
+		spec.ProxyURL = invalid
+		if _, err := seatbeltArguments("/usr/local/bin/kd", spec); err == nil {
+			t.Errorf("accepted invalid broker endpoint %q", invalid)
+		}
+	}
+}
+
+func TestSeatbeltNativeLaunch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.ProbeSandbox(ctx); err != nil {
+		t.Fatal(err)
+	}
+	workspace, scratch := seatbeltTestDirectory(t), t.TempDir()
+	private := filepath.Join(workspace, ".git")
+	if err := os.WriteFile(private, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(workspace, "alias")
+	if err := os.Symlink(private, alias); err != nil {
+		t.Fatal(err)
+	}
+	command := Command{
+		Path: "/bin/sh",
+		Args: []string{"-c", `printf run > marker; /bin/test -d "$HOME" || exit 2; /bin/cat "$1" >/dev/null 2>&1 && exit 3; exit 0`, "seatbelt", alias},
+		Dir:  workspace,
+		Env:  []string{"PATH=/usr/bin:/bin"},
+		Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{private},
+		},
+	}
+	marker := filepath.Join(workspace, "marker")
+	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error {
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Errorf("shell ran before persistence: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	stderr, err := io.ReadAll(handle.Stderr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := handle.Wait(ctx)
+	if err != nil || result.ExitCode != 0 || !result.Quiescent || result.Forced || result.EvidenceSHA256 == "" {
+		t.Fatalf("unexpected sandbox result %+v, stderr %s, wait error %v", result, stderr, err)
+	}
+	if content, err := os.ReadFile(marker); err != nil || string(content) != "run" {
+		t.Fatalf("workspace write = %q with error %v", content, err)
+	}
+}
+
+func TestSeatbeltCancellationQuiescesChild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := seatbeltTestDirectory(t)
+	command := Command{
+		Path: "/bin/sh",
+		Args: []string{"-c", `sleep 60 & printf '%d\n' "$!" > child-ready; wait`},
+		Dir:  workspace,
+		Env:  []string{"PATH=/usr/bin:/bin"},
+		Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(),
+		},
+	}
+	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		_ = handle.Cancel(cleanup)
+	})
+	_ = handle.Stdin().Close()
+	var child int
+	for child <= 0 {
+		if raw, err := os.ReadFile(filepath.Join(workspace, "child-ready")); err == nil {
+			child, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("child did not start")
+		case <-time.After(time.Millisecond * 10):
+		}
+	}
+	if err := handle.Cancel(ctx); err != nil {
+		t.Fatal(err)
+	}
+	result, err := handle.Wait(ctx)
+	if err != nil || !result.Quiescent || !result.Forced || result.EvidenceSHA256 == "" {
+		t.Fatalf("cancellation result %+v, wait error %v", result, err)
+	}
+	if err := syscall.Kill(child, 0); err != syscall.ESRCH {
+		t.Fatalf("sandbox descendant %d still exists: %v", child, err)
+	}
+}
+
+func TestSeatbeltRejectsReplacedWorkingDirectory(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := seatbeltTestDirectory(t)
+	directory := filepath.Join(workspace, "cwd")
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := seatbeltTestDirectory(t)
+	command := Command{
+		Path: "/bin/sh", Args: []string{"-c", "printf run > marker"}, Dir: directory,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+	}
+	_, err = runner.Start(ctx, command, func(context.Context, Ownership) error {
+		if err := os.Rename(directory, directory+"-old"); err != nil {
+			return err
+		}
+		return os.Symlink(outside, directory)
+	})
+	var launch *LaunchError
+	if !errors.As(err, &launch) || !launch.OwnershipPersisted || !launch.Result.Quiescent || launch.Result.FailureCode != "sandbox_setup_failed" {
+		t.Fatalf("expected a stopped sandbox setup failure, got %#v", err)
+	}
+	if !strings.Contains(launch.Result.FailureText, "outside the claimed workspace") {
+		t.Fatalf("missing working-directory failure detail: %s", launch.Result.FailureText)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "marker")); !os.IsNotExist(err) {
+		t.Fatalf("shell ran outside its claimed directory: %v", err)
+	}
+}
+
+func TestSeatbeltBrokerReservationPinsListener(t *testing.T) {
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().(*net.TCPAddr)
+	reservation, err := listener.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reservation.Close()
+	command := &exec.Cmd{ExtraFiles: make([]*os.File, guardianBrokerReservationFD-3)}
+	sandbox := &SandboxSpec{ProxyURL: "http://probe:probe@" + address.String(), BrokerReservation: reservation}
+	if err := attachGuardianReservation(command, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if command.ExtraFiles[guardianBrokerReservationFD-3] != reservation {
+		t.Fatal("reservation is missing from guardian descriptor list")
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if competing, err := net.ListenTCP("tcp4", address); err == nil {
+		_ = competing.Close()
+		t.Fatal("broker port became available while its reservation was open")
+	}
+	if err := reservation.Close(); err != nil {
+		t.Fatal(err)
+	}
+	competing, err := net.ListenTCP("tcp4", address)
+	if err != nil {
+		t.Fatalf("broker port remained unavailable after release: %v", err)
+	}
+	defer competing.Close()
+}
+
+func TestSeatbeltProxyLaunchRequiresNativeExactAddressProbe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeErr := probeSeatbelt(ctx, runner.executable, true)
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	reservation, err := listener.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reservation.Close()
+	workspace := seatbeltTestDirectory(t)
+	command := Command{
+		Path: "/bin/sh", Args: []string{"-c", "printf run > marker"}, Dir: workspace,
+		Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(),
+			ProxyURL: "http://probe:probe@" + listener.Addr().String(), BrokerReservation: reservation,
+		},
+	}
+	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
+	marker := filepath.Join(workspace, "marker")
+	if probeErr != nil {
+		var launch *LaunchError
+		if !errors.As(err, &launch) || !launch.OwnershipPersisted || !launch.Result.Quiescent || launch.Result.FailureCode != "sandbox_setup_failed" {
+			t.Fatalf("exact endpoint probe failed (%v), expected sandbox setup failure, got %#v", probeErr, err)
+		}
+		if !strings.Contains(launch.Result.FailureText, "exact loopback HTTPS broker is unavailable") {
+			t.Fatalf("missing exact-broker diagnostic: %s", launch.Result.FailureText)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("shell ran without exact broker enforcement: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	result, err := handle.Wait(ctx)
+	if err != nil || !result.Quiescent || result.ExitCode != 0 {
+		t.Fatalf("approved proxy command result %+v, wait error %v", result, err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seatbeltTestDirectory(t *testing.T) string {
+	t.Helper()
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return directory
+}

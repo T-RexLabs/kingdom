@@ -50,6 +50,7 @@ func newStockHarness(t *testing.T) *stockHarness {
 	env := []string{
 		"PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "HOME=" + filepath.Join(root, "home"), "TMPDIR=" + filepath.Join(root, "tmp"),
 		"OPENCODE_DB=" + filepath.Join(root, "opencode.db"), "OPENCODE_CONFIG_CONTENT=" + string(config),
+		"OPENCODE_DISABLE_MODELS_FETCH=1", "OPENCODE_DISABLE_FFF=1",
 		"XDG_CONFIG_HOME=" + filepath.Join(root, "xdg-config"), "XDG_DATA_HOME=" + filepath.Join(root, "xdg-data"),
 		"XDG_CACHE_HOME=" + filepath.Join(root, "xdg-cache"), "XDG_STATE_HOME=" + filepath.Join(root, "xdg-state"),
 	}
@@ -72,6 +73,9 @@ func (h *stockHarness) startService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Protocol-only fixtures can exercise shell-capable profiles on hosts
+	// without containment. Tests that execute a shell use the real probe.
+	service.probeShell = func(context.Context) error { return nil }
 	h.service = service
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -327,6 +331,7 @@ func openText(text string) func(context.Context) (io.ReadCloser, error) {
 
 func TestStockManagedCommandRunsUnderTheGuardianAndIsClaimed(t *testing.T) {
 	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandbox
 	h.runOwner("attempt-sh", "inv-sh")
 	command := "echo guarded > guarded.txt && pwd"
 	req := h.builderRequest("inv-sh", "attempt-sh", "SHELL64:"+base64.StdEncoding.EncodeToString([]byte(command)))
@@ -348,6 +353,9 @@ func TestStockManagedCommandRunsUnderTheGuardianAndIsClaimed(t *testing.T) {
 	}
 	tools := response.StreamObservation.Request.Terminal.Tools
 	if len(tools) != 1 || tools[0].Name != "shell" || tools[0].Status != "completed" {
+		for _, call := range h.model.Calls() {
+			t.Logf("fixture model tool results: %v", call.ToolResults)
+		}
 		t.Fatalf("unexpected projected tools %#v", tools)
 	}
 	var completed int
@@ -589,6 +597,7 @@ func TestStockPlanningReadLoadsNestedInstructionsDuringItsStep(t *testing.T) {
 
 func TestStockCommandRunsInNestedWorkspaceDirectory(t *testing.T) {
 	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandbox
 	directory := filepath.Join(h.workspace, "packages", "app")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)
@@ -607,6 +616,9 @@ func TestStockCommandRunsInNestedWorkspaceDirectory(t *testing.T) {
 	}
 	tools := response.StreamObservation.Request.Terminal.Tools
 	if len(tools) != 1 || tools[0].Name != "shell" || tools[0].Status != "completed" || len(*ordinals) != 1 {
+		for _, call := range h.model.Calls() {
+			t.Logf("fixture model tool results: %v", call.ToolResults)
+		}
 		t.Fatalf("unproven command: tools=%#v ordinals=%v", tools, *ordinals)
 	}
 	if _, err := os.Stat(filepath.Join(directory, "nested.txt")); err != nil {

@@ -51,6 +51,10 @@ roles:
   builder:
     default_allowed_domains: []
     node_class_overrides:
+      delegated_execution:
+        - proxy.golang.org
+        - sum.golang.org
+        - registry.npmjs.org
       dependency_install:
         - proxy.golang.org
         - sum.golang.org
@@ -63,6 +67,10 @@ roles:
   reviewer:
     default_allowed_domains: []
     node_class_overrides:
+      execution_review:
+        - proxy.golang.org
+        - sum.golang.org
+        - registry.npmjs.org
       dependency_install:
         - proxy.golang.org
         - sum.golang.org
@@ -75,6 +83,10 @@ roles:
   qa-validator:
     default_allowed_domains: []
     node_class_overrides:
+      validation_gates:
+        - proxy.golang.org
+        - sum.golang.org
+        - registry.npmjs.org
       dependency_install:
         - proxy.golang.org
         - sum.golang.org
@@ -87,6 +99,10 @@ roles:
   security-validator:
     default_allowed_domains: []
     node_class_overrides:
+      validation_gates:
+        - proxy.golang.org
+        - sum.golang.org
+        - registry.npmjs.org
       dependency_install:
         - proxy.golang.org
         - sum.golang.org
@@ -99,6 +115,10 @@ roles:
   resilience-validator:
     default_allowed_domains: []
     node_class_overrides:
+      validation_gates:
+        - proxy.golang.org
+        - sum.golang.org
+        - registry.npmjs.org
       dependency_install:
         - proxy.golang.org
         - sum.golang.org

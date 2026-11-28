@@ -1,0 +1,31 @@
+# Windows Shell Sandbox
+
+Kingdom uses the Windows ProcessContainer API and a Job Object for every managed shell command. The Windows host needs a serviced Windows 11 build with Process Security Environment (PSEC) 1.1, filesystem deny rules, and ingress controls. Kingdom probes these capabilities and checks actual filesystem access before dispatching shell-capable work. Workspaces and private scratch directories must be on fixed local drives.
+
+## Install the HTTPS Broker Prerequisites
+
+Shell roles with approved HTTPS destinations need the signed Kingdom package and its loopback firewall rules. The Windows SDK tools `MakeAppx.exe` and `SignTool.exe` must be on `PATH`. Use a trusted code-signing certificate with a private key in the current user's Personal certificate store.
+
+Build `kd.exe` and `kingdomd.exe` with the browser UI assets already built, then package them from the repository root. Use `-Architecture arm64` with ARM64 binaries.
+
+```powershell
+go build -o bin\kd.exe ./cmd/kd
+go build -o bin\kingdomd.exe ./cmd/kingdomd
+.\scripts\windows\PackageSandbox.ps1 -KdBinary bin\kd.exe -KingdomdBinary bin\kingdomd.exe -CertificateThumbprint <thumbprint>
+Add-AppxPackage -Path .\kingdom-cli.msix
+```
+
+In an administrator PowerShell session for the same Windows account, run `.\scripts\windows\InstallSandboxFirewall.ps1`. Run it again after installing a new package version, which changes the executable paths. The rules apply to the two installed executables and IPv4 loopback connections on TCP ports 49152–65535.
+
+Launch Kingdom through the package's `kd.exe` or `kingdomd.exe` execution alias. Use `Get-Command kd.exe` to check that the alias in `%LOCALAPPDATA%\Microsoft\WindowsApps` takes precedence over a previously installed binary. Before releasing the shell, the guardian verifies that the sandbox can reach the exact broker endpoint and that another host loopback port remains blocked. Missing package identity, incompatible port selection, or a blocked broker aborts the launch. Commands whose role and node class have an empty allowlist use the offline policy.
+
+## Verify on Windows
+
+Run the native ProcessContainer filesystem and lifecycle probe on the intended Windows release.
+
+```powershell
+$env:KINGDOM_TEST_WINDOWS_SANDBOX = '1'
+go test ./internal/processguardian -run WindowsSandbox -count=1
+```
+
+For package verification, start Kingdom from the installed alias in a disposable project. Run a builder command that writes to its workspace and downloads from an approved registry through `HTTPS_PROXY`. Verify that an unapproved host, a direct connection, and another host loopback listener are blocked. Cancel a command with a child process and confirm the workspace is released only after the guardian reports the Job Object empty.
