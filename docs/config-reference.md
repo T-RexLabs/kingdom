@@ -95,7 +95,7 @@ provider:
       - /opt/toolchains/go
 ```
 
-Edit `.kingdom/policies/network_policy.yaml` to allow exact HTTPS hostnames by workflow role and node class. Restart Kingdom to apply the policy. The command-specific proxy checks the requested destination and TLS server name. Direct connections, non-HTTPS destinations, and local or private endpoints are blocked. Proxy-aware build tools can fetch from approved hosts on port 443. If a download redirects to a separate hostname, that destination needs its own grant.
+Edit `.kingdom/policies/network_policy.yaml` to allow TLS connections by workflow role and node class. Restart Kingdom to apply the policy. The broker requires an approved hostname in the CONNECT request and the initial TLS ClientHello, then opens a tunnel to a policy-checked address on port 443. End-to-end TLS keeps the HTTP request and its authority encrypted from the broker. An approved shared frontend can serve additional origins, so grant only frontends whose routing you trust. The native policy blocks direct remote connections. A redirect that opens a tunnel to a different hostname requires its own grant.
 
 ### Unsupported OpenCode Changes
 

@@ -3,7 +3,7 @@
 These files define Kingdom's canonical runtime policy. Execution starts with no permissions, and policies grant only the capabilities required by the runtime contract.
 
 - `role_policy.yaml`: tool, command, and path limits by role.
-- `network_policy.yaml`: approved outbound HTTPS hostnames for sandboxed shell commands by role and node class.
+- `network_policy.yaml`: approved CONNECT hostnames and initial TLS server names for sandboxed shell commands by role and node class.
 - `retry_policy.yaml`: retry classes, error code mapping, backoff, and escalation.
 - `opencode_provider_policy.yaml`: OpenCode provider timeouts, agent mapping, and retry boundaries. Model selection stays per run.
 - Agent instructions and mailbox templates live in the embedded catalog under `internal/prompts/catalog/`.

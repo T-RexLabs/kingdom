@@ -62,7 +62,7 @@ Kingdom currently runs on one host, with state stored in SQLite. The installed s
 
 The shared OpenCode server and its file tools run on the host. The managed shell bridge is the OS sandbox boundary. The bridge derives the filesystem scope from the prepared workspace and the network scope from the claimed invocation's canonical workflow role and node class. Each native launcher applies those scopes before releasing the shell. The guardian retains durable ownership and keeps the attempt blocked when it lacks proof that the command tree stopped.
 
-Sandboxed shells receive private home and scratch directories and a minimal environment. Approved HTTPS destinations are reached through a command-scoped broker. The broker resolves names and validates addresses while the platform policy limits the command to the broker's transport. The OpenCode server and its configured plugins remain trusted host processes.
+Sandboxed shells receive private home and scratch directories and a minimal environment. The platform policy limits remote connections to the command-scoped broker. The broker checks the CONNECT hostname and initial TLS server name, then tunnels to a checked address. The encrypted HTTP request, including its authority, stays between the shell and the TLS frontend. The OpenCode server and its configured plugins remain trusted host processes.
 
 OpenCode is the supported provider engine. GitHub Issues can be imported as project context; Kingdom does not write changes back to GitHub.
 
