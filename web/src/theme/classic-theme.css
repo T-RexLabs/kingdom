@@ -26,7 +26,7 @@
     border: var(--theme-border-width) solid;
     border-color: var(--classic-light) var(--classic-dark) var(--classic-dark)
       var(--classic-light);
-    border-radius: var(--theme-radius);
+    border-radius: var(--theme-button-radius);
     background: var(--classic-face);
     color: var(--theme-text-primary);
     box-shadow: var(--classic-raised);

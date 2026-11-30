@@ -69,9 +69,8 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
   };
 }
 
-// Square and pill buttons set their corners; rounded keeps each button's own corners, which scale with the theme's
-// radius (`initial` resets the variable, so a nested preview never inherits its page's shape).
-const buttonRadius = { square: "0px", rounded: "initial", pill: "999px" } as const;
+// Every theme root sets its own button corners, so a nested preview never inherits its page's shape.
+const buttonRadius = { square: "0px", rounded: "var(--theme-radius)", pill: "999px" } as const;
 
 // Asset URLs are app-built (bundled, revision API, or blob), but quotes are still escaped before entering CSS.
 function cssURL(url: string): string {

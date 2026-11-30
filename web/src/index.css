@@ -119,10 +119,8 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
     box-shadow: var(--theme-shadow);
   }
 }
-/* surfaces.buttonShape: presentation sets --theme-button-radius for square and pill themes and resets it (to the
-   guaranteed-invalid `initial`) for rounded ones, so a nested preview never inherits its page's shape. Without it,
-   each button keeps its own standard rounded corners. */
-.ui-button { border-radius: var(--theme-button-radius, revert-layer); }
+/* surfaces.buttonShape: every theme root sets --theme-button-radius, and every button takes its corners from it. */
+.ui-button { border-radius: var(--theme-button-radius); }
 .theme-surface { background: var(--theme-surface-base); border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); }
 .theme-overlay { background: var(--theme-surface-overlay); border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); box-shadow: var(--theme-shadow); }
 .theme-tool { background: var(--theme-tool-background); border: var(--theme-border-width) solid var(--theme-tool-border); border-radius: var(--theme-radius); }
