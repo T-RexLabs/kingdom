@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import { selectedEdge } from "@/components/ui/selection";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 import { safeGitHubInstallationManageURL } from "./github-url";
@@ -41,8 +42,8 @@ export function InstallationPicker({
               "rounded-xl border p-4 transition",
               disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
               isSelected
-                ? "border-accent bg-accent-subtle"
-                : "border-border bg-background/40 hover:border-accent/40",
+                ? `${selectedEdge} bg-accent-subtle`
+                : "border-border bg-background/40 hover:border-border-strong",
             )}
           >
             <input

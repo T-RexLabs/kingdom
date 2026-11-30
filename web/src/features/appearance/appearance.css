@@ -7,7 +7,7 @@
 .appearance-section-heading p { margin-top: .4rem; max-width: 43rem; font-size: .8rem; color: var(--theme-text-secondary); }
 .appearance-theme-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
 .appearance-theme-card { min-width: 0; overflow: hidden; background: var(--theme-surface-base); border: 1px solid var(--theme-border-default); border-radius: calc(var(--theme-radius) + 4px); }
-.appearance-theme-card.selected { border-color: var(--theme-accent-base); box-shadow: 0 0 0 1px var(--theme-accent-base); }
+.appearance-theme-card.selected { border-color: var(--theme-ornament); box-shadow: 0 0 0 1px var(--theme-ornament); }
 .theme-study-preview { display: flex; gap: 1.25rem; padding: 1.5rem; border: var(--theme-border-width) solid; border-radius: var(--theme-radius); }
 .theme-study-preview.compact { min-height: 160px; border: 0; border-radius: 0; padding: 1rem; }
 .theme-study-rail { width: 2.5rem; flex-shrink: 0; display: flex; flex-direction: column; gap: .75rem; border-right: 1px solid; }

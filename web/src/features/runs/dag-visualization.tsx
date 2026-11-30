@@ -1,3 +1,4 @@
+import { selectedEdge } from "@/components/ui/selection";
 import {
   useCallback,
   useId,
@@ -348,7 +349,7 @@ export function DAGVisualization({
                           ? "bg-surface text-foreground-muted"
                           : "bg-surface-raised text-foreground",
                         selectedNodeId === node.node_id
-                          ? "border-accent ring-1 ring-accent/25"
+                          ? `${selectedEdge} ring-1 ring-ornament/40`
                           : active
                             ? "border-status-running/70"
                             : "border-border",

@@ -1,4 +1,5 @@
 import { useInteractions, useTypeahead } from "@floating-ui/react";
+import { selectedFill } from "@/components/ui/selection";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { usePopoverFloating, usePopoverOpenState } from "@/lib/use-popover-floating";
@@ -392,7 +393,7 @@ function PopoverOption({
 function optionClassName(active: boolean, selected: boolean, disabled: boolean): string {
   const base = "ui-menu-option flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors";
   if (disabled) return `${base} cursor-not-allowed text-foreground-subtle opacity-50`;
-  if (selected) return `${base} bg-accent-subtle font-medium text-accent`;
+  if (selected) return `${base} ${selectedFill} font-medium`;
   if (active) return `${base} bg-surface-raised/60 text-foreground`;
   return `${base} text-foreground hover:bg-surface-raised/60`;
 }

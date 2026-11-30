@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { selectedEdge, selectedFill, unselectedHover } from "@/components/ui/selection";
 import type { QuestionPayload } from "./planner-operation-controller";
 
 type ChoiceOption = { label: string; value: string };
@@ -93,10 +94,10 @@ export function PlannerQuestionChoices({
                   }
                   className={`ui-button ui-button--outline ui-choice rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
                     isSelected
-                      ? "border border-accent/60 bg-accent/20 text-accent"
+                      ? `border ${selectedEdge} ${selectedFill}`
                       : answered || multiSelectAnswered
                         ? "cursor-default border border-border/30 bg-surface-raised/20 text-foreground-subtle/50"
-                        : "border border-accent/30 bg-accent/5 text-foreground hover:border-accent/60 hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-50"
+                        : `border border-border-strong bg-surface text-foreground ${unselectedHover} disabled:cursor-not-allowed disabled:opacity-50`
                   }`}
                 >
                   {option.label}

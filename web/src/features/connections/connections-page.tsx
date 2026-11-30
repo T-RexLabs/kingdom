@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { selectedFill, unselectedHover } from "@/components/ui/selection";
 import { EmptyState } from "@/components/empty-state";
 import { ApiError, apiFetch } from "@/api/client";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -2322,7 +2323,7 @@ export function ConnectionsPage() {
                   <button
                     key={owner}
                     type="button"
-                    className={`rounded-md px-3 py-2 text-xs font-medium capitalize ${ownerType === owner ? "bg-accent text-primary-foreground" : "text-foreground-muted"}`}
+                    className={`rounded-md px-3 py-2 text-xs font-medium capitalize ${ownerType === owner ? selectedFill : `text-foreground-muted ${unselectedHover}`}`}
                     onClick={() => setOwnerType(owner)}
                   >
                     {owner}
