@@ -46,8 +46,17 @@
 /* Words inside a whole picture (ThemeScene). The picture is never cropped. Its clear middle is the same share of
    every scene: Kingdom's contract asks scene artwork to leave the middle empty. Below 30rem the words move under it. */
 .theme-scene { container-type: inline-size; display: grid; gap: 1rem; }
-.theme-scene-picture { display: block; width: 100%; height: auto; }
-.theme-scene-words { display: grid; gap: 1rem; justify-items: center; text-align: center; }
+/* The picture's edges fade into the paper, as on the homepage's page heads. */
+.theme-scene-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent),
+        linear-gradient(to bottom, transparent, #000 9%, #000 91%, transparent);
+  mask-composite: intersect;
+}
+/* Positioned, so the words paint above the masked picture (a mask makes the picture a layer of its own). */
+.theme-scene-words { position: relative; display: grid; gap: 1rem; justify-items: center; text-align: center; }
 @container (min-width: 30rem) {
   .theme-scene { gap: 0; }
   .theme-scene > * { grid-area: 1 / 1; }
@@ -74,7 +83,8 @@
 }
 
 /* Page titles (PageTitle): an eyebrow in small capitals over the display-face title, as on the homepage. */
-.ui-page-title { position: relative; isolation: isolate; display: grid; gap: .75rem; }
+/* Not its own layer: the wash below sits at z-index -1 in the page's layer, under the content after the title. */
+.ui-page-title { position: relative; display: grid; gap: .75rem; }
 .ui-eyebrow {
   margin: 0;
   font: 500 .72rem/1 var(--theme-font-body);
@@ -86,11 +96,13 @@
 /* The wash behind a title. Each shape keeps the homepage's own width, offset from the eyebrow's corner and strength
    (homepage Section.astro), scaled to Kingdom's smaller titles. */
 .ui-title-wash { position: absolute; z-index: -1; pointer-events: none; --wash-scale: .8; }
+/* A wash reaches no further left than the page's own margin, so the scroll area never cuts it off. */
+.ui-title-wash[data-wash] { left: max(var(--wash-left), calc(-1 * var(--spacing-page, 1rem))); }
 .ui-title-wash img { display: block; width: 100%; height: auto; }
-.ui-title-wash[data-wash="cloud"] { width: calc(520px * var(--wash-scale)); left: calc(-60px * var(--wash-scale)); top: calc(-40px * var(--wash-scale)); opacity: .3; }
-.ui-title-wash[data-wash="stroke"] { width: calc(620px * var(--wash-scale)); left: calc(-40px * var(--wash-scale)); top: calc(34px * var(--wash-scale)); opacity: .4; }
-.ui-title-wash[data-wash="splash"] { width: calc(200px * var(--wash-scale)); left: calc(-70px * var(--wash-scale)); top: calc(-50px * var(--wash-scale)); opacity: .55; }
-.ui-title-wash[data-wash="streak"] { width: calc(300px * var(--wash-scale)); left: calc(-36px * var(--wash-scale)); top: calc(-26px * var(--wash-scale)); opacity: .3; }
+.ui-title-wash[data-wash="cloud"] { --wash-left: calc(-60px * var(--wash-scale)); width: calc(520px * var(--wash-scale)); top: calc(-40px * var(--wash-scale)); opacity: .3; }
+.ui-title-wash[data-wash="stroke"] { --wash-left: calc(-40px * var(--wash-scale)); width: calc(620px * var(--wash-scale)); top: calc(34px * var(--wash-scale)); opacity: .4; }
+.ui-title-wash[data-wash="splash"] { --wash-left: calc(-70px * var(--wash-scale)); width: calc(200px * var(--wash-scale)); top: calc(-50px * var(--wash-scale)); opacity: .55; }
+.ui-title-wash[data-wash="streak"] { --wash-left: calc(-36px * var(--wash-scale)); width: calc(300px * var(--wash-scale)); top: calc(-26px * var(--wash-scale)); opacity: .3; }
 @media (max-width: 640px) { .ui-title-wash { --wash-scale: .65; } }
 
 @media (forced-colors: active) {

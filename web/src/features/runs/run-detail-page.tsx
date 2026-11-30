@@ -871,7 +871,7 @@ export function RunDetailPage() {
       </PageHeader>
       <div
         ref={setScrollViewport}
-        className="min-h-0 flex-1 overflow-y-auto px-page py-7"
+        className="isolate min-h-0 flex-1 overflow-y-auto px-page py-7"
       >
         <div className="mx-auto w-full max-w-5xl space-y-5">
           <header className="space-y-4">
