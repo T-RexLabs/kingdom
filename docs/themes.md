@@ -42,7 +42,18 @@ Themes can set semantic colors, typography, surfaces, icons, artwork, role names
 
 Theme text is plain text. An optional Communication Style describes phrasing and tone only. It does not change agent responsibilities, Kingdom rules, evidence requirements, or output formats, and it has no effect until an operator selects that exact theme revision on the Agents page. Kingdom copies the resolved style into shared agent settings, so editing or unpublishing a theme does not change an already selected style. Visual theme selection remains local to each browser; agent communication settings are shared workspace state and affect only runs or planning sessions created after the change. Themes cannot provide HTML, Markdown, CSS, scripts, or provider settings. Assets must be declared in the package and served by Kingdom. Remote assets, links, and undeclared files are rejected. See the [theme package guide](../contracts/theme/README.md) for supported asset formats, safety checks, and size limits.
 
-The `surfaces.ornamentation` setting accepts `minimal`, `balanced`, `high`, or `ludicrous`. **Ludicrous Mode** adds the Rexie mountain scene and interaction flourishes. Reduced motion disables animation while keeping the decoration visible.
+Artwork has fixed places in the app:
+
+* **Overview**: a banner on the Overview page.
+* **Planning Empty**: the picture on the Planning page before the first session.
+* **Agent Backdrop**: the band at the top of each agent card.
+* **Paper**: a tileable texture laid over the page, cards, and panels.
+* **Title Wash**: a transparent splash of paint behind page titles.
+* **Empty**: the picture in empty lists and pages.
+
+A role can also have a **Portrait**, shown wherever that role appears. Without one, Kingdom shows the role's icon.
+
+The `surfaces.ornamentation` setting accepts `minimal`, `balanced`, `high`, or `ludicrous`. **Minimal** keeps the interface flat: it shows no artwork, and roles show their icons instead of portraits. The other levels show the theme's artwork and portraits. **Ludicrous Mode** adds the Rexie mountain scene and interaction flourishes. Reduced motion disables animation while keeping the decoration visible.
 
 ## Export and Remove
 

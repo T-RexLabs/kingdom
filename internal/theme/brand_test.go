@@ -14,8 +14,8 @@ func TestBuiltinTechnologyRexBrandIsValidatedAndPortable(t *testing.T) {
 			if p.Manifest.Icons["brand"] != "asset:brand" {
 				t.Fatalf("builtin brand = %q, want the shared Technology Rex asset", p.Manifest.Icons["brand"])
 			}
-			if p.Manifest.Version != "1.1.0" {
-				t.Fatalf("new branding reused an existing package version: %s", p.Manifest.Version)
+			if p.Manifest.Version != builtinVersion {
+				t.Fatalf("built-in version = %s, want the shared built-in version", p.Manifest.Version)
 			}
 			color := "black"
 			if p.Manifest.ColorScheme == "dark" {

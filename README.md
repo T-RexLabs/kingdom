@@ -112,3 +112,8 @@ The Go runtime serves the embedded web app and the `kd` command. SQLite stores w
 * Find the rest of the docs: [Docs Guide](docs/README.md)
 
 Use `kd help <command>` to see CLI commands and options. Ready to put the crew to work? [Start your first mission](#firstmission). Rexie’s ready when you are. 🦖
+
+## License
+
+Kingdom's code is released under the [MIT license](LICENSE). Its artwork, including Rexie and the Nautilus crew, is
+licensed separately under CC BY-NC-ND 4.0: see the [Artwork License](contracts/theme/builtin/assets/nautilus/LICENSE.md).

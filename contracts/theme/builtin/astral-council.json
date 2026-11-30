@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "resolverVersion": 1,
   "id": "astral-council",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Astral Council",
   "description": "A thoughtful council among the stars.",
   "colorScheme": "dark",

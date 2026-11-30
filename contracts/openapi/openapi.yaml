@@ -7492,6 +7492,18 @@ components:
               },
               "agentBackdrop": {
                 "$ref": "#/components/schemas/ThemeAssetReference"
+              },
+              "paper": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "Tileable texture laid over the canvas, cards, and panels."
+              },
+              "titleWash": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "Transparent splash drawn behind page titles."
+              },
+              "empty": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "Picture shown in empty states."
               }
             }
           },

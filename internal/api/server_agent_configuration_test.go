@@ -39,7 +39,7 @@ func TestAgentConfigurationEndpointsRequireThemeRevisionAndResetRoleOverrides(t 
 		return response.Body.Bytes()
 	}
 
-	source := `{"schemaVersion":1,"resolverVersion":1,"id":"star-wars","version":"1.0.0","name":"Star Wars","agentVoice":"Use measured, cinematic language.","base":{"id":"obsidian-court","version":"1.1.0"}}`
+	source := `{"schemaVersion":1,"resolverVersion":1,"id":"star-wars","version":"1.0.0","name":"Star Wars","agentVoice":"Use measured, cinematic language.","base":{"id":"obsidian-court","version":"1.2.0"}}`
 	var saved gen.ThemeSource
 	if err := json.Unmarshal(request(http.MethodPut, "/themes/star-wars/source", "save-star-wars", gen.ThemeSaveRequest{Source: source, Assets: map[string][]byte{}, ExpectedSourceDigest: ""}, http.StatusOK), &saved); err != nil {
 		t.Fatal(err)

@@ -4019,6 +4019,12 @@ export interface components {
                 overview?: components["schemas"]["ThemeAssetReference"];
                 planningEmpty?: components["schemas"]["ThemeAssetReference"];
                 agentBackdrop?: components["schemas"]["ThemeAssetReference"];
+                /** @description Tileable texture laid over the canvas, cards, and panels. */
+                paper?: components["schemas"]["ThemeAssetReference"];
+                /** @description Transparent splash drawn behind page titles. */
+                titleWash?: components["schemas"]["ThemeAssetReference"];
+                /** @description Picture shown in empty states. */
+                empty?: components["schemas"]["ThemeAssetReference"];
             };
             assets?: {
                 [key: string]: components["schemas"]["ThemeAsset"];

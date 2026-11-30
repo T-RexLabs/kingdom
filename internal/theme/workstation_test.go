@@ -61,14 +61,14 @@ func TestWorkstationThemePresentation(t *testing.T) {
 
 func TestBuiltinThemeRevisionDigests(t *testing.T) {
 	want := map[string]string{
-		"astral-council": "847a058fa380856124a1f903a8eacc30feb26a971dab78d173f2cd2b871251d1",
-		"nautilus":       "be98e68c4213f234735e796afed39ab114131931ecc73d25422b8d3756eba5fe",
-		"obsidian-court": "e6cbf420833435bb56451a9c7aec44b896a5c0662d522b5f6bb55a352ca2fa19",
-		"software-lab":   "7058d319649896731b28f56c5a6c548ec2481041018ebc97fd7f755ca79f9ccc",
-		"workstation-98": "1df4437cdcfbe2fd77ada6cb2d2a21b0519f002efea2ffb1644630f61277d9c2",
+		"astral-council": "25df2ca5d7629cd0d1c29cab5a8cc78043ae3210975206662b22fae292e78888",
+		"nautilus":       "02fe6620885c3999406f00ce0c07028857a65f92efe780c1c7bb0e0026307919",
+		"obsidian-court": "6ecdacc1d108c5bf4987b63b90658d3fe54e77a9a4da548aa82a8928639085d9",
+		"software-lab":   "5f62e0002f2ba91c50fe58ce24d8c4d104f3d80d841610457861ec248755dad6",
+		"workstation-98": "986891f7a0a0b90e0f4f1d0d96d5e70f401147d3cdd06f556c798096f5d7a1f4",
 	}
 	for _, p := range resolverForTest(t).Builtins() {
-		if digest := want[p.Manifest.ID]; p.Manifest.Version != "1.1.0" || p.ResolvedDigest != digest {
+		if digest := want[p.Manifest.ID]; p.Manifest.Version != builtinVersion || p.ResolvedDigest != digest {
 			t.Errorf("%s revision changed: %s", p.Manifest.ID, p.ResolvedDigest)
 		}
 	}
@@ -76,7 +76,7 @@ func TestBuiltinThemeRevisionDigests(t *testing.T) {
 
 func workstationDraft() map[string]any {
 	m := draftForTest()
-	m["base"] = map[string]string{"id": "workstation-98", "version": "1.1.0"}
+	m["base"] = map[string]string{"id": "workstation-98", "version": builtinVersion}
 	return m
 }
 

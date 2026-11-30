@@ -24,6 +24,10 @@ Themes do not control canonical role responsibilities, authorization, execution 
 
 `surfaces.chrome` selects the app's `flat` or `classic` control style. `surfaces.iconRendering` selects `mask`, which uses the foreground color, or `original`, which keeps the validated artwork colors. A missing value means `flat` or `mask` at presentation time. The resolver does not add these defaults to the resolved manifest, preserving existing revision identities. An inherited value from the selected base stays in effect unless the author overrides it. These are fixed app styles, not stylesheets supplied by a theme.
 
+`artwork` slots and role portraits are raster or SVG images that the app places itself. `paper` is a grain tile around mid grey, blended softly over the canvas, cards, and panels, so it adds texture without changing the theme's colors. `titleWash` sits behind page titles and should be transparent where nothing is painted. The app shows artwork and portraits at every ornamentation level except `minimal`.
+
+Nautilus's artwork and Rexie are licensed under CC BY-NC-ND 4.0, separately from the MIT code. See [`builtin/assets/nautilus/LICENSE.md`](builtin/assets/nautilus/LICENSE.md).
+
 Workstation 98 uses `classic` chrome, original pixel artwork, `bundled:classic-sans`, and different role names. Its explicit cream inset token and distinct semantic status colors are part of that theme. Names may change; canonical responsibilities and status meanings do not.
 
 ## Resolve a Package

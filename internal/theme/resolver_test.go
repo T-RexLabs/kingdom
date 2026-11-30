@@ -10,6 +10,9 @@ import (
 	themecontract "kingdom/contracts/theme"
 )
 
+// builtinVersion is the version every built-in theme ships at; content changes to any built-in move them all together.
+const builtinVersion = "1.2.0"
+
 func resolverForTest(t *testing.T) *Resolver {
 	t.Helper()
 	r, err := NewResolver()
@@ -19,7 +22,7 @@ func resolverForTest(t *testing.T) *Resolver {
 	return r
 }
 func draftForTest() map[string]any {
-	return map[string]any{"schemaVersion": 1, "resolverVersion": 1, "id": "custom", "version": "1.0.0", "name": "Custom", "base": map[string]any{"id": DefaultID, "version": "1.1.0"}}
+	return map[string]any{"schemaVersion": 1, "resolverVersion": 1, "id": "custom", "version": "1.0.0", "name": "Custom", "base": map[string]any{"id": DefaultID, "version": builtinVersion}}
 }
 func rawForTest(t *testing.T, value any) []byte {
 	t.Helper()
@@ -285,6 +288,33 @@ func TestNautilusPreservesApprovedLightPalette(t *testing.T) {
 		for key, want := range map[string]string{"canvas": "#f3f0e7", "surface": "#faf8f1", "text": "#213f43", "accent": "#23616a"} {
 			if got := p.Manifest.Palette[key]; got != want {
 				t.Errorf("Nautilus %s=%s, want %s", key, got, want)
+			}
+		}
+		return
+	}
+	t.Fatal("Nautilus builtin missing")
+}
+
+func TestNautilusArtIsLicensedRasterArt(t *testing.T) {
+	for _, p := range resolverForTest(t).Builtins() {
+		if p.Manifest.ID != "nautilus" {
+			continue
+		}
+		refs := map[string]string{}
+		for role, identity := range p.Manifest.Identities {
+			refs["portrait of "+role] = identity.Portrait
+		}
+		for _, slot := range []string{"overview", "planningEmpty", "paper", "titleWash", "empty"} {
+			refs["artwork "+slot] = p.Manifest.Artwork[slot]
+		}
+		for what, ref := range refs {
+			asset, ok := p.Manifest.Assets[strings.TrimPrefix(ref, "asset:")]
+			if !strings.HasPrefix(ref, "asset:") || !ok {
+				t.Errorf("Nautilus %s = %q, want a declared asset", what, ref)
+				continue
+			}
+			if asset.MediaType != "image/avif" || !strings.HasPrefix(asset.License, "CC BY-NC-ND 4.0") {
+				t.Errorf("Nautilus %s = %+v, want licensed AVIF art", what, asset)
 			}
 		}
 		return
