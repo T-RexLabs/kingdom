@@ -69,7 +69,7 @@ import {
   runDisplayBadgeStatus,
   runDisplayStateLabel,
 } from "./run-display-state";
-import { PageHeader } from "@/components/page-layout";
+import { PageContent, PageHeader } from "@/components/page-layout";
 import { TimelinePanel } from "./timeline-panel";
 import type {
   RunDetailTab,
@@ -869,10 +869,7 @@ export function RunDetailPage() {
           <span className="truncate font-mono">{run.run_id}</span>
         </span>
       </PageHeader>
-      <div
-        ref={setScrollViewport}
-        className="isolate min-h-0 flex-1 overflow-y-auto px-page py-7"
-      >
+      <PageContent ref={setScrollViewport} className="py-7">
         <div className="mx-auto w-full max-w-5xl space-y-5">
           <header className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1193,7 +1190,7 @@ export function RunDetailPage() {
             </div>
           </section>
         </div>
-      </div>
+      </PageContent>
       {panel && (
         <Modal
           open

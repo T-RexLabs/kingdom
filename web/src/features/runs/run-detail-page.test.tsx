@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render as rtlRender, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeContext } from "@/theme/context";
-import { ThemeController } from "@/theme/controller";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { RunDetailPage } from "./run-detail-page";
 import type { ReactNode, Ref } from "react";
 import { ApiError } from "@/api/client";
@@ -19,9 +18,7 @@ function render(ui: ReactNode = <RunDetailPage />) {
       mutations: { retry: false },
     },
   });
-  const theme = new ThemeController();
-  const appearance = { ...theme.getSnapshot(), refreshCatalog: theme.refreshCatalog, selectTheme: theme.selectTheme, previewTheme: theme.previewTheme, cancelPreview: theme.cancelPreview };
-  const wrap = (node: ReactNode) => <QueryClientProvider client={queryClient}><ThemeContext.Provider value={appearance}>{node}</ThemeContext.Provider></QueryClientProvider>;
+  const wrap = (node: ReactNode) => <QueryClientProvider client={queryClient}><TestThemeProvider>{node}</TestThemeProvider></QueryClientProvider>;
   const rendered = rtlRender(wrap(ui));
   return {
     ...rendered,

@@ -288,7 +288,7 @@ export function AppearancePage() {
           <EmptyState
             title="Start with a File or an Idea"
             heading="h3"
-            icon={<FileCode2 className="mx-auto mb-3 text-accent" />}
+            icon={<FileCode2 />}
             action={
               <Link to="/appearance/create" className="appearance-link inline-flex">
                 Create Theme

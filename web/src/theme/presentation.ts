@@ -1,5 +1,5 @@
-import { defaultTheme, showsArtwork } from "./contract";
-import { builtinAssetURLs, imageAssetURL, themeFonts } from "./assets";
+import { defaultTheme } from "./contract";
+import { artworkURL, builtinAssetURLs, cssURL, imageAssetURL, themeFonts } from "./assets";
 import { applyBrowserBrand } from "./browser-brand";
 import type { ThemeState } from "./controller";
 
@@ -12,7 +12,7 @@ export function tokenVariable(slot: string): string {
 export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" | "activePackage">, root: HTMLElement = document.documentElement): () => void {
   const { theme, assetURLs, activePackage } = state;
   const fonts = themeFonts(theme, assetURLs, activePackage?.resolvedDigest ?? "builtin");
-  const paper = showsArtwork(theme) ? imageAssetURL(theme, assetURLs, theme.artwork.paper) : undefined;
+  const paper = artworkURL(theme, assetURLs, theme.artwork.paper);
   const properties: Record<string, string> = Object.fromEntries(Object.entries(theme.tokens).map(([slot, value]) => [tokenVariable(slot), value]));
   Object.assign(properties, {
     "--theme-font-body": fonts.families.body,
@@ -72,10 +72,6 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
 // Every theme root sets its own button corners, so a nested preview never inherits its page's shape.
 const buttonRadius = { square: "0px", rounded: "var(--theme-radius)", pill: "999px" } as const;
 
-// Asset URLs are app-built (bundled, revision API, or blob), but quotes are still escaped before entering CSS.
-function cssURL(url: string): string {
-  return `url("${url.replaceAll('"', "%22")}")`;
-}
 
 // Call once before mounting authentication/loading surfaces. The actual pinned
 // revision remains behind ThemeProvider's workspace-aware loading boundary.

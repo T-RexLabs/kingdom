@@ -3,8 +3,7 @@ import { act, render as renderBare, screen, waitFor, within } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ThemeContext } from "@/theme/context";
-import { ThemeController } from "@/theme/controller";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { ConnectionsPage } from "./connections-page";
 import { IssuePicker } from "./issue-picker";
 
@@ -24,9 +23,7 @@ afterEach(() => { route.search = {}; });
 // the next test's query and hide a request that should have been made.
 function render(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const theme = new ThemeController();
-  const appearance = { ...theme.getSnapshot(), refreshCatalog: theme.refreshCatalog, selectTheme: theme.selectTheme, previewTheme: theme.previewTheme, cancelPreview: theme.cancelPreview };
-  return renderBare(<QueryClientProvider client={queryClient}><ThemeContext.Provider value={appearance}>{ui}</ThemeContext.Provider></QueryClientProvider>);
+  return renderBare(<QueryClientProvider client={queryClient}><TestThemeProvider>{ui}</TestThemeProvider></QueryClientProvider>);
 }
 
 async function startSharedUI(user: ReturnType<typeof userEvent.setup>) {

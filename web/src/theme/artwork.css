@@ -84,7 +84,9 @@
 }
 
 /* Page titles (PageTitle): an eyebrow in small capitals over the display-face title, as on the homepage. */
-/* Not its own layer: the wash below sits at z-index -1 in the page's layer, under the content after the title. */
+/* The title is not its own layer: its wash sits at z-index -1 in the layer of the page around it, under the content
+   after the title. Pages (PageContent) and theme roots (the app and every preview) are that layer. */
+[data-theme] { isolation: isolate; }
 .ui-page-title { position: relative; display: grid; gap: .75rem; }
 .ui-eyebrow {
   margin: 0;

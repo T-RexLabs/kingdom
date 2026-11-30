@@ -1,6 +1,6 @@
 import { API_BASE } from "@/api/client";
 import type { ResolvedThemeManifest, ThemePackage, ThemeReference } from "./contract";
-import { validReference } from "./contract";
+import { showsArtwork, validReference } from "./contract";
 
 // Only compiled-in, validated package paths can supply inherited preview bytes.
 // Draft uploads take priority; arbitrary manifest paths never become URLs.
@@ -54,6 +54,14 @@ export function imageAssetURL(manifest: ResolvedThemeManifest, urls: ThemeAssetU
   if (!reference?.startsWith("asset:")) return undefined;
   const id = reference.slice(6);
   return manifest.assets[id]?.mediaType.startsWith("image/") ? urls[id] : undefined;
+}
+/** An artwork or portrait image to show: none at minimal ornamentation (see showsArtwork). */
+export function artworkURL(manifest: ResolvedThemeManifest, urls: ThemeAssetURLs, reference?: string): string | undefined {
+  return showsArtwork(manifest) ? imageAssetURL(manifest, urls, reference) : undefined;
+}
+/** An asset URL as a CSS url(). URLs are app-built (bundled, revision API, or blob), but quotes are still escaped. */
+export function cssURL(url: string): string {
+  return `url("${url.replaceAll('"', "%22")}")`;
 }
 const fontStacks = {
   body: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',

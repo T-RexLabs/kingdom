@@ -1,10 +1,10 @@
 import { render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { PageTitle } from "@/components/page-title";
 import { builtinAssetURLs } from "./assets";
 import { builtInThemes, type ResolvedThemeManifest } from "./contract";
-import { ThemeContext } from "./context";
-import { ThemeController } from "./controller";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { applyPresentation } from "./presentation";
 import { SectionDivider, ThemeScene } from "./primitives";
 
@@ -12,14 +12,8 @@ const nautilus = builtInThemes.find((theme) => theme.id === "nautilus")!;
 const lab = builtInThemes.find((theme) => theme.id === "software-lab")!;
 const minimal = { ...nautilus, surfaces: { ...nautilus.surfaces, ornamentation: "minimal" as const } };
 
-function renderWith(theme: ResolvedThemeManifest, ui: React.ReactNode) {
-  const controller = new ThemeController();
-  const appearance = {
-    ...controller.getSnapshot(), theme, assetURLs: builtinAssetURLs(theme),
-    refreshCatalog: controller.refreshCatalog, selectTheme: controller.selectTheme,
-    previewTheme: controller.previewTheme, cancelPreview: controller.cancelPreview,
-  };
-  return render(<ThemeContext.Provider value={appearance}>{ui}</ThemeContext.Provider>);
+function renderWith(theme: ResolvedThemeManifest, ui: ReactNode) {
+  return render(<TestThemeProvider theme={theme}>{ui}</TestThemeProvider>);
 }
 
 describe("page titles", () => {

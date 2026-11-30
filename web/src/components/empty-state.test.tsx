@@ -1,26 +1,18 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { builtinAssetURLs } from "@/theme/assets";
 import { builtInThemes, type ResolvedThemeManifest } from "@/theme/contract";
-import { ThemeContext } from "@/theme/context";
-import { ThemeController } from "@/theme/controller";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { EmptyState } from "./empty-state";
 
 const nautilus = builtInThemes.find((theme) => theme.id === "nautilus")!;
 
 function renderWith(theme: ResolvedThemeManifest) {
-  const controller = new ThemeController();
-  const appearance = {
-    ...controller.getSnapshot(), theme, assetURLs: builtinAssetURLs(theme),
-    refreshCatalog: controller.refreshCatalog, selectTheme: controller.selectTheme,
-    previewTheme: controller.previewTheme, cancelPreview: controller.cancelPreview,
-  };
   return render(
-    <ThemeContext.Provider value={appearance}>
+    <TestThemeProvider theme={theme}>
       <EmptyState title="No Runs Yet" icon={<span data-testid="fallback-icon" />} action={<button type="button">Start</button>}>
         Create a mission to start your first run.
       </EmptyState>
-    </ThemeContext.Provider>,
+    </TestThemeProvider>,
   );
 }
 
@@ -41,4 +33,11 @@ it("shows the fallback icon when the theme has no empty picture or is minimal", 
     expect(screen.getByTestId("fallback-icon")).toBeInTheDocument();
     view.unmount();
   }
+});
+
+it("shows the fallback icon when the theme's empty picture can't be loaded", () => {
+  const view = renderWith(nautilus);
+  fireEvent.error(view.container.querySelector("img")!);
+  expect(view.container.querySelector("img")).toBeNull();
+  expect(screen.getByTestId("fallback-icon")).toBeInTheDocument();
 });

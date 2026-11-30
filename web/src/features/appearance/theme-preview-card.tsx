@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { builtinAssetURLs, imageAssetURL, revisionAssets, type ThemeAssetURLs } from "@/theme/assets";
-import { canonicalRoleName, showsArtwork, type ArtworkSlot, type IconSlot, type RoleID } from "@/theme/contract";
+import { artworkURL, builtinAssetURLs, revisionAssets, type ThemeAssetURLs } from "@/theme/assets";
+import { canonicalRoleName, type ArtworkSlot, type IconSlot, type RoleID } from "@/theme/contract";
+import { RoleAvatarView, TitleWashView } from "@/theme/primitives";
 import { applyPresentation } from "@/theme/presentation";
 import { ManifestIcon } from "@/theme/theme-icon";
 import { LudicrousRegalia } from "@/components/ludicrous-regalia";
@@ -23,12 +24,8 @@ const navigation: { slot: IconSlot; label: string }[] = [
 
 type SampleProps = { manifest: ResolvedThemeManifest; urls: ThemeAssetURLs };
 function PreviewArtwork({ manifest, urls, slot, label }: SampleProps & { slot: ArtworkSlot; label: string }) {
-  const src = showsArtwork(manifest) ? imageAssetURL(manifest, urls, manifest.artwork[slot]) : undefined;
+  const src = artworkURL(manifest, urls, manifest.artwork[slot]);
   return src ? <img className="theme-preview-artwork" src={src} alt={label} /> : null;
-}
-function PreviewWash({ manifest, urls }: SampleProps) {
-  const src = showsArtwork(manifest) ? imageAssetURL(manifest, urls, manifest.artwork.washSplash) : undefined;
-  return src ? <span className="ui-title-wash" data-wash="splash" aria-hidden="true"><img src={src} alt="" /></span> : null;
 }
 function SampleHeading({ children }: { children: string }) {
   return <p className="theme-preview-heading" style={{ fontFamily: "var(--theme-font-display)", fontWeight: "var(--theme-weight-heading)" }}>{children}</p>;
@@ -38,7 +35,7 @@ function SampleButton({ children, active = false }: { children: React.ReactNode;
 }
 function OverviewSample({ manifest, urls }: SampleProps) {
   return <div className="theme-preview-stack">
-    <div className="ui-page-title"><PreviewWash manifest={manifest} urls={urls} /><p className="ui-eyebrow">Your Workspace</p><SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading></div>
+    <div className="ui-page-title"><TitleWashView shape="splash" src={artworkURL(manifest, urls, manifest.artwork.washSplash)} /><p className="ui-eyebrow">Your Workspace</p><SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading></div>
     <p>Keep work moving. Pick up a plan, review a decision, or follow your agents.</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="overview" label="Overview artwork" />
     <div className="theme-preview-actions"><SampleButton>Plan Work</SampleButton><SampleButton active><ManifestIcon theme={manifest} assetURLs={urls} slot="work-order" size={14} />New {manifest.copy["workOrder.singular"]}</SampleButton></div>
@@ -59,12 +56,12 @@ function PlanningSample({ manifest, urls }: SampleProps) {
 }
 function AgentSample({ manifest, urls, role }: SampleProps & { role: RoleID }) {
   const identity = manifest.identities[role];
-  const portrait = showsArtwork(manifest) ? imageAssetURL(manifest, urls, identity.portrait) : undefined;
+  const portrait = artworkURL(manifest, urls, identity.portrait);
   return <div className="theme-preview-stack">
     <p className="theme-preview-secondary">{manifest.copy["agents.heading"]}</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="agentBackdrop" label="Agent backdrop artwork" />
     <div className="theme-preview-identity"><ManifestIcon theme={manifest} assetURLs={urls} slot={`role.${role}`} title={`${canonicalRoleName(role)} icon`} size={24} /><div><SampleHeading>{identity.name}</SampleHeading><p className="theme-preview-secondary">{canonicalRoleName(role)}</p></div></div>
-    {portrait && <span className="theme-role-avatar" data-portrait="full" style={{ "--role-avatar-size": "96px" } as CSSProperties}><img src={portrait} alt={`${identity.name} portrait`} /></span>}
+    {portrait && <RoleAvatarView role={role} size={96} portrait={portrait} alt={`${identity.name} portrait`} icon={<ManifestIcon theme={manifest} assetURLs={urls} slot={`role.${role}`} size={48} />} />}
     {identity.lore && <p className="theme-preview-lore" style={{ fontFamily: "var(--theme-font-display)" }}>{identity.lore}</p>}
   </div>;
 }

@@ -5,8 +5,7 @@ import { DashboardPage } from "@/features/dashboard/dashboard-page";
 import { AgentsPage } from "@/features/agents/agents-page";
 import { PlanningSessionIndexPage } from "@/features/work-orders/planning-session-index-page";
 import type { ThemeAssetURLs } from "./assets";
-import { ThemeContext } from "./context";
-import { ThemeController } from "./controller";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { defaultTheme, type ArtworkSlot, type ResolvedThemeManifest } from "./contract";
 
 const emptyQuery = { data: { items: [] }, isLoading: false, refetch: vi.fn() };
@@ -40,19 +39,13 @@ vi.mock("@tanstack/react-router", () => ({
 function renderSurface(ui: ReactElement, artwork: Partial<Record<ArtworkSlot, string>> = {
   overview: "asset:overview", planningEmpty: "asset:planning", agentBackdrop: "asset:agents",
 }, missingAsset = false, { portrait = true, ornamentation = "balanced" }: { portrait?: boolean; ornamentation?: ResolvedThemeManifest["surfaces"]["ornamentation"] } = {}) {
-  const controller = new ThemeController();
   const theme = structuredClone(defaultTheme);
   theme.artwork = artwork;
   theme.surfaces.ornamentation = ornamentation;
   theme.assets = Object.fromEntries(["overview", "planning", "agents", "portrait"].map((id) => [id, { path: `assets/${id}.png`, mediaType: "image/png" }]));
   if (portrait) theme.identities.builder.portrait = "asset:portrait";
   const assetURLs: ThemeAssetURLs = missingAsset ? {} : { overview: "/overview.png", planning: "/planning.png", agents: "/agents.png", portrait: "/portrait.png" };
-  const appearance = {
-    ...controller.getSnapshot(), theme, assetURLs,
-    refreshCatalog: controller.refreshCatalog, selectTheme: controller.selectTheme,
-    previewTheme: controller.previewTheme, cancelPreview: controller.cancelPreview,
-  };
-  return render(<ThemeContext.Provider value={appearance}>{ui}</ThemeContext.Provider>);
+  return render(<TestThemeProvider theme={theme} assetURLs={assetURLs}>{ui}</TestThemeProvider>);
 }
 
 it("shows only Overview artwork above its operational queues", () => {
