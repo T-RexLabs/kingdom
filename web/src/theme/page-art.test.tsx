@@ -72,7 +72,7 @@ describe("scenes", () => {
 });
 
 describe("button shape", () => {
-  it("rounds pill themes' buttons fully and resets the shape on other theme roots", () => {
+  it("gives square and pill themes their button corners and resets the shape for rounded themes", () => {
     const root = document.createElement("div");
     const restore = applyPresentation({ theme: nautilus, assetURLs: builtinAssetURLs(nautilus), activePackage: null }, root);
     expect(root.style.getPropertyValue("--theme-button-radius")).toBe("999px");
@@ -80,5 +80,8 @@ describe("button shape", () => {
     expect(root.style.getPropertyValue("--theme-button-radius")).toBe("");
     applyPresentation({ theme: lab, assetURLs: builtinAssetURLs(lab), activePackage: null }, root);
     expect(root.style.getPropertyValue("--theme-button-radius")).toBe("initial");
+    const square = { ...lab, surfaces: { ...lab.surfaces, buttonShape: "square" as const } };
+    applyPresentation({ theme: square, assetURLs: builtinAssetURLs(square), activePackage: null }, root);
+    expect(root.style.getPropertyValue("--theme-button-radius")).toBe("0px");
   });
 });

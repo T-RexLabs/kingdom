@@ -7285,10 +7285,11 @@ components:
               },
               "buttonShape": {
                 "enum": [
+                  "square",
                   "rounded",
                   "pill"
                 ],
-                "description": "Application-owned button outline. Omission uses rounded buttons.",
+                "description": "Application-owned button outline: square corners, rounded corners that follow surfaces.radius, or fully rounded pills. Omission uses rounded buttons.",
                 "type": "string"
               },
               "iconRendering": {

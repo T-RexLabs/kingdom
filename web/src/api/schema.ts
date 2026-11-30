@@ -3953,10 +3953,10 @@ export interface components {
                  */
                 chrome?: "flat" | "classic";
                 /**
-                 * @description Application-owned button outline. Omission uses rounded buttons.
+                 * @description Application-owned button outline: square corners, rounded corners that follow surfaces.radius, or fully rounded pills. Omission uses rounded buttons.
                  * @enum {string}
                  */
-                buttonShape?: "rounded" | "pill";
+                buttonShape?: "square" | "rounded" | "pill";
                 /**
                  * @description Render validated SVG icon assets as a foreground mask or in their original colors. Omission uses mask.
                  * @enum {string}

@@ -202,7 +202,11 @@ export function EditorColors({
             value={optionalStringAt(manifest, "surfaces", "iconRendering") ?? view.surfaces.iconRendering ?? "mask"}
             onChange={(next) => update(["surfaces", "iconRendering"], next)}
             options={[{ value: "mask", label: "Match Text" }, { value: "original", label: "Original Artwork" }]} />
-          <NumericSetting label="Corner Radius" min={0} help="Pixels. Use 0 for square corners; decimal values are welcome."
+          <SelectField id="theme-button-shape" label="Button Shape" disabled={disabled}
+            value={optionalStringAt(manifest, "surfaces", "buttonShape") ?? view.surfaces.buttonShape ?? "rounded"}
+            onChange={(next) => update(["surfaces", "buttonShape"], next)}
+            options={[{ value: "square", label: "Square" }, { value: "rounded", label: "Rounded" }, { value: "pill", label: "Pill" }]} />
+          <NumericSetting label="Corner Radius" min={0} help="Pixels, for cards, panels, fields, and Rounded buttons. Use 0 for square corners; decimal values are welcome."
             value={numberAt(manifest, "surfaces", "radius", view.surfaces.radius)}
             change={(next) => update(["surfaces", "radius"], next)} />
           <NumericSetting label="Border Width" min={0} help="Pixels. Use 0 for no border; decimal values are welcome."

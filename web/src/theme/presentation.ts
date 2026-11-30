@@ -27,7 +27,7 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
     "--theme-surface-shadow": theme.surfaces.elevation === "soft" ? "0 12px 40px rgb(0 0 0 / 0.12)" : "0 0 transparent",
     // Paper tiles are drawn at half their pixel size, so the grain stays sharp on dense screens.
     "--theme-art-paper": paper ? `image-set(${cssURL(paper)} 2x)` : "none",
-    "--theme-button-radius": theme.surfaces.buttonShape === "pill" ? "999px" : "initial",
+    "--theme-button-radius": buttonRadius[theme.surfaces.buttonShape ?? "rounded"],
     "color-scheme": theme.colorScheme,
   });
   const previous = Object.fromEntries(Object.keys(properties).map((key) => [key, [root.style.getPropertyValue(key), root.style.getPropertyPriority(key)]]));
@@ -68,6 +68,10 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
     }
   };
 }
+
+// Square and pill buttons set their corners; rounded keeps each button's own corners, which scale with the theme's
+// radius (`initial` resets the variable, so a nested preview never inherits its page's shape).
+const buttonRadius = { square: "0px", rounded: "initial", pill: "999px" } as const;
 
 // Asset URLs are app-built (bundled, revision API, or blob), but quotes are still escaped before entering CSS.
 function cssURL(url: string): string {

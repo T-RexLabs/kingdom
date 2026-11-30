@@ -22,7 +22,7 @@ A package may set semantic colors, typography, surfaces, fixed plain text slots,
 
 Themes do not control canonical role responsibilities, authorization, execution state, error meaning, or commands. They cannot supply CSS, JavaScript, remote assets, provider settings, or role instructions. `agentVoice` is style-only guidance: an operator must explicitly choose the exact theme revision as a Communication Style in Agents settings before it affects new work. Visual theme selection does not update agent settings. Workspace and per-agent Communication Styles and Agent Guidance are stored separately from theme selection, and runs and planning sessions capture immutable configuration snapshots when created.
 
-`tokens.action.*` color the main button and `tokens.ornament` colors portrait rings and rules; a palette derives them from the accent. `surfaces.buttonShape` selects `rounded` or `pill` buttons, a fixed app style like chrome.
+`tokens.action.*` color the main button and `tokens.ornament` colors portrait rings and rules; a palette derives them from the accent. `surfaces.buttonShape` selects `square`, `rounded` (following `surfaces.radius`), or `pill` buttons; it is a fixed app style like chrome.
 
 `surfaces.chrome` selects the app's `flat` or `classic` control style. `surfaces.iconRendering` selects `mask`, which uses the foreground color, or `original`, which keeps the validated artwork colors. A missing value means `flat` or `mask` at presentation time. The resolver does not add these defaults to the resolved manifest, preserving existing revision identities. An inherited value from the selected base stays in effect unless the author overrides it. These are fixed app styles, not stylesheets supplied by a theme.
 
