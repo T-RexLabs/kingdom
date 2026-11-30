@@ -51,7 +51,7 @@ export function DashboardPage() {
     >
       <ThemeArtwork
         slot="overview"
-        className="mb-8 h-32 w-full rounded-xl object-cover sm:h-40"
+        className="mb-8 h-40 w-full rounded-xl object-cover sm:h-56"
       />
       <div className="space-y-10">
         <OverviewQueue
