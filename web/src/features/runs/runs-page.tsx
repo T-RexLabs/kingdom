@@ -45,6 +45,8 @@ export function RunsPage() {
   return (
     <WorkspacePage
       section="Runs"
+      eyebrow={`Every ${workName}`}
+      wash="streak"
       title="Runs"
       description={`Follow ${workNames} from their first observation to their final result.`}
       actions={

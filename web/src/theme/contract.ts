@@ -64,8 +64,13 @@ export function validReference(value: unknown): value is ThemeReference {
   return typeof ref.id === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(ref.id) && typeof ref.resolvedDigest === "string" && /^[a-f0-9]{64}$/.test(ref.resolvedDigest);
 }
 export const builtInThemes: readonly ResolvedThemeManifest[] = [obsidianText, nautilusText, astralText, labText, workstationText].map((raw) => resolvedManifest(JSON.parse(raw)));
-export const defaultTheme = builtInThemes[0];
-const neutralTheme = builtInThemes[3];
+function builtIn(id: string): ResolvedThemeManifest {
+  const theme = builtInThemes.find((item) => item.id === id);
+  if (!theme) throw new Error(`Missing built-in theme ${id}.`);
+  return theme;
+}
+export const defaultTheme = builtIn("nautilus");
+const neutralTheme = builtIn("software-lab");
 export function canonicalRoleName(role: string): string {
   return neutralTheme.identities[role as RoleID]?.name ?? role.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }

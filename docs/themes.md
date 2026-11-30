@@ -2,13 +2,13 @@
 
 Appearance lets you choose how Kingdom looks. A theme can change colors, fonts, icons, artwork, and some descriptive text. A theme may also define an optional communication style for agents, but it cannot change what a role is allowed to do, what a status means, or provider settings.
 
-Kingdom includes five themes: Obsidian Court, Nautilus, Astral Council, Software Lab, and Workstation 98. Obsidian Court is the default.
+Kingdom includes five themes: Obsidian Court, Nautilus, Astral Council, Software Lab, and Workstation 98. Nautilus is the default.
 
 ## Choose a Theme
 
 Open **Appearance** and choose a theme. Your choice is saved in this browser for this Kingdom workspace. Publishing a theme makes it available to people using the workspace; it does not select it for them.
 
-If a selected revision is no longer available, Kingdom uses Obsidian Court and shows a message. Your saved choice is kept so you can restore it if the revision becomes available again.
+If a selected revision is no longer available, Kingdom uses Nautilus and shows a message. Your saved choice is kept so you can restore it if the revision becomes available again.
 
 ## Create and Preview
 
@@ -44,14 +44,17 @@ Theme text is plain text. An optional Communication Style describes phrasing and
 
 Artwork has fixed places in the app:
 
-* **Overview**: a banner on the Overview page.
-* **Planning Empty**: the picture on the Planning page before the first session.
+* **Overview**: a picture below the Overview title, always shown whole.
+* **Planning Empty**: a picture with an empty middle. On wide screens Kingdom writes the planning welcome inside it.
 * **Agent Backdrop**: the band at the top of each agent card.
 * **Paper**: a tileable texture laid over the page, cards, and panels.
-* **Title Wash**: a transparent splash of paint behind page titles.
+* **Washes**: four shapes of paint behind page titles: a small **Splash** and a short **Streak** behind the eyebrow, a broad **Cloud** behind the whole title, and a long **Stroke** behind the title and description. Each page uses one shape, so the washes vary across Kingdom.
+* **Divider**: a line drawing between sections, colored with the accent.
 * **Empty**: the picture in empty lists and pages.
 
 A role can also have a **Portrait**, shown wherever that role appears. Without one, Kingdom shows the role's icon.
+
+Two colors are for more than text: **Action** colors the main button on each page (`action.background`, `action.hover`, `action.foreground`, `action.border`), and **Ornament** colors portrait rings and the rules above figures. Without them, both follow the accent. `surfaces.buttonShape` makes buttons `rounded` (the default) or `pill`.
 
 The `surfaces.ornamentation` setting accepts `minimal`, `balanced`, `high`, or `ludicrous`. **Minimal** keeps the interface flat: it shows no artwork, and roles show their icons instead of portraits. The other levels show the theme's artwork and portraits. **Ludicrous Mode** adds the Rexie mountain scene and interaction flourishes. Reduced motion disables animation while keeping the decoration visible.
 

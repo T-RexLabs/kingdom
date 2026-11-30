@@ -26,15 +26,19 @@ function PreviewArtwork({ manifest, urls, slot, label }: SampleProps & { slot: A
   const src = showsArtwork(manifest) ? imageAssetURL(manifest, urls, manifest.artwork[slot]) : undefined;
   return src ? <img className="theme-preview-artwork" src={src} alt={label} /> : null;
 }
-function SampleHeading({ children, title = false }: { children: string; title?: boolean }) {
-  return <p className={title ? "theme-preview-heading ui-page-title" : "theme-preview-heading"} style={{ fontFamily: "var(--theme-font-display)", fontWeight: "var(--theme-weight-heading)" }}>{children}</p>;
+function PreviewWash({ manifest, urls }: SampleProps) {
+  const src = showsArtwork(manifest) ? imageAssetURL(manifest, urls, manifest.artwork.washSplash) : undefined;
+  return src ? <span className="ui-title-wash" data-wash="splash" aria-hidden="true"><img src={src} alt="" /></span> : null;
+}
+function SampleHeading({ children }: { children: string }) {
+  return <p className="theme-preview-heading" style={{ fontFamily: "var(--theme-font-display)", fontWeight: "var(--theme-weight-heading)" }}>{children}</p>;
 }
 function SampleButton({ children, active = false }: { children: React.ReactNode; active?: boolean }) {
   return <span className="ui-button ui-button--outline theme-preview-button" data-active={active || undefined}>{children}</span>;
 }
 function OverviewSample({ manifest, urls }: SampleProps) {
   return <div className="theme-preview-stack">
-    <SampleHeading title>{manifest.copy["overview.welcome"]}</SampleHeading>
+    <div className="ui-page-title"><PreviewWash manifest={manifest} urls={urls} /><p className="ui-eyebrow">Your Workspace</p><SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading></div>
     <p>Keep work moving. Pick up a plan, review a decision, or follow your agents.</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="overview" label="Overview artwork" />
     <div className="theme-preview-actions"><SampleButton>Plan Work</SampleButton><SampleButton active><ManifestIcon theme={manifest} assetURLs={urls} slot="work-order" size={14} />New {manifest.copy["workOrder.singular"]}</SampleButton></div>

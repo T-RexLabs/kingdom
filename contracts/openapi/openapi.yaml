@@ -7070,6 +7070,21 @@ components:
               "accent.subtle": {
                 "$ref": "#/components/schemas/ThemeColor"
               },
+              "action.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.hover": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "ornament": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
               "focus.ring": {
                 "$ref": "#/components/schemas/ThemeColor"
               },
@@ -7266,6 +7281,14 @@ components:
                   "classic"
                 ],
                 "description": "Application-owned structural styling. Omission uses flat chrome.",
+                "type": "string"
+              },
+              "buttonShape": {
+                "enum": [
+                  "rounded",
+                  "pill"
+                ],
+                "description": "Application-owned button outline. Omission uses rounded buttons.",
                 "type": "string"
               },
               "iconRendering": {
@@ -7485,10 +7508,12 @@ components:
             "additionalProperties": false,
             "properties": {
               "overview": {
-                "$ref": "#/components/schemas/ThemeAssetReference"
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "A picture shown whole below the Overview title; it is never cropped."
               },
               "planningEmpty": {
-                "$ref": "#/components/schemas/ThemeAssetReference"
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "A whole picture with an empty middle; Kingdom writes the planning welcome inside it and never crops it."
               },
               "agentBackdrop": {
                 "$ref": "#/components/schemas/ThemeAssetReference"
@@ -7497,13 +7522,29 @@ components:
                 "$ref": "#/components/schemas/ThemeAssetReference",
                 "description": "Tileable texture laid over the canvas, cards, and panels."
               },
-              "titleWash": {
+              "washSplash": {
                 "$ref": "#/components/schemas/ThemeAssetReference",
-                "description": "Transparent splash drawn behind page titles."
+                "description": "A small, round splash of paint with droplets, laid behind the eyebrow of some page titles."
+              },
+              "washCloud": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "A broad cloud of paint, laid behind the whole title of some pages."
+              },
+              "washStreak": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "A short, thin streak of paint, laid behind the eyebrow of some page titles."
+              },
+              "washStroke": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "A long brush stroke of paint, laid behind the title and description of some pages."
               },
               "empty": {
                 "$ref": "#/components/schemas/ThemeAssetReference",
                 "description": "Picture shown in empty states."
+              },
+              "divider": {
+                "$ref": "#/components/schemas/ThemeAssetReference",
+                "description": "A line drawing between sections, drawn to fit a wide 324 by 28 frame. Kingdom uses only its shape and colors it with the accent."
               }
             }
           },

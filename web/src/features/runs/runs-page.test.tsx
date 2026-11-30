@@ -7,7 +7,7 @@ import { RunsPage } from "./runs-page";
 
 vi.mock("@/theme", async () => {
   const actual = await vi.importActual<typeof import("@/theme")>("@/theme");
-  return { ...actual, useTheme: () => ({ theme: actual.builtInThemes[3] }), useThemeCopy: (slot: keyof (typeof actual.builtInThemes)[number]["copy"]) => actual.builtInThemes[0].copy[slot], useRoleIdentity: (role: string) => actual.roleIdentity(actual.builtInThemes[3], role), ThemeIcon: () => <span aria-hidden="true" /> };
+  return { ...actual, useTheme: () => ({ theme: actual.builtInThemes[3] }), useThemeCopy: (slot: keyof (typeof actual.builtInThemes)[number]["copy"]) => actual.builtInThemes[0].copy[slot], useRoleIdentity: (role: string) => actual.roleIdentity(actual.builtInThemes[3], role), ThemeIcon: () => <span aria-hidden="true" />, TitleWash: () => null };
 });
 
 vi.mock("react-virtuoso", () => ({ Virtuoso: ({ data, itemContent }: { data: unknown[]; itemContent: (index: number, item: unknown) => ReactNode }) => <div>{data.map((item, index) => <div key={index}>{itemContent(index, item)}</div>)}</div> }));

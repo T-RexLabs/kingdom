@@ -97,6 +97,7 @@ vi.mock("@/theme", async () => {
   const theme = {};
   return {
     useTheme: () => ({ theme }),
+    TitleWash: () => null,
     roleIdentity: (_theme: unknown, role: string) => ({
       name: roleTitle(role),
     }),

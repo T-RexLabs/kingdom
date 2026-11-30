@@ -16,7 +16,7 @@ vi.mock("lucide-react/dynamic", () => ({
 it("previews and searches real icon choices and writes the canonical reference", async () => {
   const user = userEvent.setup();
   function Editor() {
-    const [manifest, change] = useState(parseDraft(newDraft().source)!);
+    const [manifest, change] = useState(parseDraft(newDraft("obsidian-court").source)!);
     return <><EditorIdentity manifest={manifest} role="builder" setRole={() => {}} disabled={false} change={change} /><output data-testid="draft">{JSON.stringify(manifest)}</output></>;
   }
   render(<Editor />);

@@ -1,4 +1,6 @@
 import { useParams, useSearch, useNavigate } from "@tanstack/react-router";
+import { useThemeCopy } from "@/theme";
+import { PageTitle } from "@/components/page-title";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useRun,
@@ -100,6 +102,7 @@ const tabs: { id: RunDetailTab; label: string }[] = [
 ];
 export function RunDetailPage() {
   const { runId } = useParams({ from: "/runs/$runId" });
+  const workName = useThemeCopy("workOrder.singular");
   const search = useSearch({ from: "/runs/$runId" });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -874,9 +877,7 @@ export function RunDetailPage() {
           <header className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
-                <h1 className="ui-page-title text-wrap-anywhere font-display text-3xl leading-tight sm:text-4xl">
-                  {run.work_order_title}
-                </h1>
+                <PageTitle eyebrow={workName} wash="splash" title={run.work_order_title} />
                 <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                   <div className="flex items-center gap-2">
                     <dt className="text-foreground-muted">Started</dt>

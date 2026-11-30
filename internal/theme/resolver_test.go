@@ -22,7 +22,12 @@ func resolverForTest(t *testing.T) *Resolver {
 	return r
 }
 func draftForTest() map[string]any {
-	return map[string]any{"schemaVersion": 1, "resolverVersion": 1, "id": "custom", "version": "1.0.0", "name": "Custom", "base": map[string]any{"id": DefaultID, "version": builtinVersion}}
+	return draftOnBase(DefaultID)
+}
+
+// draftOnBase builds on a named built-in, for tests that depend on that base's colors or assets.
+func draftOnBase(id string) map[string]any {
+	return map[string]any{"schemaVersion": 1, "resolverVersion": 1, "id": "custom", "version": "1.0.0", "name": "Custom", "base": map[string]any{"id": id, "version": builtinVersion}}
 }
 func rawForTest(t *testing.T, value any) []byte {
 	t.Helper()
@@ -215,9 +220,13 @@ func TestBuiltinTokensMatchCanonicalPaletteResolver(t *testing.T) {
 	for _, p := range r.Builtins() {
 		for key, expected := range derivePalette(p.Manifest.Palette) {
 			// Classic desktop fields use cream paper within sepia window chrome.
-			// Every other token, including all four existing themes, stays derived.
+			// Every other token stays derived, except Nautilus's brass below.
 			if p.Manifest.ID == "workstation-98" && key == "surface.inset" {
 				expected = "#fffaf0"
+			}
+			// Nautilus's main buttons and ornaments are the homepage's brass, not its teal accent.
+			if p.Manifest.ID == "nautilus" && (strings.HasPrefix(key, "action.") || key == "ornament") {
+				continue
 			}
 			if p.Manifest.Tokens[key] != expected {
 				t.Errorf("%s token %s = %s, canonical palette resolves %s", p.Manifest.ID, key, p.Manifest.Tokens[key], expected)
@@ -228,7 +237,8 @@ func TestBuiltinTokensMatchCanonicalPaletteResolver(t *testing.T) {
 
 func TestThemeContrastIsAdvisoryThroughoutPublication(t *testing.T) {
 	s, _ := storeForTest(t)
-	draft := draftForTest()
+	// Near-black on Obsidian Court's dark canvas is unreadable.
+	draft := draftOnBase("obsidian-court")
 	draft["palette"] = map[string]string{"accent": "#0d1110"}
 	draft["tokens"] = map[string]string{"text.primary": "#0d1110"}
 	source := rawForTest(t, draft)
@@ -304,7 +314,7 @@ func TestNautilusArtIsLicensedRasterArt(t *testing.T) {
 		for role, identity := range p.Manifest.Identities {
 			refs["portrait of "+role] = identity.Portrait
 		}
-		for _, slot := range []string{"overview", "planningEmpty", "paper", "titleWash", "empty"} {
+		for _, slot := range []string{"planningEmpty", "paper", "empty", "washSplash", "washCloud", "washStreak", "washStroke"} {
 			refs["artwork "+slot] = p.Manifest.Artwork[slot]
 		}
 		for what, ref := range refs {

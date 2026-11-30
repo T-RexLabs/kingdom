@@ -129,6 +129,8 @@ export function AppearancePage() {
   return (
     <WorkspacePage
       section="Appearance"
+      eyebrow="How Kingdom Looks"
+      wash="cloud"
       title="Make It Yours"
       description={appearance.theme.copy["appearance.description"]}
       actions={

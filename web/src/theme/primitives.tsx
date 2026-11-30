@@ -32,3 +32,35 @@ export function RoleAvatar({ role, size, className = "" }: { role: string; size:
     <OptionalImage key={src} src={src} alt="" fallback={<ThemeIcon slot={`role.${role}`} size={Math.round(size * 0.5)} />} />
   </span>;
 }
+
+/** Words written inside a whole picture, the way the homepage letters its page titles onto the chart table: the
+ * picture keeps its own proportions and the words sit in its clear middle; on narrow screens they move below it. With
+ * no picture (or at minimal), just the words. */
+export function ThemeScene({ slot, children }: { slot: ArtworkSlot; children: ReactNode }) {
+  const { theme, assetURLs } = useTheme();
+  const src = showsArtwork(theme) ? imageAssetURL(theme, assetURLs, theme.artwork[slot]) : undefined;
+  if (!src) return <div className="space-y-4">{children}</div>;
+  return <div className="theme-scene">
+    <OptionalImage key={src} src={src} alt="" className="theme-scene-picture" />
+    <div className="theme-scene-words">{children}</div>
+  </div>;
+}
+
+/** The shapes of paint a theme can lay behind page titles (artwork `washSplash`, `washCloud`, `washStreak`,
+ * `washStroke`). Each shape has its own size and place, taken from the homepage. */
+export type WashShape = "splash" | "cloud" | "streak" | "stroke";
+const washSlots = { splash: "washSplash", cloud: "washCloud", streak: "washStreak", stroke: "washStroke" } as const satisfies Record<WashShape, ArtworkSlot>;
+export function TitleWash({ shape }: { shape: WashShape }) {
+  const { theme, assetURLs } = useTheme();
+  const src = showsArtwork(theme) ? imageAssetURL(theme, assetURLs, theme.artwork[washSlots[shape]]) : undefined;
+  return src ? <span className="ui-title-wash" data-wash={shape} aria-hidden="true"><OptionalImage key={src} src={src} alt="" /></span> : null;
+}
+
+/** Between two sections: the theme's divider drawing in the accent, centred, as the homepage separates its sections;
+ * a plain rule when the theme has none (or is minimal). */
+export function SectionDivider() {
+  const { theme, assetURLs } = useTheme();
+  const src = showsArtwork(theme) ? imageAssetURL(theme, assetURLs, theme.artwork.divider) : undefined;
+  if (!src) return <hr className="ui-section-rule" />;
+  return <div className="ui-section-divider" aria-hidden="true"><span style={{ maskImage: `url("${src.replaceAll('"', "%22")}")` }} /></div>;
+}

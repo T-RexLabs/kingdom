@@ -16,7 +16,7 @@
 }
 .theme-role-avatar[data-portrait] {
   background: var(--theme-surface-base);
-  box-shadow: 0 0 0 max(1.5px, calc(var(--role-avatar-size) / 48)) color-mix(in srgb, var(--theme-accent-base) 70%, transparent);
+  box-shadow: 0 0 0 max(1.5px, calc(var(--role-avatar-size) / 48)) var(--theme-ornament);
 }
 .theme-role-avatar[data-portrait] img {
   width: 100%;
@@ -43,29 +43,61 @@
   }
 }
 
-/* A splash of paint behind page titles. */
-.ui-page-title {
-  position: relative;
-  isolation: isolate;
+/* Words inside a whole picture (ThemeScene). The picture is never cropped. Its clear middle is the same share of
+   every scene: Kingdom's contract asks scene artwork to leave the middle empty. Below 30rem the words move under it. */
+.theme-scene { container-type: inline-size; display: grid; gap: 1rem; }
+.theme-scene-picture { display: block; width: 100%; height: auto; }
+.theme-scene-words { display: grid; gap: 1rem; justify-items: center; text-align: center; }
+@container (min-width: 30rem) {
+  .theme-scene { gap: 0; }
+  .theme-scene > * { grid-area: 1 / 1; }
+  .theme-scene-words {
+    align-self: center;
+    justify-self: center;
+    width: 62%;
+    margin-block: 18% 20%;
+    align-content: center;
+  }
+  .theme-scene-words :is(h1, h2) { font-size: clamp(1.75rem, 7cqi, 3rem); }
+  .theme-scene-words p { font-size: clamp(.8rem, 2.4cqi, 1rem); line-height: 1.55; }
 }
-.ui-page-title::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  top: -0.45em;
-  left: -0.7em;
-  width: 5em;
-  height: 2.3em;
-  background: var(--theme-art-title-wash) left center / contain no-repeat;
-  opacity: 0.55;
-  pointer-events: none;
+
+/* Between sections (SectionDivider): the theme's line drawing in the accent, or a plain rule. */
+.ui-section-rule { margin: 0; border: 0; border-top: 1px solid var(--theme-border-default); }
+.ui-section-divider { display: flex; justify-content: center; padding-block: .5rem; }
+.ui-section-divider span {
+  display: block;
+  width: min(324px, 100%);
+  aspect-ratio: 324 / 28;
+  background: var(--theme-accent-base);
+  mask: no-repeat center / contain;
 }
+
+/* Page titles (PageTitle): an eyebrow in small capitals over the display-face title, as on the homepage. */
+.ui-page-title { position: relative; isolation: isolate; display: grid; gap: .75rem; }
+.ui-eyebrow {
+  margin: 0;
+  font: 500 .72rem/1 var(--theme-font-body);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--theme-text-secondary);
+}
+
+/* The wash behind a title. Each shape keeps the homepage's own width, offset from the eyebrow's corner and strength
+   (homepage Section.astro), scaled to Kingdom's smaller titles. */
+.ui-title-wash { position: absolute; z-index: -1; pointer-events: none; --wash-scale: .8; }
+.ui-title-wash img { display: block; width: 100%; height: auto; }
+.ui-title-wash[data-wash="cloud"] { width: calc(520px * var(--wash-scale)); left: calc(-60px * var(--wash-scale)); top: calc(-40px * var(--wash-scale)); opacity: .3; }
+.ui-title-wash[data-wash="stroke"] { width: calc(620px * var(--wash-scale)); left: calc(-40px * var(--wash-scale)); top: calc(34px * var(--wash-scale)); opacity: .4; }
+.ui-title-wash[data-wash="splash"] { width: calc(200px * var(--wash-scale)); left: calc(-70px * var(--wash-scale)); top: calc(-50px * var(--wash-scale)); opacity: .55; }
+.ui-title-wash[data-wash="streak"] { width: calc(300px * var(--wash-scale)); left: calc(-36px * var(--wash-scale)); top: calc(-26px * var(--wash-scale)); opacity: .3; }
+@media (max-width: 640px) { .ui-title-wash { --wash-scale: .65; } }
 
 @media (forced-colors: active) {
   @scope ([data-paper]) to ([data-ornamentation]) {
     :scope:not(html), .ui-app-shell, .ui-sidebar,
     :is(.ui-card, .ui-inset-panel).bg-surface, .theme-surface { background-image: none; }
   }
-  .ui-page-title::before { display: none; }
+  .ui-title-wash { display: none; }
   .theme-role-avatar[data-portrait] { box-shadow: 0 0 0 1px CanvasText; }
 }

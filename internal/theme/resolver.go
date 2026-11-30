@@ -395,6 +395,9 @@ func mergeManifest(base, overlay Manifest) Manifest {
 	if y.IconRendering != "" {
 		x.IconRendering = y.IconRendering
 	}
+	if y.ButtonShape != "" {
+		x.ButtonShape = y.ButtonShape
+	}
 	return base
 }
 func hashBytes(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }

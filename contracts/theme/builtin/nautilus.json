@@ -29,6 +29,11 @@
     "accent.pressed": "#40757c",
     "accent.foreground": "#ffffff",
     "accent.subtle": "#e0e6e1",
+    "action.background": "#e3ac42",
+    "action.hover": "#f6dc9c",
+    "action.foreground": "#0b1c20",
+    "action.border": "#0b1c20",
+    "ornament": "#b8924a",
     "focus.ring": "#23616a",
     "focus.offset": "#faf8f1",
     "selection.background": "#23616a",
@@ -86,7 +91,8 @@
     "radius": 10,
     "borderWidth": 1,
     "elevation": "soft",
-    "ornamentation": "balanced"
+    "ornamentation": "balanced",
+    "buttonShape": "pill"
   },
   "icons": {
     "nav.overview": "lucide:compass",
@@ -221,11 +227,14 @@
     "brand.tagline": "A steady course. A capable crew."
   },
   "artwork": {
-    "overview": "asset:art-overview",
     "planningEmpty": "asset:art-planning-empty",
     "paper": "asset:art-paper",
-    "titleWash": "asset:art-wash-splash",
-    "empty": "asset:art-empty"
+    "empty": "asset:art-empty",
+    "washSplash": "asset:art-wash-splash",
+    "washCloud": "asset:art-wash-cloud",
+    "washStreak": "asset:art-wash-streak",
+    "washStroke": "asset:art-wash-stroke",
+    "divider": "asset:art-divider"
   },
   "assets": {
     "brand": {
@@ -302,11 +311,6 @@
       "mediaType": "image/avif",
       "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
     },
-    "art-overview": {
-      "path": "assets/nautilus/overview.avif",
-      "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
-    },
     "art-planning-empty": {
       "path": "assets/nautilus/planning-empty.avif",
       "mediaType": "image/avif",
@@ -317,14 +321,34 @@
       "mediaType": "image/avif",
       "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
     },
+    "art-empty": {
+      "path": "assets/nautilus/empty.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+    },
     "art-wash-splash": {
       "path": "assets/nautilus/wash-splash.avif",
       "mediaType": "image/avif",
       "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
     },
-    "art-empty": {
-      "path": "assets/nautilus/empty.avif",
+    "art-wash-cloud": {
+      "path": "assets/nautilus/wash-broad.avif",
       "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+    },
+    "art-wash-streak": {
+      "path": "assets/nautilus/wash-streak.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+    },
+    "art-wash-stroke": {
+      "path": "assets/nautilus/wash-stroke.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+    },
+    "art-divider": {
+      "path": "assets/nautilus/divider.svg",
+      "mediaType": "image/svg+xml",
       "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
     }
   }

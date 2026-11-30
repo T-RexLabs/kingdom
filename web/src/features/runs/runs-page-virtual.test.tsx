@@ -49,6 +49,7 @@ let filtered: ReturnType<typeof result>;
 vi.mock("@/theme", () => ({
   useThemeCopy: () => "Work Order",
   ThemeIcon: () => <span aria-hidden="true" />,
+  TitleWash: () => null,
 }));
 
 vi.mock("@/api/hooks", () => ({

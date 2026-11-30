@@ -17,7 +17,7 @@ describe("canonical presentation contract", () => {
     expect(new Set(JSON.parse(iconCatalog))).toEqual(new Set(iconNames));
   });
   it("keeps canonical responsibility visible across themed and future roles", () => {
-    expect(roleIdentity(defaultTheme, "builder").name).toBe("Berserker");
+    expect(roleIdentity(defaultTheme, "builder").name).toBe("Chief Engineer");
     expect(roleIdentity(defaultTheme, "builder").canonicalName).toBe("Builder");
     expect(canonicalRoleName("future-advisor")).toBe("Future Advisor");
     expect(roleIdentity(defaultTheme, "future-advisor").name).toBe("Future Advisor");
@@ -144,11 +144,10 @@ describe("theme artwork presentation", () => {
   it("bundles Nautilus's raster art so previews of inherited themes can show it", () => {
     for (const id of Object.keys(nautilus.assets)) expect(urls[id], id).toBeTruthy();
   });
-  it("lays the theme's paper and title wash into the presentation, and removes them with it", () => {
+  it("lays the theme's paper into the presentation, and removes them with it", () => {
     const root = document.createElement("div");
     const restore = applyPresentation({ theme: nautilus, assetURLs: urls, activePackage: null }, root);
     expect(root.style.getPropertyValue("--theme-art-paper")).toBe(`image-set(url("${urls["art-paper"]}") 2x)`);
-    expect(root.style.getPropertyValue("--theme-art-title-wash")).toBe(`url("${urls["art-wash-splash"]}")`);
     expect(root).toHaveAttribute("data-paper");
     restore();
     expect(root.style.getPropertyValue("--theme-art-paper")).toBe("");
@@ -159,7 +158,6 @@ describe("theme artwork presentation", () => {
     const minimal = { ...nautilus, surfaces: { ...nautilus.surfaces, ornamentation: "minimal" as const } };
     applyPresentation({ theme: minimal, assetURLs: urls, activePackage: null }, root);
     expect(root.style.getPropertyValue("--theme-art-paper")).toBe("none");
-    expect(root.style.getPropertyValue("--theme-art-title-wash")).toBe("none");
     expect(root).not.toHaveAttribute("data-paper");
   });
 });

@@ -369,6 +369,8 @@ export function CreateThemePage() {
     <WorkspacePage
       contentClassName="appearance-editor-viewport"
       section="Appearance / Create Theme"
+      eyebrow="Appearance"
+      wash="stroke"
       title={draft.sourceID ? "Edit Theme" : "Create a Theme"}
       description="Start with a world you love, then make it your own. The visual controls and theme.json edit one draft. Preview the real app before sharing a revision."
       actions={

@@ -6,7 +6,7 @@ This guide is for contributors building UI that responds to the active theme. Th
 
 Call `initializeDefaultPresentation()` once before mounting authentication and loading surfaces. Then mount [`ThemeProvider`](theme-provider.tsx) inside the authenticated local session boundary. The default theme styles the page immediately. `ThemeProvider` keeps application content behind a loading surface until it has loaded the workspace catalog and checked the person's saved theme. See [`presentation.ts`](presentation.ts) for root styling and [`preferences.ts`](preferences.ts) for browser preference storage.
 
-The selected preference is only `{id, resolvedDigest}`. It is stored in browser `localStorage` under a key that includes the server's nonsecret workspace ID. If the saved revision is missing or cannot be read, Kingdom falls back to Obsidian Court and preserves the preference. `error` exposes the recovery message.
+The selected preference is only `{id, resolvedDigest}`. It is stored in browser `localStorage` under a key that includes the server's nonsecret workspace ID. If the saved revision is missing or cannot be read, Kingdom falls back to the default theme, Nautilus, and preserves the preference. `error` exposes the recovery message.
 
 ## Read and Change Theme State
 
@@ -28,7 +28,7 @@ The Appearance editor stores its draft and pending operation in `sessionStorage`
 
 ## Use Shared Theme Components
 
-[`primitives.tsx`](primitives.tsx) provides `ThemeIcon`, `RoleIdentity`, `RoleAvatar`, `ThemeArtwork`, and `ThemeCopy` for the package's supported slots. Show a role with `RoleAvatar`: its portrait in a ring, or its icon when there is no portrait. [`artwork.css`](artwork.css) places the `paper` and `titleWash` artwork; mark a page title with `ui-page-title` to give it the wash. No artwork or portraits show at `minimal` ornamentation (`showsArtwork()`). Use `useThemeToken()`, `useRoleIdentity()`, and `useThemeCopy()` for existing components.
+[`primitives.tsx`](primitives.tsx) provides `ThemeIcon`, `RoleIdentity`, `RoleAvatar`, `ThemeArtwork`, and `ThemeCopy` for the package's supported slots. Show a role with `RoleAvatar`: its portrait in a ring, or its icon when there is no portrait. [`artwork.css`](artwork.css) places the paper, the washes, and the divider. Give a page its title with `PageTitle` (in `components/`): an eyebrow, the title, and one wash shape chosen for that page. Use `SectionDivider` between sections and `ThemeScene` for words written inside a whole picture. No artwork or portraits show at `minimal` ornamentation (`showsArtwork()`). Use `useThemeToken()`, `useRoleIdentity()`, and `useThemeCopy()` for existing components.
 
 Role identities show the canonical responsibility alongside the themed name. Unknown future roles get a neutral label and icon. Generated replies and operational labels remain application owned.
 

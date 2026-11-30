@@ -1412,6 +1412,8 @@ export function ConnectionsPage() {
   return (
     <WorkspacePage
       section="Connections"
+      eyebrow="Tools and Trackers"
+      wash="splash"
       title={selectedConnection?.display_name ?? "Connections"}
       description={
         selectedConnection

@@ -386,7 +386,7 @@ export function EditorIdentity({
         <summary className="text-sm">Artwork</summary>
         <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears. Artwork and portraits are hidden at Minimal ornamentation.</p>
         <div className="mt-4 space-y-4">
-          {["overview", "planningEmpty", "agentBackdrop", "paper", "titleWash", "empty"].map((key) => (
+          {["overview", "planningEmpty", "agentBackdrop", "paper", "washSplash", "washCloud", "washStreak", "washStroke", "empty", "divider"].map((key) => (
             <ThemeImagePicker
               key={key}
               id={`theme-artwork-${key}`}
@@ -394,7 +394,7 @@ export function EditorIdentity({
               label={key
                 .replace(/([A-Z])/g, " $1")
                 .replace(/\b\w/g, (char) => char.toUpperCase())}
-              help={{ overview: "An illustration below the Overview welcome header.", planningEmpty: "An illustration above the welcome message in a new planning session.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image.", paper: "A seamless texture around mid grey, blended softly over pages, cards, and panels. It is drawn at half its pixel size.", titleWash: "A splash of paint behind page titles. Leave the background transparent.", empty: "A small picture shown in empty lists and pages." }[key]}
+              help={{ overview: "A picture below the Overview title, always shown whole.", planningEmpty: "A whole picture with an empty middle. The planning welcome is written inside it on wide screens.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image.", paper: "A seamless texture around mid grey, blended softly over pages, cards, and panels. It is drawn at half its pixel size.", washSplash: "A small round splash of paint, behind the eyebrow of some page titles. Leave the background transparent.", washCloud: "A broad cloud of paint, behind the whole title of some pages.", washStreak: "A short thin streak of paint, behind the eyebrow of some page titles.", washStroke: "A long brush stroke, behind the title and description of some pages.", empty: "A small picture shown in empty lists and pages.", divider: "A line drawing between sections, about 324 by 28. Only its shape is used, in the accent color." }[key]}
               disabled={disabled}
                 value={stringAt(manifest, "artwork", key)}
                 inheritedValue={stringAt(base, "artwork", key)}

@@ -132,6 +132,21 @@
         "accent.subtle": {
           "$ref": "#/definitions/color"
         },
+        "action.background": {
+          "$ref": "#/definitions/color"
+        },
+        "action.hover": {
+          "$ref": "#/definitions/color"
+        },
+        "action.foreground": {
+          "$ref": "#/definitions/color"
+        },
+        "action.border": {
+          "$ref": "#/definitions/color"
+        },
+        "ornament": {
+          "$ref": "#/definitions/color"
+        },
         "focus.ring": {
           "$ref": "#/definitions/color"
         },
@@ -326,6 +341,13 @@
             "classic"
           ],
           "description": "Application-owned structural styling. Omission uses flat chrome."
+        },
+        "buttonShape": {
+          "enum": [
+            "rounded",
+            "pill"
+          ],
+          "description": "Application-owned button outline. Omission uses rounded buttons."
         },
         "iconRendering": {
           "enum": [
@@ -543,10 +565,12 @@
       "additionalProperties": false,
       "properties": {
         "overview": {
-          "$ref": "#/definitions/assetReference"
+          "$ref": "#/definitions/assetReference",
+          "description": "A picture shown whole below the Overview title; it is never cropped."
         },
         "planningEmpty": {
-          "$ref": "#/definitions/assetReference"
+          "$ref": "#/definitions/assetReference",
+          "description": "A whole picture with an empty middle; Kingdom writes the planning welcome inside it and never crops it."
         },
         "agentBackdrop": {
           "$ref": "#/definitions/assetReference"
@@ -555,13 +579,29 @@
           "$ref": "#/definitions/assetReference",
           "description": "Tileable texture laid over the canvas, cards, and panels."
         },
-        "titleWash": {
+        "washSplash": {
           "$ref": "#/definitions/assetReference",
-          "description": "Transparent splash drawn behind page titles."
+          "description": "A small, round splash of paint with droplets, laid behind the eyebrow of some page titles."
+        },
+        "washCloud": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A broad cloud of paint, laid behind the whole title of some pages."
+        },
+        "washStreak": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A short, thin streak of paint, laid behind the eyebrow of some page titles."
+        },
+        "washStroke": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A long brush stroke of paint, laid behind the title and description of some pages."
         },
         "empty": {
           "$ref": "#/definitions/assetReference",
           "description": "Picture shown in empty states."
+        },
+        "divider": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A line drawing between sections, drawn to fit a wide 324 by 28 frame. Kingdom uses only its shape and colors it with the accent."
         }
       }
     },
@@ -648,6 +688,11 @@
             "accent.pressed": {},
             "accent.foreground": {},
             "accent.subtle": {},
+            "action.background": {},
+            "action.hover": {},
+            "action.foreground": {},
+            "action.border": {},
+            "ornament": {},
             "focus.ring": {},
             "focus.offset": {},
             "selection.background": {},
@@ -711,6 +756,11 @@
             "accent.pressed",
             "accent.foreground",
             "accent.subtle",
+            "action.background",
+            "action.hover",
+            "action.foreground",
+            "action.border",
+            "ornament",
             "focus.ring",
             "focus.offset",
             "selection.background",

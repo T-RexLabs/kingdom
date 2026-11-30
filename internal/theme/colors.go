@@ -71,6 +71,7 @@ func derivePalette(p map[string]string) map[string]string {
 		"text.primary": text, "text.secondary": readable(mix(text, canvas, .22), surface, 6), "text.subtle": readable(mix(text, canvas, .35), surface, 6), "text.inverse": contrastText(text),
 		"border.default": mix(surface, text, .22), "border.strong": readable(mix(surface, text, .5), surface, 4),
 		"accent.base": accent, "accent.hover": readable(mix(accent, text, .12), contrastText(accent), 4.5), "accent.pressed": readable(mix(accent, canvas, .14), contrastText(accent), 4.5), "accent.foreground": contrastText(accent), "accent.subtle": mix(surface, accent, .12),
+		"action.background": accent, "action.hover": readable(mix(accent, text, .12), contrastText(accent), 4.5), "action.foreground": contrastText(accent), "action.border": accent, "ornament": readable(accent, surface, 3),
 		"focus.ring": readable(accent, surface, 4), "focus.offset": surface, "selection.background": accent, "selection.foreground": contrastText(accent),
 		"control.disabledBackground": mix(surface, canvas, .5), "control.disabledForeground": mix(text, surface, .5),
 		"code.background": canvas, "code.foreground": text, "tool.background": mix(surface, canvas, .25), "tool.border": mix(surface, text, .22),
@@ -113,6 +114,9 @@ func contrastWarnings(m Manifest) []Diagnostic {
 	}
 	for _, bg := range []string{"accent.base", "accent.hover", "accent.pressed"} {
 		check("accent.foreground", bg, 4.5)
+	}
+	for _, bg := range []string{"action.background", "action.hover"} {
+		check("action.foreground", bg, 4.5)
 	}
 	check("selection.foreground", "selection.background", 4.5)
 	check("code.foreground", "code.background", 4.5)

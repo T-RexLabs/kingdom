@@ -21,7 +21,7 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
   return (
     <h3
       className={cn(
-        "text-base font-medium text-foreground",
+        "font-display text-xl leading-tight text-foreground",
         className
       )}
       {...props}

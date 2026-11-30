@@ -3882,6 +3882,11 @@ export interface components {
                 "accent.pressed"?: components["schemas"]["ThemeColor"];
                 "accent.foreground"?: components["schemas"]["ThemeColor"];
                 "accent.subtle"?: components["schemas"]["ThemeColor"];
+                "action.background"?: components["schemas"]["ThemeColor"];
+                "action.hover"?: components["schemas"]["ThemeColor"];
+                "action.foreground"?: components["schemas"]["ThemeColor"];
+                "action.border"?: components["schemas"]["ThemeColor"];
+                ornament?: components["schemas"]["ThemeColor"];
                 "focus.ring"?: components["schemas"]["ThemeColor"];
                 "focus.offset"?: components["schemas"]["ThemeColor"];
                 "selection.background"?: components["schemas"]["ThemeColor"];
@@ -3947,6 +3952,11 @@ export interface components {
                  * @enum {string}
                  */
                 chrome?: "flat" | "classic";
+                /**
+                 * @description Application-owned button outline. Omission uses rounded buttons.
+                 * @enum {string}
+                 */
+                buttonShape?: "rounded" | "pill";
                 /**
                  * @description Render validated SVG icon assets as a foreground mask or in their original colors. Omission uses mask.
                  * @enum {string}
@@ -4016,15 +4026,25 @@ export interface components {
                 "brand.tagline"?: string;
             };
             artwork?: {
+                /** @description A picture shown whole below the Overview title; it is never cropped. */
                 overview?: components["schemas"]["ThemeAssetReference"];
+                /** @description A whole picture with an empty middle; Kingdom writes the planning welcome inside it and never crops it. */
                 planningEmpty?: components["schemas"]["ThemeAssetReference"];
                 agentBackdrop?: components["schemas"]["ThemeAssetReference"];
                 /** @description Tileable texture laid over the canvas, cards, and panels. */
                 paper?: components["schemas"]["ThemeAssetReference"];
-                /** @description Transparent splash drawn behind page titles. */
-                titleWash?: components["schemas"]["ThemeAssetReference"];
+                /** @description A small, round splash of paint with droplets, laid behind the eyebrow of some page titles. */
+                washSplash?: components["schemas"]["ThemeAssetReference"];
+                /** @description A broad cloud of paint, laid behind the whole title of some pages. */
+                washCloud?: components["schemas"]["ThemeAssetReference"];
+                /** @description A short, thin streak of paint, laid behind the eyebrow of some page titles. */
+                washStreak?: components["schemas"]["ThemeAssetReference"];
+                /** @description A long brush stroke of paint, laid behind the title and description of some pages. */
+                washStroke?: components["schemas"]["ThemeAssetReference"];
                 /** @description Picture shown in empty states. */
                 empty?: components["schemas"]["ThemeAssetReference"];
+                /** @description A line drawing between sections, drawn to fit a wide 324 by 28 frame. Kingdom uses only its shape and colors it with the accent. */
+                divider?: components["schemas"]["ThemeAssetReference"];
             };
             assets?: {
                 [key: string]: components["schemas"]["ThemeAsset"];

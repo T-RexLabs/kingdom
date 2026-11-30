@@ -90,6 +90,8 @@ export function AgentsPage() {
   return (
     <WorkspacePage
       section="Agents"
+      eyebrow="Who Does What"
+      wash="cloud"
       title={title}
       description="Meet the agents and their responsibilities"
       actions={
