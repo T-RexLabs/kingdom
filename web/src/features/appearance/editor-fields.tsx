@@ -93,37 +93,32 @@ export function EditorColors({
       <section>
         <h3 className="mb-4 text-sm font-medium">Palette</h3>
         <div className="grid grid-cols-2 gap-4">
-          {(["accent", "canvas", "surface", "text"] as const).map((key) => (
-            <Field key={key} label={key[0].toUpperCase() + key.slice(1)}>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  aria-label={`${key} color picker`}
-                  value={
-                    /^#[a-f0-9]{6}$/i.test(stringAt(manifest, "palette", key))
-                      ? stringAt(manifest, "palette", key)
-                      : view.palette[key]
-                  }
-                  onChange={(event) =>
-                    update(["palette", key], event.target.value)
-                  }
-                  className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
-                />
-                <input
-                  className="appearance-input font-mono text-xs"
-                  value={
-                    optionalStringAt(manifest, "palette", key) ??
-                    view.palette[key]
-                  }
-                  onChange={(event) =>
-                    update(["palette", key], event.target.value)
-                  }
-                  aria-label={`${key[0].toUpperCase() + key.slice(1)} Color`}
-                />
-              </div>
-            </Field>
-          ))}
+          {(["accent", "canvas", "surface", "text", "action", "ornament"] as const).map((key) => {
+            const label = key[0].toUpperCase() + key.slice(1);
+            // Action and Ornament are optional; until set, they show the color derived from the accent.
+            const shown = optionalStringAt(manifest, "palette", key) ?? view.palette[key] ?? view.tokens[key === "action" ? "action.background" : "ornament"];
+            return (
+              <Field key={key} label={label}>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={`${key} palette color picker`}
+                    value={/^#[a-f0-9]{6}$/i.test(shown) ? shown : "#000000"}
+                    onChange={(event) => update(["palette", key], event.target.value)}
+                    className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
+                  />
+                  <input
+                    className="appearance-input font-mono text-xs"
+                    value={shown}
+                    onChange={(event) => update(["palette", key], event.target.value)}
+                    aria-label={`${label} Palette Color`}
+                  />
+                </div>
+              </Field>
+            );
+          })}
         </div>
+        <p className="appearance-help mt-3">Action colors the main button and Ornament colors rings, rules, and selection marks. Without them, both follow the accent.</p>
         {(explicitTokens || !manifest.base) && (
           <div className="mt-4 rounded-lg border border-border p-4 text-xs text-foreground-muted">
             <p>

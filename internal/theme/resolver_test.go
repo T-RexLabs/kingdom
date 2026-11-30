@@ -215,33 +215,27 @@ func TestAssetReferencesAndDigestIgnoreIncidentalPaths(t *testing.T) {
 	}
 }
 
-// nautilusHomepageTokens are taken from t-rexlabs.com as it renders in fair weather by day: its paper, text, borders,
-// ink links (teal only for selection), focus and selection, warm sand where the app needs fills the homepage doesn't have, and brass for actions and
-// ornaments. Every other Nautilus token is derived from its palette.
-var nautilusHomepageTokens = map[string]bool{
-	"canvas": true, "surface.base": true, "surface.inset": true, "surface.elevated": true, "surface.overlay": true,
-	"border.default": true, "border.strong": true, "text.primary": true, "text.secondary": true, "text.subtle": true,
-	"accent.base": true, "accent.hover": true, "accent.subtle": true, "focus.ring": true, "focus.offset": true,
-	"selection.background": true, "selection.foreground": true, "control.disabledBackground": true,
-	"code.background": true, "tool.background": true, "tool.border": true, "chart.axis": true,
-	"action.background": true, "action.hover": true, "action.foreground": true, "action.border": true, "ornament": true,
+// builtinTokenChoices are the only built-in tokens that differ from their palette's derivation, each a deliberate
+// choice: Workstation 98's cream fields inside sepia window chrome, and the homepage's teal text selection on cream
+// and near-black ink on its brass button for Nautilus.
+var builtinTokenChoices = map[string]map[string]string{
+	"workstation-98": {"surface.inset": "#fffaf0"},
+	"nautilus": {
+		"selection.background": "#23616a", "selection.foreground": "#fbf7ee",
+		"action.foreground": "#0b1c20", "action.border": "#0b1c20",
+	},
 }
 
 func TestBuiltinTokensMatchCanonicalPaletteResolver(t *testing.T) {
 	r := resolverForTest(t)
 	for _, p := range r.Builtins() {
+		choices := builtinTokenChoices[p.Manifest.ID]
 		for key, expected := range derivePalette(p.Manifest.Palette) {
-			// Classic desktop fields use cream paper within sepia window chrome.
-			// Every other token stays derived, except Nautilus's brass below.
-			if p.Manifest.ID == "workstation-98" && key == "surface.inset" {
-				expected = "#fffaf0"
-			}
-			// Nautilus matches the homepage's rendered colors where the homepage has them.
-			if p.Manifest.ID == "nautilus" && nautilusHomepageTokens[key] {
-				continue
+			if choice, ok := choices[key]; ok {
+				expected = choice
 			}
 			if p.Manifest.Tokens[key] != expected {
-				t.Errorf("%s token %s = %s, canonical palette resolves %s", p.Manifest.ID, key, p.Manifest.Tokens[key], expected)
+				t.Errorf("%s token %s = %s, want %s", p.Manifest.ID, key, p.Manifest.Tokens[key], expected)
 			}
 		}
 	}
@@ -307,8 +301,8 @@ func TestNautilusPreservesApprovedLightPalette(t *testing.T) {
 		if p.Manifest.ColorScheme != "light" {
 			t.Fatalf("Nautilus color scheme=%q, want light", p.Manifest.ColorScheme)
 		}
-		// The homepage's fair-weather paper and its ink and accent.
-		for key, want := range map[string]string{"canvas": "#f4f0e5", "surface": "#fbf7ee", "text": "#213f43", "accent": "#23616a"} {
+		// The homepage by day in fair weather: its paper, ink for text and links, and brass.
+		for key, want := range map[string]string{"canvas": "#f4f0e5", "surface": "#fbf7ee", "text": "#213f43", "accent": "#213f43", "action": "#e3ac42", "ornament": "#b8924a"} {
 			if got := p.Manifest.Palette[key]; got != want {
 				t.Errorf("Nautilus %s=%s, want %s", key, got, want)
 			}
@@ -343,4 +337,50 @@ func TestNautilusArtIsLicensed(t *testing.T) {
 		return
 	}
 	t.Fatal("Nautilus builtin missing")
+}
+
+func TestPaletteActionAndOrnamentCarryThroughAnAccentChange(t *testing.T) {
+	r := resolverForTest(t)
+	m := draftOnBase("nautilus")
+	m["palette"] = map[string]string{"accent": "#7a3b2e"}
+	p, err := r.Resolve(rawForTest(t, m), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"accent.base": "#7a3b2e", "action.background": "#e3ac42", "ornament": "#b8924a", "accent.subtle": mix("#fbf7ee", "#b8924a", .18)} {
+		if got := p.Manifest.Tokens[key]; got != want {
+			t.Errorf("%s = %s, want %s: a new accent keeps the base's action and ornament", key, got, want)
+		}
+	}
+}
+
+func TestPaletteWithoutActionOrOrnamentFollowsTheAccent(t *testing.T) {
+	tokens := derivePalette(map[string]string{"canvas": "#101215", "surface": "#181b20", "text": "#e8e6e1", "accent": "#d0ad66"})
+	for _, key := range []string{"action.background", "action.border"} {
+		if tokens[key] != "#d0ad66" {
+			t.Errorf("%s = %s, want the accent", key, tokens[key])
+		}
+	}
+	if tokens["action.hover"] != tokens["accent.hover"] || tokens["action.foreground"] != tokens["accent.foreground"] || tokens["accent.subtle"] != mix("#181b20", "#d0ad66", .12) {
+		t.Errorf("action and fills drifted from the accent: %+v", tokens)
+	}
+}
+
+func TestActionContrastIsAdvised(t *testing.T) {
+	r := resolverForTest(t)
+	m := draftOnBase("nautilus")
+	m["tokens"] = map[string]string{"action.foreground": "#e3ac42", "action.border": "#f4f0e5"}
+	p, err := r.Resolve(rawForTest(t, m), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, w := range p.Warnings {
+		found[w.Path] = true
+	}
+	for _, path := range []string{"/tokens/action.foreground", "/tokens/action.border"} {
+		if !found[path] {
+			t.Errorf("no contrast advice for %s in %+v", path, p.Warnings)
+		}
+	}
 }

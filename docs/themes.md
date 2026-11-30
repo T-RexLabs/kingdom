@@ -54,7 +54,7 @@ Artwork has fixed places in the app:
 
 A role can also have a **Portrait**, shown wherever that role appears. Without one, Kingdom shows the role's icon.
 
-Two colors are for more than text: **Action** colors the main button on each page (`action.background`, `action.hover`, `action.foreground`, `action.border`), and **Ornament** colors portrait rings and the rules above figures. Without them, both follow the accent. `surfaces.buttonShape` makes buttons `square`, `rounded` (the default, following the theme's corner radius), or `pill`. Square and pill buttons keep their shape whatever the corner radius of cards and panels.
+A palette has four colors (canvas, surface, text, and accent) and two optional ones. **Action** colors the main button on each page. **Ornament** colors portrait rings, rules, and the marks on whatever is selected, such as the current tab, and warms raised and selected fills toward itself. Without them, both follow the accent. Kingdom derives every other color from the palette, so changing one palette color keeps the rest of a theme consistent. `surfaces.buttonShape` makes buttons `square`, `rounded` (the default, following the theme's corner radius), or `pill`. Square and pill buttons keep their shape whatever the corner radius of cards and panels.
 
 The `surfaces.ornamentation` setting accepts `minimal`, `balanced`, `high`, or `ludicrous`. **Minimal** keeps the interface flat: it shows no artwork, and roles show their icons instead of portraits. The other levels show the theme's artwork and portraits. **Ludicrous Mode** adds the Rexie mountain scene and interaction flourishes. Reduced motion disables animation while keeping the decoration visible.
 

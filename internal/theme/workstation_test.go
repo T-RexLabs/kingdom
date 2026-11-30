@@ -91,7 +91,20 @@ func TestClassicSurfacesRemainFiniteAndInheritable(t *testing.T) {
 	if p.Manifest.Surfaces.Chrome != "flat" || p.Manifest.Surfaces.IconRendering != "mask" {
 		t.Fatal("explicit presentation override was not inherited")
 	}
-	for _, field := range []string{"chrome", "iconRendering"} {
+	pill := draftOnBase("nautilus")
+	inherited, err := r.Resolve(rawForTest(t, pill), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pill["surfaces"] = map[string]string{"buttonShape": "square"}
+	square, err := r.Resolve(rawForTest(t, pill), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.Manifest.Surfaces.ButtonShape != "pill" || square.Manifest.Surfaces.ButtonShape != "square" {
+		t.Fatalf("button shape inherited %q and overridden %q, want pill and square", inherited.Manifest.Surfaces.ButtonShape, square.Manifest.Surfaces.ButtonShape)
+	}
+	for _, field := range []string{"chrome", "iconRendering", "buttonShape"} {
 		m["surfaces"] = map[string]string{field: "url(https://example.invalid/style)"}
 		if _, err := r.Resolve(rawForTest(t, m), nil); err == nil {
 			t.Fatalf("arbitrary %s accepted", field)

@@ -64,19 +64,37 @@ func contrastText(background string) string {
 
 // derivePalette is the sole palette algorithm. Clients preview the resolved
 // server response rather than maintaining a second implementation.
+//
+// Two palette colors are optional. `action` colors the main button; without
+// it the main button is the accent. `ornament` colors rings, rules and
+// selection marks and warms the raised and selected fills toward itself;
+// without it ornaments follow the accent and fills lean on the text color.
 func derivePalette(p map[string]string) map[string]string {
 	canvas, surface, text, accent := p["canvas"], p["surface"], p["text"], p["accent"]
+	accentHover := readable(mix(accent, text, .12), contrastText(accent), 4.5)
 	t := map[string]string{
 		"canvas": canvas, "surface.base": surface, "surface.inset": mix(surface, canvas, .6), "surface.elevated": mix(surface, text, .045), "surface.overlay": mix(surface, text, .07),
 		"text.primary": text, "text.secondary": readable(mix(text, canvas, .22), surface, 6), "text.subtle": readable(mix(text, canvas, .35), surface, 6), "text.inverse": contrastText(text),
 		"border.default": mix(surface, text, .22), "border.strong": readable(mix(surface, text, .5), surface, 4),
-		"accent.base": accent, "accent.hover": readable(mix(accent, text, .12), contrastText(accent), 4.5), "accent.pressed": readable(mix(accent, canvas, .14), contrastText(accent), 4.5), "accent.foreground": contrastText(accent), "accent.subtle": mix(surface, accent, .12),
-		"action.background": accent, "action.hover": readable(mix(accent, text, .12), contrastText(accent), 4.5), "action.foreground": contrastText(accent), "action.border": accent, "ornament": readable(accent, surface, 3),
+		"accent.base": accent, "accent.hover": accentHover, "accent.pressed": readable(mix(accent, canvas, .14), contrastText(accent), 4.5), "accent.foreground": contrastText(accent), "accent.subtle": mix(surface, accent, .12),
+		"action.background": accent, "action.hover": accentHover, "action.foreground": contrastText(accent), "action.border": accent, "ornament": readable(accent, surface, 3),
 		"focus.ring": readable(accent, surface, 4), "focus.offset": surface, "selection.background": accent, "selection.foreground": contrastText(accent),
 		"control.disabledBackground": mix(surface, canvas, .5), "control.disabledForeground": mix(text, surface, .5),
 		"code.background": canvas, "code.foreground": text, "tool.background": mix(surface, canvas, .25), "tool.border": mix(surface, text, .22),
 		"chart.axis": readable(mix(text, canvas, .22), surface, 6), "chart.grid": mix(surface, text, .15),
 		"dag.edge": readable(mix(text, canvas, .38), surface, 3), "dag.edgeCompleted": readable(accent, surface, 3), "dag.edgeActive": readable(accent, surface, 3), "dag.nodeActiveBackground": mix(surface, accent, .10),
+	}
+	if action, ok := p["action"]; ok {
+		// Ink on the button where the text color reads on it, otherwise black or white.
+		ink := text
+		if contrast(text, action) < 4.5 {
+			ink = contrastText(action)
+		}
+		t["action.background"], t["action.hover"], t["action.foreground"], t["action.border"] = action, mix(action, surface, .55), ink, ink
+	}
+	if ornament, ok := p["ornament"]; ok {
+		t["ornament"] = ornament
+		t["accent.subtle"], t["surface.elevated"], t["surface.overlay"] = mix(surface, ornament, .18), mix(canvas, ornament, .06), mix(canvas, ornament, .10)
 	}
 	for state, c := range map[string]string{"neutral": "#7b8993", "running": "#438cef", "attention": "#d99325", "succeeded": "#28a271", "failed": "#dd555e", "cancelled": "#9970c5", "rework": "#c265a5"} {
 		bg := mix(surface, c, .10)
@@ -117,6 +135,10 @@ func contrastWarnings(m Manifest) []Diagnostic {
 	}
 	for _, bg := range []string{"action.background", "action.hover"} {
 		check("action.foreground", bg, 4.5)
+	}
+	// A pale main button is told apart from the page by its border.
+	for _, bg := range []string{"canvas", "surface.base"} {
+		check("action.border", bg, 3)
 	}
 	check("selection.foreground", "selection.background", 4.5)
 	check("code.foreground", "code.background", 4.5)

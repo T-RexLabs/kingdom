@@ -119,7 +119,7 @@ it("edits and resets a semantic color without dropping other customizations", ()
   fireEvent.change(screen.getByLabelText("Text Primary Color"), {
     target: { value: "#eeeeee" },
   });
-  fireEvent.change(screen.getByLabelText("Accent Color"), {
+  fireEvent.change(screen.getByLabelText("Accent Palette Color"), {
     target: { value: "#c5aa77" },
   });
   let value = JSON.parse(screen.getByTestId("draft").textContent!);
@@ -193,4 +193,16 @@ it("allows CSS font weights and uncapped nonnegative surface sizes", () => {
   expect(screen.getByRole("spinbutton", { name: /Corner Radius/ })).not.toHaveAttribute("max");
   expect(border).not.toHaveAttribute("max");
   expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({ typography: { headingWeight: 925.5, bodyWeight: 250 }, surfaces: { radius: 48.5, borderWidth: 0 } });
+});
+
+it("shows the derived action and ornament colors and writes them into the palette when set", () => {
+  function Editor() {
+    const [manifest, change] = useState(parseDraft(newDraft("software-lab").source)!);
+    return <><EditorColors manifest={manifest} disabled={false} change={change} /><output data-testid="draft">{JSON.stringify(manifest)}</output></>;
+  }
+  render(<Editor />);
+  expect(screen.getByRole("textbox", { name: "Action Palette Color" })).toHaveValue(screen.getByRole("textbox", { name: "Accent Palette Color" }).getAttribute("value"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Action Palette Color" }), { target: { value: "#e3ac42" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Ornament Palette Color" }), { target: { value: "#b8924a" } });
+  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({ palette: { action: "#e3ac42", ornament: "#b8924a" } });
 });

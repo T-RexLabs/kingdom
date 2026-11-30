@@ -3864,6 +3864,10 @@ export interface components {
                 canvas?: components["schemas"]["ThemeColor"];
                 surface?: components["schemas"]["ThemeColor"];
                 text?: components["schemas"]["ThemeColor"];
+                /** @description Optional. The main button's color; without it the main button is the accent. */
+                action?: components["schemas"]["ThemeColor"];
+                /** @description Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text. */
+                ornament?: components["schemas"]["ThemeColor"];
             };
             tokens?: {
                 canvas?: components["schemas"]["ThemeColor"];

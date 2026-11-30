@@ -20,7 +20,7 @@ export type ArtworkSlot = keyof NonNullable<ThemeManifest["artwork"]>;
 
 type Complete<T> = Required<NonNullable<T>>;
 export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "palette" | "tokens" | "typography" | "surfaces" | "icons" | "identities" | "copy" | "artwork" | "assets" | "colorScheme"> & {
-  palette: Complete<ThemeManifest["palette"]>;
+  palette: Complete<Omit<NonNullable<ThemeManifest["palette"]>, "action" | "ornament">> & Pick<NonNullable<ThemeManifest["palette"]>, "action" | "ornament">;
   tokens: Complete<ThemeManifest["tokens"]>;
   typography: Complete<ThemeManifest["typography"]>;
   surfaces: Complete<Omit<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">> & Pick<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">;
