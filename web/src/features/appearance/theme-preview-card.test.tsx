@@ -60,7 +60,7 @@ it("isolates flat sample text from classic chrome and leaves classic bevels appl
   const classic = builtInThemes.find((theme) => theme.id === "workstation-98")!;
   const view = render(<ThemePreviewCard manifest={flat} compact />);
   expect(screen.getByText("Theme Sample").parentElement).toHaveStyle({ color: flat.tokens["text.secondary"] });
-  expect(screen.getByText("Plan").style.borderRadius).toBe("var(--theme-radius)");
+  expect(screen.getByText("Plan").style.borderRadius).toBe("var(--theme-button-radius, var(--theme-radius))");
   expect(screen.getByLabelText(`${flat.name} presentation sample`)).toHaveAttribute("data-chrome", "flat");
   view.rerender(<ThemePreviewCard manifest={classic} compact />);
   expect(screen.getByText("Theme Sample").parentElement?.style.color).toBe("");

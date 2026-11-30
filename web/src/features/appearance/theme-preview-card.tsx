@@ -128,7 +128,7 @@ export function ThemePreviewCard({ manifest, pkg, files, compact = false, role =
         <div className="ui-window-titlebar theme-preview-titlebar" style={classic ? undefined : { color: colors["text.secondary"] }}><span>Theme Sample</span><span>{compact ? "Typography & Color" : contexts.find((item) => item.value === pane)?.label}</span></div>
         <LudicrousRegalia />
         <div className="theme-ornament theme-preview-ornament" aria-hidden="true" />
-        {compact ? <><SampleHeading>An Idea Becomes Reality</SampleHeading><div className="theme-preview-actions" aria-hidden="true">{["Plan", "Build", "Review"].map((step) => <span key={step} className="ui-button ui-button--outline theme-preview-button" style={classic ? undefined : { borderRadius: "var(--theme-radius)" }}>{step}</span>)}</div></> : <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${pane}`} tabIndex={0} className="theme-preview-panel-content" key={pane}>
+        {compact ? <><SampleHeading>An Idea Becomes Reality</SampleHeading><div className="theme-preview-actions" aria-hidden="true">{["Plan", "Build", "Review"].map((step) => <span key={step} className="ui-button ui-button--outline theme-preview-button" style={classic ? undefined : { borderRadius: "var(--theme-button-radius, var(--theme-radius))" }}>{step}</span>)}</div></> : <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${pane}`} tabIndex={0} className="theme-preview-panel-content" key={pane}>
           {pane === "overview" && <OverviewSample manifest={manifest} urls={urls} />}
           {pane === "planning" && <PlanningSample manifest={manifest} urls={urls} />}
           {pane === "agent" && <AgentSample manifest={manifest} urls={urls} role={role} />}

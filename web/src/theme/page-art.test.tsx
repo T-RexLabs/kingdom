@@ -67,13 +67,13 @@ describe("scenes", () => {
 });
 
 describe("button shape", () => {
-  it("marks pill themes and restores the previous shape", () => {
+  it("rounds pill themes' buttons fully and resets the shape on other theme roots", () => {
     const root = document.createElement("div");
     const restore = applyPresentation({ theme: nautilus, assetURLs: builtinAssetURLs(nautilus), activePackage: null }, root);
-    expect(root).toHaveAttribute("data-button-shape", "pill");
+    expect(root.style.getPropertyValue("--theme-button-radius")).toBe("999px");
     restore();
-    expect(root).not.toHaveAttribute("data-button-shape");
+    expect(root.style.getPropertyValue("--theme-button-radius")).toBe("");
     applyPresentation({ theme: lab, assetURLs: builtinAssetURLs(lab), activePackage: null }, root);
-    expect(root).toHaveAttribute("data-button-shape", "rounded");
+    expect(root.style.getPropertyValue("--theme-button-radius")).toBe("initial");
   });
 });

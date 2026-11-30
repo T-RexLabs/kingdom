@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { WorkspacePage } from "@/components/workspace-page";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
 import {
@@ -145,7 +146,7 @@ export function AppearancePage() {
             <RefreshCw size={15} />
             Refresh
           </Button>
-          <Link to="/appearance/create" className="appearance-action">
+          <Link to="/appearance/create" className={buttonVariants()}>
             <Plus size={15} />
             Create Theme
           </Link>
