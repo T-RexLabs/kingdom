@@ -27,7 +27,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "operator",
 		DisplayName:                    "Operator",
-		Description:                    "Human operator who issues work orders and makes plan and final approval decisions when manual approvals are enabled.",
+		Description:                    "You. You issue Work Orders and, with manual approvals on, approve the plan and the finished work.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      false,
 		AgentModelSelectorSectionID:    "operators",
@@ -38,7 +38,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "governance",
 		DisplayName:                    "Governance",
-		Description:                    "Supreme governance authority that approves plans, requests rework when needed, and closes work orders.",
+		Description:                    "Approves the plan, asks for rework when needed, and closes the Work Order.",
 		CanSpawn:                       true,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "governance",
@@ -49,7 +49,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "coordinator",
 		DisplayName:                    "Coordinator",
-		Description:                    "Chief coordinator that synthesizes advisor input, resolves ambiguity, preserves scope coherence, and delegates clear downstream direction.",
+		Description:                    "Combines the advisors' input, settles open questions, and gives the next roles clear direction.",
 		CanSpawn:                       true,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "coordinator",
@@ -60,7 +60,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "plan-author",
 		DisplayName:                    "Plan Author",
-		Description:                    "Strategic planner that turns work order intent into an execution-ready plan, breaks work into implementation slices, and refines plan deltas during rework.",
+		Description:                    "Turns the Work Order into a plan the builder can follow, broken into steps, and updates it during rework.",
 		CanSpawn:                       true,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "plan-author",
@@ -71,7 +71,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "architecture-advisor",
 		DisplayName:                    "Architecture Advisor",
-		Description:                    "Advisor that focuses on functional fit, architecture fit, contract fit, precedent, and long-term system coherence.",
+		Description:                    "Checks that the request fits the existing design and the way the project already works.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
@@ -82,7 +82,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "risk-advisor",
 		DisplayName:                    "Risk Advisor",
-		Description:                    "Advisor that focuses on security, trust boundaries, resilience, and blast-radius risk.",
+		Description:                    "Looks at security, trust boundaries, and what could break if something goes wrong.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
@@ -93,7 +93,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "systems-advisor",
 		DisplayName:                    "Systems Advisor",
-		Description:                    "Advisor that focuses on performance, scalability, resource efficiency, and maintainability.",
+		Description:                    "Looks at performance, scale, resource use, and maintainability.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
@@ -104,7 +104,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "usability-advisor",
 		DisplayName:                    "Usability Advisor",
-		Description:                    "Advisor that focuses on usability, operability, support burden, and day-2 practicality.",
+		Description:                    "Looks at how easy the result will be to use, run, and support.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
@@ -115,7 +115,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "builder",
 		DisplayName:                    "Builder",
-		Description:                    "Implementation specialist that turns approved plans into scoped, verified, maintainable code changes and deliverable outputs.",
+		Description:                    "Makes the changes the approved plan describes.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "builder",
@@ -126,7 +126,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "reviewer",
 		DisplayName:                    "Reviewer",
-		Description:                    "Reviews builder output against the work order and approved plan, checks scope and correctness before validation begins.",
+		Description:                    "Checks the builder's changes against the Work Order and the plan before validation starts.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "reviewers",
@@ -137,7 +137,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "qa-validator",
 		DisplayName:                    "QA Validator",
-		Description:                    "Validates functional behavior, test evidence, and requirement coverage before completion.",
+		Description:                    "Checks that the result works and that tests cover what was asked.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "validators",
@@ -148,7 +148,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "security-validator",
 		DisplayName:                    "Security Validator",
-		Description:                    "Validates security posture, security findings, and risk concerns before completion.",
+		Description:                    "Checks the result for security problems.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "validators",
@@ -159,7 +159,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "resilience-validator",
 		DisplayName:                    "Resilience Validator",
-		Description:                    "Resilience validator for chaos, recovery, and failure-mode concerns.",
+		Description:                    "Checks how the result handles failures and recovery.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "validators",
