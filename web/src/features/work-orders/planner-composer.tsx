@@ -1,4 +1,6 @@
 import { Send, Square } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { useRef, type RefObject } from "react";
 import { useAutosizeTextarea } from "./use-autosize-textarea";
 
@@ -76,7 +78,7 @@ export function PlannerComposer({
         aria-label="Send"
         onClick={onSend}
         disabled={disabled || sendDisabled || !value.trim()}
-        className="ui-button ui-button--default flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/90 text-background transition-all hover:bg-accent disabled:cursor-not-allowed disabled:opacity-30"
+        className={cn(buttonVariants({ size: "icon" }), "h-10 w-10 shrink-0")}
       >
         <Send className="h-4 w-4" />
       </button>

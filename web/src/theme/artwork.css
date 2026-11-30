@@ -33,12 +33,11 @@
 
 /* Paper: a mid-grey grain tile, soft-light blended with the element's own
    background color, so it adds texture without changing any theme color. Only
-   opaque surfaces get it: a soft-light layer over a translucent background
-   shows the raw grey tile, and translucent panels already show the page's
-   paper through them. Nested theme roots (previews) own their own paper. */
+   opaque surfaces opt in (`ui-paper`): a soft-light layer over a translucent
+   background shows the raw grey tile, and translucent panels already show the
+   page's paper through them. Nested theme roots (previews) own their own paper. */
 @scope ([data-paper]) to ([data-ornamentation]) {
-  :scope:not(html), .ui-app-shell, .ui-sidebar,
-  :is(.ui-card, .ui-inset-panel).bg-surface, .theme-surface {
+  :scope:not(html), .ui-app-shell, .ui-sidebar, .ui-paper, .theme-surface {
     background-image: var(--theme-art-paper);
     background-blend-mode: soft-light;
   }
@@ -110,8 +109,7 @@
 
 @media (forced-colors: active) {
   @scope ([data-paper]) to ([data-ornamentation]) {
-    :scope:not(html), .ui-app-shell, .ui-sidebar,
-    :is(.ui-card, .ui-inset-panel).bg-surface, .theme-surface { background-image: none; }
+    :scope:not(html), .ui-app-shell, .ui-sidebar, .ui-paper, .theme-surface { background-image: none; }
   }
   .ui-title-wash { display: none; }
   .theme-role-avatar[data-portrait] { box-shadow: 0 0 0 1px CanvasText; }

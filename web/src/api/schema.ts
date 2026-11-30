@@ -4032,8 +4032,9 @@ export interface components {
             artwork?: {
                 /** @description A picture shown whole below the Overview title; it is never cropped. */
                 overview?: components["schemas"]["ThemeAssetReference"];
-                /** @description A whole picture with an empty middle; Kingdom writes the planning welcome inside it and never crops it. */
+                /** @description A whole picture with an empty middle, never cropped. On wide screens Kingdom writes the planning welcome inside it; on narrow ones, below it. */
                 planningEmpty?: components["schemas"]["ThemeAssetReference"];
+                /** @description A banner at the top of each agent card. */
                 agentBackdrop?: components["schemas"]["ThemeAssetReference"];
                 /** @description Tileable texture laid over the canvas, cards, and panels. */
                 paper?: components["schemas"]["ThemeAssetReference"];

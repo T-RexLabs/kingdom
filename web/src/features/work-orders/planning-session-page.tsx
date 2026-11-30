@@ -660,10 +660,10 @@ export function PlanningSessionPage() {
                 Boolean(recovery.pendingKind) ||
                 recoveryBlocked
               }
-              className="ui-button ui-button--default flex items-center gap-1.5 rounded-md border border-accent/50 bg-accent-subtle px-3 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className={buttonVariants({ size: "sm" })}
             >
               {formalizePending ? (
-                <div className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                <div className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
               ) : null}
               {formalizePending ? "Generating Plan..." : "Generate Plan"}
             </button>

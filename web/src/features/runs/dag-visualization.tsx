@@ -324,7 +324,6 @@ export function DAGVisualization({
                 const runtime = node.execution_ownership === "runtime_owned";
                 const identity = roleIdentity(theme, node.required_role);
                 const label = runtime ? nodeLabel(node.node_id) : identity.name;
-                const icon = `node.${node.node_id.replaceAll("_", "-")}` as IconSlot;
                 const active = activeNodes.has(node.node_id);
                 return (
                   <foreignObject
@@ -366,7 +365,7 @@ export function DAGVisualization({
                     >
                       {runtime ? (
                         <ThemeIcon
-                          slot={icon}
+                          slot={`node.${node.node_id.replaceAll("_", "-")}` as IconSlot}
                           size={12}
                           className={
                             active ? "text-status-running" : "text-accent/80"

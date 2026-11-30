@@ -1,5 +1,5 @@
 import { useDeletePlanningSession, usePlanningSessions, useWorkspaceCapabilities, type PlanningSessionSummary } from "@/api/hooks";
-import { selectedFill } from "@/components/ui/selection";
+import { selectedFill, unselectedHover } from "@/components/ui/selection";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 
@@ -92,7 +92,7 @@ export function PlanningSessionList({ onSelect }: { onSelect?: () => void } = {}
           itemContent={(_index, session) => {
           const isActive = pathname === `/work-orders/planning/${session.planning_session_id}`;
           return (
-            <div role="listitem" className={`ui-session-item group flex items-center gap-1 rounded-xl transition-colors ${isActive ? selectedFill : "hover:bg-surface-raised"}`}>
+            <div role="listitem" className={`ui-session-item group flex items-center gap-1 rounded-xl transition-colors ${isActive ? selectedFill : unselectedHover}`}>
               <Link to="/work-orders/planning/$sessionId" params={{ sessionId: session.planning_session_id }} onClick={onSelect} aria-current={isActive ? "page" : undefined} className="min-w-0 flex-1 rounded-xl px-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
                 <p className={`truncate text-sm font-medium ${hasPlaceholderTitle(session) ? "text-foreground-subtle italic" : "text-foreground"}`}>{displaySessionTitle(session)}</p>
                 <p className="mt-1 text-xs text-foreground-subtle">{session.conversation_state === "processing" ? "In Progress" : session.current_draft_id ? "Plan Available" : "Discussion"}</p>
