@@ -2,15 +2,22 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { EditorColors, EditorIdentity } from "./editor-fields";
+import { EditorColors as EditorColorsAt, EditorIdentity } from "./editor-fields";
 import { newDraft, parseDraft } from "./draft-store";
 import { defaultTheme } from "@/theme";
+import type { Time } from "@/theme/time-of-day";
+
+/** The colors section with its time of day held the way the editor page holds it. */
+function EditorColors(props: Omit<Parameters<typeof EditorColorsAt>[0], "time" | "setTime"> & { initialTime?: Time }) {
+  const [time, setTime] = useState<Time>(props.initialTime ?? "day");
+  return <EditorColorsAt {...props} time={time} setTime={setTime} />;
+}
 
 it("offers four ornamentation levels and changes only the selected setting", async () => {
   const user = userEvent.setup();
   const initial = parseDraft(newDraft().source)!;
   initial.surfaces = { radius: 12, borderWidth: 2, elevation: "soft", chrome: "classic", iconRendering: "original" };
-  initial.palette = { accent: "#c5aa77" };
+  initial.times = { day: { palette: { accent: "#c5aa77" } } };
   function Editor() {
     const [manifest, change] = useState(initial);
     return <><EditorColors manifest={manifest} disabled={false} change={change} /><output data-testid="draft">{JSON.stringify(manifest)}</output></>;
@@ -95,17 +102,13 @@ it("keeps canonical font, numeric, and surface values when choosing through shar
   await user.click(screen.getByRole("option", { name: "Original Artwork" }));
   await user.click(screen.getByRole("button", { name: "Button Shape" }));
   await user.click(screen.getByRole("option", { name: "Square" }));
-  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({ typography: { body: "asset:local", headingWeight: 600 }, surfaces: { borderWidth: 2, chrome: "classic", iconRendering: "original", buttonShape: "square" }, colorScheme: "light" });
+  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({ typography: { body: "asset:local", headingWeight: 600 }, surfaces: { borderWidth: 2, chrome: "classic", iconRendering: "original", buttonShape: "square" }, times: { day: { colorScheme: "light" } } });
 });
 
 it("edits and resets a semantic color without dropping other customizations", () => {
   function Editor() {
     const initial = parseDraft(newDraft().source)!;
-    initial.tokens = {
-      "text.primary": "#ffffff",
-      "status.running.foreground": "#aabbcc",
-    };
-    initial.palette = { accent: "#d0ad66" };
+    initial.times = { day: { palette: { accent: "#d0ad66" }, tokens: { "text.primary": "#ffffff", "status.running.foreground": "#aabbcc" } } };
     const [manifest, change] = useState(initial);
     return (
       <>
@@ -122,13 +125,13 @@ it("edits and resets a semantic color without dropping other customizations", ()
   fireEvent.change(screen.getByLabelText("Accent Palette Color"), {
     target: { value: "#c5aa77" },
   });
-  let value = JSON.parse(screen.getByTestId("draft").textContent!);
+  let value = JSON.parse(screen.getByTestId("draft").textContent!).times.day;
   expect(value.tokens["text.primary"]).toBe("#eeeeee");
   expect(value.tokens["status.running.foreground"]).toBe("#aabbcc");
   fireEvent.click(
     screen.getByRole("button", { name: "Reset text primary color" }),
   );
-  value = JSON.parse(screen.getByTestId("draft").textContent!);
+  value = JSON.parse(screen.getByTestId("draft").textContent!).times.day;
   expect(value.tokens["text.primary"]).toBeUndefined();
   expect(value.tokens["status.running.foreground"]).toBe("#aabbcc");
   expect(value.palette.accent).toBe("#c5aa77");
@@ -204,5 +207,26 @@ it("shows the derived action and ornament colors and writes them into the palett
   expect(screen.getByRole("textbox", { name: "Action Palette Color" })).toHaveValue(screen.getByRole("textbox", { name: "Accent Palette Color" }).getAttribute("value"));
   fireEvent.change(screen.getByRole("textbox", { name: "Action Palette Color" }), { target: { value: "#e3ac42" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Ornament Palette Color" }), { target: { value: "#b8924a" } });
-  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({ palette: { action: "#e3ac42", ornament: "#b8924a" } });
+  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({ times: { day: { palette: { action: "#e3ac42", ornament: "#b8924a" } } } });
+});
+
+it("edits the colors of the chosen time of day only", async () => {
+  const user = userEvent.setup();
+  function Editor() {
+    const [manifest, change] = useState(parseDraft(newDraft().source)!);
+    return <><EditorColors manifest={manifest} disabled={false} change={change} /><output data-testid="draft">{JSON.stringify(manifest)}</output></>;
+  }
+  render(<Editor />);
+  const day = screen.getByRole("button", { name: "Day" });
+  const night = screen.getByRole("button", { name: "Night" });
+  expect(day).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("textbox", { name: "Canvas Palette Color" })).toHaveValue(defaultTheme.times.day.palette.canvas);
+  await user.click(night);
+  expect(night).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { name: "Night Palette" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Canvas Palette Color" })).toHaveValue(defaultTheme.times.night.palette.canvas);
+  fireEvent.change(screen.getByRole("textbox", { name: "Canvas Palette Color" }), { target: { value: "#000000" } });
+  await user.click(screen.getByRole("button", { name: "Native Control Scheme" }));
+  await user.click(screen.getByRole("option", { name: "Light" }));
+  expect(JSON.parse(screen.getByTestId("draft").textContent!).times).toEqual({ night: { palette: { canvas: "#000000" }, colorScheme: "light" } });
 });

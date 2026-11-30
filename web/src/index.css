@@ -33,6 +33,8 @@
   --color-status-running: var(--theme-status-running-foreground);
   --color-status-succeeded: var(--theme-status-succeeded-foreground);
   --color-status-failed: var(--theme-status-failed-foreground);
+  /* An opaque failure tint, so a papered card keeps its paper over it. */
+  --color-status-failed-background: var(--theme-status-failed-background);
   --color-status-pending: var(--theme-status-neutral-foreground);
   --color-status-blocked: var(--theme-status-attention-foreground);
   --color-status-attention: var(--theme-status-attention-foreground);
@@ -64,10 +66,10 @@
 }
 
 :root {
-  /* Pre-bootstrap canvas only; no stored presentation is inserted as CSS. */
-  color-scheme: dark;
-  background: var(--theme-canvas, #0d1110);
-  color: var(--theme-text-primary, #f3eee2);
+  /* Pre-bootstrap canvas only (the default theme by day); no stored presentation is inserted as CSS. */
+  color-scheme: light;
+  background: var(--theme-canvas, #f4f0e5);
+  color: var(--theme-text-primary, #213f43);
   accent-color: var(--theme-accent-base);
   font-synthesis: none;
   text-rendering: optimizeLegibility;

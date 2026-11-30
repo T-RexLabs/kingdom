@@ -3859,83 +3859,11 @@ export interface components {
                 id: "obsidian-court" | "nautilus" | "astral-council" | "software-lab" | "workstation-98";
                 version: string;
             };
-            palette?: {
-                accent?: components["schemas"]["ThemeColor"];
-                canvas?: components["schemas"]["ThemeColor"];
-                surface?: components["schemas"]["ThemeColor"];
-                text?: components["schemas"]["ThemeColor"];
-                /** @description Optional. The main button's color; without it the main button is the accent. */
-                action?: components["schemas"]["ThemeColor"];
-                /** @description Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text. */
-                ornament?: components["schemas"]["ThemeColor"];
-            };
-            tokens?: {
-                canvas?: components["schemas"]["ThemeColor"];
-                "surface.base"?: components["schemas"]["ThemeColor"];
-                "surface.inset"?: components["schemas"]["ThemeColor"];
-                "surface.elevated"?: components["schemas"]["ThemeColor"];
-                "surface.overlay"?: components["schemas"]["ThemeColor"];
-                "text.primary"?: components["schemas"]["ThemeColor"];
-                "text.secondary"?: components["schemas"]["ThemeColor"];
-                "text.subtle"?: components["schemas"]["ThemeColor"];
-                "text.inverse"?: components["schemas"]["ThemeColor"];
-                "border.default"?: components["schemas"]["ThemeColor"];
-                "border.strong"?: components["schemas"]["ThemeColor"];
-                "accent.base"?: components["schemas"]["ThemeColor"];
-                "accent.hover"?: components["schemas"]["ThemeColor"];
-                "accent.pressed"?: components["schemas"]["ThemeColor"];
-                "accent.foreground"?: components["schemas"]["ThemeColor"];
-                "accent.subtle"?: components["schemas"]["ThemeColor"];
-                "action.background"?: components["schemas"]["ThemeColor"];
-                "action.hover"?: components["schemas"]["ThemeColor"];
-                "action.foreground"?: components["schemas"]["ThemeColor"];
-                "action.border"?: components["schemas"]["ThemeColor"];
-                ornament?: components["schemas"]["ThemeColor"];
-                "focus.ring"?: components["schemas"]["ThemeColor"];
-                "focus.offset"?: components["schemas"]["ThemeColor"];
-                "selection.background"?: components["schemas"]["ThemeColor"];
-                "selection.foreground"?: components["schemas"]["ThemeColor"];
-                "control.disabledBackground"?: components["schemas"]["ThemeColor"];
-                "control.disabledForeground"?: components["schemas"]["ThemeColor"];
-                "code.background"?: components["schemas"]["ThemeColor"];
-                "code.foreground"?: components["schemas"]["ThemeColor"];
-                "tool.background"?: components["schemas"]["ThemeColor"];
-                "tool.border"?: components["schemas"]["ThemeColor"];
-                "chart.axis"?: components["schemas"]["ThemeColor"];
-                "chart.grid"?: components["schemas"]["ThemeColor"];
-                "dag.edge"?: components["schemas"]["ThemeColor"];
-                "dag.edgeCompleted"?: components["schemas"]["ThemeColor"];
-                "dag.edgeActive"?: components["schemas"]["ThemeColor"];
-                "dag.nodeActiveBackground"?: components["schemas"]["ThemeColor"];
-                "status.neutral.foreground"?: components["schemas"]["ThemeColor"];
-                "status.neutral.background"?: components["schemas"]["ThemeColor"];
-                "status.neutral.border"?: components["schemas"]["ThemeColor"];
-                "status.running.foreground"?: components["schemas"]["ThemeColor"];
-                "status.running.background"?: components["schemas"]["ThemeColor"];
-                "status.running.border"?: components["schemas"]["ThemeColor"];
-                "status.attention.foreground"?: components["schemas"]["ThemeColor"];
-                "status.attention.background"?: components["schemas"]["ThemeColor"];
-                "status.attention.border"?: components["schemas"]["ThemeColor"];
-                "status.succeeded.foreground"?: components["schemas"]["ThemeColor"];
-                "status.succeeded.background"?: components["schemas"]["ThemeColor"];
-                "status.succeeded.border"?: components["schemas"]["ThemeColor"];
-                "status.failed.foreground"?: components["schemas"]["ThemeColor"];
-                "status.failed.background"?: components["schemas"]["ThemeColor"];
-                "status.failed.border"?: components["schemas"]["ThemeColor"];
-                "status.cancelled.foreground"?: components["schemas"]["ThemeColor"];
-                "status.cancelled.background"?: components["schemas"]["ThemeColor"];
-                "status.cancelled.border"?: components["schemas"]["ThemeColor"];
-                "status.rework.foreground"?: components["schemas"]["ThemeColor"];
-                "status.rework.background"?: components["schemas"]["ThemeColor"];
-                "status.rework.border"?: components["schemas"]["ThemeColor"];
-                "chart.category1"?: components["schemas"]["ThemeColor"];
-                "chart.category2"?: components["schemas"]["ThemeColor"];
-                "chart.category3"?: components["schemas"]["ThemeColor"];
-                "chart.category4"?: components["schemas"]["ThemeColor"];
-                "chart.category5"?: components["schemas"]["ThemeColor"];
-                "chart.category6"?: components["schemas"]["ThemeColor"];
-                "chart.category7"?: components["schemas"]["ThemeColor"];
-                "chart.category8"?: components["schemas"]["ThemeColor"];
+            /** @description Colors for each time of day. Kingdom follows the clock (dusk 5 to 7 and 18 to 21, night 21 to 5, day otherwise) unless the person pins a time. A complete theme gives day; a time it leaves out looks the same as its day. A theme built on a base inherits each time it leaves out from the base. */
+            times?: {
+                day?: components["schemas"]["ThemeTimeColors"];
+                dusk?: components["schemas"]["ThemeTimeColors"];
+                night?: components["schemas"]["ThemeTimeColors"];
             };
             typography?: {
                 body?: components["schemas"]["ThemeFont"];
@@ -4054,11 +3982,6 @@ export interface components {
             assets?: {
                 [key: string]: components["schemas"]["ThemeAsset"];
             };
-            /**
-             * @description Inherited from base when omitted; required for a complete resolved package.
-             * @enum {string}
-             */
-            colorScheme?: "light" | "dark";
         };
         ThemeColor: string;
         /** @description Semantic validation verifies symbol existence or an allowed SVG asset. */
@@ -4076,6 +3999,170 @@ export interface components {
             /** @enum {string} */
             mediaType: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp" | "image/avif" | "font/woff2";
             license?: string;
+        };
+        /** @description The colors of one time of day: a palette, the semantic tokens derived from it, and the scheme of browser-drawn controls. */
+        ThemeTimeColors: {
+            /**
+             * @description Browser-drawn controls, such as checkboxes and date pickers, follow this scheme.
+             * @enum {string}
+             */
+            colorScheme?: "light" | "dark";
+            palette?: {
+                accent?: components["schemas"]["ThemeColor"];
+                canvas?: components["schemas"]["ThemeColor"];
+                surface?: components["schemas"]["ThemeColor"];
+                text?: components["schemas"]["ThemeColor"];
+                /** @description Optional. The main button's color; without it the main button is the accent. */
+                action?: components["schemas"]["ThemeColor"];
+                /** @description Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text. */
+                ornament?: components["schemas"]["ThemeColor"];
+            };
+            tokens?: {
+                canvas?: components["schemas"]["ThemeColor"];
+                "surface.base"?: components["schemas"]["ThemeColor"];
+                "surface.inset"?: components["schemas"]["ThemeColor"];
+                "surface.elevated"?: components["schemas"]["ThemeColor"];
+                "surface.overlay"?: components["schemas"]["ThemeColor"];
+                "text.primary"?: components["schemas"]["ThemeColor"];
+                "text.secondary"?: components["schemas"]["ThemeColor"];
+                "text.subtle"?: components["schemas"]["ThemeColor"];
+                "text.inverse"?: components["schemas"]["ThemeColor"];
+                "border.default"?: components["schemas"]["ThemeColor"];
+                "border.strong"?: components["schemas"]["ThemeColor"];
+                "accent.base"?: components["schemas"]["ThemeColor"];
+                "accent.hover"?: components["schemas"]["ThemeColor"];
+                "accent.pressed"?: components["schemas"]["ThemeColor"];
+                "accent.foreground"?: components["schemas"]["ThemeColor"];
+                "accent.subtle"?: components["schemas"]["ThemeColor"];
+                "action.background"?: components["schemas"]["ThemeColor"];
+                "action.hover"?: components["schemas"]["ThemeColor"];
+                "action.foreground"?: components["schemas"]["ThemeColor"];
+                "action.border"?: components["schemas"]["ThemeColor"];
+                ornament?: components["schemas"]["ThemeColor"];
+                "focus.ring"?: components["schemas"]["ThemeColor"];
+                "focus.offset"?: components["schemas"]["ThemeColor"];
+                "selection.background"?: components["schemas"]["ThemeColor"];
+                "selection.foreground"?: components["schemas"]["ThemeColor"];
+                "control.disabledBackground"?: components["schemas"]["ThemeColor"];
+                "control.disabledForeground"?: components["schemas"]["ThemeColor"];
+                "code.background"?: components["schemas"]["ThemeColor"];
+                "code.foreground"?: components["schemas"]["ThemeColor"];
+                "tool.background"?: components["schemas"]["ThemeColor"];
+                "tool.border"?: components["schemas"]["ThemeColor"];
+                "chart.axis"?: components["schemas"]["ThemeColor"];
+                "chart.grid"?: components["schemas"]["ThemeColor"];
+                "dag.edge"?: components["schemas"]["ThemeColor"];
+                "dag.edgeCompleted"?: components["schemas"]["ThemeColor"];
+                "dag.edgeActive"?: components["schemas"]["ThemeColor"];
+                "dag.nodeActiveBackground"?: components["schemas"]["ThemeColor"];
+                "status.neutral.foreground"?: components["schemas"]["ThemeColor"];
+                "status.neutral.background"?: components["schemas"]["ThemeColor"];
+                "status.neutral.border"?: components["schemas"]["ThemeColor"];
+                "status.running.foreground"?: components["schemas"]["ThemeColor"];
+                "status.running.background"?: components["schemas"]["ThemeColor"];
+                "status.running.border"?: components["schemas"]["ThemeColor"];
+                "status.attention.foreground"?: components["schemas"]["ThemeColor"];
+                "status.attention.background"?: components["schemas"]["ThemeColor"];
+                "status.attention.border"?: components["schemas"]["ThemeColor"];
+                "status.succeeded.foreground"?: components["schemas"]["ThemeColor"];
+                "status.succeeded.background"?: components["schemas"]["ThemeColor"];
+                "status.succeeded.border"?: components["schemas"]["ThemeColor"];
+                "status.failed.foreground"?: components["schemas"]["ThemeColor"];
+                "status.failed.background"?: components["schemas"]["ThemeColor"];
+                "status.failed.border"?: components["schemas"]["ThemeColor"];
+                "status.cancelled.foreground"?: components["schemas"]["ThemeColor"];
+                "status.cancelled.background"?: components["schemas"]["ThemeColor"];
+                "status.cancelled.border"?: components["schemas"]["ThemeColor"];
+                "status.rework.foreground"?: components["schemas"]["ThemeColor"];
+                "status.rework.background"?: components["schemas"]["ThemeColor"];
+                "status.rework.border"?: components["schemas"]["ThemeColor"];
+                "chart.category1"?: components["schemas"]["ThemeColor"];
+                "chart.category2"?: components["schemas"]["ThemeColor"];
+                "chart.category3"?: components["schemas"]["ThemeColor"];
+                "chart.category4"?: components["schemas"]["ThemeColor"];
+                "chart.category5"?: components["schemas"]["ThemeColor"];
+                "chart.category6"?: components["schemas"]["ThemeColor"];
+                "chart.category7"?: components["schemas"]["ThemeColor"];
+                "chart.category8"?: components["schemas"]["ThemeColor"];
+            };
+        };
+        /** @description In a complete theme, each time it gives is complete. */
+        ThemeCompleteTimeColors: {
+            colorScheme: unknown;
+            palette: {
+                accent: unknown;
+                canvas: unknown;
+                surface: unknown;
+                text: unknown;
+            };
+            tokens: {
+                canvas: unknown;
+                "surface.base": unknown;
+                "surface.inset": unknown;
+                "surface.elevated": unknown;
+                "surface.overlay": unknown;
+                "text.primary": unknown;
+                "text.secondary": unknown;
+                "text.subtle": unknown;
+                "text.inverse": unknown;
+                "border.default": unknown;
+                "border.strong": unknown;
+                "accent.base": unknown;
+                "accent.hover": unknown;
+                "accent.pressed": unknown;
+                "accent.foreground": unknown;
+                "accent.subtle": unknown;
+                "action.background": unknown;
+                "action.hover": unknown;
+                "action.foreground": unknown;
+                "action.border": unknown;
+                ornament: unknown;
+                "focus.ring": unknown;
+                "focus.offset": unknown;
+                "selection.background": unknown;
+                "selection.foreground": unknown;
+                "control.disabledBackground": unknown;
+                "control.disabledForeground": unknown;
+                "code.background": unknown;
+                "code.foreground": unknown;
+                "tool.background": unknown;
+                "tool.border": unknown;
+                "chart.axis": unknown;
+                "chart.grid": unknown;
+                "dag.edge": unknown;
+                "dag.edgeCompleted": unknown;
+                "dag.edgeActive": unknown;
+                "dag.nodeActiveBackground": unknown;
+                "status.neutral.foreground": unknown;
+                "status.neutral.background": unknown;
+                "status.neutral.border": unknown;
+                "status.running.foreground": unknown;
+                "status.running.background": unknown;
+                "status.running.border": unknown;
+                "status.attention.foreground": unknown;
+                "status.attention.background": unknown;
+                "status.attention.border": unknown;
+                "status.succeeded.foreground": unknown;
+                "status.succeeded.background": unknown;
+                "status.succeeded.border": unknown;
+                "status.failed.foreground": unknown;
+                "status.failed.background": unknown;
+                "status.failed.border": unknown;
+                "status.cancelled.foreground": unknown;
+                "status.cancelled.background": unknown;
+                "status.cancelled.border": unknown;
+                "status.rework.foreground": unknown;
+                "status.rework.background": unknown;
+                "status.rework.border": unknown;
+                "chart.category1": unknown;
+                "chart.category2": unknown;
+                "chart.category3": unknown;
+                "chart.category4": unknown;
+                "chart.category5": unknown;
+                "chart.category6": unknown;
+                "chart.category7": unknown;
+                "chart.category8": unknown;
+            };
         };
     };
     responses: {

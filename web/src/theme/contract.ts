@@ -6,6 +6,7 @@ import nautilusText from "../../../contracts/theme/builtin/nautilus.json?raw";
 import astralText from "../../../contracts/theme/builtin/astral-council.json?raw";
 import labText from "../../../contracts/theme/builtin/software-lab.json?raw";
 import workstationText from "../../../contracts/theme/builtin/workstation-98.json?raw";
+import type { Time } from "./time-of-day";
 
 export type ThemeManifest = components["schemas"]["ThemeManifest"];
 export type ThemePackage = Omit<components["schemas"]["ThemePackage"], "manifest"> & { manifest: ResolvedThemeManifest };
@@ -13,15 +14,22 @@ export type ThemeCatalog = components["schemas"]["ThemeCatalog"];
 export type ThemeReference = Pick<ThemeCatalog["items"][number], "id" | "resolvedDigest">;
 export type ThemeAsset = components["schemas"]["ThemeAsset"];
 export type RoleID = keyof NonNullable<ThemeManifest["identities"]>;
-export type TokenSlot = keyof NonNullable<ThemeManifest["tokens"]>;
+type TimeColors = components["schemas"]["ThemeTimeColors"];
+export type TokenSlot = keyof NonNullable<TimeColors["tokens"]>;
 export type IconSlot = keyof NonNullable<ThemeManifest["icons"]>;
 export type CopySlot = keyof NonNullable<ThemeManifest["copy"]>;
 export type ArtworkSlot = keyof NonNullable<ThemeManifest["artwork"]>;
 
 type Complete<T> = Required<NonNullable<T>>;
-export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "palette" | "tokens" | "typography" | "surfaces" | "icons" | "identities" | "copy" | "artwork" | "assets" | "colorScheme"> & {
-  palette: Complete<Omit<NonNullable<ThemeManifest["palette"]>, "action" | "ornament">> & Pick<NonNullable<ThemeManifest["palette"]>, "action" | "ornament">;
-  tokens: Complete<ThemeManifest["tokens"]>;
+/** One time of day's resolved colors. */
+export type ResolvedTimeColors = {
+  colorScheme: NonNullable<TimeColors["colorScheme"]>;
+  palette: Complete<Omit<NonNullable<TimeColors["palette"]>, "action" | "ornament">> & Pick<NonNullable<TimeColors["palette"]>, "action" | "ornament">;
+  tokens: Complete<TimeColors["tokens"]>;
+};
+export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "times" | "typography" | "surfaces" | "icons" | "identities" | "copy" | "artwork" | "assets"> & {
+  /** Every time of day, complete: the resolver copies day into any time a theme leaves out. */
+  times: Record<Time, ResolvedTimeColors>;
   typography: Complete<ThemeManifest["typography"]>;
   surfaces: Complete<Omit<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">> & Pick<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">;
   icons: Complete<ThemeManifest["icons"]>;
@@ -29,7 +37,6 @@ export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "palette" | "to
   copy: Complete<ThemeManifest["copy"]>;
   artwork: NonNullable<ThemeManifest["artwork"]>;
   assets: NonNullable<ThemeManifest["assets"]>;
-  colorScheme: NonNullable<ThemeManifest["colorScheme"]>;
 };
 
 // The authoring schema is imported from the same file as the Go validator.

@@ -168,7 +168,7 @@ func TestThemeStylingWarningsDoNotBlockPreviewSaveOrPublish(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	handler, _ := newAPIServerForTestWithConfig(t, ServerConfig{ThemeStore: store})
-	const source = `{"schemaVersion":1,"resolverVersion":1,"id":"experimental-theme","version":"1.0.0","name":"Experimental Theme","base":{"id":"obsidian-court","version":"1.2.0"},"tokens":{"text.primary":"#0d1110"},"surfaces":{"radius":128.5,"borderWidth":0},"typography":{"bodyWeight":250.5,"headingWeight":900}}`
+	const source = `{"schemaVersion":1,"resolverVersion":1,"id":"experimental-theme","version":"1.0.0","name":"Experimental Theme","base":{"id":"obsidian-court","version":"1.2.0"},"times":{"night":{"tokens":{"text.primary":"#0d1110"}}},"surfaces":{"radius":128.5,"borderWidth":0},"typography":{"bodyWeight":250.5,"headingWeight":900}}`
 	request := func(method, path string, body map[string]any, status int) []byte {
 		t.Helper()
 		res := performJSONRequest(t, handler, requestSpec{method: method, path: "/api/v1" + path, idempotencyKey: method + path, body: body})

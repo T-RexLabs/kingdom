@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { builtInThemes, canonicalRoleName, defaultTheme, resolvedManifest, roleIdentity, themePackage } from "./contract";
-import { applyPresentation, tokenVariable } from "./presentation";
+import { applyPresentation, applyTimeOfDay, tokenVariable } from "./presentation";
 import { builtinAssetURLs, imageAssetURL, previewAssets, revisionAssetURL, themeFonts } from "./assets";
 import * as browserBrand from "./browser-brand";
 import iconCatalog from "../../../contracts/theme/lucide-icons.json?raw";
@@ -37,17 +37,26 @@ describe("canonical presentation contract", () => {
     const manifest = { ...defaultTheme, surfaces: { ...defaultTheme.surfaces, ornamentation } };
     expect(() => resolvedManifest(manifest)).toThrow("not a complete supported presentation");
   });
-  it("applies all tokens and restores root appearance after a light preview", () => {
+  it("applies the time of day's tokens and scheme and restores root appearance after a preview", () => {
     const root = document.createElement("div");
     root.style.setProperty("--theme-canvas", "#112233");
-    root.setAttribute("data-color-scheme", "dark");
-    const restore = applyPresentation({ theme: builtInThemes[3], assetURLs: {}, activePackage: null }, root);
-    expect(root.style.getPropertyValue("color-scheme")).toBe("light");
-    expect(root.style.getPropertyValue(tokenVariable("dag.nodeActiveBackground"))).toBe(builtInThemes[3].tokens["dag.nodeActiveBackground"]);
-    expect(root.style.getPropertyValue("--theme-font-display")).toContain("DM Sans");
+    const theme = builtInThemes[3];
+    const restore = applyTimeOfDay({ time: "night", theme, assetURLs: {} }, root);
+    expect(root.style.getPropertyValue("color-scheme")).toBe("dark");
+    expect(root).toHaveAttribute("data-time", "night");
+    expect(root.style.getPropertyValue(tokenVariable("dag.nodeActiveBackground"))).toBe(theme.times.night.tokens["dag.nodeActiveBackground"]);
+    expect(root.style.getPropertyValue("--theme-canvas")).toBe(theme.times.night.tokens.canvas);
     restore();
     expect(root.style.getPropertyValue("--theme-canvas")).toBe("#112233");
-    expect(root.getAttribute("data-color-scheme")).toBe("dark");
+    expect(root.style.getPropertyValue("color-scheme")).toBe("");
+    expect(root).not.toHaveAttribute("data-time");
+  });
+  it("applies a theme's type and surfaces apart from its colors and restores them", () => {
+    const root = document.createElement("div");
+    const restore = applyPresentation({ theme: builtInThemes[3], assetURLs: {}, activePackage: null }, root);
+    expect(root.style.getPropertyValue("--theme-font-display")).toContain("DM Sans");
+    expect(root.style.getPropertyValue("--theme-canvas")).toBe("");
+    restore();
     expect(root.style.getPropertyValue("--theme-font-display")).toBe("");
   });
   it("applies classic chrome and browser branding without changing scoped samples", () => {
@@ -60,7 +69,7 @@ describe("canonical presentation contract", () => {
     try {
       expect(document.documentElement.dataset.chrome).toBe("classic");
       expect(document.documentElement.style.getPropertyValue("--theme-font-body")).toContain("Tahoma");
-      expect(renderBrand).toHaveBeenCalledWith("/brand.svg", theme.tokens.canvas);
+      expect(renderBrand).toHaveBeenCalledWith("/brand.svg", theme.times.day.tokens.canvas, theme.times.day.tokens["accent.base"]);
       const sample = document.createElement("div");
       const restoreSample = applyPresentation({ theme: defaultTheme, activePackage: null, assetURLs: {} }, sample);
       expect(sample.dataset.chrome).toBe("flat");
@@ -144,19 +153,42 @@ describe("theme artwork presentation", () => {
   it("bundles Nautilus's raster art so previews of inherited themes can show it", () => {
     for (const id of Object.keys(nautilus.assets)) expect(urls[id], id).toBeTruthy();
   });
-  it("lays the theme's paper into the presentation, and removes them with it", () => {
+  it("lays the theme's paper into the presentation by day, and removes it with it", () => {
     const root = document.createElement("div");
-    const restore = applyPresentation({ theme: nautilus, assetURLs: urls, activePackage: null }, root);
+    const restoreTheme = applyPresentation({ theme: nautilus, assetURLs: urls, activePackage: null }, root);
+    const restoreTime = applyTimeOfDay({ time: "day", theme: nautilus, assetURLs: urls }, root);
     expect(root.style.getPropertyValue("--theme-art-paper")).toBe(`image-set(url("${urls["art-paper"]}") 2x)`);
     expect(root).toHaveAttribute("data-paper");
-    restore();
+    restoreTime();
+    restoreTheme();
     expect(root.style.getPropertyValue("--theme-art-paper")).toBe("");
     expect(root).not.toHaveAttribute("data-paper");
+  });
+  it("draws the paper from a fainter copy of its tile at night, ready at once the next time", async () => {
+    const drawn: number[] = [];
+    vi.stubGlobal("Image", class { onload: (() => void) | null = null; naturalWidth = 8; naturalHeight = 8; set src(_: string) { queueMicrotask(() => this.onload?.()); } });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ set globalAlpha(value: number) { drawn.push(value); }, drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob()));
+    let copies = 0;
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => `blob:faint-${++copies}`; });
+    try {
+      const paper = { ...nautilus, artwork: { ...nautilus.artwork, paper: "asset:art-paper" }, assets: { ...nautilus.assets } };
+      const assetURLs = { ...urls, "art-paper": "/night-test-paper.avif" };
+      const root = document.createElement("div");
+      const restore = applyTimeOfDay({ time: "night", theme: paper, assetURLs }, root);
+      expect(root.style.getPropertyValue("--theme-art-paper")).toBe("none");
+      await vi.waitFor(() => expect(root.style.getPropertyValue("--theme-art-paper")).toMatch(/blob:faint-\d/));
+      expect(drawn.sort()).toEqual([.3, .8]);
+      restore();
+      applyTimeOfDay({ time: "dusk", theme: paper, assetURLs }, root);
+      expect(root.style.getPropertyValue("--theme-art-paper")).toMatch(/blob:faint-\d/);
+    } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
   });
   it("keeps a minimal theme flat even when it has paper", () => {
     const root = document.createElement("div");
     const minimal = { ...nautilus, surfaces: { ...nautilus.surfaces, ornamentation: "minimal" as const } };
     applyPresentation({ theme: minimal, assetURLs: urls, activePackage: null }, root);
+    applyTimeOfDay({ time: "night", theme: minimal, assetURLs: urls }, root);
     expect(root.style.getPropertyValue("--theme-art-paper")).toBe("none");
     expect(root).not.toHaveAttribute("data-paper");
   });

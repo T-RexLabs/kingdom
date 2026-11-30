@@ -15,7 +15,7 @@ func TestWorkstationThemePresentation(t *testing.T) {
 		if p.Manifest.ID != "workstation-98" {
 			continue
 		}
-		if p.Manifest.Name != "Workstation 98" || p.Manifest.ColorScheme != "light" {
+		if p.Manifest.Name != "Workstation 98" || p.Manifest.Times["day"].ColorScheme != "light" {
 			t.Fatal("classic workstation identity is incomplete")
 		}
 		if p.Manifest.Typography.Body != "bundled:classic-sans" || p.Manifest.Typography.Display != "bundled:classic-sans" {
@@ -24,12 +24,12 @@ func TestWorkstationThemePresentation(t *testing.T) {
 		if p.Manifest.Surfaces.Chrome != "classic" || p.Manifest.Surfaces.IconRendering != "original" || p.Manifest.Surfaces.Radius == nil || *p.Manifest.Surfaces.Radius != 0 {
 			t.Fatal("classic structural presentation is missing")
 		}
-		if p.Manifest.Tokens["surface.inset"] != "#fffaf0" {
+		if p.Manifest.Times["day"].Tokens["surface.inset"] != "#fffaf0" {
 			t.Fatal("classic cream fields are missing")
 		}
 		for key, color := range map[string]string{"canvas": "#e9e1d2", "surface": "#d8cbb5", "text": "#332c24", "accent": "#5a3e2b"} {
-			if p.Manifest.Palette[key] != color {
-				t.Fatalf("full sepia %s=%s, want %s", key, p.Manifest.Palette[key], color)
+			if got := p.Manifest.Times["day"].Palette[key]; got != color {
+				t.Fatalf("full sepia %s=%s, want %s", key, got, color)
 			}
 		}
 		for role, name := range map[string]string{
@@ -61,11 +61,11 @@ func TestWorkstationThemePresentation(t *testing.T) {
 
 func TestBuiltinThemeRevisionDigests(t *testing.T) {
 	want := map[string]string{
-		"astral-council": "84712b7ed8ea304ef6229dc4e7f7aa713b9735fc50891e8936cc9551956c4e95",
-		"nautilus":       "054b62f25766aa853a78f91b44373c63c2febd48f927ddee04501683202615b5",
-		"obsidian-court": "e31fc26e89518b1ced601d43d32510b8ff19cb917598cab57bfb08f08a818d04",
-		"software-lab":   "fc2819e962d527cc5247f6b4faa50209966e57fa4781d97c774411855b9477d6",
-		"workstation-98": "7221658295657308bf5ba056ce82b21e1e430c161012f8589b9f402d38a0964c",
+		"astral-council": "6850d6d78407a4db6644f999e35aca691db279096de60551658cbca9544e17dd",
+		"nautilus":       "3456a3782fd6a930d38732e7da0e3ea1834aa895cc30c5167d1e9a763aac69f0",
+		"obsidian-court": "0b4ab9a293867cb7bdb18ccf16b5ca9b5d4b4b1cadd23d5207f23b6ae0d23799",
+		"software-lab":   "3660fe3918af1ba0a24f5b6b02aaedc052e6fac3b700f7425f27f5abc976cd42",
+		"workstation-98": "bd9b8ba7df7309ef4dfafbbc1ede602a78051bdad0a1f43cb067983c78fe9f24",
 	}
 	for _, p := range resolverForTest(t).Builtins() {
 		if digest := want[p.Manifest.ID]; p.Manifest.Version != builtinVersion || p.ResolvedDigest != digest {

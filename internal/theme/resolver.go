@@ -240,11 +240,26 @@ func (r *Resolver) Resolve(raw []byte, files map[string][]byte) (Package, error)
 	if m.Artwork == nil {
 		m.Artwork = map[string]string{}
 	}
-	for key, c := range m.Palette {
-		m.Palette[key] = strings.ToLower(c)
+	// The schema requires day of a standalone theme, and a base has every
+	// time, so day is always here. A time still missing looks like day; only
+	// the times the theme has of its own are checked for contrast, so a
+	// problem in day is reported once.
+	day := m.Times["day"]
+	var ownTimes []string
+	for _, time := range Times {
+		if _, given := m.Times[time]; given {
+			ownTimes = append(ownTimes, time)
+		} else {
+			m.Times[time] = Colors{ColorScheme: day.ColorScheme, Palette: maps.Clone(day.Palette), Tokens: maps.Clone(day.Tokens)}
+		}
 	}
-	for key, c := range m.Tokens {
-		m.Tokens[key] = strings.ToLower(c)
+	for _, colors := range m.Times {
+		for key, c := range colors.Palette {
+			colors.Palette[key] = strings.ToLower(c)
+		}
+		for key, c := range colors.Tokens {
+			colors.Tokens[key] = strings.ToLower(c)
+		}
 	}
 	resolvedRaw, err := json.Marshal(m)
 	if err != nil {
@@ -321,7 +336,7 @@ func (r *Resolver) Resolve(raw []byte, files map[string][]byte) (Package, error)
 			}
 		}
 	}
-	p := Package{Manifest: m, Source: bytes.Clone(raw), Assets: cloneFiles(files), Warnings: contrastWarnings(m)}
+	p := Package{Manifest: m, Source: bytes.Clone(raw), Assets: cloneFiles(files), Warnings: contrastWarnings(m, ownTimes)}
 	p.SourceDigest = sourceDigest(raw, sourceFiles)
 	p.ResolvedDigest = resolvedDigest(m, files)
 	return p, nil
@@ -332,14 +347,20 @@ func mergeManifest(base, overlay Manifest) Manifest {
 	// visual base. Applying a visual theme must not unexpectedly inherit model
 	// behavior from its base package.
 	base.AgentVoice = overlay.AgentVoice
-	if overlay.ColorScheme != "" {
-		base.ColorScheme = overlay.ColorScheme
+	// Each time merges on its own: a palette color set for one time derives
+	// that time's tokens again and leaves the other times as the base has them.
+	for time, o := range overlay.Times {
+		b := base.Times[time]
+		if o.ColorScheme != "" {
+			b.ColorScheme = o.ColorScheme
+		}
+		maps.Copy(b.Palette, o.Palette)
+		if len(o.Palette) > 0 {
+			b.Tokens = derivePalette(b.Palette)
+		}
+		maps.Copy(b.Tokens, o.Tokens)
+		base.Times[time] = b
 	}
-	maps.Copy(base.Palette, overlay.Palette)
-	if len(overlay.Palette) > 0 {
-		base.Tokens = derivePalette(base.Palette)
-	}
-	maps.Copy(base.Tokens, overlay.Tokens)
 	maps.Copy(base.Icons, overlay.Icons)
 	maps.Copy(base.Copy, overlay.Copy)
 	maps.Copy(base.Artwork, overlay.Artwork)
