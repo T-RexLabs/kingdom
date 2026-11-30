@@ -215,6 +215,18 @@ func TestAssetReferencesAndDigestIgnoreIncidentalPaths(t *testing.T) {
 	}
 }
 
+// nautilusHomepageTokens are taken from t-rexlabs.com as it renders in fair weather by day: its paper, text, borders,
+// ink links (teal only for selection), focus and selection, warm sand where the app needs fills the homepage doesn't have, and brass for actions and
+// ornaments. Every other Nautilus token is derived from its palette.
+var nautilusHomepageTokens = map[string]bool{
+	"canvas": true, "surface.base": true, "surface.inset": true, "surface.elevated": true, "surface.overlay": true,
+	"border.default": true, "border.strong": true, "text.primary": true, "text.secondary": true, "text.subtle": true,
+	"accent.base": true, "accent.hover": true, "accent.subtle": true, "focus.ring": true, "focus.offset": true,
+	"selection.background": true, "selection.foreground": true, "control.disabledBackground": true,
+	"code.background": true, "tool.background": true, "tool.border": true, "chart.axis": true,
+	"action.background": true, "action.hover": true, "action.foreground": true, "action.border": true, "ornament": true,
+}
+
 func TestBuiltinTokensMatchCanonicalPaletteResolver(t *testing.T) {
 	r := resolverForTest(t)
 	for _, p := range r.Builtins() {
@@ -224,8 +236,8 @@ func TestBuiltinTokensMatchCanonicalPaletteResolver(t *testing.T) {
 			if p.Manifest.ID == "workstation-98" && key == "surface.inset" {
 				expected = "#fffaf0"
 			}
-			// Nautilus's main buttons and ornaments are the homepage's brass, not its teal accent.
-			if p.Manifest.ID == "nautilus" && (strings.HasPrefix(key, "action.") || key == "ornament") {
+			// Nautilus matches the homepage's rendered colors where the homepage has them.
+			if p.Manifest.ID == "nautilus" && nautilusHomepageTokens[key] {
 				continue
 			}
 			if p.Manifest.Tokens[key] != expected {
@@ -295,7 +307,8 @@ func TestNautilusPreservesApprovedLightPalette(t *testing.T) {
 		if p.Manifest.ColorScheme != "light" {
 			t.Fatalf("Nautilus color scheme=%q, want light", p.Manifest.ColorScheme)
 		}
-		for key, want := range map[string]string{"canvas": "#f3f0e7", "surface": "#faf8f1", "text": "#213f43", "accent": "#23616a"} {
+		// The homepage's fair-weather paper and its ink and accent.
+		for key, want := range map[string]string{"canvas": "#f4f0e5", "surface": "#fbf7ee", "text": "#213f43", "accent": "#23616a"} {
 			if got := p.Manifest.Palette[key]; got != want {
 				t.Errorf("Nautilus %s=%s, want %s", key, got, want)
 			}
@@ -305,7 +318,7 @@ func TestNautilusPreservesApprovedLightPalette(t *testing.T) {
 	t.Fatal("Nautilus builtin missing")
 }
 
-func TestNautilusArtIsLicensedRasterArt(t *testing.T) {
+func TestNautilusArtIsLicensed(t *testing.T) {
 	for _, p := range resolverForTest(t).Builtins() {
 		if p.Manifest.ID != "nautilus" {
 			continue
@@ -314,7 +327,7 @@ func TestNautilusArtIsLicensedRasterArt(t *testing.T) {
 		for role, identity := range p.Manifest.Identities {
 			refs["portrait of "+role] = identity.Portrait
 		}
-		for _, slot := range []string{"planningEmpty", "paper", "empty", "washSplash", "washCloud", "washStreak", "washStroke"} {
+		for _, slot := range []string{"paper", "empty", "washSplash", "washCloud", "washStreak", "washStroke", "divider"} {
 			refs["artwork "+slot] = p.Manifest.Artwork[slot]
 		}
 		for what, ref := range refs {
@@ -323,8 +336,8 @@ func TestNautilusArtIsLicensedRasterArt(t *testing.T) {
 				t.Errorf("Nautilus %s = %q, want a declared asset", what, ref)
 				continue
 			}
-			if asset.MediaType != "image/avif" || !strings.HasPrefix(asset.License, "CC BY-NC-ND 4.0") {
-				t.Errorf("Nautilus %s = %+v, want licensed AVIF art", what, asset)
+			if (asset.MediaType != "image/avif" && asset.MediaType != "image/svg+xml") || !strings.HasPrefix(asset.License, "CC BY-NC-ND 4.0") {
+				t.Errorf("Nautilus %s = %+v, want licensed AVIF or SVG art", what, asset)
 			}
 		}
 		return

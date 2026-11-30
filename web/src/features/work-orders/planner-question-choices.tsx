@@ -119,7 +119,7 @@ export function PlannerQuestionChoices({
                 type="button"
                 onClick={() => onSubmitMultiSelect?.(options.filter((option) => resolvedSelectedValues.includes(option.value)))}
                 disabled={disabled || resolvedSelectedValues.length === 0 || multiSelectAnswered}
-                className="ui-button ui-button--default rounded-full border border-accent/40 bg-accent/10 px-3.5 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className="ui-button ui-button--default rounded-full border border-accent/40 bg-accent-subtle px-3.5 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Submit selection
               </button>

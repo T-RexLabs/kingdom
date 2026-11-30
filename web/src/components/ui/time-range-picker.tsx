@@ -106,7 +106,7 @@ function TimeRangePickerControl({ value, onChange, className }: TimeRangePickerP
           })}
           variant="outline"
           size="sm"
-          className={cn("min-h-10 max-w-full", !preset && "border-accent bg-accent/10 text-accent")}
+          className={cn("min-h-10 max-w-full", !preset && "border-accent bg-accent-subtle text-accent")}
         >
           <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="whitespace-normal text-left">{value.kind === "absolute" ? calendarRangeLabel(value) : preset ? "Custom" : durationLabel(value.minutes)}</span>

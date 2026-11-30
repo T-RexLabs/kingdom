@@ -55,14 +55,19 @@ describe("section dividers", () => {
 });
 
 describe("scenes", () => {
+  // A theme whose planning picture is its empty-state art, so the scene has a real bundled image.
+  const withScene = { ...nautilus, artwork: { ...nautilus.artwork, planningEmpty: "asset:art-empty" } };
   it("writes the words inside the whole picture, and shows only the words without one", () => {
-    const scene = renderWith(nautilus, <ThemeScene slot="planningEmpty"><h2>Start with an Idea</h2></ThemeScene>);
-    expect(scene.container.querySelector(".theme-scene .theme-scene-picture")).toHaveAttribute("src", builtinAssetURLs(nautilus)["art-planning-empty"]);
+    const scene = renderWith(withScene, <ThemeScene slot="planningEmpty"><h2>Start with an Idea</h2></ThemeScene>);
+    expect(scene.container.querySelector(".theme-scene .theme-scene-picture")).toHaveAttribute("src", builtinAssetURLs(nautilus)["art-empty"]);
     expect(scene.container.querySelector(".theme-scene-words h2")).toHaveTextContent("Start with an Idea");
     scene.unmount();
-    const words = renderWith(minimal, <ThemeScene slot="planningEmpty"><h2>Start with an Idea</h2></ThemeScene>);
-    expect(words.container.querySelector("img")).toBeNull();
-    expect(words.getByRole("heading", { name: "Start with an Idea" })).toBeInTheDocument();
+    for (const theme of [nautilus, { ...withScene, surfaces: { ...withScene.surfaces, ornamentation: "minimal" as const } }]) {
+      const words = renderWith(theme, <ThemeScene slot="planningEmpty"><h2>Start with an Idea</h2></ThemeScene>);
+      expect(words.container.querySelector("img")).toBeNull();
+      expect(words.getByRole("heading", { name: "Start with an Idea" })).toBeInTheDocument();
+      words.unmount();
+    }
   });
 });
 

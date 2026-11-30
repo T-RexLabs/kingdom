@@ -34,7 +34,7 @@
 .appearance-form-section h3 { margin-bottom: 1rem; font-size: .875rem; font-weight: 500; }
 .appearance-editor-tabs { display: flex; flex-wrap: wrap; gap: 1.5rem; border-bottom: 1px solid var(--theme-border-default); margin-bottom: 1.5rem; }
 .appearance-editor-tabs button { padding: .8rem 0; border-bottom: 2px solid transparent; font-size: .8rem; color: var(--theme-text-secondary); }
-.appearance-editor-tabs button[aria-selected="true"] { color: var(--theme-accent-base); border-bottom-color: var(--theme-accent-base); }
+.appearance-editor-tabs button[aria-selected="true"] { color: var(--theme-accent-base); border-bottom-color: var(--theme-ornament); }
 .appearance-validation { padding: 1rem 0; font-size: .8rem; color: var(--theme-text-secondary); }
 .appearance-diagnostics { display: grid; gap: .75rem; margin-top: .75rem; font-size: .8rem; }
 .appearance-diagnostics li { border-left: 2px solid var(--theme-status-failed-border); padding-left: .75rem; }

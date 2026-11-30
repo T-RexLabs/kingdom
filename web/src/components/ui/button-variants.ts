@@ -7,7 +7,7 @@ export const buttonVariants = cva(
       variant: {
         default: "ui-button--default border border-action-border bg-action text-action-foreground hover:bg-action-hover",
         secondary: "ui-button--secondary bg-surface-raised text-foreground hover:bg-border-strong",
-        outline: "ui-button--outline border border-border text-foreground hover:bg-surface-raised hover:border-border-strong",
+        outline: "ui-button--outline border border-border-strong bg-surface text-foreground hover:border-foreground",
         ghost: "ui-button--ghost text-foreground-muted hover:text-foreground hover:bg-surface-raised",
         destructive: "ui-button--destructive bg-status-failed/15 text-status-failed hover:bg-status-failed/25",
       },

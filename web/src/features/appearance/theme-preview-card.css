@@ -1,7 +1,7 @@
 .theme-preview-container { min-width: 0; }
 .theme-preview-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; margin-bottom: .75rem; border-bottom: 1px solid var(--theme-border-default); }
 .theme-preview-tabs button { min-width: 0; padding: .55rem .25rem; border-bottom: 2px solid transparent; color: var(--theme-text-secondary); font-size: .75rem; }
-.theme-preview-tabs button[aria-selected="true"] { border-bottom-color: var(--theme-accent-base); color: var(--theme-text-primary); }
+.theme-preview-tabs button[aria-selected="true"] { border-bottom-color: var(--theme-ornament); color: var(--theme-text-primary); }
 .theme-preview-content { min-width: 0; flex: 1; font-size: .75rem; overflow-wrap: anywhere; }
 .theme-preview-titlebar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; font-size: .625rem; }
 .theme-preview-ornament { height: .25rem; width: 2.5rem; margin-bottom: .75rem; border-radius: var(--theme-radius); background: var(--theme-accent-base); }

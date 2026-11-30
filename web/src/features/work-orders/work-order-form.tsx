@@ -1102,14 +1102,14 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	                )}
 
 	                {skipReviewsAndValidations && (
-	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                    <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                    <span>Review and validation are skipped. Builder output proceeds directly to completion for this run.</span>
 	                  </div>
 	                )}
 
 	                {runUntilAllApprove && !skipReviewsAndValidations && (
-	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                    <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                    <span>Uses more tokens: review and validation keep running until they pass.</span>
                   </div>
@@ -1119,7 +1119,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
               </details>
             </section>
 	            {isRecoveringWorkOrder ? (
-	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                <span>
 	                  {workOrderRecoveryMode === "pending"
@@ -1131,7 +1131,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	              </div>
 	            ) : null}
 	            {isRecoveringRun && dispatchSession?.workOrderId ? (
-	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                <span>
 	                  {runRecoveryMode === "pending"

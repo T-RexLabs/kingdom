@@ -660,7 +660,7 @@ export function PlanningSessionPage() {
                 Boolean(recovery.pendingKind) ||
                 recoveryBlocked
               }
-              className="ui-button ui-button--default flex items-center gap-1.5 rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="ui-button ui-button--default flex items-center gap-1.5 rounded-md border border-accent/50 bg-accent-subtle px-3 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {formalizePending ? (
                 <div className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -706,7 +706,7 @@ export function PlanningSessionPage() {
                   setTab(next);
                   document.getElementById(`planning-tab-${next}`)?.focus();
                 }}
-                className={`relative border-b-2 px-1 pb-3 text-sm font-medium transition-colors ${tab === value ? "border-accent text-foreground" : "border-transparent text-foreground-muted hover:text-foreground"}`}
+                className={`relative border-b-2 px-1 pb-3 text-sm font-medium transition-colors ${tab === value ? "border-ornament text-foreground" : "border-transparent text-foreground-muted hover:text-foreground"}`}
               >
                 {value === "chat" ? "Chat" : "Plan"}
                 {value === "plan" && (hasPlan || formalizePending) ? (

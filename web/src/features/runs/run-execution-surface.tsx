@@ -267,7 +267,7 @@ export function RunExecutionSurface({
             aria-selected={view === item}
             aria-controls={`${viewsId}-${item}-panel`}
             tabIndex={view === item ? 0 : -1}
-            className={`min-h-10 border-b-2 ${view === item ? "border-accent text-foreground" : "border-transparent hover:text-foreground"}`}
+            className={`min-h-10 border-b-2 ${view === item ? "border-ornament text-foreground" : "border-transparent hover:text-foreground"}`}
             onClick={() => setView(item)}
           >
             {item === "conversation"

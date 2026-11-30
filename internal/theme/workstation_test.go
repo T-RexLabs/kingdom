@@ -62,7 +62,7 @@ func TestWorkstationThemePresentation(t *testing.T) {
 func TestBuiltinThemeRevisionDigests(t *testing.T) {
 	want := map[string]string{
 		"astral-council": "5d383c6f96ec57a643022a6fa3e6ad129954d49bd2efe729b77788e1f4157bdb",
-		"nautilus":       "3d2c63be9e19f44c3d36ee6f2587b705684ddfb023973b4e0c5c314bd29c4693",
+		"nautilus":       "06bd7eb59cb547769b7739b860b134da0155eda9fde9b062a0bb5f7a089286e9",
 		"obsidian-court": "8c239c69277de89fb7e0faa540dc4cb395a6de27db70e6cd0738bf722849499c",
 		"software-lab":   "8764cbee67c3be8d637cd5ab364557132fb69b00d09641049c19a1605479ea36",
 		"workstation-98": "f4bffdb4240175ff39fa138b57b802a397f99c90f06d3066825ce124dcb8f4bc",

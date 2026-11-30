@@ -124,7 +124,7 @@ export function RunsPage() {
                   replace: true,
                 })
               }
-              className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${activeFilter === filter.value ? "bg-accent/10 text-accent" : "text-foreground-muted hover:bg-surface-raised hover:text-foreground"}`}
+              className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${activeFilter === filter.value ? "bg-accent-subtle text-accent" : "text-foreground-muted hover:bg-surface-raised hover:text-foreground"}`}
             >
               {filter.label}
             </button>

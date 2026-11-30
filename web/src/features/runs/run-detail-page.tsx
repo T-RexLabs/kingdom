@@ -1084,7 +1084,7 @@ export function RunDetailPage() {
                     className={cn(
                       "flex min-h-12 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-medium",
                       activeTab === tab.id
-                        ? "border-accent text-accent"
+                        ? "border-ornament text-accent"
                         : "border-transparent text-foreground-muted hover:text-foreground",
                     )}
                   >
@@ -1223,7 +1223,7 @@ export function RunDetailPage() {
                   key={id}
                   type="button"
                   aria-pressed={detailSection === id}
-                  className={`min-h-11 border-b-2 px-1 pb-3 text-sm transition-colors ${detailSection === id ? "border-accent text-accent" : "border-transparent text-foreground-muted hover:text-foreground"}`}
+                  className={`min-h-11 border-b-2 px-1 pb-3 text-sm transition-colors ${detailSection === id ? "border-ornament text-accent" : "border-transparent text-foreground-muted hover:text-foreground"}`}
                   onClick={() => openPanel("details", id)}
                 >
                   {label}

@@ -110,7 +110,7 @@ export function PlannerMessageCard({
             className={`ui-chat-message overflow-hidden rounded-2xl px-4 py-3 text-sm text-left space-y-3 ${
               isAssistant
                 ? "w-full text-foreground"
-                : `${isEditing ? "w-full" : "w-fit ml-auto"} rounded-tr-md bg-accent/10 border border-accent/20 text-foreground`
+                : `${isEditing ? "w-full" : "w-fit ml-auto"} rounded-tr-md bg-accent-subtle border border-accent/20 text-foreground`
             }`}
           >
             {isEditing && onEditSubmit && onEditCancel ? (
