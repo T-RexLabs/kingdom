@@ -10,7 +10,7 @@ vi.mock("@/api/client", async () => ({
   ...(await vi.importActual("@/api/client")),
   apiFetch: (...args: unknown[]) => api(...args),
 }));
-vi.mock("@/theme", () => ({ ThemeArtwork: () => null, TitleWash: () => null, SectionDivider: () => <hr />, useThemeCopy: (slot: string) => slot === "workOrder.singular" ? "Decree" : "Your Workspace" }));
+vi.mock("@/theme", () => ({ useTheme: () => ({ choice: "day", time: "day", chooseTime: vi.fn() }), ThemeArtwork: () => null, TitleWash: () => null, SectionDivider: () => <hr />, useThemeCopy: (slot: string) => slot === "workOrder.singular" ? "Decree" : "Your Workspace" }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     children,

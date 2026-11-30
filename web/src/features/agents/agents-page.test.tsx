@@ -39,7 +39,7 @@ vi.mock("@/theme", () => ({
   RoleAvatar: () => null,
   TitleWash: () => null,
   useThemeCopy: () => "The Court",
-  useTheme: () => ({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock }),
+  useTheme: () => ({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock, choice: "day", time: "day", chooseTime: vi.fn() }),
   useRoleIdentity: (role: string) => ({
     name: role === "governance" ? "Regent" : "Operator",
     canonicalName: role === "governance" ? "Governance" : "Operator",

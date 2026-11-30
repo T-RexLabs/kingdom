@@ -1185,7 +1185,7 @@ describe("ConnectionsPage", () => {
 
     // The reported bug: navigating back to Connections re-opened the modal
     // because unfinished flow state survives on the server for an hour.
-    const status = await screen.findByRole("status");
+    const status = (await screen.findByText("Finish creating the private App on GitHub.", { exact: false })).closest("[role=status]");
     expect(status).toHaveTextContent("Finish creating the private App on GitHub.");
     expect(screen.queryByRole("dialog", { name: "Create a Private GitHub App" })).not.toBeInTheDocument();
     expect(currentFlowRequests).toBe(1);

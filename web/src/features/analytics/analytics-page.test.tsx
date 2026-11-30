@@ -96,7 +96,7 @@ vi.mock("@/theme", async () => {
   const { roleTitle } = await import("@/lib/utils");
   const theme = {};
   return {
-    useTheme: () => ({ theme }),
+    useTheme: () => ({ theme, choice: "day", time: "day", chooseTime: vi.fn() }),
     TitleWash: () => null,
     roleIdentity: (_theme: unknown, role: string) => ({
       name: roleTitle(role),

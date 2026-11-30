@@ -70,4 +70,4 @@ describe("work orders workspace layout", () => {
   });
 });
 
-vi.mock("@/theme", () => ({ useThemeCopy: () => "Work Order" }));
+vi.mock("@/theme", () => ({ useTheme: () => ({ choice: "day", time: "day", chooseTime: vi.fn() }), useThemeCopy: () => "Work Order" }));

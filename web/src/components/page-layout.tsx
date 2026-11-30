@@ -1,9 +1,14 @@
 import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import { LudicrousRegalia } from "./ludicrous-regalia";
+import { TimeSwitch } from "./time-switch";
 
+/** The bar at the top of every page: the page's own label or controls, then the time of day switch at its far end. */
 export function PageHeader({ children, className }: { children: ReactNode; className?: string }) {
-  return <><header className={cn("ui-page-header flex h-12 shrink-0 items-center sm:h-[76px] border-b border-border px-page", className)}>{children}</header><LudicrousRegalia /></>;
+  return <><header className={cn("ui-page-header flex h-12 shrink-0 items-center gap-3 sm:h-[76px] border-b border-border px-page", className)}>
+    <div className="flex min-w-0 flex-1 items-center">{children}</div>
+    <TimeSwitch />
+  </header><LudicrousRegalia /></>;
 }
 
 /**
