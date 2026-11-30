@@ -38,8 +38,8 @@ func TestWorkstationThemePresentation(t *testing.T) {
 			"builder": "Software Engineer", "reviewer": "Code Reviewer", "qa-validator": "Quality Assurance", "security-validator": "Security Analyst",
 			"resilience-validator": "Reliability Engineer", "planning-assistant": "Planning Consultant",
 		} {
-			if p.Manifest.Identities[role].Name != name || p.Manifest.Identities[role].Description != r.builtins["software-lab"].Manifest.Identities[role].Description {
-				t.Fatalf("corporate identity or canonical responsibility changed for %s", role)
+			if p.Manifest.Identities[role].Name != name {
+				t.Fatalf("corporate identity changed for %s", role)
 			}
 		}
 		for slot, reference := range p.Manifest.Icons {

@@ -23,9 +23,9 @@ export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "palette" | "to
   palette: Complete<ThemeManifest["palette"]>;
   tokens: Complete<ThemeManifest["tokens"]>;
   typography: Complete<ThemeManifest["typography"]>;
-  surfaces: Complete<Omit<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering">> & Pick<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering">;
+  surfaces: Complete<Omit<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">> & Pick<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">;
   icons: Complete<ThemeManifest["icons"]>;
-  identities: { [K in RoleID]: components["schemas"]["ThemeIdentity"] & { name: string; description: string } };
+  identities: { [K in RoleID]: components["schemas"]["ThemeIdentity"] & { name: string } };
   copy: Complete<ThemeManifest["copy"]>;
   artwork: NonNullable<ThemeManifest["artwork"]>;
   assets: NonNullable<ThemeManifest["assets"]>;
@@ -79,7 +79,7 @@ export function roleIdentity(manifest: ResolvedThemeManifest, role: string) {
   return {
     role,
     canonicalName,
-    ...{ name: canonicalName, description: "Role details are unavailable.", lore: undefined, portrait: undefined },
+    ...{ name: canonicalName, lore: undefined, portrait: undefined },
     ...manifest.identities[role as RoleID],
   };
 }

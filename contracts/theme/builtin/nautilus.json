@@ -133,85 +133,71 @@
   "identities": {
     "operator": {
       "name": "Captain",
-      "description": "Issues work and makes human approval decisions.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-operator"
     },
     "governance": {
       "name": "Bridge",
-      "description": "Records runtime-owned plan decisions and completion.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-governance"
     },
     "coordinator": {
       "name": "First Mate",
-      "description": "Synthesizes advisory perspectives and coordinates clear handoffs.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-coordinator"
     },
     "plan-author": {
       "name": "Navigator",
-      "description": "Turns intent into an execution-ready plan and refines rework.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-plan-author"
     },
     "architecture-advisor": {
       "name": "Cartographer",
-      "description": "Advises on functional, architectural and contract fit.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-architecture-advisor"
     },
     "risk-advisor": {
       "name": "Lookout",
-      "description": "Advises on security, trust boundaries, resilience and risk.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-risk-advisor"
     },
     "systems-advisor": {
       "name": "Purser",
-      "description": "Advises on performance, scalability, efficiency and maintainability.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-systems-advisor"
     },
     "usability-advisor": {
       "name": "Deckhand",
-      "description": "Advises on usability, operability and support burden.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-usability-advisor"
     },
     "builder": {
       "name": "Chief Engineer",
-      "description": "Implements the approved plan and verifies the resulting changes.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-builder"
     },
     "reviewer": {
       "name": "Quartermaster",
-      "description": "Reviews implementation against the work brief and approved plan.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-reviewer"
     },
     "qa-validator": {
       "name": "Surveyor",
-      "description": "Validates functional behavior, tests and requirement coverage.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-qa-validator"
     },
     "security-validator": {
       "name": "Watchkeeper",
-      "description": "Validates security posture and reported security concerns.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-security-validator"
     },
     "resilience-validator": {
       "name": "Stormchaser",
-      "description": "Validates recovery, chaos and failure-mode behavior.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-resilience-validator"
     },
     "planning-assistant": {
       "name": "Logkeeper",
-      "description": "Helps clarify intent and produce a reviewable plan in conversation.",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-planning-assistant"
     }

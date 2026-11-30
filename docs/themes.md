@@ -38,7 +38,7 @@ For an automated editor, use Kingdom's authenticated source API and pass the `ex
 
 ## What a Theme Can Change
 
-Themes can set semantic colors, typography, surfaces, icons, artwork, role names and descriptions, lore, and a small set of fixed interface text. Role names can change, but canonical role IDs and responsibilities remain the same.
+Themes can set semantic colors, typography, surfaces, icons, artwork, role names, lore, portraits, and a small set of fixed interface text. Role names can change, but canonical role IDs and responsibilities remain the same: Kingdom describes each role's job itself, in the same words everywhere. To change how a role works, use its Agent Guidance on the Agents page.
 
 Theme text is plain text. An optional Communication Style describes phrasing and tone only. It does not change agent responsibilities, Kingdom rules, evidence requirements, or output formats, and it has no effect until an operator selects that exact theme revision on the Agents page. Kingdom copies the resolved style into shared agent settings, so editing or unpublishing a theme does not change an already selected style. Visual theme selection remains local to each browser; agent communication settings are shared workspace state and affect only runs or planning sessions created after the change. Themes cannot provide HTML, Markdown, CSS, scripts, or provider settings. Assets must be declared in the package and served by Kingdom. Remote assets, links, and undeclared files are rejected. See the [theme package guide](../contracts/theme/README.md) for supported asset formats, safety checks, and size limits.
 

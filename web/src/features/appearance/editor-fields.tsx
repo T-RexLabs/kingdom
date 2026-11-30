@@ -297,18 +297,6 @@ export function EditorIdentity({
           }
         />
       </Field>
-      <Field label="Description">
-        <textarea
-          className="appearance-input min-h-24"
-          value={
-            optionalStringAt(manifest, "identities", role, "description") ??
-            identity.description
-          }
-          onChange={(event) =>
-            update(["identities", role, "description"], event.target.value)
-          }
-        />
-      </Field>
       <Field label="Lore">
         <textarea
           className="appearance-input min-h-32"

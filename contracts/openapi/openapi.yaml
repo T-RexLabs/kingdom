@@ -7604,11 +7604,6 @@ components:
             "minLength": 1,
             "maxLength": 80
           },
-          "description": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 400
-          },
           "lore": {
             "type": "string",
             "minLength": 1,

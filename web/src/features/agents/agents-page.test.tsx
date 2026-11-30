@@ -43,7 +43,6 @@ vi.mock("@/theme", () => ({
   useRoleIdentity: (role: string) => ({
     name: role === "governance" ? "Regent" : "Operator",
     canonicalName: role === "governance" ? "Governance" : "Operator",
-    description: "Coordinates the work.",
     lore: "A clear path forward.",
   }),
 }));

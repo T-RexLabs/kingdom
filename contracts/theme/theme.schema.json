@@ -926,8 +926,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "governance": {
@@ -937,8 +936,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "coordinator": {
@@ -948,8 +946,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "plan-author": {
@@ -959,8 +956,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "architecture-advisor": {
@@ -970,8 +966,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "risk-advisor": {
@@ -981,8 +976,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "systems-advisor": {
@@ -992,8 +986,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "usability-advisor": {
@@ -1003,8 +996,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "builder": {
@@ -1014,8 +1006,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "reviewer": {
@@ -1025,8 +1016,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "qa-validator": {
@@ -1036,8 +1026,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "security-validator": {
@@ -1047,8 +1036,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "resilience-validator": {
@@ -1058,8 +1046,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "planning-assistant": {
@@ -1069,8 +1056,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             }
           },
@@ -1162,11 +1148,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80
-        },
-        "description": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400
         },
         "lore": {
           "type": "string",

@@ -64,7 +64,6 @@ function AgentSample({ manifest, urls, role }: SampleProps & { role: RoleID }) {
     <p className="theme-preview-secondary">{manifest.copy["agents.heading"]}</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="agentBackdrop" label="Agent backdrop artwork" />
     <div className="theme-preview-identity"><ManifestIcon theme={manifest} assetURLs={urls} slot={`role.${role}`} title={`${canonicalRoleName(role)} icon`} size={24} /><div><SampleHeading>{identity.name}</SampleHeading><p className="theme-preview-secondary">{canonicalRoleName(role)}</p></div></div>
-    <p>{identity.description}</p>
     {portrait && <span className="theme-role-avatar" data-portrait="full" style={{ "--role-avatar-size": "96px" } as CSSProperties}><img src={portrait} alt={`${identity.name} portrait`} /></span>}
     {identity.lore && <p className="theme-preview-lore" style={{ fontFamily: "var(--theme-font-display)" }}>{identity.lore}</p>}
   </div>;

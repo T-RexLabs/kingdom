@@ -263,8 +263,8 @@ func (r *Resolver) Resolve(raw []byte, files map[string][]byte) (Package, error)
 		}
 	}
 	for role, id := range m.Identities {
-		if strings.TrimSpace(id.Name) == "" || strings.TrimSpace(id.Description) == "" {
-			return Package{}, invalid("/identities/"+role, "empty", "Name and description must contain text.")
+		if strings.TrimSpace(id.Name) == "" {
+			return Package{}, invalid("/identities/"+role, "empty", "Name must contain text.")
 		}
 	}
 	for key, value := range m.Copy {
@@ -348,9 +348,6 @@ func mergeManifest(base, overlay Manifest) Manifest {
 		old := base.Identities[key]
 		if v.Name != "" {
 			old.Name = v.Name
-		}
-		if v.Description != "" {
-			old.Description = v.Description
 		}
 		if v.Lore != "" {
 			old.Lore = v.Lore

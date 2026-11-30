@@ -4063,7 +4063,6 @@ export interface components {
         ThemeAssetReference: string;
         ThemeIdentity: {
             name?: string;
-            description?: string;
             lore?: string;
             portrait?: components["schemas"]["ThemeAssetReference"];
         };

@@ -320,7 +320,7 @@ function AgentCard({
         <p className="mt-1 text-xs text-accent">{identity.canonicalName}</p>
       )}
       <p className="mb-6 mt-3 text-sm leading-relaxed text-foreground-muted">
-        {identity.description}
+        {group.description}
       </p>
       <span
         className="mt-auto inline-flex items-center gap-2 text-xs text-foreground-muted"

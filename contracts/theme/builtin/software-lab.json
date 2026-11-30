@@ -132,72 +132,58 @@
   "identities": {
     "operator": {
       "name": "Operator",
-      "description": "Issues work and makes human approval decisions.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "governance": {
       "name": "Governance",
-      "description": "Records runtime-owned plan decisions and completion.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "coordinator": {
       "name": "Coordinator",
-      "description": "Synthesizes advisory perspectives and coordinates clear handoffs.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "plan-author": {
       "name": "Plan Author",
-      "description": "Turns intent into an execution-ready plan and refines rework.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "architecture-advisor": {
       "name": "Architecture Advisor",
-      "description": "Advises on functional, architectural and contract fit.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "risk-advisor": {
       "name": "Risk Advisor",
-      "description": "Advises on security, trust boundaries, resilience and risk.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "systems-advisor": {
       "name": "Systems Advisor",
-      "description": "Advises on performance, scalability, efficiency and maintainability.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "usability-advisor": {
       "name": "Usability Advisor",
-      "description": "Advises on usability, operability and support burden.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "builder": {
       "name": "Builder",
-      "description": "Implements the approved plan and verifies the resulting changes.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "reviewer": {
       "name": "Reviewer",
-      "description": "Reviews implementation against the work brief and approved plan.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "qa-validator": {
       "name": "QA Validator",
-      "description": "Validates functional behavior, tests and requirement coverage.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "security-validator": {
       "name": "Security Validator",
-      "description": "Validates security posture and reported security concerns.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "resilience-validator": {
       "name": "Resilience Validator",
-      "description": "Validates recovery, chaos and failure-mode behavior.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     },
     "planning-assistant": {
       "name": "Planning Assistant",
-      "description": "Helps clarify intent and produce a reviewable plan in conversation.",
       "lore": "A specialist in the lab, making progress visible and dependable."
     }
   },
