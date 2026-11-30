@@ -1,0 +1,66 @@
+/* Theme artwork the app places itself. The theme supplies only images;
+   placement, blending, and sizes are application rules. applyPresentation()
+   sets --theme-art-* to `none` when a theme has no such art or is minimal,
+   and marks a root with paper as [data-paper]. */
+
+.theme-role-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--role-avatar-size);
+  height: var(--role-avatar-size);
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--theme-accent-base) 10%, transparent);
+  color: var(--theme-accent-base);
+}
+.theme-role-avatar[data-portrait] {
+  background: var(--theme-surface-base);
+  box-shadow: 0 0 0 max(1.5px, calc(var(--role-avatar-size) / 48)) color-mix(in srgb, var(--theme-accent-base) 70%, transparent);
+}
+.theme-role-avatar[data-portrait] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.theme-role-avatar[data-portrait="close"] img {
+  scale: 1.35;
+  transform-origin: 50% 34%;
+}
+
+/* Paper: a mid-grey grain tile, soft-light blended so it adds texture without
+   changing any theme color. Nested theme roots (previews) own their own paper. */
+@scope ([data-paper]) to ([data-ornamentation]) {
+  :scope:not(html), .ui-app-shell, .ui-sidebar,
+  .ui-card:not(.border-0), .ui-inset-panel, .theme-surface {
+    background-image: var(--theme-art-paper);
+    background-blend-mode: soft-light;
+  }
+}
+
+/* A splash of paint behind page titles. */
+.ui-page-title {
+  position: relative;
+  isolation: isolate;
+}
+.ui-page-title::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -0.45em;
+  left: -0.7em;
+  width: 5em;
+  height: 2.3em;
+  background: var(--theme-art-title-wash) left center / contain no-repeat;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  @scope ([data-paper]) to ([data-ornamentation]) {
+    :scope:not(html), .ui-app-shell, .ui-sidebar,
+    .ui-card:not(.border-0), .ui-inset-panel, .theme-surface { background-image: none; }
+  }
+  .ui-page-title::before { display: none; }
+  .theme-role-avatar[data-portrait] { box-shadow: 0 0 0 1px CanvasText; }
+}

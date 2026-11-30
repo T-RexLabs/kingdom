@@ -2,6 +2,7 @@
 @import "./theme/fonts.css";
 @import "./theme/classic-theme.css";
 @import "./theme/ornamentation.css";
+@import "./theme/artwork.css";
 @import "./theme/ludicrous-interactions.css";
 
 /* Semantic application vocabulary. Values come from the canonical resolved

@@ -28,7 +28,7 @@ The Appearance editor stores its draft and pending operation in `sessionStorage`
 
 ## Use Shared Theme Components
 
-[`primitives.tsx`](primitives.tsx) provides `ThemeIcon`, `RoleIdentity`, `RolePortrait`, `ThemeArtwork`, and `ThemeCopy` for the package's supported slots. Use `useThemeToken()`, `useRoleIdentity()`, and `useThemeCopy()` for existing components.
+[`primitives.tsx`](primitives.tsx) provides `ThemeIcon`, `RoleIdentity`, `RoleAvatar`, `ThemeArtwork`, and `ThemeCopy` for the package's supported slots. Show a role with `RoleAvatar`: its portrait in a ring, or its icon when there is no portrait. [`artwork.css`](artwork.css) places the `paper` and `titleWash` artwork; mark a page title with `ui-page-title` to give it the wash. No artwork or portraits show at `minimal` ornamentation (`showsArtwork()`). Use `useThemeToken()`, `useRoleIdentity()`, and `useThemeCopy()` for existing components.
 
 Role identities show the canonical responsibility alongside the themed name. Unknown future roles get a neutral label and icon. Generated replies and operational labels remain application owned.
 
@@ -50,6 +50,6 @@ Resolved manifests and bundled fixtures use the canonical schema and generated A
 
 [`assets.ts`](assets.ts) builds image and font URLs from validated asset IDs. Revision assets use the authenticated revision route. Uploaded preview assets use the exact submitted bytes as isolated blob resources. Authored SVG stays an image and is never inserted into the document. Fonts load from local files, use fixed fallback stacks, and still pass through browser decoding and sanitization.
 
-Bundled SVG URLs may fill missing preview assets inherited from a built in theme. Draft upload bytes take priority. Revoke only blob URLs allocated by the preview; bundled URLs and revision URLs are owned elsewhere. Browser branding follows the active theme asset and is restored when a private preview ends.
+Bundled image URLs may fill missing preview assets inherited from a built in theme. Draft upload bytes take priority. Revoke only blob URLs allocated by the preview; bundled URLs and revision URLs are owned elsewhere. Browser branding follows the active theme asset and is restored when a private preview ends.
 
 For bundled font provenance and update steps, see [`fonts/README.md`](fonts/README.md).

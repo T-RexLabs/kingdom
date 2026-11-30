@@ -1,4 +1,5 @@
 import { useInfiniteRuns } from "@/api/hooks";
+import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RelativeTime } from "@/components/ui/relative-time";
@@ -166,13 +167,15 @@ export function RunsPage() {
               Loading runs…
             </p>
           ) : items.length === 0 && !error ? (
-            <div className="flex flex-col items-center gap-3 px-5 py-14 text-center">
-              <p className="text-sm text-foreground-muted">
-                {search.q || activeFilter !== "all"
-                  ? "No runs match these filters."
-                  : "Create a work order to start your first run."}
+            search.q || activeFilter !== "all" ? (
+              <p className="px-5 py-14 text-center text-sm text-foreground-muted">
+                No runs match these filters.
               </p>
-            </div>
+            ) : (
+              <EmptyState title="No Runs Yet" className="m-5">
+                Create a {workName} to start your first run.
+              </EmptyState>
+            )
           ) : items.length > 0 ? (
             <Virtuoso
               style={{

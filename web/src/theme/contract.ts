@@ -78,3 +78,8 @@ export function roleIdentity(manifest: ResolvedThemeManifest, role: string) {
     ...manifest.identities[role as RoleID],
   };
 }
+
+/** Minimal ornamentation keeps the interface flat: no artwork, and role icons instead of portraits. */
+export function showsArtwork(theme: ResolvedThemeManifest): boolean {
+  return theme.surfaces.ornamentation !== "minimal";
+}

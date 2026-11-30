@@ -12,6 +12,7 @@ vi.mock("@/theme", async () => {
     useRoleIdentity: (role: string) =>
       actual.roleIdentity(actual.builtInThemes[3], role),
     ThemeIcon: () => <span aria-hidden="true" />,
+    RoleAvatar: ({ role }: { role: string }) => <span aria-hidden="true" data-role-avatar={role} />,
   };
 });
 

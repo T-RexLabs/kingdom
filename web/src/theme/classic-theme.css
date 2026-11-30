@@ -406,8 +406,7 @@
     background: var(--theme-surface-inset);
     box-shadow: var(--classic-inset);
   }
-  .ui-operator-avatar {
-    --ui-operator-avatar-icon-size: 16px;
+  .theme-role-avatar:not([data-portrait]) {
     border: 1px solid var(--classic-mid);
     border-radius: 0;
     background: var(--classic-face);

@@ -28,7 +28,7 @@ export function WorkspacePage({
         <div className="mx-auto w-full max-w-6xl">
           <div className="mb-8 flex flex-wrap items-start justify-between gap-5">
             <div>
-              <h1 className="font-display text-4xl leading-tight sm:text-[2.65rem]">
+              <h1 className="ui-page-title font-display text-4xl leading-tight sm:text-[2.65rem]">
                 {title}
               </h1>
               {description && (

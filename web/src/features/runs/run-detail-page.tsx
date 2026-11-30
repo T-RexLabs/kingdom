@@ -874,7 +874,7 @@ export function RunDetailPage() {
           <header className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
-                <h1 className="text-wrap-anywhere font-display text-3xl leading-tight sm:text-4xl">
+                <h1 className="ui-page-title text-wrap-anywhere font-display text-3xl leading-tight sm:text-4xl">
                   {run.work_order_title}
                 </h1>
                 <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">

@@ -384,9 +384,9 @@ export function EditorIdentity({
       </details>
       <details className="appearance-form-section">
         <summary className="text-sm">Artwork</summary>
-        <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears.</p>
+        <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears. Artwork and portraits are hidden at Minimal ornamentation.</p>
         <div className="mt-4 space-y-4">
-          {["overview", "planningEmpty", "agentBackdrop"].map((key) => (
+          {["overview", "planningEmpty", "agentBackdrop", "paper", "titleWash", "empty"].map((key) => (
             <ThemeImagePicker
               key={key}
               id={`theme-artwork-${key}`}
@@ -394,7 +394,7 @@ export function EditorIdentity({
               label={key
                 .replace(/([A-Z])/g, " $1")
                 .replace(/\b\w/g, (char) => char.toUpperCase())}
-              help={{ overview: "An illustration below the Overview welcome header.", planningEmpty: "An illustration above the welcome message in a new planning session.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image." }[key]}
+              help={{ overview: "An illustration below the Overview welcome header.", planningEmpty: "An illustration above the welcome message in a new planning session.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image.", paper: "A seamless texture around mid grey, blended softly over pages, cards, and panels. It is drawn at half its pixel size.", titleWash: "A splash of paint behind page titles. Leave the background transparent.", empty: "A small picture shown in empty lists and pages." }[key]}
               disabled={disabled}
                 value={stringAt(manifest, "artwork", key)}
                 inheritedValue={stringAt(base, "artwork", key)}

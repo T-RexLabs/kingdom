@@ -1,26 +1,34 @@
-import { useState } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { imageAssetURL } from "./assets";
 import { useRoleIdentity, useTheme, useThemeCopy } from "./context";
-import type { ArtworkSlot, CopySlot } from "./contract";
+import { showsArtwork, type ArtworkSlot, type CopySlot } from "./contract";
 import { ThemeIcon } from "./theme-icon";
 
 export function ThemeCopy({ slot }: { slot: CopySlot }) { return <>{useThemeCopy(slot)}</>; }
 export function RoleIdentity({ role, showResponsibility = true, className = "" }: { role: string; showResponsibility?: boolean; className?: string }) {
   const identity = useRoleIdentity(role);
-  return <span className={`theme-role-identity ${className}`}><ThemeIcon slot={`role.${role}`} /><span><span className="theme-role-name">{identity.name}</span>{showResponsibility && identity.name !== identity.canonicalName && <span className="theme-role-responsibility">{identity.canonicalName}</span>}</span></span>;
+  return <span className={`theme-role-identity ${className}`}><RoleAvatar role={role} size={28} /><span><span className="theme-role-name">{identity.name}</span>{showResponsibility && identity.name !== identity.canonicalName && <span className="theme-role-responsibility">{identity.canonicalName}</span>}</span></span>;
 }
-function OptionalImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+function OptionalImage({ src, alt, className, fallback = null }: { src: string; alt: string; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false);
-  return failed ? null : <img src={src} alt={alt} className={className} onError={() => setFailed(true)} />;
+  return failed ? fallback : <img src={src} alt={alt} className={className} onError={() => setFailed(true)} />;
 }
 export function ThemeArtwork({ slot, alt = "", className }: { slot: ArtworkSlot; alt?: string; className?: string }) {
   const { theme, assetURLs } = useTheme();
-  const src = imageAssetURL(theme, assetURLs, theme.artwork[slot]);
+  const src = showsArtwork(theme) ? imageAssetURL(theme, assetURLs, theme.artwork[slot]) : undefined;
   return src ? <OptionalImage key={src} src={src} alt={alt} className={className} /> : null;
 }
-export function RolePortrait({ role, className }: { role: string; className?: string }) {
+
+/** A role's face wherever it appears: its portrait in a ring, or its icon when the theme has no portrait (or is minimal). */
+export function RoleAvatar({ role, size, className = "" }: { role: string; size: number; className?: string }) {
   const { theme, assetURLs } = useTheme();
   const identity = useRoleIdentity(role);
-  const src = imageAssetURL(theme, assetURLs, identity.portrait);
-  return src ? <OptionalImage key={src} src={src} alt="" className={className} /> : null;
+  const src = showsArtwork(theme) ? imageAssetURL(theme, assetURLs, identity.portrait) : undefined;
+  const style = { "--role-avatar-size": `${size}px` } as CSSProperties;
+  const icon = <span className={`theme-role-avatar ${className}`} data-role-avatar={role} style={style} aria-hidden="true"><ThemeIcon slot={`role.${role}`} size={Math.round(size * 0.5)} /></span>;
+  if (!src) return icon;
+  // Small portraits crop closer, so a face still reads at chat and diagram sizes.
+  return <span className={`theme-role-avatar ${className}`} data-role-avatar={role} data-portrait={size < 64 ? "close" : "full"} style={style} aria-hidden="true">
+    <OptionalImage key={src} src={src} alt="" fallback={<ThemeIcon slot={`role.${role}`} size={Math.round(size * 0.5)} />} />
+  </span>;
 }

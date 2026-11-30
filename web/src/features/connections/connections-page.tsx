@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { EmptyState } from "@/components/empty-state";
 import { ApiError, apiFetch } from "@/api/client";
 import { CopyButton } from "@/components/ui/copy-button";
 import { fieldClass } from "@/components/ui/field-styles";
@@ -1544,18 +1545,19 @@ export function ConnectionsPage() {
             </p>
           </div>
         ) : items.length === 0 && !connections.error ? (
-          <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
-            <h2 className="font-display text-2xl">Connect Your First Tool</h2>
-            <p className="mb-6 mt-2 text-sm text-foreground-muted">
-              Bring GitHub issues into planning and new work.
-            </p>
-            <Button
-              disabled={!!operation || sharedFlowLive || manifestFlowLive}
-              onClick={() => setAddOpen(true)}
-            >
-              Connect GitHub
-            </Button>
-          </div>
+          <EmptyState
+            title="Connect Your First Tool"
+            action={
+              <Button
+                disabled={!!operation || sharedFlowLive || manifestFlowLive}
+                onClick={() => setAddOpen(true)}
+              >
+                Connect GitHub
+              </Button>
+            }
+          >
+            Bring GitHub issues into planning and new work.
+          </EmptyState>
         ) : !selectedConnection ? (
           <ConnectionList items={items} onManage={setSelectedConnectionID} />
         ) : (

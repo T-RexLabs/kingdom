@@ -10,7 +10,7 @@ import * as d3 from "d3";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import type { RunGraphResponse, RunNodeExecution } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
-import { ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
+import { RoleAvatar, ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
 import { cn, nodeLabel } from "@/lib/utils";
 import { statusLabel } from "@/lib/status-system";
 import { layoutRunGraph, observedProviderRunning } from "./run-graph-model";
@@ -323,9 +323,7 @@ export function DAGVisualization({
                 const runtime = node.execution_ownership === "runtime_owned";
                 const identity = roleIdentity(theme, node.required_role);
                 const label = runtime ? nodeLabel(node.node_id) : identity.name;
-                const icon = runtime
-                  ? (`node.${node.node_id.replaceAll("_", "-")}` as IconSlot)
-                  : (`role.${node.required_role}` as const);
+                const icon = `node.${node.node_id.replaceAll("_", "-")}` as IconSlot;
                 const active = activeNodes.has(node.node_id);
                 return (
                   <foreignObject
@@ -365,13 +363,17 @@ export function DAGVisualization({
                           : undefined
                       }
                     >
-                      <ThemeIcon
-                        slot={icon}
-                        size={runtime ? 12 : 18}
-                        className={
-                          active ? "text-status-running" : "text-accent/80"
-                        }
-                      />
+                      {runtime ? (
+                        <ThemeIcon
+                          slot={icon}
+                          size={12}
+                          className={
+                            active ? "text-status-running" : "text-accent/80"
+                          }
+                        />
+                      ) : (
+                        <RoleAvatar role={node.required_role} size={24} />
+                      )}
                       <span className="min-w-0 flex-1">
                         <span
                           className={cn(

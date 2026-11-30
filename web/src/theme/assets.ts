@@ -4,12 +4,12 @@ import { validReference } from "./contract";
 
 // Only compiled-in, validated package paths can supply inherited preview bytes.
 // Draft uploads take priority; arbitrary manifest paths never become URLs.
-const builtinImages = import.meta.glob<string>("../../../contracts/theme/builtin/assets/**/*.svg", {
+const builtinImages = import.meta.glob<string>("../../../contracts/theme/builtin/assets/**/*.{svg,png,jpg,jpeg,webp,avif}", {
   eager: true, query: "?url", import: "default",
 });
 export function builtinAssetURLs(manifest: ResolvedThemeManifest): ThemeAssetURLs {
   return Object.fromEntries(Object.entries(manifest.assets).flatMap(([id, asset]) => {
-    const url = asset.mediaType === "image/svg+xml"
+    const url = asset.mediaType.startsWith("image/")
       ? builtinImages[`../../../contracts/theme/builtin/${asset.path}`] : undefined;
     return url ? [[id, url]] : [];
   }));

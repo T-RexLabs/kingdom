@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 import type { RunNodeExecution } from "@/api/hooks";
 import type { components } from "@/api/schema";
-import { useRoleIdentity } from "@/theme";
+import { RoleAvatar, useRoleIdentity } from "@/theme";
 import { timestampDescription } from "@/lib/date-time";
 import { activityItemFromApi } from "@/features/activity/activity-view";
 import { activityToolSummary } from "@/features/activity/activity-tool-summary";
@@ -132,6 +132,7 @@ function LiveAgent({
             : "bg-foreground-muted"
         }`}
       />
+      <RoleAvatar role={node.required_role} size={22} />
       <span className="shrink-0 font-medium">{identity.name}</span>
       <span className="truncate text-foreground-muted">{label}</span>
     </button>

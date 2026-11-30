@@ -36,8 +36,7 @@ vi.mock("@/api/hooks", () => ({
 }));
 vi.mock("@/theme", () => ({
   ThemeArtwork: () => null,
-  ThemeIcon: () => <span aria-hidden="true" />,
-  RolePortrait: () => null,
+  RoleAvatar: () => null,
   useThemeCopy: () => "The Court",
   useTheme: () => ({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock }),
   useRoleIdentity: (role: string) => ({

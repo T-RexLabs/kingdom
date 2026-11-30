@@ -20,7 +20,6 @@
 .theme-preview-panel > .theme-preview-status-row { margin-top: .75rem; }
 .theme-preview-artwork { display: block; width: 100%; height: 7.5rem; object-fit: cover; border-radius: var(--theme-radius); }
 .theme-preview-identity { display: flex; align-items: center; gap: .75rem; }
-.theme-preview-portrait { display: block; width: 6rem; height: 6rem; object-fit: cover; border-radius: var(--theme-radius); }
 .theme-preview-lore { color: var(--theme-text-secondary); font-size: 1rem; line-height: 1.5; }
 .theme-preview-field { width: 100%; min-width: 0; padding: .65rem .75rem; border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); color: var(--theme-text-primary); background: var(--theme-canvas); font: inherit; }
 .theme-preview-code { display: block; white-space: pre-wrap; padding: .75rem; border-radius: var(--theme-radius); }

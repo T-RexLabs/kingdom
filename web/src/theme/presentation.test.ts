@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { builtInThemes, canonicalRoleName, defaultTheme, resolvedManifest, roleIdentity, themePackage } from "./contract";
 import { applyPresentation, tokenVariable } from "./presentation";
-import { imageAssetURL, previewAssets, revisionAssetURL, themeFonts } from "./assets";
+import { builtinAssetURLs, imageAssetURL, previewAssets, revisionAssetURL, themeFonts } from "./assets";
 import * as browserBrand from "./browser-brand";
 import iconCatalog from "../../../contracts/theme/lucide-icons.json?raw";
 import { iconNames } from "lucide-react/dynamic";
@@ -135,4 +135,31 @@ it("does not narrow the CSS weight range when loading an authored variable font"
     if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
     else Reflect.deleteProperty(document, "fonts");
   }
+});
+
+describe("theme artwork presentation", () => {
+  const nautilus = builtInThemes.find((theme) => theme.id === "nautilus")!;
+  const urls = builtinAssetURLs(nautilus);
+
+  it("bundles Nautilus's raster art so previews of inherited themes can show it", () => {
+    for (const id of Object.keys(nautilus.assets)) expect(urls[id], id).toBeTruthy();
+  });
+  it("lays the theme's paper and title wash into the presentation, and removes them with it", () => {
+    const root = document.createElement("div");
+    const restore = applyPresentation({ theme: nautilus, assetURLs: urls, activePackage: null }, root);
+    expect(root.style.getPropertyValue("--theme-art-paper")).toBe(`image-set(url("${urls["art-paper"]}") 2x)`);
+    expect(root.style.getPropertyValue("--theme-art-title-wash")).toBe(`url("${urls["art-wash-splash"]}")`);
+    expect(root).toHaveAttribute("data-paper");
+    restore();
+    expect(root.style.getPropertyValue("--theme-art-paper")).toBe("");
+    expect(root).not.toHaveAttribute("data-paper");
+  });
+  it("keeps a minimal theme flat even when it has paper", () => {
+    const root = document.createElement("div");
+    const minimal = { ...nautilus, surfaces: { ...nautilus.surfaces, ornamentation: "minimal" as const } };
+    applyPresentation({ theme: minimal, assetURLs: urls, activePackage: null }, root);
+    expect(root.style.getPropertyValue("--theme-art-paper")).toBe("none");
+    expect(root.style.getPropertyValue("--theme-art-title-wash")).toBe("none");
+    expect(root).not.toHaveAttribute("data-paper");
+  });
 });
