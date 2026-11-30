@@ -28,7 +28,7 @@ Themes do not control canonical role responsibilities, authorization, execution 
 
 `artwork` slots and role portraits are raster or SVG images that the app places itself. `paper` is a grain tile around mid grey, blended softly over the canvas, cards, and panels, so it adds texture without changing the theme's colors. The four washes (`washSplash`, `washCloud`, `washStreak`, `washStroke`) sit behind page titles at sizes and places the app sets for each shape, and should be transparent where nothing is painted. `planningEmpty` and `overview` are always shown whole, never cropped; `planningEmpty` should leave its middle clear for the welcome text. `divider` is drawn in a 324 by 28 frame and only its shape is used. The app shows artwork and portraits at every ornamentation level except `minimal`.
 
-Nautilus's artwork and Rexie are licensed under CC BY-NC-ND 4.0, separately from the MIT code. See [`builtin/assets/nautilus/LICENSE.md`](builtin/assets/nautilus/LICENSE.md).
+Nautilus's artwork and Rexie are licensed under CC BY-NC-ND 4.0, separately from the MIT code; each such asset's `license` says so. See [`LICENSE-ARTWORK.md`](../../LICENSE-ARTWORK.md).
 
 Workstation 98 uses `classic` chrome, original pixel artwork, `bundled:classic-sans`, and different role names. Its explicit cream inset token and distinct semantic status colors are part of that theme. Names may change; canonical responsibilities and status meanings do not.
 

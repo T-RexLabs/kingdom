@@ -11,7 +11,6 @@ import (
 const (
 	SchemaVersion    = 1
 	ResolverVersion  = 1
-	DefaultID        = "nautilus"
 	MaxManifestBytes = 256 << 10
 	MaxAssetBytes    = 8 << 20
 	MaxPackageBytes  = 32 << 20

@@ -201,7 +201,8 @@
   "assets": {
     "brand": {
       "path": "assets/brand/technology-rex-white.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     }
   }
 }

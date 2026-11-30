@@ -226,112 +226,113 @@
   "assets": {
     "brand": {
       "path": "assets/brand/technology-rex-black.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-operator": {
       "path": "assets/nautilus/portraits/operator.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-governance": {
       "path": "assets/nautilus/portraits/governance.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-coordinator": {
       "path": "assets/nautilus/portraits/coordinator.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-plan-author": {
       "path": "assets/nautilus/portraits/plan-author.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-architecture-advisor": {
       "path": "assets/nautilus/portraits/architecture-advisor.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-risk-advisor": {
       "path": "assets/nautilus/portraits/risk-advisor.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-systems-advisor": {
       "path": "assets/nautilus/portraits/systems-advisor.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-usability-advisor": {
       "path": "assets/nautilus/portraits/usability-advisor.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-builder": {
       "path": "assets/nautilus/portraits/builder.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-reviewer": {
       "path": "assets/nautilus/portraits/reviewer.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-qa-validator": {
       "path": "assets/nautilus/portraits/qa-validator.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-security-validator": {
       "path": "assets/nautilus/portraits/security-validator.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-resilience-validator": {
       "path": "assets/nautilus/portraits/resilience-validator.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "portrait-planning-assistant": {
       "path": "assets/nautilus/portraits/planning-assistant.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-paper": {
       "path": "assets/nautilus/paper.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-empty": {
       "path": "assets/nautilus/empty.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-wash-splash": {
       "path": "assets/nautilus/wash-splash.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-wash-cloud": {
-      "path": "assets/nautilus/wash-broad.avif",
+      "path": "assets/nautilus/wash-cloud.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-wash-streak": {
       "path": "assets/nautilus/wash-streak.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-wash-stroke": {
       "path": "assets/nautilus/wash-stroke.avif",
       "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
     "art-divider": {
       "path": "assets/nautilus/divider.svg",
       "mediaType": "image/svg+xml",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See assets/nautilus/LICENSE.md."
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     }
   }
 }

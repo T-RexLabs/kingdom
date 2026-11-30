@@ -61,11 +61,11 @@ func TestWorkstationThemePresentation(t *testing.T) {
 
 func TestBuiltinThemeRevisionDigests(t *testing.T) {
 	want := map[string]string{
-		"astral-council": "5d383c6f96ec57a643022a6fa3e6ad129954d49bd2efe729b77788e1f4157bdb",
-		"nautilus":       "06bd7eb59cb547769b7739b860b134da0155eda9fde9b062a0bb5f7a089286e9",
-		"obsidian-court": "8c239c69277de89fb7e0faa540dc4cb395a6de27db70e6cd0738bf722849499c",
-		"software-lab":   "8764cbee67c3be8d637cd5ab364557132fb69b00d09641049c19a1605479ea36",
-		"workstation-98": "f4bffdb4240175ff39fa138b57b802a397f99c90f06d3066825ce124dcb8f4bc",
+		"astral-council": "84712b7ed8ea304ef6229dc4e7f7aa713b9735fc50891e8936cc9551956c4e95",
+		"nautilus":       "054b62f25766aa853a78f91b44373c63c2febd48f927ddee04501683202615b5",
+		"obsidian-court": "e31fc26e89518b1ced601d43d32510b8ff19cb917598cab57bfb08f08a818d04",
+		"software-lab":   "fc2819e962d527cc5247f6b4faa50209966e57fa4781d97c774411855b9477d6",
+		"workstation-98": "7221658295657308bf5ba056ce82b21e1e430c161012f8589b9f402d38a0964c",
 	}
 	for _, p := range resolverForTest(t).Builtins() {
 		if digest := want[p.Manifest.ID]; p.Manifest.Version != builtinVersion || p.ResolvedDigest != digest {

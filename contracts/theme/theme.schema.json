@@ -579,10 +579,11 @@
         },
         "planningEmpty": {
           "$ref": "#/definitions/assetReference",
-          "description": "A whole picture with an empty middle; Kingdom writes the planning welcome inside it and never crops it."
+          "description": "A whole picture with an empty middle, never cropped. On wide screens Kingdom writes the planning welcome inside it; on narrow ones, below it."
         },
         "agentBackdrop": {
-          "$ref": "#/definitions/assetReference"
+          "$ref": "#/definitions/assetReference",
+          "description": "A banner at the top of each agent card."
         },
         "paper": {
           "$ref": "#/definitions/assetReference",

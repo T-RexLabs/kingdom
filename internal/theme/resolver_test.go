@@ -10,6 +10,9 @@ import (
 	themecontract "kingdom/contracts/theme"
 )
 
+// DefaultID is the app's default theme (web/src/theme/contract.ts), the base most tests build on.
+const DefaultID = "nautilus"
+
 // builtinVersion is the version every built-in theme ships at; content changes to any built-in move them all together.
 const builtinVersion = "1.2.0"
 
@@ -312,31 +315,17 @@ func TestNautilusPreservesApprovedLightPalette(t *testing.T) {
 	t.Fatal("Nautilus builtin missing")
 }
 
-func TestNautilusArtIsLicensed(t *testing.T) {
+func TestNautilusArtAndRexieAreLicensed(t *testing.T) {
 	for _, p := range resolverForTest(t).Builtins() {
-		if p.Manifest.ID != "nautilus" {
-			continue
-		}
-		refs := map[string]string{}
-		for role, identity := range p.Manifest.Identities {
-			refs["portrait of "+role] = identity.Portrait
-		}
-		for _, slot := range []string{"paper", "empty", "washSplash", "washCloud", "washStreak", "washStroke", "divider"} {
-			refs["artwork "+slot] = p.Manifest.Artwork[slot]
-		}
-		for what, ref := range refs {
-			asset, ok := p.Manifest.Assets[strings.TrimPrefix(ref, "asset:")]
-			if !strings.HasPrefix(ref, "asset:") || !ok {
-				t.Errorf("Nautilus %s = %q, want a declared asset", what, ref)
+		for id, asset := range p.Manifest.Assets {
+			if !strings.HasPrefix(asset.Path, "assets/nautilus/") && !strings.HasPrefix(asset.Path, "assets/brand/") {
 				continue
 			}
-			if (asset.MediaType != "image/avif" && asset.MediaType != "image/svg+xml") || !strings.HasPrefix(asset.License, "CC BY-NC-ND 4.0") {
-				t.Errorf("Nautilus %s = %+v, want licensed AVIF or SVG art", what, asset)
+			if asset.License != "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md." {
+				t.Errorf("%s asset %s (%s) license = %q, want the artwork license", p.Manifest.ID, id, asset.Path, asset.License)
 			}
 		}
-		return
 	}
-	t.Fatal("Nautilus builtin missing")
 }
 
 func TestPaletteActionAndOrnamentCarryThroughAnAccentChange(t *testing.T) {

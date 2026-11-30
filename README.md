@@ -115,5 +115,5 @@ Use `kd help <command>` to see CLI commands and options. Ready to put the crew t
 
 ## License
 
-Kingdom's code is released under the [MIT license](LICENSE). Its artwork, including Rexie and the Nautilus crew, is
-licensed separately under CC BY-NC-ND 4.0: see the [Artwork License](contracts/theme/builtin/assets/nautilus/LICENSE.md).
+Kingdom's code is released under the [MIT license](LICENSE). The Nautilus theme's artwork and Rexie are licensed
+separately under CC BY-NC-ND 4.0: see the [Artwork License](LICENSE-ARTWORK.md).
