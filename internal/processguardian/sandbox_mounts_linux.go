@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,7 +23,10 @@ import (
 const linuxSandboxHome = "/run/kingdom-sandbox/home"
 
 var linuxRuntimeDirectories = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"}
-var linuxRuntimeFiles = []string{"/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf", "/etc/localtime", "/etc/os-release", "/etc/ssl/certs"}
+var linuxRuntimeFiles = []string{
+	"/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf", "/etc/localtime", "/etc/os-release", "/etc/ssl/certs",
+	"/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+}
 
 func bubblewrapExecutable() (string, error) {
 	var found bool
@@ -80,7 +84,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		return nil, linuxSandboxPayload{}, nil, err
 	}
 	defer func() { closeFiles(workspaceFile) }()
-	maskArgs, pins, err := linuxWorkspaceMasks(workspaceFile, workspace, spec.ProtectedPaths, spec.ConfiguredProtectedPaths)
+	maskArgs, pins, err := linuxWorkspaceMasks(workspaceFile, workspace, directory, spec)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
 	}
@@ -146,20 +150,12 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		Path: command.Path, Args: command.Args, Dir: directory,
 		Env: []string{
 			"PATH=" + strings.Join(paths, ":"), "PWD=" + directory, "HOME=" + linuxSandboxHome,
+			"GOFLAGS=-buildvcs=false", // The workspace's Git metadata is masked.
 			"TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp", "XDG_CONFIG_HOME=" + linuxSandboxHome + "/.config",
 			"XDG_CACHE_HOME=" + linuxSandboxHome + "/.cache", "XDG_DATA_HOME=" + linuxSandboxHome + "/.local/share",
 		},
 	}
-	for _, entry := range command.Env {
-		name, value, found := strings.Cut(entry, "=")
-		if !found {
-			continue
-		}
-		switch name {
-		case "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TERM":
-			payload.Env = append(payload.Env, name+"="+value)
-		}
-	}
+	payload.Env = append(payload.Env, ShellLocaleEnvironment(command.Env)...)
 	if spec.ProxyURL != "" || spec.ProxySocket != "" {
 		proxy, err := url.Parse(spec.ProxyURL)
 		if err != nil || proxy.Scheme != "http" || proxy.Hostname() != "127.0.0.1" || proxy.Port() == "" || proxy.User == nil || !filepath.IsAbs(spec.ProxySocket) {
@@ -212,15 +208,14 @@ func withinLinuxRoot(root, target string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, "../")
 }
 
-func linuxWorkspaceMasks(workspaceFile *os.File, workspace string, protected, configured []string) ([]string, []string, error) {
-	protected = slices.Concat(protected, configured)
-	required := make(map[string]bool, len(configured))
-	for _, path := range configured {
+func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, spec *SandboxSpec) ([]string, []string, error) {
+	protected := slices.Concat(spec.ProtectedPaths, spec.ConfiguredProtectedPaths)
+	required := make(map[string]bool, len(spec.ConfiguredProtectedPaths))
+	for _, path := range spec.ConfiguredProtectedPaths {
 		required[filepath.Clean(path)] = true
 	}
 	slices.Sort(protected)
-	var args []string
-	var masks []string
+	masks := make(map[string]uint32, len(protected))
 	for _, path := range protected {
 		path = filepath.Clean(path)
 		if withinLinuxRoot(path, workspace) {
@@ -245,35 +240,51 @@ func linuxWorkspaceMasks(workspaceFile *os.File, workspace string, protected, co
 		if err != nil {
 			return nil, nil, fmt.Errorf("inspect protected Bubblewrap path %q: %w", path, err)
 		}
-		switch mode {
-		case unix.S_IFDIR:
-			args = append(args, "--tmpfs", path, "--remount-ro", path)
-		case unix.S_IFREG:
-			args = append(args, "--ro-bind", "/dev/null", path)
-		default:
+		if mode != unix.S_IFDIR && mode != unix.S_IFREG {
 			return nil, nil, fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
 		}
-		masks = append(masks, path)
+		masks[path] = mode
 	}
-	if err := verifyLinuxMountBoundaries(workspace, masks, false); err != nil {
+	mounts, err := linuxMountBoundaries()
+	if err != nil {
 		return nil, nil, err
 	}
-	if err := verifyLinuxWorkspaceInputs(workspaceFile, workspace, masks); err != nil {
+	nestedMounts := make(map[string]bool)
+	for _, mount := range mounts {
+		if mount.path != workspace && withinLinuxRoot(workspace, mount.path) {
+			nestedMounts[mount.path] = true
+		}
+	}
+	if err := scanLinuxWorkspace(workspaceFile, workspace, spec.ReservedNames, masks, nestedMounts); err != nil {
 		return nil, nil, err
+	}
+	for path := range nestedMounts {
+		if !coveredByLinuxMask(masks, path) {
+			return nil, nil, linuxProjectionMountError(workspace, path)
+		}
+	}
+	if coveredByLinuxMask(masks, directory) {
+		return nil, nil, fmt.Errorf("Bubblewrap command directory %q is inside a protected workspace path", directory)
+	}
+	paths := slices.Sorted(maps.Keys(masks))
+	var args []string
+	for _, path := range paths {
+		if masks[path] == unix.S_IFDIR {
+			args = append(args, "--tmpfs", path, "--remount-ro", path)
+		} else {
+			args = append(args, "--ro-bind", "/dev/null", path)
+		}
 	}
 	// A masked mountpoint cannot be replaced, but a writable ancestor could
 	// still be renamed. Self-bind each ancestor to pin its directory entry
 	// while preserving regular writes beneath it.
-	var pins []string
-	for _, path := range masks {
+	set := make(map[string]bool)
+	for _, path := range paths {
 		for ancestor := filepath.Dir(path); ancestor != workspace; ancestor = filepath.Dir(ancestor) {
-			if !slices.Contains(pins, ancestor) {
-				pins = append(pins, ancestor)
-			}
+			set[ancestor] = true
 		}
 	}
-	slices.Sort(pins)
-	return args, pins, nil
+	return args, slices.Sorted(maps.Keys(set)), nil
 }
 
 func linuxProtectedPathMode(workspaceFile *os.File, relative string) (uint32, error) {
@@ -291,11 +302,20 @@ func linuxProtectedPathMode(workspaceFile *os.File, relative string) (uint32, er
 	return stat.Mode & unix.S_IFMT, err
 }
 
-func coveredByLinuxMask(masks []string, path string) bool {
-	return slices.ContainsFunc(masks, func(root string) bool { return withinLinuxRoot(root, path) })
+func coveredByLinuxMask(masks map[string]uint32, path string) bool {
+	for {
+		if _, ok := masks[path]; ok {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
 }
 
-func verifyLinuxWorkspaceInputs(workspaceFile *os.File, workspace string, masks []string) error {
+func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved []string, masks map[string]uint32, nestedMounts map[string]bool) error {
 	type inode struct{ device, number uint64 }
 	type linkCount struct {
 		path  string
@@ -316,11 +336,30 @@ func verifyLinuxWorkspaceInputs(workspaceFile *os.File, workspace string, masks 
 			return err
 		}
 		path = filepath.Join(workspace, relative)
-		if coveredByLinuxMask(masks, path) {
+		if relative == "." {
+			return nil
+		}
+		if _, masked := masks[path]; !masked && slices.Contains(reserved, strings.ToLower(entry.Name())) {
+			switch {
+			case entry.IsDir():
+				masks[path] = unix.S_IFDIR
+			case entry.Type().IsRegular():
+				masks[path] = unix.S_IFREG
+			default:
+				return fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
+			}
+		}
+		if mode, masked := masks[path]; masked {
+			if (mode == unix.S_IFDIR && !entry.IsDir()) || (mode == unix.S_IFREG && !entry.Type().IsRegular()) {
+				return fmt.Errorf("protected Bubblewrap path %q changed its type during preparation", path)
+			}
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if nestedMounts[path] {
+			return linuxProjectionMountError(workspace, path)
 		}
 		switch {
 		case entry.IsDir(), entry.Type()&os.ModeSymlink != 0:
@@ -375,7 +414,20 @@ func verifyLinuxReadMount(path string, protected []string) error {
 			return fmt.Errorf("Bubblewrap read-only mount %q overlaps protected path %q", path, reserved)
 		}
 	}
-	return verifyLinuxMountBoundaries(canonical, nil, true)
+	mounts, err := linuxMountBoundaries()
+	if err != nil {
+		return err
+	}
+	for _, mount := range mounts {
+		if mount.path == canonical {
+			if mount.sourceRoot != "/" {
+				return fmt.Errorf("Bubblewrap read-only mount %q is a host bind alias", canonical)
+			}
+		} else if withinLinuxRoot(canonical, mount.path) {
+			return linuxProjectionMountError(canonical, mount.path)
+		}
+	}
+	return nil
 }
 
 func linuxPathWithMissingSuffix(path string) (string, error) {
@@ -394,27 +446,30 @@ func linuxPathWithMissingSuffix(path string) (string, error) {
 	return filepath.Join(resolved, filepath.Base(path)), nil
 }
 
-func verifyLinuxMountBoundaries(root string, masks []string, rejectAlias bool) error {
+type linuxMountBoundary struct {
+	path       string
+	sourceRoot string
+}
+
+func linuxMountBoundaries() ([]linuxMountBoundary, error) {
 	data, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
-		return fmt.Errorf("inspect Bubblewrap filesystem mount boundaries: %w", err)
+		return nil, fmt.Errorf("inspect Bubblewrap filesystem mount boundaries: %w", err)
 	}
+	var mounts []linuxMountBoundary
 	unescape := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\012", "\n", "\\134", "\\")
 	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 5 {
 			continue
 		}
-		path := unescape.Replace(fields[4])
-		if path == root {
-			if rejectAlias && fields[3] != "/" {
-				return fmt.Errorf("Bubblewrap read-only mount %q is a host bind alias", root)
-			}
-		} else if withinLinuxRoot(root, path) && !coveredByLinuxMask(masks, path) {
-			return fmt.Errorf("Bubblewrap filesystem projection %q contains a host mount at %q", root, path)
-		}
+		mounts = append(mounts, linuxMountBoundary{path: unescape.Replace(fields[4]), sourceRoot: fields[3]})
 	}
-	return nil
+	return mounts, nil
+}
+
+func linuxProjectionMountError(root, path string) error {
+	return fmt.Errorf("Bubblewrap filesystem projection %q contains a host mount at %q", root, path)
 }
 
 // Bubblewrap reads a classic BPF program from fd 8. Restrict sockets to

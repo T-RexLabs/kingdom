@@ -18,6 +18,7 @@ import (
 )
 
 type commandSandboxConfig struct {
+	runtimeRoot         string
 	toolchains          []string
 	protectedPaths      []string
 	trustedServicePaths []string
@@ -68,8 +69,9 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 }
 
 type commandSandbox struct {
-	spec   processguardian.SandboxSpec
-	broker *commandsandbox.Broker
+	spec        processguardian.SandboxSpec
+	broker      *commandsandbox.Broker
+	runtimeRoot string
 }
 
 func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim) (*commandSandbox, error) {
@@ -99,6 +101,15 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	if err != nil {
 		return nil, err
 	}
+	relative, err := filepath.Rel(root, directory)
+	if err != nil {
+		return nil, fmt.Errorf("check shell working directory: %w", err)
+	}
+	for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
+		if slices.Contains(shellReservedNames, strings.ToLower(part)) {
+			return nil, fmt.Errorf("command working directory is reserved")
+		}
+	}
 	for _, path := range protected {
 		if pathWithin(path, directory) {
 			return nil, fmt.Errorf("command working directory is reserved")
@@ -123,10 +134,13 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 		_ = os.Remove(scratch)
 		return nil, fmt.Errorf("protect private shell scratch directory: %w", err)
 	}
-	sandbox := &commandSandbox{spec: processguardian.SandboxSpec{
-		Workspace: root, ScratchDir: resolvedScratch,
+	sandbox := &commandSandbox{runtimeRoot: cfg.runtimeRoot, spec: processguardian.SandboxSpec{
+		Workspace: root, ScratchDir: resolvedScratch, TrackScratch: cfg.runtimeRoot != "",
 		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: cfg.toolchains,
 	}}
+	if runtime.GOOS == "linux" {
+		sandbox.spec.ReservedNames = shellReservedNames
+	}
 	if len(claim.Network.AllowedDomains) == 0 {
 		return sandbox, nil
 	}
@@ -174,7 +188,11 @@ func (s *commandSandbox) close(result processguardian.Result) {
 		}
 	}
 	if result.Quiescent {
-		_ = os.RemoveAll(s.spec.ScratchDir)
+		if s.spec.TrackScratch && result.GuardID != "" {
+			_ = processguardian.RemoveCommandScratch(context.Background(), s.runtimeRoot, result.GuardID)
+		} else {
+			_ = os.RemoveAll(s.spec.ScratchDir)
+		}
 	}
 }
 
@@ -240,6 +258,9 @@ func sandboxPathsOverlap(first, second string) (bool, error) {
 var shellReservedNames = []string{".git", ".kingdom", ".opencode", "opencode.json", "opencode.jsonc"}
 
 func sandboxProtectedPaths(ctx context.Context, workspace string, configured []string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	protected := make([]string, 0, len(shellReservedNames)+len(configured))
 	for _, name := range shellReservedNames {
 		protected = append(protected, filepath.Join(workspace, name))
@@ -253,6 +274,12 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 		if !pathWithin(path, workspace) {
 			protected = append(protected, path)
 		}
+	}
+	if runtime.GOOS == "linux" {
+		// Nested exclusions and inode checks must use the same pinned tree
+		// the guardian projects into Bubblewrap.
+		slices.Sort(protected)
+		return slices.Compact(protected), nil
 	}
 	err := filepath.WalkDir(workspace, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -271,7 +298,7 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 			}
 			return nil
 		}
-		if runtime.GOOS != "linux" && entry.Type().IsRegular() {
+		if entry.Type().IsRegular() {
 			return checkSandboxFileLinks(path, entry)
 		}
 		if !entry.IsDir() && !entry.Type().IsRegular() && entry.Type()&os.ModeSymlink == 0 {
@@ -284,34 +311,4 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 	}
 	slices.Sort(protected)
 	return slices.Compact(protected), nil
-}
-
-// commandEnvironment gives the shell a small environment independent of the
-// service's model credentials, proxy settings and user startup configuration.
-func commandEnvironment(inherited, toolchains []string) []string {
-	env := make([]string, 0, 10)
-	path := make([]string, 0, 2*len(toolchains)+4)
-	for _, root := range toolchains {
-		path = append(path, filepath.Join(root, "bin"), root)
-	}
-	if runtime.GOOS == "windows" {
-		systemRoot := os.Getenv("SystemRoot")
-		if !filepath.IsAbs(systemRoot) {
-			systemRoot = `C:\Windows`
-		}
-		system32 := filepath.Join(systemRoot, "System32")
-		path = append(path, system32, systemRoot, filepath.Join(system32, "Wbem"))
-		env = append(env, "SystemRoot="+systemRoot, "ComSpec="+filepath.Join(system32, "cmd.exe"), "PATHEXT=.COM;.EXE;.BAT;.CMD")
-	} else {
-		path = append(path, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-	}
-	env = append(env, "PATH="+strings.Join(path, string(os.PathListSeparator)))
-	for _, entry := range inherited {
-		name, _, _ := strings.Cut(entry, "=")
-		switch name {
-		case "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME":
-			env = append(env, entry)
-		}
-	}
-	return env
 }

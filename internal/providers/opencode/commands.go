@@ -77,7 +77,7 @@ type commandBridge struct {
 
 func newCommandBridge(authority *providerrequest.Authority, runner GuardianRunner, env []string, sandbox commandSandboxConfig) *commandBridge {
 	return &commandBridge{
-		authority: authority, runner: runner, env: commandEnvironment(env, sandbox.toolchains),
+		authority: authority, runner: runner, env: processguardian.ShellLocaleEnvironment(env),
 		sandbox: sandbox, registrations: map[providerexecution.RequestIdentity]*commandRegistration{},
 	}
 }

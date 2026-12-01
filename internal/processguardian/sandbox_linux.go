@@ -26,6 +26,7 @@ const (
 	linuxSandboxStarted        = 'R'
 	linuxSandboxComplete       = 'Q'
 	linuxSandboxDescendantLeak = 'L'
+	linuxSandboxCancel         = 'C'
 )
 
 type linuxSandboxPayload struct {
@@ -110,16 +111,16 @@ func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, std
 		return publishLinuxSandboxResult(status, spec, process, ownership, true, "release_failed", err.Error())
 	}
 
-	ownerDone := make(chan struct{})
+	ownerDone := make(chan byte, 1)
 	go func() {
-		_, _ = readControl(control)
-		close(ownerDone)
+		command, _ := readControl(control)
+		ownerDone <- command
 	}()
 	started := make(chan error, 1)
 	go func() { started <- linuxSandboxMarker(process.ready, linuxSandboxStarted) }()
 	select {
-	case <-ownerDone:
-		return publishLinuxSandboxResult(status, spec, process, ownership, true, "provider_cancelled", "guardian owner requested cancellation")
+	case command := <-ownerDone:
+		return cancelLinuxSandbox(status, spec, process, ownership, command)
 	case err := <-started:
 		if err != nil {
 			return publishLinuxSandboxResult(status, spec, process, ownership, true, "sandbox_launch_failed", process.setupError(err))
@@ -130,12 +131,28 @@ func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, std
 		return publishLinuxSandboxResult(status, spec, process, ownership, true, "provider_cancelled", err.Error())
 	}
 	select {
-	case <-ownerDone:
-		return publishLinuxSandboxResult(status, spec, process, ownership, true, "provider_cancelled", "guardian owner requested cancellation")
+	case command := <-ownerDone:
+		return cancelLinuxSandbox(status, spec, process, ownership, command)
 	case <-process.done:
 		code, detail := linuxSandboxTerminalFailure(process.ready)
 		return publishLinuxSandboxResult(status, spec, process, ownership, code != "", code, detail)
 	}
+}
+
+func cancelLinuxSandbox(status *os.File, spec wireSpec, process *linuxSandboxProcess, ownership Ownership, ownerCommand byte) error {
+	detail := "guardian owner control closed"
+	if ownerCommand == linuxSandboxCancel {
+		detail = "guardian owner requested cancellation"
+		if _, err := process.control.Write([]byte{linuxSandboxCancel}); err == nil {
+			grace := time.NewTimer(time.Duration(spec.CancelGraceMS) * time.Millisecond)
+			defer grace.Stop()
+			select {
+			case <-process.done:
+			case <-grace.C:
+			}
+		}
+	}
+	return publishLinuxSandboxResult(status, spec, process, ownership, true, "provider_cancelled", detail)
 }
 
 func startLinuxSandbox(executable string, command Command, stdin, stdout, stderr *os.File) (*linuxSandboxProcess, error) {
@@ -298,7 +315,7 @@ func (p *linuxSandboxProcess) close() {
 func publishLinuxSandboxResult(status *os.File, spec wireSpec, process *linuxSandboxProcess, ownership Ownership, forced bool, code, detail string) error {
 	if forced {
 		_ = process.control.Close()
-		_, _ = terminateNativeUnixTree(ownership, time.Duration(spec.CancelGraceMS)*time.Millisecond, time.Duration(spec.CancelForceMS)*time.Millisecond)
+		_, _ = terminateNativeUnixTree(ownership, 0, time.Duration(spec.CancelForceMS)*time.Millisecond)
 	}
 	result := Result{Ownership: ownership, Forced: forced, FailureCode: code, FailureText: detail}
 	select {

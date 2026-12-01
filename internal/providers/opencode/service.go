@@ -130,35 +130,18 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if path, err := exec.LookPath(binaryPath); err == nil {
 		trustedPaths = append(trustedPaths, path)
 	}
-	var configPaths []string
-	for _, variable := range env {
-		name, path, _ := strings.Cut(variable, "=")
-		if path == "" {
-			continue
-		}
-		switch strings.ToUpper(name) {
-		case "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR":
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(workDir, path)
-			}
-			configPaths = append(configPaths, path)
-		case "XDG_CONFIG_HOME":
-			if filepath.IsAbs(path) {
-				configPaths = append(configPaths, filepath.Join(path, "opencode"))
-			}
-		case "HOME":
-			if filepath.IsAbs(path) {
-				configPaths = append(configPaths, filepath.Join(path, ".config", "opencode"))
-			}
-		}
+	servicePaths, err := openCodeGlobalPaths(env, workDir)
+	if err != nil {
+		return nil, err
 	}
 	protectedPaths := append(slices.Clone(cfg.ShellProtectedPaths), cfg.RuntimeRoot)
-	protectedPaths = append(protectedPaths, configPaths...)
+	protectedPaths = append(protectedPaths, servicePaths...)
 	sandbox, err := newCommandSandboxConfig(cfg.ShellToolchainRoots, protectedPaths)
 	if err != nil {
 		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
-	trustedPaths = append(trustedPaths, configPaths...)
+	sandbox.runtimeRoot = cfg.RuntimeRoot
+	trustedPaths = append(trustedPaths, servicePaths...)
 	for _, path := range trustedPaths {
 		absolute, err := filepath.Abs(path)
 		if err != nil {

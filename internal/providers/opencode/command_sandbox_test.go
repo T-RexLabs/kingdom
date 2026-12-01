@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +34,25 @@ func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *test
 	})
 	if !errors.Is(err, unavailable) {
 		t.Fatalf("expected native probe failure, got %v", err)
+	}
+	preflight, ok := errors.AsType[*providerrequest.SandboxPreflightError](err)
+	if !ok || preflight.OperatorMessage == "" {
+		t.Fatalf("expected an operator-facing sandbox explanation, got %v", err)
+	}
+}
+
+func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ platform, cause, want string }{
+		{"darwin", "Seatbelt: setsid denial was not verified: private_path", "guarded process group"},
+		{"darwin", "host must be * or localhost: private_path", "Clear the shell HTTPS grants that apply to this step"},
+		{"darwin", "cannot verify exact Seatbelt proxy scoping without a reachable non-loopback IPv4 interface: private_path", "reachable non-loopback IPv4 interface"},
+		{"linux", "bwrap: setting up uid map: Permission denied: private_path", "permits unprivileged user namespaces"},
+		{"windows", "Windows ProcessContainer could not reach the packaged Kingdom HTTPS broker. Check the installed package and run InstallSandboxFirewall.ps1: private_path", "Run InstallSandboxFirewall.ps1"},
+	} {
+		message := sandboxPreflightMessage(tc.platform, true, errors.New(tc.cause))
+		if !strings.Contains(message, tc.want) || strings.Contains(message, "private_path") {
+			t.Errorf("sandbox message for %s = %q, want %q without raw detail", tc.platform, message, tc.want)
+		}
 	}
 }
 
@@ -112,9 +133,15 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesPrivateScratch(t *testing.
 		t.Fatal(err)
 	}
 	defer sandbox.close(processguardian.Result{Quiescent: true})
-	if !slices.Contains(sandbox.spec.ProtectedPaths, nestedGit) ||
-		!slices.Contains(sandbox.spec.ProtectedPaths, filepath.Join(workspace, ".kingdom")) {
+	if !slices.Contains(sandbox.spec.ProtectedPaths, filepath.Join(workspace, ".kingdom")) {
 		t.Fatalf("missing reserved paths: %v", sandbox.spec.ProtectedPaths)
+	}
+	if runtime.GOOS == "linux" {
+		if !slices.Contains(sandbox.spec.ReservedNames, ".git") || slices.Contains(sandbox.spec.ProtectedPaths, nestedGit) {
+			t.Fatalf("Linux guardian must discover nested reserved paths: %+v", sandbox.spec)
+		}
+	} else if !slices.Contains(sandbox.spec.ProtectedPaths, nestedGit) {
+		t.Fatalf("missing nested reserved path: %v", sandbox.spec.ProtectedPaths)
 	}
 	if pathWithin(workspace, sandbox.spec.ScratchDir) || sandbox.spec.ProxyURL != "" {
 		t.Fatalf("unexpected scratch or proxy configuration: %+v", sandbox.spec)

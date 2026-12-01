@@ -257,14 +257,13 @@ func TestCommandWithUnknownOutcomeAfterRestartIsNotRunAgain(t *testing.T) {
 }
 
 func TestCommandEnvironmentWithholdsHostCredentialsAndConfiguration(t *testing.T) {
-	env := commandEnvironment([]string{"PATH=/etc/profile", "OPENAI_API_KEY=provider", "OPENCODE_PASSWORD=secret", "KINGDOM_AUTHORITY_TOKEN=token", "HOME=/private", "HTTPS_PROXY=host", "LANG=C"}, nil)
-	if !slices.Contains(env, "LANG=C") || !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, "PATH=") }) ||
-		strings.ContainsAny(strings.Join(env, " "), "\r\n") || strings.Contains(strings.Join(env, " "), "/etc/profile") ||
-		slices.ContainsFunc(env, func(entry string) bool {
-			key, _, _ := strings.Cut(entry, "=")
-			return slices.Contains([]string{"OPENAI_API_KEY", "OPENCODE_PASSWORD", "KINGDOM_AUTHORITY_TOKEN", "HOME", "HTTPS_PROXY"}, key)
-		}) {
-		t.Fatalf("environment %v", env)
+	bridge := newCommandBridge(nil, nil, []string{
+		"PATH=/etc/profile", "OPENAI_API_KEY=provider", "OPENCODE_PASSWORD=secret", "KINGDOM_AUTHORITY_TOKEN=token",
+		"HOME=/private", "HTTPS_PROXY=host", "LANG=C", "TERM=xterm", "LANGUAGE=en_US", "LC_PAPER=C", "LC_FAKE=omitted",
+	}, commandSandboxConfig{})
+	want := []string{"LANG=C", "TERM=xterm", "LANGUAGE=en_US", "LC_PAPER=C"}
+	if !slices.Equal(bridge.env, want) {
+		t.Fatalf("bridge environment %v, want %v", bridge.env, want)
 	}
 }
 

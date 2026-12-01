@@ -81,8 +81,11 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	if strings.TrimSpace(command.Path) == "" {
 		return nil, fmt.Errorf("guardian command path is required")
 	}
-	if command.Sandbox != nil && persist == nil {
-		return nil, fmt.Errorf("sandboxed commands require a durable guardian launch gate")
+	if command.Sandbox != nil {
+		if persist == nil {
+			return nil, fmt.Errorf("sandboxed commands require a durable guardian launch gate")
+		}
+		command.Env = ShellLocaleEnvironment(command.Env)
 	}
 	resolvedPath, err := exec.LookPath(command.Path)
 	if err != nil {
@@ -211,10 +214,24 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	status.Ownership.QuiescenceCapability = capability
 	ownershipPersisted := false
 	if persist != nil {
+		if command.Sandbox != nil && command.Sandbox.TrackScratch {
+			if err := recordCommandScratch(r.runtimeRoot, guardID, command.Sandbox.ScratchDir); err != nil {
+				_ = childStdinWriter.Close()
+				result, cleanupErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, retainGuardian, nil)
+				closeFiles(stdoutReader, stderrReader)
+				// The failed scratch record kept the managed payload gated.
+				// The bridge can remove its unpublished scratch directory.
+				result.Ownership = Ownership{}
+				return nil, &LaunchError{Cause: errors.Join(fmt.Errorf("record managed shell scratch: %w", err), cleanupErr), Result: result}
+			}
+		}
 		if err := persistOwnership(ctx, persist, status.Ownership); err != nil {
 			_ = childStdinWriter.Close()
 			result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, retainGuardian, nil)
 			closeFiles(stdoutReader, stderrReader)
+			if command.Sandbox != nil && command.Sandbox.TrackScratch && result.Quiescent {
+				resultErr = errors.Join(resultErr, RemoveCommandScratch(context.Background(), r.runtimeRoot, guardID))
+			}
 			return nil, &LaunchError{Cause: errors.Join(fmt.Errorf("persist guardian ownership: %w", err), resultErr), Result: result, OwnershipPersisted: false}
 		}
 		ownershipPersisted = true

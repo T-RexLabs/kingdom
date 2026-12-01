@@ -123,6 +123,11 @@ func validateSandboxSpec(command Command) error {
 			}
 		}
 	}
+	for _, name := range sandbox.ReservedNames {
+		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
+			return fmt.Errorf("sandbox reserved name must be a single path component")
+		}
+	}
 	if sandbox.ProxySocket != "" && (!filepath.IsAbs(sandbox.ProxySocket) || sandbox.ProxyURL == "") {
 		return fmt.Errorf("sandbox proxy socket requires an absolute path and a proxy URL")
 	}

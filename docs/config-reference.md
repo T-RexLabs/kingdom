@@ -80,12 +80,14 @@ Every managed shell command requires native isolation. A failed capability check
 | Platform | Prerequisites |
 | --- | --- |
 | Linux | On AMD64 or ARM64, install Bubblewrap 0.12.0 or later in a system executable directory. The kernel must allow user, PID, and network namespaces and support PID file descriptors. |
-| macOS | The OS must provide Seatbelt through `/usr/bin/sandbox-exec`. Kingdom checks that the profile can constrain descendants to its process group. Brokered HTTPS also requires Seatbelt to prove it can match the exact IPv4 loopback address and port. Builds that reject the exact address can run commands with an empty network allowlist. Tools that require the restricted process-spawn calls may fail. |
+| macOS | The OS must provide Seatbelt through `/usr/bin/sandbox-exec`. Kingdom checks that the profile can constrain descendants to its process group. The shipped macOS policy runs shells offline. Explicit HTTPS grants require Seatbelt to enforce an exact IPv4 loopback endpoint and a reachable non-loopback local IPv4 address to test that restriction. macOS 15.7.4 rejects the exact endpoint, so use offline shell steps on that release. Tools that require the restricted process-spawn calls may fail. |
 | Windows | Use a serviced Windows 11 build with native ProcessContainer support. Approved HTTPS access requires Kingdom's Windows package identity and its broker firewall authorization. See [Windows Shell Sandbox](windows-sandbox.md). |
 
 Shells can read and write their prepared project files and private scratch space. Host credentials, Kingdom runtime state, and Git metadata are excluded. Commands that depend on repository metadata, such as `git status`, fail inside the shell.
 
-On Linux, keep configured Kingdom and OpenCode state outside the writable workspace. Bubblewrap masks existing reserved entries. If a configured protected path inside the workspace is absent and cannot be covered by an existing mask, Kingdom refuses the launch. Commands can create ordinary project files with previously unused reserved names, and Kingdom keeps project-local OpenCode discovery disabled.
+On macOS and Windows, shell preparation rejects multiply linked workspace files. If a dependency install produced hard links, reinstall dependencies in a fresh workspace using a package-manager copy mode. With pnpm, set `packageImportMethod: copy` in `pnpm-workspace.yaml` before creating `node_modules`. Lifecycle scripts can create their own links, so check that the resulting workspace files have a single link before retrying.
+
+On Linux, keep configured Kingdom and OpenCode state outside the writable workspace. Bubblewrap masks existing reserved entries and sets `GOFLAGS=-buildvcs=false` so Go builds can run with the Git metadata masked. If a configured protected path inside the workspace is absent and cannot be covered by an existing mask, Kingdom refuses the launch. Commands can create ordinary project files with previously unused reserved names, and Kingdom keeps project-local OpenCode discovery disabled. WSL 2 configurations with nested host mounts under the system runtime paths can fail the Bubblewrap capability check.
 
 Set `provider.sandbox.toolchain_roots` to a list of absolute directories to make additional toolchains available read-only. Kingdom adds each directory and its `bin` subdirectory to the shell's `PATH`. The daemon accepts the same setting through the repeatable `--shell-toolchain-root` flag.
 
@@ -97,7 +99,7 @@ provider:
       - /opt/toolchains/go
 ```
 
-Edit `.kingdom/policies/network_policy.yaml` to allow TLS connections by workflow role and node class. Restart Kingdom to apply the policy. The broker requires an approved hostname in the CONNECT request and the initial TLS ClientHello, then opens a tunnel to a policy-checked address on port 443. End-to-end TLS keeps the HTTP request and its authority encrypted from the broker. An approved shared frontend can serve additional origins, so grant only frontends whose routing you trust. The native policy blocks direct remote connections. A redirect that opens a tunnel to a different hostname requires its own grant.
+Edit `.kingdom/policies/network_policy.yaml` to allow TLS connections by workflow role and node class. The effective allowlist combines the role's `default_allowed_domains`, the step's `node_class_overrides`, and its `platform_node_class_overrides` entry. For offline execution, leave all applicable grants empty. Restart Kingdom to apply the policy. The broker requires an approved hostname in the CONNECT request and the initial TLS ClientHello, then opens a tunnel to a policy-checked address on port 443. End-to-end TLS keeps the HTTP request and its authority encrypted from the broker. An approved shared frontend can serve additional origins, so grant only frontends whose routing you trust. The native policy blocks direct remote connections. A redirect that opens a tunnel to a different hostname requires its own grant.
 
 ### Unsupported OpenCode Changes
 

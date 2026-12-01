@@ -1,6 +1,7 @@
 package processguardian
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, payload, files, err := linuxSandboxPlan(executable, Command{
-		Path: "/bin/sh", Dir: workspace, Env: []string{"TERM=dumb", "OPENAI_API_KEY=provider-key", "KINGDOM_PROCESS_INSTANCE=host-token"},
+		Path: "/bin/sh", Dir: workspace, Env: []string{"TERM=dumb", "GOFLAGS=-buildvcs=true", "OPENAI_API_KEY=provider-key", "KINGDOM_PROCESS_INSTANCE=host-token"},
 		Sandbox: &SandboxSpec{Workspace: workspace, ProtectedPaths: []string{state}},
 	})
 	if err != nil {
@@ -41,18 +42,23 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 		{"--tmpfs", state, "--remount-ro", state},
 		{"--unshare-pid"},
 		{"--unshare-net"},
+		{"--ro-bind-try", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/tls/certs/ca-bundle.crt"},
+		{"--ro-bind-try", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"},
 		{"--ro-bind", executable, linuxSandboxInit},
 	} {
 		if !strings.Contains(joined, strings.Join(expected, "\x00")) {
 			t.Errorf("missing Bubblewrap settings %v", expected)
 		}
 	}
-	if payload.Dir != workspace || !slices.Contains(payload.Env, "TERM=dumb") {
+	if payload.Dir != workspace || !slices.Contains(payload.Env, "TERM=dumb") || !slices.Contains(payload.Env, "GOFLAGS=-buildvcs=false") {
 		t.Fatalf("unexpected shell payload: %+v", payload)
 	}
 	for _, entry := range payload.Env {
 		if strings.Contains(entry, "provider-key") || strings.Contains(entry, "host-token") {
 			t.Fatalf("shell received a host credential: %s", entry)
+		}
+		if entry == "GOFLAGS=-buildvcs=true" {
+			t.Fatalf("shell received host GOFLAGS: %s", entry)
 		}
 	}
 }
@@ -75,7 +81,7 @@ func TestLinuxSandboxRejectsWorkspaceHardlinkToHostFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rootFile.Close()
-	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, nil, nil); err == nil || !strings.Contains(err.Error(), "hard link outside") {
+	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &SandboxSpec{}); err == nil || !strings.Contains(err.Error(), "hard link outside") {
 		t.Fatalf("expected an error for the workspace alias: %v", err)
 	}
 }
@@ -113,7 +119,7 @@ func TestLinuxSandboxKeepsTemporaryDirectoryPrivate(t *testing.T) {
 func TestLinuxSandboxPinsAncestorsOfProtectedPaths(t *testing.T) {
 	workspace := t.TempDir()
 	parent := filepath.Join(workspace, "nested")
-	protected := filepath.Join(parent, "reserved")
+	protected := filepath.Join(parent, ".GiT")
 	if err := os.MkdirAll(protected, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -122,13 +128,20 @@ func TestLinuxSandboxPinsAncestorsOfProtectedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rootFile.Close()
-	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, []string{protected}, nil)
+	if err := unix.Mkfifo(filepath.Join(protected, "socket-like-input"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := &SandboxSpec{ReservedNames: []string{".git"}}
+	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"--tmpfs", protected, "--remount-ro", protected}
 	if !slices.Equal(args, want) || !slices.Equal(pins, []string{parent}) {
 		t.Fatalf("mount arguments %q, pins %q, want %q and %q", args, pins, want, parent)
+	}
+	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, protected, spec); err == nil || !strings.Contains(err.Error(), "inside a protected workspace path") {
+		t.Fatalf("expected protected command directory to block admission: %v", err)
 	}
 }
 
@@ -200,35 +213,28 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runner.ProbeSandbox(ctx); err != nil {
-		path, executableErr := bubblewrapExecutable()
-		if executableErr != nil {
-			t.Skipf("Bubblewrap is unavailable: %v", executableErr)
-		}
-		baseProbe := exec.CommandContext(ctx, path, "--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/", "--", "/bin/true")
-		if output, probeErr := baseProbe.CombinedOutput(); probeErr != nil {
-			t.Skipf("host cannot launch a Bubblewrap namespace: %v, %s", probeErr, output)
-		}
-		t.Fatalf("Kingdom Bubblewrap startup failed on a namespace-capable host: %v", err)
-	}
+	requireLinuxSandbox(t, ctx, runner)
 	if err := probeSandboxProxy(ctx, runner.executable); err != nil {
 		t.Fatalf("Kingdom Bubblewrap proxy relay failed: %v", err)
 	}
 	workspace := t.TempDir()
 	host := filepath.Join(t.TempDir(), "host-file")
-	state := filepath.Join(workspace, ".kingdom")
+	state := filepath.Join(workspace, "nested", "OpEnCoDe.JsOn")
+	if err := os.Mkdir(filepath.Dir(state), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{host, state} {
 		if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	script := fmt.Sprintf(
-		"test ! -r %s && test ! -s %s && ! (echo denied > %s) && echo workspace > result || exit 23; (sleep 1; touch leaked) & echo done",
+		"test \"$GOFLAGS\" = '-buildvcs=false' && test ! -r %s && test ! -s %s && ! (echo denied > %s) && echo workspace > result || exit 23; (sleep 1; touch leaked) & echo done",
 		shellQuote(host), shellQuote(state), shellQuote(state),
 	)
 	handle, err := runner.Start(ctx, Command{
 		Path: "/bin/sh", Args: []string{"-c", script}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ProtectedPaths: []string{state}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ReservedNames: []string{"opencode.json"}},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -256,6 +262,82 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 	time.Sleep(1050 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(workspace, "leaked")); !os.IsNotExist(err) {
 		t.Fatalf("background process survived sandbox: %v", err)
+	}
+}
+
+func TestLinuxBubblewrapCancellation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	const grace = 400 * time.Millisecond
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: grace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, ctx, runner)
+	for _, test := range []struct {
+		name         string
+		trap         string
+		ownerEOF     bool
+		waitForGrace bool
+		cleanup      bool
+	}{
+		{name: "explicit cancellation delivers TERM", trap: "trap ': > cleaned; exit 0' TERM", cleanup: true},
+		{name: "explicit cancellation has a deadline", trap: "trap '' TERM", waitForGrace: true},
+		{name: "owner EOF tears down without TERM", trap: "trap ': > cleaned; exit 0' TERM", ownerEOF: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workspace := t.TempDir()
+			h, err := runner.Start(ctx, Command{
+				Path: "/bin/sh", Dir: workspace,
+				// Use builtins so readiness identifies the process that will
+				// handle TERM, with no pending foreground fork to race it.
+				Args:    []string{"-c", test.trap + "; echo ready; while :; do :; done"},
+				Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+			}, func(context.Context, Ownership) error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Stdout().Close()
+			defer h.Stderr().Close()
+			defer h.Cancel(context.Background())
+			if ready, err := bufio.NewReader(h.Stdout()).ReadString('\n'); err != nil || ready != "ready\n" {
+				t.Fatalf("workload readiness %q, error %v", ready, err)
+			}
+			started := time.Now()
+			if test.ownerEOF {
+				if err := h.(*handle).control.Close(); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := h.Cancel(ctx); err != nil {
+				t.Fatal(err)
+			}
+			result, err := h.Wait(ctx)
+			if err != nil || !result.Forced || !result.Quiescent || result.FailureCode != "provider_cancelled" {
+				t.Fatalf("sandbox result %+v, error %v", result, err)
+			}
+			if test.waitForGrace && time.Since(started) < grace {
+				t.Fatal("sandbox terminated before cancellation grace expired")
+			}
+			_, err = os.Stat(filepath.Join(workspace, "cleaned"))
+			if (test.cleanup && err != nil) || (!test.cleanup && !os.IsNotExist(err)) {
+				t.Fatalf("cleanup marker check returned %v, want present %t, sandbox result %+v", err, test.cleanup, result)
+			}
+		})
+	}
+}
+
+func requireLinuxSandbox(t *testing.T, ctx context.Context, runner *Runner) {
+	t.Helper()
+	if err := runner.ProbeSandbox(ctx); err != nil {
+		path, executableErr := bubblewrapExecutable()
+		if executableErr != nil {
+			t.Skipf("Bubblewrap is unavailable: %v", executableErr)
+		}
+		baseProbe := exec.CommandContext(ctx, path, "--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/", "--", "/bin/true")
+		if output, probeErr := baseProbe.CombinedOutput(); probeErr != nil {
+			t.Skipf("host cannot launch a Bubblewrap namespace: %v, %s", probeErr, output)
+		}
+		t.Fatalf("Kingdom Bubblewrap startup failed on a namespace-capable host: %v", err)
 	}
 }
 
@@ -309,10 +391,12 @@ func TestLinuxSandboxRejectsMissingConfiguredPathWithoutCreatingPlaceholder(t *t
 	defer rootFile.Close()
 	state := filepath.Join(workspace, "state.db-wal")
 	projectOnly := filepath.Join(workspace, "opencode.json")
-	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, []string{projectOnly}, []string{state}); err == nil || !strings.Contains(err.Error(), "missing inside the writable workspace") {
+	spec := &SandboxSpec{ProtectedPaths: []string{projectOnly}, ConfiguredProtectedPaths: []string{state}}
+	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec); err == nil || !strings.Contains(err.Error(), "missing inside the writable workspace") {
 		t.Fatalf("expected missing configured state to block admission: %v", err)
 	}
-	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, []string{projectOnly}, nil)
+	spec.ConfiguredProtectedPaths = nil
+	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
 	if err != nil || len(args) != 0 || len(pins) != 0 {
 		t.Fatalf("missing project-only names should leave the workspace unmodified: %q %q %v", args, pins, err)
 	}

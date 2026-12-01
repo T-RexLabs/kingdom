@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -73,10 +74,24 @@ func runLinuxSandboxPayload() (int, error) {
 	if err != nil || release != 'R' {
 		return 125, nil
 	}
-	// The inherited control pipe has no copies in the workload. Its EOF
-	// also ends the namespace when the host guardian disappears.
+	commandStarted := make(chan struct{})
+	var cancelling atomic.Bool
+	// The inherited control pipe has no copies in the workload. EOF tears
+	// the namespace down immediately, including while cancellation drains.
 	go func() {
-		_, _ = readControl(control)
+		command, err := readControl(control)
+		if err == nil && command == linuxSandboxCancel {
+			cancelling.Store(true)
+			go func() {
+				<-commandStarted
+				// PID 1 can signal all its namespace descendants, including
+				// ones in separate sessions, without targeting host processes.
+				if err := unix.Kill(-1, unix.SIGTERM); err != nil && !errors.Is(err, unix.ESRCH) {
+					os.Exit(125)
+				}
+			}()
+			_, _ = readControl(control)
+		}
 		os.Exit(125)
 	}()
 
@@ -87,6 +102,7 @@ func runLinuxSandboxPayload() (int, error) {
 	if err := command.Start(); err != nil {
 		return 0, fmt.Errorf("start sandboxed command: %w", err)
 	}
+	close(commandStarted)
 	if _, err := status.Write([]byte{linuxSandboxStarted}); err != nil {
 		return 0, err
 	}
@@ -104,7 +120,7 @@ func runLinuxSandboxPayload() (int, error) {
 			code = exit.ExitCode()
 		}
 	}
-	live, err := linuxNamespaceHasLiveDescendants()
+	live, err := linuxNamespaceHasLiveDescendants(cancelling.Load())
 	if err != nil {
 		return 0, err
 	}
@@ -118,9 +134,13 @@ func runLinuxSandboxPayload() (int, error) {
 	return code, nil
 }
 
-func linuxNamespaceHasLiveDescendants() (bool, error) {
+func linuxNamespaceHasLiveDescendants(wait bool) (bool, error) {
+	flags := unix.WALL | unix.WNOHANG
+	if wait {
+		flags = unix.WALL
+	}
 	for {
-		pid, err := unix.Wait4(-1, nil, unix.WNOHANG|unix.WALL, nil)
+		pid, err := unix.Wait4(-1, nil, flags, nil)
 		switch {
 		case errors.Is(err, unix.EINTR):
 			continue

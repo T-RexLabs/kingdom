@@ -48,13 +48,17 @@ type Command struct {
 type SandboxSpec struct {
 	Workspace      string
 	ProtectedPaths []string
+	// ReservedNames are discovered by the Linux guardian under its pinned workspace.
+	ReservedNames []string `json:",omitempty"`
 	// ConfiguredProtectedPaths identify host state whose absence must not
 	// cause its protection to be skipped inside a writable projection.
 	ConfiguredProtectedPaths []string `json:",omitempty"`
 	ToolchainRoots           []string
 	ScratchDir               string
-	ProxyURL                 string
-	ProxySocket              string
+	// TrackScratch records the application-owned scratch path before release.
+	TrackScratch bool `json:"-"`
+	ProxyURL     string
+	ProxySocket  string
 	// BrokerReservation is shared with the native guardian and kept away
 	// from the shell. The caller owns its copy.
 	BrokerReservation *os.File `json:"-"`
