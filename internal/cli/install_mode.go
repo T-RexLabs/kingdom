@@ -573,7 +573,8 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	if err != nil {
 		return fmt.Errorf("parse publish.worktree_retention: %w", err)
 	}
-	operatorCredential, err := localauth.ReadCredential(localauth.CredentialPath(cfg.KingdomHome))
+	credentialPath := localauth.CredentialPath(cfg.KingdomHome)
+	operatorCredential, err := localauth.ReadCredential(credentialPath)
 	if err != nil {
 		return err
 	}
@@ -589,7 +590,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		RuntimeRoot:         providerServiceRoot,
 		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
 		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
-		ShellProtectedPaths: []string{cfg.KingdomHome, cfg.DBPath, cfg.DBPath + "-wal", cfg.DBPath + "-shm", resolvedConfigPath},
+		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(cfg.KingdomHome, cfg.DBPath, resolvedConfigPath, credentialPath),
 	})
 	if err != nil {
 		return fmt.Errorf("configure OpenCode service: %w", err)
@@ -608,6 +609,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		DB:                  db,
 		StartupContext:      startupCtx,
 		Paths:               bootstrapPaths,
+		PolicyGuard:         shellPolicy,
 		ProviderEngine:      cfg.Provider.Engine,
 		GovernanceMode:      cfg.Provider.GovernanceMode,
 		AutonomousApprovals: cfg.Governance.AutonomousApprovals,

@@ -164,7 +164,7 @@ func run() (exitCode int) {
 		RuntimeRoot:         providerServiceRoot,
 		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
 		ShellToolchainRoots: shellToolchainRoots,
-		ShellProtectedPaths: []string{dbPath, dbPath + "-wal", dbPath + "-shm", credentialFile, filepath.Join(repoRoot, ".kingdom")},
+		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(filepath.Join(repoRoot, ".kingdom"), dbPath, "", credentialFile),
 	})
 	if err != nil {
 		log.Printf("configure OpenCode service: %v", err)
@@ -183,6 +183,7 @@ func run() (exitCode int) {
 	runtime, err := kingdom.NewRuntime(kingdom.Config{
 		DB:                  db,
 		Paths:               bootstrapPaths,
+		PolicyGuard:         shellPolicy,
 		ProviderEngine:      providerEngine,
 		GovernanceMode:      governanceMode,
 		AutonomousApprovals: &autonomousApprovals,

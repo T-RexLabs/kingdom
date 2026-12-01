@@ -58,6 +58,8 @@ type Config struct {
 	DB             *sql.DB
 	StartupContext context.Context
 	Paths          BootstrapPaths
+	// PolicyGuard shares the operator policy snapshot with the managed shell authority.
+	PolicyGuard *policyguard.Guard
 	// Provider runs provider-backed work. It is shared with planning and model
 	// discovery and is closed by the process that created it.
 	Provider                                opencode.Provider
@@ -201,9 +203,12 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 		return nil, err
 	}
 
-	guard, err := policyguard.LoadFromFiles(cfg.Paths.RolePolicyPath, cfg.Paths.NetworkPolicyPath, nil)
-	if err != nil {
-		return nil, err
+	guard := cfg.PolicyGuard
+	if guard == nil {
+		guard, err = policyguard.LoadFromFiles(cfg.Paths.RolePolicyPath, cfg.Paths.NetworkPolicyPath, nil)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	promptCatalog, err := state.CanonicalPromptCatalog()
