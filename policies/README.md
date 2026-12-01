@@ -59,7 +59,11 @@ roles:
         - registry.npmjs.org
 ```
 
-Role defaults and the current node class override are combined. Global denials take precedence. Restart Kingdom to load changes. Existing operator-edited policy files keep their rules and need the current node class keys to grant access to a shell command.
+Role defaults, the current node class override, and its `platform_node_class_overrides` entry are combined. Global denials take precedence. The shipped registry grants apply on Linux and Windows. Restart Kingdom to load changes.
+
+Replace the old `build` and `dependency_install` keys with the canonical class for the intended step, such as `delegated_execution` for Build or `validation_gates` for validators. Kingdom reports an error for an unknown class at startup, including in an existing operator-edited policy.
+
+The public Go module proxy can redirect archives to a shared Cloud Storage hostname. For cold-cache Go builds, configure an HTTPS module mirror that serves the required archives, add the mirror hostname to the appropriate builder or validator grants, and set `GOPROXY` to the mirror URL in the build command. Verify a download with an empty module cache before relying on the mirror for managed steps.
 
 ### Adjust Retry Behavior
 

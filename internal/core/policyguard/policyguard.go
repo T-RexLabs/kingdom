@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -66,6 +67,7 @@ type Guard struct {
 	rolePolicy          RolePolicy
 	networkPolicy       NetworkPolicy
 	deniedNetworkRanges []netip.Prefix
+	networkPlatform     string
 	logger              DecisionLogger
 }
 
@@ -99,7 +101,10 @@ func NewGuard(rolePolicy RolePolicy, networkPolicy NetworkPolicy, logger Decisio
 	if err != nil {
 		return nil, err
 	}
-	return &Guard{rolePolicy: rolePolicy, networkPolicy: networkPolicy, deniedNetworkRanges: ranges, logger: logger}, nil
+	return &Guard{
+		rolePolicy: rolePolicy, networkPolicy: networkPolicy, deniedNetworkRanges: ranges,
+		networkPlatform: runtime.GOOS, logger: logger,
+	}, nil
 }
 
 func (g *Guard) Evaluate(ctx context.Context, action Action) error {
@@ -283,7 +288,6 @@ func loadNetworkPolicy(path string) (NetworkPolicy, error) {
 	if policy.Version == "" || policy.PolicyID == "" {
 		return NetworkPolicy{}, fmt.Errorf("network policy %q is missing required version/policy_id", path)
 	}
-	applyOriginalNetworkPolicyDefaults(raw, policy)
 	return policy, nil
 }
 

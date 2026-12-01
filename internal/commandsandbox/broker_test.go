@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -71,6 +72,35 @@ func TestBrokerConnectsOnlyToPinnedApprovedAddress(t *testing.T) {
 	}
 	if lookups.Load() != 1 || dials.Load() != 1 {
 		t.Fatalf("lookups = %d, dials = %d", lookups.Load(), dials.Load())
+	}
+}
+
+func TestBrokerRejectsRedirectOutsideApprovedDestinations(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://unapproved.example/module.zip", http.StatusFound)
+	}))
+	defer upstream.Close()
+	var dials atomic.Int32
+	var dialer net.Dialer
+	_, proxy := startTestBroker(t, t.Context(), Options{
+		AllowedHosts: []string{approvedHost}, lookup: publicLookup,
+		dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			dials.Add(1)
+			return dialer.DialContext(ctx, "tcp", upstream.Listener.Addr().String())
+		},
+	})
+	transport := &http.Transport{
+		Proxy:           http.ProxyURL(proxy),
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // Local test certificate.
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
+	response, err := client.Get("https://" + approvedHost + "/module.zip")
+	if response != nil {
+		_ = response.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "Forbidden") || dials.Load() != 1 {
+		t.Fatalf("redirect was not blocked, error = %v, upstream dials = %d", err, dials.Load())
 	}
 }
 

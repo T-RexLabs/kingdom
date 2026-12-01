@@ -1,8 +1,6 @@
 package policyguard
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -10,28 +8,6 @@ import (
 
 	"kingdom/internal/core/workflow"
 )
-
-const originalNetworkPolicySHA256 = "ae7b71195c20413fc9271e1d4aaad6d854c8af72c21fb0e09caf2f1ac5c41ecb"
-
-// The old shipped file named Build and dependency installation rather than
-// the canonical workflow node classes. Update only an untouched copy in
-// memory so every operator-edited rule remains exactly as configured.
-func applyOriginalNetworkPolicyDefaults(raw []byte, policy NetworkPolicy) {
-	lf := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	if fmt.Sprintf("%x", sha256.Sum256(lf)) != originalNetworkPolicySHA256 {
-		return
-	}
-	for role, nodeClass := range map[string]string{
-		"builder":              workflow.NodeClassDelegatedExecution,
-		"reviewer":             workflow.NodeClassExecutionReview,
-		"qa-validator":         workflow.NodeClassValidationGates,
-		"security-validator":   workflow.NodeClassValidationGates,
-		"resilience-validator": workflow.NodeClassValidationGates,
-	} {
-		rules := policy.Roles[role].NodeClassOverrides
-		rules[nodeClass] = rules["build"]
-	}
-}
 
 // NetworkScope supplies the outbound limits for one role and node class.
 // No hostname is reachable when the allowlist is empty.
@@ -47,7 +23,7 @@ func (s NetworkScope) AllowsDomain(host string) bool {
 func (g *Guard) NetworkScope(roleID, nodeClass string) NetworkScope {
 	scope := NetworkScope{DeniedCIDRs: slices.Clone(g.deniedNetworkRanges)}
 	rules := g.networkPolicy.Roles[roleID]
-	domains := slices.Concat(rules.DefaultAllowedDomains, rules.NodeClassOverrides[nodeClass])
+	domains := slices.Concat(rules.DefaultAllowedDomains, rules.NodeClassOverrides[nodeClass], rules.PlatformNodeClassOverrides[g.networkPlatform][nodeClass])
 	slices.Sort(domains)
 	for _, domain := range slices.Compact(domains) {
 		if !slices.Contains(g.networkPolicy.GlobalDenies.Hostnames, domain) {
@@ -93,18 +69,42 @@ func normalizeNetworkPolicy(policy NetworkPolicy) (NetworkPolicy, []netip.Prefix
 		if err != nil {
 			return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q: %w", roleID, err)
 		}
-		overrides := make(map[string][]string, len(rules.NodeClassOverrides))
-		for nodeClass, domains := range rules.NodeClassOverrides {
-			allowed, err := normalizeAllowedDomains(domains)
-			if err != nil {
-				return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q node class %q: %w", roleID, nodeClass, err)
-			}
-			overrides[nodeClass] = allowed
+		overrides, err := normalizeNodeClassOverrides(rules.NodeClassOverrides)
+		if err != nil {
+			return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q node_class_overrides: %w", roleID, err)
 		}
-		roles[roleID] = NetworkRoleRule{DefaultAllowedDomains: defaults, NodeClassOverrides: overrides}
+		platformOverrides := make(map[string]map[string][]string, len(rules.PlatformNodeClassOverrides))
+		for platform, classes := range rules.PlatformNodeClassOverrides {
+			if platform != "linux" && platform != "windows" && platform != "darwin" {
+				return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q has unsupported platform_node_class_overrides key %q; use linux, windows, or darwin", roleID, platform)
+			}
+			normalized, err := normalizeNodeClassOverrides(classes)
+			if err != nil {
+				return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q platform_node_class_overrides %q: %w", roleID, platform, err)
+			}
+			platformOverrides[platform] = normalized
+		}
+		roles[roleID] = NetworkRoleRule{
+			DefaultAllowedDomains: defaults, NodeClassOverrides: overrides, PlatformNodeClassOverrides: platformOverrides,
+		}
 	}
 	policy.Roles = roles
 	return policy, ranges, nil
+}
+
+func normalizeNodeClassOverrides(overrides map[string][]string) (map[string][]string, error) {
+	normalized := make(map[string][]string, len(overrides))
+	for nodeClass, domains := range overrides {
+		if !workflow.IsCanonicalNodeClass(nodeClass) {
+			return nil, fmt.Errorf("unsupported node class %q; replace it with a canonical workflow node class (%s)", nodeClass, strings.Join(workflow.CanonicalNodeClasses(), ", "))
+		}
+		allowed, err := normalizeAllowedDomains(domains)
+		if err != nil {
+			return nil, fmt.Errorf("node class %q: %w", nodeClass, err)
+		}
+		normalized[nodeClass] = allowed
+	}
+	return normalized, nil
 }
 
 func normalizeAllowedDomains(domains []string) ([]string, error) {

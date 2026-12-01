@@ -25,6 +25,10 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 					workflow.NodeClassDelegatedExecution: {"REGISTRY.example.", "default.example"},
 					workflow.NodeClassValidationGates:    {"other-node.example"},
 				},
+				PlatformNodeClassOverrides: map[string]map[string][]string{
+					"darwin": {workflow.NodeClassDelegatedExecution: {"platform.example", "denied.example"}},
+					"linux":  {workflow.NodeClassDelegatedExecution: {"other-platform.example"}},
+				},
 			},
 			"qa-validator": {DefaultAllowedDomains: []string{"other-role.example"}},
 		},
@@ -32,15 +36,16 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	guard.networkPlatform = "darwin"
 	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
-	want := []string{"default.example", "registry.example"}
+	want := []string{"default.example", "platform.example", "registry.example"}
 	if !slices.Equal(scope.AllowedDomains, want) {
 		t.Fatalf("allowed domains: got %q, want %q", scope.AllowedDomains, want)
 	}
 	if !scope.AllowsDomain("Registry.Example.") {
 		t.Fatal("normalized allowed hostname was refused")
 	}
-	for _, host := range []string{"denied.example", "other-node.example", "other-role.example", "nested.registry.example", "registry.example.evil", "127.0.0.1"} {
+	for _, host := range []string{"denied.example", "other-node.example", "other-role.example", "other-platform.example", "nested.registry.example", "registry.example.evil", "127.0.0.1"} {
 		if scope.AllowsDomain(host) {
 			t.Errorf("unexpectedly allowed %q", host)
 		}
@@ -68,6 +73,29 @@ func TestNetworkPolicyRejectsMisspelledFields(t *testing.T) {
 	}
 	if _, err := LoadFromFiles(rolePath, path, nil); err == nil || !strings.Contains(err.Error(), "cidr_block") {
 		t.Fatalf("unexpected load error: %v", err)
+	}
+}
+
+func TestNetworkPolicyRejectsNoncanonicalNodeClasses(t *testing.T) {
+	rolePath, _ := policyPaths(t)
+	for _, test := range []struct{ key, override, suggestion string }{
+		{"build", "node_class_overrides:\n      build: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
+		{"dependency_install", "node_class_overrides:\n      dependency_install: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
+		{"delegated_executon", "node_class_overrides:\n      delegated_executon: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
+		{"validation_gate", "platform_node_class_overrides:\n      linux:\n        validation_gate: [proxy.golang.org]", workflow.NodeClassValidationGates},
+		{"macos", "platform_node_class_overrides:\n      macos:\n        delegated_execution: [proxy.golang.org]", "darwin"},
+	} {
+		t.Run(test.key, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "network_policy.yaml")
+			policy := "version: v1\npolicy_id: test\nmode: deny_by_default\nroles:\n  builder:\n    " + test.override + "\n"
+			if err := os.WriteFile(path, []byte(policy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadFromFiles(rolePath, path, nil)
+			if err == nil || !strings.Contains(err.Error(), test.key) || !strings.Contains(err.Error(), test.suggestion) {
+				t.Fatalf("expected an actionable network node class error, got %v", err)
+			}
+		})
 	}
 }
 
@@ -104,41 +132,32 @@ func TestNetworkPolicyRejectsMalformedDestinations(t *testing.T) {
 	}
 }
 
-func TestOnlyUntouchedOriginalNetworkPolicyReceivesNewNodeDefaults(t *testing.T) {
-	rolePath, networkPath := policyPaths(t)
-	raw, err := os.ReadFile(networkPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	original, err := os.ReadFile(filepath.Join("testdata", "network-policy-original.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	previous := strings.ReplaceAll(string(original), "\r\n", "\n")
-	for _, test := range []struct {
-		name    string
-		content string
-		allowed bool
-	}{
-		{name: "current seed", content: string(raw), allowed: true},
-		{name: "original seed", content: previous, allowed: true},
-		{name: "original Windows seed", content: strings.ReplaceAll(previous, "\n", "\r\n"), allowed: true},
-		{name: "operator-edited original", content: previous + "\n# operator configuration\n"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "network_policy.yaml")
-			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+func TestShippedNetworkPoliciesScopeRegistriesByPlatform(t *testing.T) {
+	rolePath, sourcePath := policyPaths(t)
+	embeddedPath := filepath.Join(filepath.Dir(filepath.Dir(sourcePath)), "internal", "bootstrapassets", "files", "policies", "network_policy.yaml")
+	for _, path := range []string{sourcePath, embeddedPath} {
+		t.Run(path, func(t *testing.T) {
 			guard, err := LoadFromFiles(rolePath, path, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution).AllowsDomain("proxy.golang.org"); got != test.allowed {
-				t.Fatalf("default domain allowed = %t, want %t", got, test.allowed)
-			}
-			if after, err := os.ReadFile(path); err != nil || string(after) != test.content {
-				t.Fatalf("loaded configuration was rewritten: %v", err)
+			for _, platform := range []string{"linux", "windows", "darwin"} {
+				guard.networkPlatform = platform
+				for role, class := range map[string]string{
+					"builder":              workflow.NodeClassDelegatedExecution,
+					"reviewer":             workflow.NodeClassExecutionReview,
+					"qa-validator":         workflow.NodeClassValidationGates,
+					"security-validator":   workflow.NodeClassValidationGates,
+					"resilience-validator": workflow.NodeClassValidationGates,
+				} {
+					scope := guard.NetworkScope(role, class)
+					if platform == "darwin" && len(scope.AllowedDomains) != 0 {
+						t.Errorf("stock Darwin %s grants = %q, want offline", role, scope.AllowedDomains)
+					}
+					if platform != "darwin" && !scope.AllowsDomain("proxy.golang.org") {
+						t.Errorf("stock %s %s lacks the module proxy: %q", platform, role, scope.AllowedDomains)
+					}
+				}
 			}
 		})
 	}
