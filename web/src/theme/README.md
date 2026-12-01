@@ -40,8 +40,6 @@ Use shared UI primitives for controls. `surfaces.chrome` chooses `flat` or `clas
 
 ## Preserve Status and Motion Meaning
 
-For DAG components, use `.dag-node`, `.dag-edge`, and `.dag-agent-icon`. Set `data-provider-running="true"` only while that provider is running now. Historical attempts and general run activity are not evidence that a provider is running. Completed edges may use `data-completed="true"`.
-
 Reduced motion must retain a clear static state. `.theme-status` with `data-tone` supplies a foreground, background, and border color; render a status word or icon as well. Theme colors never replace the meaning or label of an operational status.
 
 ## Keep Assets Inside The Boundary

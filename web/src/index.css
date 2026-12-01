@@ -138,14 +138,6 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
 [data-tone="cancelled"] { --status-foreground: var(--theme-status-cancelled-foreground); --status-background: var(--theme-status-cancelled-background); --status-border: var(--theme-status-cancelled-border); }
 [data-tone="rework"] { --status-foreground: var(--theme-status-rework-foreground); --status-background: var(--theme-status-rework-background); --status-border: var(--theme-status-rework-border); }
 
-.dag-edge { stroke: var(--theme-dag-edge); }
-.dag-edge[data-completed="true"] { stroke: var(--theme-dag-edge-completed); }
-.dag-node[data-provider-running="true"] { background: var(--theme-dag-node-active-background); animation: node-presence 2.4s ease-in-out infinite; }
-.dag-edge[data-provider-running="true"] { stroke: var(--theme-dag-edge-active); animation: edge-presence 2.4s ease-in-out infinite; }
-.dag-agent-icon[data-provider-running="true"] { color: var(--theme-accent-base); animation: live-presence 2.4s ease-in-out infinite; }
-@keyframes node-presence { 0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-dag-edge-active), transparent 75%); } 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-dag-edge-active), transparent 60%); } }
-@keyframes edge-presence { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
-@keyframes live-presence { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
 @keyframes loading-turn { to { transform: rotate(360deg); } }
 @keyframes chat-bubble-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .animate-chat-bubble-in { animation: chat-bubble-in var(--motion-normal) var(--motion-ease) both; }
@@ -158,8 +150,6 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
 [data-streaming] > p:last-of-type::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--theme-accent-base); vertical-align: text-bottom; margin-left: 3px; animation: streaming-cursor-blink 1s step-end infinite; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-  .dag-node[data-provider-running="true"] { box-shadow: 0 0 0 2px var(--theme-dag-edge-active); }
-  .dag-edge[data-provider-running="true"], .dag-agent-icon[data-provider-running="true"] { opacity: 1; }
 }
 @media (forced-colors: active) {
   :focus-visible { outline-color: Highlight; }
