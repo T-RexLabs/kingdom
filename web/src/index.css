@@ -4,6 +4,7 @@
 @import "./theme/ornamentation.css";
 @import "./theme/artwork.css";
 @import "./theme/ludicrous-interactions.css";
+@import "./theme/motion.css";
 
 /* Semantic application vocabulary. Values come from the canonical resolved
    theme; layout, interaction, focus and state meaning remain application-owned. */
@@ -148,6 +149,8 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
 .animate-notification-out { animation: notification-slide-out var(--motion-fast) ease-in forwards; }
 @keyframes streaming-cursor-blink { 0%, 100% { opacity: 0.8; } 50% { opacity: 0; } }
 [data-streaming] > p:last-of-type::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--theme-accent-base); vertical-align: text-bottom; margin-left: 3px; animation: streaming-cursor-blink 1s step-end infinite; }
+/* Reduced motion stops every animation and transition. A fade isn't motion, as on the homepage, so theme/motion.css
+   gives High's fades back their timing; the time of day's fade, on view-transition pseudo-elements, isn't touched. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

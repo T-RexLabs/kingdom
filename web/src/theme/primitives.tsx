@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
 import { artworkURL, cssURL } from "./assets";
 import { useRoleIdentity, useTheme, useThemeCopy } from "./context";
 import type { ArtworkSlot, CopySlot } from "./contract";
@@ -13,10 +13,18 @@ export function RoleIdentity({ role, showResponsibility = true, className = "" }
   return <span className={`theme-role-identity ${className}`}><RoleAvatar role={role} size={28} /><span><span className="theme-role-name">{identity.name}</span>{showResponsibility && identity.name !== identity.canonicalName && <span className="theme-role-responsibility">{identity.canonicalName}</span>}</span></span>;
 }
 
+/** How a picture came: `ready` when the browser already had it, `waiting` while it loads, then `arrived`. At High and
+ * above, motion.css fades a waiting picture in once it arrives, the way the homepage does; a ready one shows at once. */
+type Arrival = "waiting" | "arrived" | "ready";
+
 /** An image that gives way to `fallback` (or nothing) if it can't be loaded. */
 function OptionalImage({ src, alt, className, fallback = null }: { src: string; alt: string; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false);
-  return failed ? fallback : <img src={src} alt={alt} className={className} onError={() => setFailed(true)} />;
+  const [arrival, setArrival] = useState<Arrival>("waiting");
+  // Runs before the first paint: a picture the browser already holds is complete by then.
+  const seeIfReady = useCallback((image: HTMLImageElement | null) => { if (image?.complete && image.naturalWidth > 0) setArrival((now) => now === "waiting" ? "ready" : now); }, []);
+  return failed ? fallback : <img ref={seeIfReady} src={src} alt={alt} className={className} data-arrival={arrival}
+    onLoad={() => setArrival((now) => now === "waiting" ? "arrived" : now)} onError={() => setFailed(true)} />;
 }
 
 export function ThemeArtwork({ slot, alt = "", className, fallback = null }: { slot: ArtworkSlot; alt?: string; className?: string; fallback?: ReactNode }) {

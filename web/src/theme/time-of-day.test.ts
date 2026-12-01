@@ -78,6 +78,49 @@ describe("the clock", () => {
     clock.choose("day");
     expect(clock.getSnapshot().time).toBe("day");
   });
+  it("fades only a change of time, showing the old time until the fade commits", () => {
+    vi.setSystemTime(at(12));
+    const waiting: Array<() => void> = [];
+    const clock = new TimeOfDayClock((commit) => waiting.push(commit));
+    const changes = vi.fn();
+    const stop = clock.subscribe(changes);
+    clock.choose("day");
+    expect(waiting).toHaveLength(0);
+    expect(clock.getSnapshot()).toEqual({ choice: "day", time: "day" });
+    clock.choose("dusk");
+    expect(waiting).toHaveLength(1);
+    expect(clock.getSnapshot()).toEqual({ choice: "day", time: "day" });
+    changes.mockClear();
+    waiting[0]();
+    expect(clock.getSnapshot()).toEqual({ choice: "dusk", time: "dusk" });
+    expect(changes).toHaveBeenCalledOnce();
+    stop();
+  });
+  it("lets a newer change overtake one still waiting for its fade", () => {
+    vi.setSystemTime(at(12));
+    const waiting: Array<() => void> = [];
+    const clock = new TimeOfDayClock((commit) => waiting.push(commit));
+    const stop = clock.subscribe(() => {});
+    clock.choose("night");
+    clock.choose("day");
+    waiting.forEach((commit) => commit());
+    expect(clock.getSnapshot()).toEqual({ choice: "day", time: "day" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(clock.getSnapshot()).toEqual({ choice: "day", time: "day" });
+    stop();
+  });
+  it("wakes only while someone is listening", () => {
+    vi.setSystemTime(at(12));
+    // jsdom's storage keeps timers of its own; only the clock's are counted here.
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {});
+    const clock = new TimeOfDayClock();
+    clock.choose("auto");
+    expect(vi.getTimerCount()).toBe(0);
+    const stop = clock.subscribe(() => {});
+    expect(vi.getTimerCount()).toBe(1);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it("ignores an unknown stored choice", () => {
     localStorage.setItem("kingdom:time-of-day:v1", "noon");
     expect(readTimeChoice()).toBe("auto");
