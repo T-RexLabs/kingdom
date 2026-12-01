@@ -40,6 +40,8 @@ Use shared UI primitives for controls. `surfaces.chrome` chooses `flat` or `clas
 
 ## Preserve Status and Motion Meaning
 
+On a run's diagram, the step working now carries `data-active` on its `.ui-dag-node`; its edges use the theme's `dag.edgeActive`, `dag.edgeCompleted` (from a finished step to one the work reached, so a branch not taken stays plain), and `dag.edge` colors, and the working step its `dag.nodeActiveBackground` (in `index.css`, where a chrome can restyle it). Unless motion is reduced, the step and its edge pulse at every level; at High the step's portrait rocks instead of the step pulsing.
+
 Reduced motion must retain a clear static state. `.theme-status` with `data-tone` supplies a foreground, background, and border color; render a status word or icon as well. Theme colors never replace the meaning or label of an operational status.
 
 ## Keep Assets Inside The Boundary

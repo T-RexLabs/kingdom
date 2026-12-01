@@ -98,6 +98,10 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
 ::selection { background: var(--theme-selection-background); color: var(--theme-selection-foreground); }
 :focus-visible { outline: 2px solid var(--theme-focus-ring); outline-offset: 3px; }
 .ui-dag-viewport:focus { outline: none; }
+/* The run diagram's working step, in the theme's diagram colors. At no specificity, so a chrome (classic) restyles
+   it with any rule of its own, while it still overrides the node's utility classes. */
+:where(.ui-dag-node[data-active]) { background: var(--theme-dag-node-active-background); box-shadow: var(--ui-dag-active-shadow, 0 0 16px color-mix(in srgb, var(--theme-dag-edge-active) 16%, transparent)); }
+:where(.ui-dag-node[data-active]:not([aria-pressed="true"])) { border-color: color-mix(in srgb, var(--theme-dag-edge-active) 70%, transparent); }
 .ui-dag-viewport:focus-visible { box-shadow: inset 0 0 0 2px var(--theme-focus-ring); }
 .text-wrap-anywhere { overflow-wrap: anywhere; word-break: break-word; }
 

@@ -50,6 +50,13 @@ export function DAGVisualization({
       )
       .map((node) => node.node_id),
   );
+  const states = new Map(graph.nodes.map((node) => [node.node_id, node.state]));
+  // The theme's diagram colors: an edge into the step working now, an edge the work has passed along (its step
+  // finished and the next one was reached, so a branch not taken stays waiting), and an edge still waiting.
+  const edgeColor = (edge: { from: string; to: string }) =>
+    activeNodes.has(edge.to) ? "var(--theme-dag-edge-active)"
+      : states.get(edge.from) === "succeeded" && states.get(edge.to) !== "pending" ? "var(--theme-dag-edge-completed)"
+        : "var(--theme-dag-edge)";
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -296,11 +303,7 @@ export function DAGVisualization({
                   fill="none"
                   markerEnd={`url(#${markerId})`}
                   strokeWidth={activeNodes.has(edge.to) ? 2 : 1.2}
-                  stroke={
-                    activeNodes.has(edge.to)
-                      ? "var(--color-status-running)"
-                      : "var(--color-border)"
-                  }
+                  stroke={edgeColor(edge)}
                   strokeDasharray={edge.backward ? "4 4" : undefined}
                   data-active={activeNodes.has(edge.to) || undefined}
                   className={
@@ -312,7 +315,7 @@ export function DAGVisualization({
                     activeNodes.has(edge.to)
                       ? {
                           filter:
-                            "drop-shadow(0 0 4px var(--color-status-running))",
+                            "drop-shadow(0 0 4px var(--theme-dag-edge-active))",
                         }
                       : undefined
                   }
@@ -349,26 +352,16 @@ export function DAGVisualization({
                           : "bg-surface-raised text-foreground",
                         selectedNodeId === node.node_id
                           ? `${selectedEdge} ring-1 ring-ornament/40`
-                          : active
-                            ? "border-status-running/70"
-                            : "border-border",
+                          : "border-border",
                         active && "motion-safe:animate-pulse",
                       )}
-                      style={
-                        active
-                          ? {
-                              boxShadow:
-                                "var(--ui-dag-active-shadow, 0 0 16px color-mix(in srgb, var(--color-status-running) 16%, transparent))",
-                            }
-                          : undefined
-                      }
                     >
                       {runtime ? (
                         <ThemeIcon
                           slot={`node.${node.node_id.replaceAll("_", "-")}` as IconSlot}
                           size={12}
                           className={
-                            active ? "text-status-running" : "text-accent/80"
+                            active ? "text-(--theme-dag-edge-active)" : "text-accent/80"
                           }
                         />
                       ) : (

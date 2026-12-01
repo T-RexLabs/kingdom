@@ -437,7 +437,7 @@
   }
   .ui-dag-node[data-active="true"] {
     --ui-dag-active-shadow: var(--classic-raised);
-    border-color: var(--theme-status-running-foreground);
+    border-color: var(--theme-dag-edge-active);
     animation: none;
   }
 
