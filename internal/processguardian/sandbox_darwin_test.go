@@ -97,13 +97,19 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	if !slices.Contains(args, "PATH_0="+workspace) || !slices.Contains(args, "PATH_3="+protected) {
 		t.Fatal("path parameters are missing")
 	}
-	for _, rule := range []string{"(deny default)", "SYS_setsid SYS_setpgid", "(with errno ENOSYS) (syscall-number SYS_posix_spawn)", `(remote tcp4 "127.0.0.1:42371")`} {
+	for _, rule := range []string{
+		"(deny default)", "SYS_setsid SYS_setpgid", "(with errno ENOSYS) (syscall-number SYS_posix_spawn)",
+		`(allow file-read-data (literal "/"))`, "(deny file-link)", `(remote tcp4 "127.0.0.1:42371")`,
+	} {
 		if !strings.Contains(profile, rule) {
 			t.Fatalf("missing profile restriction %q", rule)
 		}
 	}
 	if strings.Index(profile, "allow file-read* file-write*") > strings.Index(profile, "deny file-read* file-write*") {
 		t.Fatal("protected path deny must follow workspace allow")
+	}
+	if strings.Contains(profile, `(subpath "/")`) {
+		t.Fatal("the root directory grant must cover only the directory itself")
 	}
 	for _, invalid := range []string{"http://localhost:123", "http://127.0.0.1:0", "http://127.0.0.1:123/path"} {
 		spec.ProxyURL = invalid
@@ -134,9 +140,13 @@ func TestSeatbeltNativeLaunch(t *testing.T) {
 	}
 	command := Command{
 		Path: "/bin/sh",
-		Args: []string{"-c", `printf run > marker; /bin/test -d "$HOME" || exit 2; /bin/cat "$1" >/dev/null 2>&1 && exit 3; exit 0`, "seatbelt", alias},
-		Dir:  workspace,
-		Env:  []string{"PATH=/usr/bin:/bin"},
+		Args: []string{"-c", `printf run > marker
+/bin/test -d "$HOME" || exit 2
+/bin/cat "$1" >/dev/null 2>&1 && exit 3
+/bin/ln marker marker-link >/dev/null 2>&1 && exit 4
+/bin/cp marker marker-copy`, "seatbelt", alias},
+		Dir: workspace,
+		Env: []string{"PATH=/usr/bin:/bin"},
 		Sandbox: &SandboxSpec{
 			Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{private},
 		},
@@ -162,6 +172,12 @@ func TestSeatbeltNativeLaunch(t *testing.T) {
 	}
 	if content, err := os.ReadFile(marker); err != nil || string(content) != "run" {
 		t.Fatalf("workspace write = %q with error %v", content, err)
+	}
+	if _, err := os.Lstat(filepath.Join(workspace, "marker-link")); !os.IsNotExist(err) {
+		t.Fatalf("workspace hardlink should be denied: %v", err)
+	}
+	if content, err := os.ReadFile(filepath.Join(workspace, "marker-copy")); err != nil || string(content) != "run" {
+		t.Fatalf("workspace copy = %q with error %v", content, err)
 	}
 }
 
@@ -285,6 +301,27 @@ func TestSeatbeltBrokerReservationPinsListener(t *testing.T) {
 		t.Fatalf("broker port remained unavailable after release: %v", err)
 	}
 	defer competing.Close()
+}
+
+func TestSeatbeltBrokerReservationRefusesBoundNonlistener(t *testing.T) {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unix.CloseOnExec(fd)
+	reservation := os.NewFile(uintptr(fd), "bound-nonlistener")
+	defer reservation.Close()
+	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	address, err := unix.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := "http://probe:probe@127.0.0.1:" + strconv.Itoa(address.(*unix.SockaddrInet4).Port)
+	if err := validateSeatbeltReservation(reservation, proxy); err == nil || !strings.Contains(err.Error(), "not a listening socket") {
+		t.Fatalf("expected the bound nonlistener to be rejected, got %v", err)
+	}
 }
 
 func TestSeatbeltProxyLaunchRequiresNativeExactAddressProbe(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -31,12 +32,14 @@ const seatbeltBaseProfile = `(version 1)
 (allow process-info* (target same-sandbox))
 (allow syscall-unix)
 (deny syscall-unix (with no-report)
-  (syscall-number SYS_setsid SYS_setpgid SYS_ptrace SYS_link SYS_linkat))
+  (syscall-number SYS_setsid SYS_setpgid SYS_ptrace))
 (deny syscall-unix (with no-report) (with errno ENOSYS) (syscall-number SYS_posix_spawn))
 (allow sysctl-read
   (sysctl-name-prefix "hw.")
   (sysctl-name "kern.osrelease" "kern.ostype" "kern.osversion"
                "kern.osproductversion" "kern.argmax" "kern.hostname" "kern.maxfilesperproc"))
+; dyld reads the root directory during shared-cache lookup.
+(allow file-read-data (literal "/"))
 (allow file-read* file-map-executable process-exec
   (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
   (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/System/Library"))
@@ -102,20 +105,17 @@ func seatbeltArguments(executable string, spec SandboxSpec, helperArgs ...string
 	addPathRule("allow file-read* file-map-executable process-exec", "literal", executable)
 	addPathRule("deny file-write*", "literal", executable)
 	protectAncestors(executable)
+	profile.WriteString("(deny file-link)\n")
 	if spec.ProxyURL != "" {
-		endpoint, err := url.Parse(spec.ProxyURL)
-		if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-			return nil, fmt.Errorf("Seatbelt broker must be an HTTP endpoint on IPv4 loopback")
-		}
-		port, err := strconv.ParseUint(endpoint.Port(), 10, 16)
-		if err != nil || port == 0 {
-			return nil, fmt.Errorf("Seatbelt broker requires a valid TCP port")
+		address, err := seatbeltBrokerAddress(spec.ProxyURL)
+		if err != nil {
+			return nil, err
 		}
 		// Seatbelt's "localhost" is any address assigned to this machine. A
 		// version that cannot compile and enforce an exact address must refuse
 		// the networked command, even if its offline profile is available.
 		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET) (socket-type SOCK_STREAM)))\n")
-		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"127.0.0.1:%d\"))\n", port)
+		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 %q))\n", address.String())
 	}
 	argv := []string{seatbeltExecutable, "-p", profile.String()}
 	argv = append(argv, parameters...)
@@ -127,6 +127,18 @@ func withinSeatbeltRoot(root, path string) bool {
 	return path == root || strings.HasPrefix(path, root+string(os.PathSeparator))
 }
 
+func seatbeltBrokerAddress(proxy string) (*net.TCPAddr, error) {
+	endpoint, err := url.Parse(proxy)
+	if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" {
+		return nil, fmt.Errorf("Seatbelt broker must be an HTTP endpoint on IPv4 loopback")
+	}
+	port, err := strconv.ParseUint(endpoint.Port(), 10, 16)
+	if err != nil || port == 0 {
+		return nil, fmt.Errorf("Seatbelt broker requires a valid TCP port")
+	}
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(port)}, nil
+}
+
 func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	executable, err := os.Executable()
 	if err != nil {
@@ -136,23 +148,13 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if err != nil {
 		return err
 	}
-	args := append([]string{"launch", spec.Command.Path}, spec.Command.Args...)
-	argv, err := seatbeltArguments(executable, *spec.Command.Sandbox, args...)
+	argv, err := seatbeltArguments(executable, *spec.Command.Sandbox)
 	if err != nil {
 		return err
 	}
-	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.ScratchDir)
+	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.ToolchainRoots, spec.Command.Sandbox.ScratchDir)
 	if err != nil {
 		return err
-	}
-	if proxy := spec.Command.Sandbox.ProxyURL; proxy != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		probeErr := probeSeatbelt(ctx, executable, true)
-		cancel()
-		if probeErr != nil {
-			return fmt.Errorf("exact loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
-		}
-		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
 	}
 	if err := os.Chdir(spec.Command.Dir); err != nil {
 		return fmt.Errorf("enter Seatbelt working directory: %w", err)
@@ -166,13 +168,28 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if !withinSeatbeltRoot(spec.Command.Sandbox.Workspace, directory) {
 		return fmt.Errorf("Seatbelt working directory is outside the claimed workspace")
 	}
+	if proxy := spec.Command.Sandbox.ProxyURL; proxy != "" {
+		address, err := seatbeltBrokerAddress(proxy)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		probeErr := probeSeatbeltLaunchNetwork(ctx, argv, env, address)
+		cancel()
+		if probeErr != nil {
+			return fmt.Errorf("exact loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
+		}
+		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
+	}
 	if err := prepareSeatbeltExecDescriptors(execStatus.Fd()); err != nil {
 		return err
 	}
+	argv = append(argv, "launch", spec.Command.Path)
+	argv = append(argv, spec.Command.Args...)
 	return syscall.Exec(seatbeltExecutable, argv, env)
 }
 
-func seatbeltEnvironment(inherited []string, scratch string) ([]string, error) {
+func seatbeltEnvironment(inherited, toolchains []string, scratch string) ([]string, error) {
 	scratch, err := filepath.EvalSymlinks(scratch)
 	if err != nil {
 		return nil, err
@@ -182,23 +199,12 @@ func seatbeltEnvironment(inherited []string, scratch string) ([]string, error) {
 		{"XDG_CACHE_HOME", "cache"}, {"XDG_CONFIG_HOME", "config"},
 		{"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"},
 	}
-	var env []string
-	for _, entry := range inherited {
-		name, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(name, "DYLD_") || strings.HasPrefix(name, "LD_") {
-			continue
-		}
-		replaced := false
-		for _, directory := range directories {
-			if name == directory.name {
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			env = append(env, entry)
-		}
+	var path []string
+	for _, toolchain := range toolchains {
+		path = append(path, filepath.Join(toolchain, "bin"), toolchain)
 	}
+	path = append(path, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
+	env := append(ShellLocaleEnvironment(inherited), "PATH="+strings.Join(path, ":"))
 	for _, directory := range directories {
 		path := filepath.Join(scratch, directory.leaf)
 		if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -251,6 +257,11 @@ func runSeatbeltHelper(args []string) error {
 			return fmt.Errorf("incomplete Seatbelt probe")
 		}
 		return verifySeatbeltProbe(args[1:])
+	case "probe-network":
+		if len(args) != 4 {
+			return fmt.Errorf("incomplete Seatbelt network probe")
+		}
+		return verifySeatbeltNetwork(args[1], args[2:])
 	case "probe-descendant":
 		return verifySeatbeltDescendantRestriction()
 	default:
@@ -364,7 +375,7 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 			return err
 		}
 		defer allowed.Close()
-		alternate, err := seatbeltNonloopbackProbe(allowed.Addr().(*net.TCPAddr).Port)
+		alternate, err := seatbeltNonloopbackProbe(ctx, allowed.Addr().(*net.TCPAddr).Port)
 		if err != nil {
 			return err
 		}
@@ -379,9 +390,7 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = workspace
-	// The proxy probe runs inside the guardian's launch group, so leave its
-	// trusted proof process in that group too.
-	cmd.Env, err = seatbeltEnvironment(nil, scratch)
+	cmd.Env, err = seatbeltEnvironment(nil, nil, scratch)
 	if err != nil {
 		return err
 	}
@@ -391,12 +400,38 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 	return nil
 }
 
-func seatbeltNonloopbackProbe(port int) (*net.TCPListener, error) {
+// Request preflight verifies the host's sandbox capabilities. At launch the
+// actual profile must also admit only this command's reserved broker endpoint.
+func probeSeatbeltLaunchNetwork(ctx context.Context, argv, env []string, endpoint *net.TCPAddr) error {
+	alternate, err := seatbeltNonloopbackProbe(ctx, endpoint.Port)
+	if err != nil {
+		return err
+	}
+	defer alternate.Close()
+	other, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		return err
+	}
+	defer other.Close()
+	args := slices.Concat(argv[1:], []string{"probe-network", endpoint.String(), other.Addr().String(), alternate.Addr().String()})
+	cmd := exec.CommandContext(ctx, argv[0], args...)
+	cmd.Env = env
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("verify Seatbelt command broker: %w %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+func seatbeltNonloopbackProbe(ctx context.Context, port int) (*net.TCPListener, error) {
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}
+	dialer := net.Dialer{Timeout: time.Second}
 	for _, address := range addresses {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		network, ok := address.(*net.IPNet)
 		if !ok || network.IP.To4() == nil || network.IP.IsLoopback() || network.IP.IsUnspecified() {
 			continue
@@ -407,7 +442,7 @@ func seatbeltNonloopbackProbe(port int) (*net.TCPListener, error) {
 		}
 		// Verify the host can reach this particular listener. An unavailable
 		// peer cannot establish that Seatbelt denied the connection.
-		connection, err := net.DialTimeout("tcp4", listener.Addr().String(), time.Second)
+		connection, err := dialer.DialContext(ctx, "tcp4", listener.Addr().String())
 		if err == nil {
 			_ = connection.Close()
 			return listener, nil
@@ -441,14 +476,18 @@ func verifySeatbeltProbe(args []string) error {
 	if err := os.WriteFile(filepath.Join(args[0], "Opencode.JSONC"), nil, 0o600); !seatbeltDenied(err) {
 		return fmt.Errorf("reserved file creation denial was not verified: %v", err)
 	}
-	if args[3] != "" {
-		broker, err := net.DialTimeout("tcp4", args[3], time.Second)
+	return verifySeatbeltNetwork(args[3], args[4:])
+}
+
+func verifySeatbeltNetwork(allowed string, blocked []string) error {
+	if allowed != "" {
+		broker, err := net.DialTimeout("tcp4", allowed, time.Second)
 		if err != nil {
 			return fmt.Errorf("broker connection: %w", err)
 		}
 		_ = broker.Close()
 	}
-	for _, endpoint := range args[4:] {
+	for _, endpoint := range blocked {
 		other, err := net.DialTimeout("tcp4", endpoint, time.Second)
 		if other != nil {
 			_ = other.Close()

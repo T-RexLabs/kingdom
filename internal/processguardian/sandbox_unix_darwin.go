@@ -3,10 +3,8 @@ package processguardian
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
-	"strconv"
 	"syscall"
 	"time"
 	"unsafe"
@@ -104,24 +102,24 @@ func guardianReservation(spec wireSpec) (*os.File, error) {
 }
 
 func validateSeatbeltReservation(reservation *os.File, proxyURL string) error {
-	endpoint, err := url.Parse(proxyURL)
+	endpoint, err := seatbeltBrokerAddress(proxyURL)
 	if err != nil {
-		return fmt.Errorf("parse Seatbelt broker endpoint")
-	}
-	port, err := strconv.Atoi(endpoint.Port())
-	if err != nil || port <= 0 || port > 65535 {
-		return fmt.Errorf("invalid Seatbelt broker port")
+		return err
 	}
 	address, err := unix.Getsockname(int(reservation.Fd()))
 	if err != nil {
 		return fmt.Errorf("identify Seatbelt broker reservation: %w", err)
 	}
 	bound, ok := address.(*unix.SockaddrInet4)
-	if !ok || bound.Addr != [4]byte{127, 0, 0, 1} || bound.Port != port {
+	if !ok || bound.Addr != [4]byte(endpoint.IP.To4()) || bound.Port != endpoint.Port {
 		return fmt.Errorf("Seatbelt broker reservation does not own the exact proxy endpoint")
 	}
-	accepting, err := unix.GetsockoptInt(int(reservation.Fd()), unix.SOL_SOCKET, unix.SO_ACCEPTCONN)
-	if err != nil || accepting != 1 {
+	info, err := unix.GetsockoptTCPConnectionInfo(int(reservation.Fd()), unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
+	if err != nil {
+		return fmt.Errorf("inspect Seatbelt broker listener: %w", err)
+	}
+	const tcpListen = 1 // XNU TCPS_LISTEN.
+	if info.State != tcpListen {
 		return fmt.Errorf("Seatbelt broker reservation is not a listening socket")
 	}
 	return nil
