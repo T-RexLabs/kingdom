@@ -20,7 +20,6 @@ import (
 	"time"
 	"unsafe"
 
-	flatbuffers "github.com/google/flatbuffers/go"
 	"golang.org/x/sys/windows"
 
 	"kingdom/internal/commandsandbox"
@@ -248,14 +247,6 @@ func closeWindowsSecurityEnvironment(handle windows.Handle) {
 	}
 }
 
-type windowsSandboxPolicy struct {
-	writable []string
-	readOnly []string
-	denied   []string
-	proxy    string
-	peer     string
-}
-
 func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, error) {
 	var policy windowsSandboxPolicy
 	spec := command.Sandbox
@@ -424,12 +415,7 @@ func windowsSandboxEnvironment(inherited, toolchains []string, proxyURL, windows
 		"HOME=" + scratch, "USERPROFILE=" + scratch, "APPDATA=" + scratch, "LOCALAPPDATA=" + scratch,
 		"TEMP=" + scratch, "TMP=" + scratch, "GIT_TERMINAL_PROMPT=0",
 	}
-	for _, entry := range inherited {
-		name, _, _ := strings.Cut(entry, "=")
-		if normalized := strings.ToUpper(name); normalized == "LANG" || normalized == "LC_ALL" || strings.HasPrefix(normalized, "LC_") {
-			env = append(env, entry)
-		}
-	}
+	env = append(env, ShellLocaleEnvironment(inherited)...)
 	if proxyURL != "" {
 		env = append(env, "HTTPS_PROXY="+proxyURL, "HTTP_PROXY="+proxyURL)
 	}
@@ -605,60 +591,4 @@ func verifyWindowsContainer(process, job windows.Handle) error {
 		return errors.New("Windows ProcessContainer did not create an AppContainer process")
 	}
 	return nil
-}
-
-func encodeWindowsSandboxPolicy(policy windowsSandboxPolicy) []byte {
-	builder := flatbuffers.NewBuilder(1024)
-	writable := windowsSandboxStringVector(builder, policy.writable)
-	readOnly := windowsSandboxStringVector(builder, policy.readOnly)
-	denied := windowsSandboxStringVector(builder, policy.denied)
-
-	var capabilities, proxy, peer, egress flatbuffers.UOffsetT
-	if policy.proxy != "" {
-		capabilities = builder.CreateString("privateNetworkClientServer")
-		peer = builder.CreateString(policy.peer)
-		endpoint := builder.CreateString(policy.proxy)
-		builder.StartObject(1) // ProxyInfo
-		builder.PrependUOffsetTSlot(0, endpoint, 0)
-		proxy = builder.EndObject()
-	} else {
-		builder.StartObject(3) // EndpointPolicy, default deny and no allow rules
-		egress = builder.EndObject()
-	}
-	builder.StartObject(2) // IngressPolicy, default deny and host-loopback deny
-	ingress := builder.EndObject()
-	builder.StartObject(4) // NetworkPolicy
-	builder.PrependUOffsetTSlot(0, proxy, 0)
-	builder.PrependUOffsetTSlot(1, egress, 0)
-	builder.PrependUOffsetTSlot(2, peer, 0)
-	builder.PrependUOffsetTSlot(3, ingress, 0)
-	network := builder.EndObject()
-
-	builder.StartObject(9) // ProcessSecurityEnvironment
-	builder.PrependUOffsetTSlot(7, network, 0)
-	builder.PrependUOffsetTSlot(6, denied, 0)
-	builder.PrependUOffsetTSlot(5, readOnly, 0)
-	builder.PrependUOffsetTSlot(4, writable, 0)
-	builder.PrependUint64Slot(3, 0xff, 0)   // All Job Object UI restriction flags
-	builder.PrependBoolSlot(2, true, false) // Disable Win32k system calls
-	builder.PrependUOffsetTSlot(1, capabilities, 0)
-	builder.Prep(2, 4) // SchemaVersion struct
-	builder.PrependUint16(1)
-	builder.PrependUint16(1)
-	builder.PrependStructSlot(0, builder.Offset(), 0)
-	root := builder.EndObject()
-	builder.FinishWithFileIdentifier(root, []byte("PSEC"))
-	return builder.FinishedBytes()
-}
-
-func windowsSandboxStringVector(builder *flatbuffers.Builder, values []string) flatbuffers.UOffsetT {
-	offsets := make([]flatbuffers.UOffsetT, len(values))
-	for i, value := range values {
-		offsets[i] = builder.CreateString(value)
-	}
-	builder.StartVector(4, len(offsets), 4)
-	for i := len(offsets) - 1; i >= 0; i-- {
-		builder.PrependUOffsetT(offsets[i])
-	}
-	return builder.EndVector(len(offsets))
 }

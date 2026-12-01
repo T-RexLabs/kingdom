@@ -13,7 +13,6 @@ import (
 	"time"
 	"unsafe"
 
-	flatbuffers "github.com/google/flatbuffers/go"
 	"golang.org/x/sys/windows"
 )
 
@@ -61,56 +60,11 @@ func TestWindowsSandboxLoopbackCanary(t *testing.T) {
 	}
 }
 
-func TestWindowsSandboxPolicyEncoding(t *testing.T) {
-	filesystem := windowsSandboxPolicy{
-		readOnly: []string{`C:\Windows\System32`},
-		writable: []string{`C:\workspace`, `C:\scratch`},
-		denied:   []string{`C:\`, `C:\workspace\.git`},
-	}
-	for _, proxy := range []bool{false, true} {
-		policy := filesystem
-		if proxy {
-			policy.proxy = "http://127.0.0.1:49222"
-			policy.peer = "Kingdom.CLI_test"
-		}
-		buffer := encodeWindowsSandboxPolicy(policy)
-		if !flatbuffers.BufferHasIdentifier(buffer, "PSEC") {
-			t.Fatal("ProcessContainer policy lacks PSEC identifier")
-		}
-		root := flatbuffers.Table{Bytes: buffer, Pos: flatbuffers.GetUOffsetT(buffer)}
-		version := root.Pos + flatbuffers.UOffsetT(root.Offset(4))
-		if root.GetUint16(version) != 1 || root.GetUint16(version+2) != 1 {
-			t.Fatal("PSEC must require the version that carries the ingress table")
-		}
-		for _, test := range []struct {
-			slot   flatbuffers.VOffsetT
-			values []string
-		}{{12, policy.writable}, {14, policy.readOnly}, {16, policy.denied}} {
-			offset := flatbuffers.UOffsetT(root.Offset(test.slot))
-			if offset == 0 || root.VectorLen(offset) != len(test.values) {
-				t.Fatal("PSEC omitted a filesystem policy vector")
-			}
-			for index, expected := range test.values {
-				if value := string(root.ByteVector(root.Vector(offset) + flatbuffers.UOffsetT(index*4))); value != expected {
-					t.Errorf("PSEC filesystem entry = %q, want %q", value, expected)
-				}
-			}
-		}
-		network := flatbuffers.Table{Bytes: buffer, Pos: root.Indirect(root.Pos + flatbuffers.UOffsetT(root.Offset(18)))}
-		if network.Offset(10) == 0 {
-			t.Fatal("PSEC must explicitly include its deny-default ingress table")
-		}
-		if (network.Offset(4) != 0) != proxy || (network.Offset(6) != 0) == proxy || (network.Offset(8) != 0) != proxy {
-			t.Fatal("PSEC must select either an identity-scoped proxy or direct deny-default egress")
-		}
-	}
-}
-
 func TestWindowsSandboxCommandEnvironment(t *testing.T) {
 	proxy := "http://kingdom:secret@127.0.0.1:49222"
-	env := windowsSandboxEnvironment([]string{"Path=C:\\malicious", "lang=en_US", "OpenAI_API_KEY=secret", "HTTP_PROXY=unsafe"},
+	env := windowsSandboxEnvironment([]string{"Path=C:\\malicious", "lang=en_US", "term=xterm", "language=en", "OpenAI_API_KEY=secret", "HTTP_PROXY=unsafe"},
 		[]string{`C:\toolchain\bin`}, proxy, `C:\Windows`, `C:\Windows\System32`, `D:\scratch`)
-	for _, entry := range []string{`PATH=C:\Windows\System32;C:\toolchain\bin\bin;C:\toolchain\bin`, `USERPROFILE=D:\scratch`, `TEMP=D:\scratch`, "lang=en_US", "HTTPS_PROXY=" + proxy} {
+	for _, entry := range []string{`PATH=C:\Windows\System32;C:\toolchain\bin\bin;C:\toolchain\bin`, `USERPROFILE=D:\scratch`, `TEMP=D:\scratch`, "LANG=en_US", "TERM=xterm", "LANGUAGE=en", "HTTPS_PROXY=" + proxy} {
 		if !slices.Contains(env, entry) {
 			t.Errorf("sandbox environment missing %q", entry)
 		}

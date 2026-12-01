@@ -15,9 +15,17 @@ go build -o bin\kingdomd.exe ./cmd/kingdomd
 Add-AppxPackage -Path .\kingdom-cli.msix
 ```
 
-In an administrator PowerShell session for the same Windows account, run `.\scripts\windows\InstallSandboxFirewall.ps1`. Run it again after installing a new package version to authorize its executable paths. Each installed version has its own rules for the two executables and IPv4 loopback connections on TCP ports 49152–65535.
+In an administrator PowerShell session for the same Windows account, run `.\scripts\windows\InstallSandboxFirewall.ps1`. Run it again after installing a new package version to authorize its executable paths. Each installed version has its own rules for the two executables and IPv4 loopback connections on TCP ports 49152–65535. The script removes rules for versions that are no longer installed by any user.
 
 Launch Kingdom through the package's `kd.exe` or `kingdomd.exe` execution alias. Use `Get-Command kd.exe` to check that the alias in `%LOCALAPPDATA%\Microsoft\WindowsApps` takes precedence over a previously installed binary. Kingdom tests packaged broker access before dispatching shell-capable work with approved HTTPS destinations. Before releasing each shell, the guardian verifies that its sandbox can reach the exact broker endpoint and that another host loopback port remains blocked. Missing package identity or a blocked broker prevents the shell from running. Commands whose role and node class have an empty allowlist use the offline policy.
+
+## pnpm Workspaces
+
+Windows shell setup blocks when a workspace file has multiple hard links. pnpm can create these links when it imports dependencies from its shared store.
+
+Set `packageImportMethod: copy` in `pnpm-workspace.yaml`. Move the generated `node_modules` directories outside the project or use a clean checkout, then run `pnpm install` from the workspace. On pnpm 12.3.4, reinstalling over the existing dependency tree can leave hard links in place even with `--force`. [pnpm settings](https://pnpm.io/settings)
+
+Dependency build scripts can create their own links. If setup still reports a multiply linked file, run `fsutil hardlink list "<path from the error>"` to see which paths share it. Rebuild the dependency with private copies before retrying. [Windows hard-link inspection](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-hardlink)
 
 ## Verify on Windows
 
