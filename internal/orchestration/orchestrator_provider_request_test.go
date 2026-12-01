@@ -246,11 +246,41 @@ func TestPrepareFailureFailsNodeSetupWithoutCreatingInvocation(t *testing.T) {
 		t.Fatalf("provider calls=%v, want a single failed prepare", events)
 	}
 	assertSetupFailed(t, db, dispatch.attemptID, "prepare provider request")
+	var failureText string
+	if err := db.QueryRow(`SELECT failure_text FROM attempt_executions WHERE attempt_id = ?`, dispatch.attemptID).Scan(&failureText); err != nil || failureText != "node execution setup failed before start" {
+		t.Fatalf("ordinary setup failure text = %q, err = %v", failureText, err)
+	}
 	if rows := dispatch.countRows(t, "provider_invocations"); rows != 0 {
 		t.Fatalf("prepare failure created %d provider invocations", rows)
 	}
 	if rows := countTestRows(t, db, `SELECT COUNT(1) FROM provider_requests`); rows != 0 {
 		t.Fatalf("prepare failure bound %d provider requests", rows)
+	}
+}
+
+func TestSandboxPreflightFailureExplainsSetupFailureOnRunStep(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	applyMigration(t, db)
+	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"must not execute"}})
+	const operatorMessage = "Seatbelt could not verify that shell descendants stay in the guarded process group."
+	const nativeDiagnostic = "raw sandbox probe diagnostic"
+	observer.prepareErr = fmt.Errorf("provider preparation: %w", &providerrequest.SandboxPreflightError{
+		OperatorMessage: operatorMessage,
+		Cause:           errors.New(nativeDiagnostic),
+	})
+
+	dispatch.dispatchAndDrain(t)
+
+	assertSetupFailed(t, db, dispatch.attemptID, "prepare provider request")
+	var failureText string
+	if err := db.QueryRow(`SELECT failure_text FROM attempt_executions WHERE attempt_id = ?`, dispatch.attemptID).Scan(&failureText); err != nil || failureText != operatorMessage {
+		t.Fatalf("run step failure text = %q, err = %v", failureText, err)
+	}
+	var eventCause string
+	wantCause := "provider preparation: " + nativeDiagnostic
+	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.cause') FROM events WHERE attempt_id = ? AND event_type = 'attempt.failed'`, dispatch.attemptID).Scan(&eventCause); err != nil || eventCause != wantCause {
+		t.Fatalf("event cause = %q, err = %v, want %q", eventCause, err, wantCause)
 	}
 }
 
