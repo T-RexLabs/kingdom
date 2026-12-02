@@ -27,8 +27,8 @@ const fontLabels: Record<string, string> = {
 const ornamentationOptions = [
   { value: "minimal", label: "Minimal", description: "Plain surfaces, without artwork or decorative accents." },
   { value: "balanced", label: "Balanced", description: "The theme's full look: its paper, artwork, portraits and accent lines, standing still." },
-  { value: "high", label: "High", description: "The full look with gentle motion: pictures and pages fade in, buttons press and Rexie steps. Motion rests when reduced motion is on." },
-  { value: "ludicrous", label: "Ludicrous Mode", description: "Everything in High, plus Kingdom's sea strip under every page header, the theme's ornament set on its cards, a splash off the main buttons and bobbing sidebar icons. Motion rests when reduced motion is on." },
+  { value: "high", label: "High", description: "The full look with the theme's ornament set on its cards and under the page label, and gentle motion: pictures and pages fade in, buttons press and Rexie steps. Motion rests when reduced motion is on." },
+  { value: "ludicrous", label: "Ludicrous Mode", description: "Everything in High, plus Kingdom's sea strip under every page header, with Rexie Ahoy a click away, a splash off the main buttons and bobbing sidebar icons. Motion rests when reduced motion is on." },
 ];
 const ornamentSetOptions = [
   { value: "cord", label: "Ship's Cord" },
@@ -260,7 +260,7 @@ export function EditorColors({
               onChange={(next) => update(["surfaces", "ornamentSet"], next)}
               options={ornamentSetOptions}
             />
-            <p className="appearance-help">Drawn on cards and under the page label in Ludicrous Mode, in the theme's own colors.</p>
+            <p className="appearance-help">Drawn on cards and under the page label at High and in Ludicrous Mode, in the theme's own colors.</p>
           </div>
           <div className="space-y-2 sm:col-span-2">
           <SelectField id="theme-color-scheme" label="Native Control Scheme" disabled={disabled}

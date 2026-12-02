@@ -11,7 +11,7 @@ export function PageHeader({ children, className }: { children: ReactNode; class
   return <><header className={cn("ui-page-header flex h-12 shrink-0 items-center gap-3 sm:h-[76px] border-b border-border px-page", className)}>
     <div className="flex min-w-0 flex-1 items-center">{children}</div>
     <TimeSwitch />
-  </header>{theme.surfaces.ornamentation === "ludicrous" && <SeaStrip time={time} />}</>;
+  </header>{theme.surfaces.ornamentation === "ludicrous" && <SeaStrip time={time} playable />}</>;
 }
 
 /**

@@ -14,8 +14,8 @@ import ringURL from "./sea/art/ring.avif";
  */
 const ratio = (name: "crown" | "ring") => { const { w, h } = sprite("fx", name); return h / w; };
 const crown = { width: 1.5, ratio: ratio("crown"), base: 0.3, grow: 1.12, sink: 0.12 }; // base 0.3 H up from the action's bottom
-const ring = { width: 1.75, ratio: ratio("ring"), under: 0.22, grow: 1.5 }; // bottom 0.22 H below the action's bottom
-/** How long a splash lasts (the ring's 1.8 s), after which its layer goes. */
+const ring = { width: 1.75, ratio: ratio("ring"), base: 1.04, grow: 1.5 }; // centred on the action's foot (1.04 H down)
+/** How long a splash lasts (the ring's .3 s wait and 1.5 s spread), after which its layer goes. */
 const life = 1800;
 
 const playing = new WeakSet<Element>();
@@ -50,9 +50,10 @@ function splash(action: HTMLElement) {
   const { left, top, width: W, height: H } = action.getBoundingClientRect();
   if (!W || !H) return;
   playing.add(action);
-  // Both pictures, at rest, relative to the action's top left; the ring grows from its centre, the crown from its base.
+  // Both pictures, at rest, relative to the action's top left: the crown rising from behind it, the ring of foam round
+  // its foot (the action's own hole hides the ring's top half). The ring grows from its centre, the crown from its base.
   const crownW = crown.width * W, crownH = crownW * crown.ratio, crownTop = H * (1 - crown.base) - crownH;
-  const ringW = ring.width * W, ringH = ringW * ring.ratio, ringTop = H * (1 + ring.under) - ringH;
+  const ringW = ring.width * W, ringH = ringW * ring.ratio, ringTop = H * ring.base - ringH / 2;
   // The layer reaches round either picture at its largest.
   const side = Math.max((crownW * crown.grow - W) / 2, (ringW * ring.grow - W) / 2);
   const above = Math.max(-crownTop, -(ringTop + ringH / 2 - (ringH * ring.grow) / 2));
@@ -70,15 +71,19 @@ function splash(action: HTMLElement) {
     picture(ringURL, "ui-splash-ring", `left:${side + (W - ringW) / 2}px;width:${ringW}px;top:${above + ringTop}px`),
   );
   document.body.append(layer);
-  // Scrolling would leave a fixed splash behind the action it belongs to: it goes at once.
+  // Scrolling would leave a fixed splash behind the action it belongs to, and an action that goes (a card closing on
+  // its click) would leave it splashing round nothing: either way it goes at once.
   const end = () => {
     layer.remove();
     playing.delete(action);
     removeEventListener("scroll", end, true);
+    gone.disconnect();
     clearTimeout(timer);
   };
   const timer = setTimeout(end, life);
   addEventListener("scroll", end, { capture: true, passive: true });
+  const gone = new MutationObserver(() => !action.isConnected && end());
+  gone.observe(document.body, { childList: true, subtree: true });
 }
 
 /** Starts splashing main actions; returns how to stop. */

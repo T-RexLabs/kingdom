@@ -31,7 +31,7 @@ export function DashboardPage() {
     <WorkspacePage
       section="Overview"
       eyebrow="Your Workspace"
-      wash="splash"
+      wash="stroke"
       title={title}
       description="Keep work moving. Pick up a plan, review a decision, or follow your agents."
       actions={

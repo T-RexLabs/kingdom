@@ -94,6 +94,15 @@ it("clears its layer when the splash is over, or at once on scroll, and can spla
   expect(document.querySelectorAll(".ui-splash")).toHaveLength(1);
 });
 
+it("clears its layer at once when its action goes (a card closing on its click)", async () => {
+  const main = action("ludicrous");
+  hover(main);
+  expect(document.querySelectorAll(".ui-splash")).toHaveLength(1);
+  main.remove();
+  await Promise.resolve(); // mutation observers are told at the end of the task's microtasks
+  expect(document.querySelectorAll(".ui-splash")).toHaveLength(0);
+});
+
 it("doesn't splash with reduced motion or in forced colours", () => {
   vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList);
   hover(action("ludicrous"));

@@ -1,106 +1,12 @@
-/* Ludicrous: High's motion (motion.css) plus the theme's ornament set on its cards and under the page label (drawn by
-   ornament-sets.ts and handed over as --ornament-*) and the sidebar's bobbing icons. The main action's splash is placed
-   by ludicrous/splash.ts and styled at the end; the sea strip has its own styles (ludicrous/sea/strip.css). Each
-   preview owns its level, like ornamentation.css. Nothing here changes a control's size, border, click area or focus
-   ring; anything that moves sits under no-preference; and forced colours show none of it. */
+/* Ludicrous: High's motion (motion.css) and ornament set (ornament-sets.css), plus the sidebar's bobbing icons and the
+   main action's splash (placed by ludicrous/splash.ts); the sea strip has its own styles (ludicrous/sea/strip.css). Each
+   preview owns its level, like ornamentation.css. Anything that moves sits under no-preference, and forced colours show
+   none of it. */
 @scope ([data-ornamentation]) to ([data-ornamentation]) {
-  /* The homepage's scene grade for the time of day (its tintFor in fair weather): the sea strip's ship and sea take it,
-     and so does the cord, so the two always match. Day leaves them as painted; each preview resets it for its own time. */
-  :scope { --sea-grade: none; }
-  :scope[data-time="dusk"] { --sea-grade: brightness(.95) saturate(1.12) sepia(.22) hue-rotate(-10deg); }
-  :scope[data-time="night"] { --sea-grade: brightness(.6) saturate(.78) hue-rotate(10deg); }
-
-  /* Cards: the set's corner at the top left and, turned round, at the bottom right, inside the card's padding. */
-  :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button)) {
-    position: relative;
-  }
-  :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
-  :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-    content: "";
-    position: absolute;
-    width: 46px;
-    height: 46px;
-    pointer-events: none;
-  }
-  :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before { top: 3px; left: 3px; }
-  :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after { right: 3px; bottom: 3px; rotate: 180deg; }
-
-  /* A single-colour set is a mask, filled with the theme's ornament colour; the cord is a picture in the ship's colours. */
-  :scope[data-ornamentation="ludicrous"]:not([data-ornament-set="cord"], [data-ornament-set="window"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
-  :scope[data-ornamentation="ludicrous"]:not([data-ornament-set="cord"], [data-ornament-set="window"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-    background: var(--theme-ornament);
-    mask: var(--ornament-corner) center / 46px 46px no-repeat;
-  }
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="cord"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="cord"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-    background: var(--ornament-corner) center / 46px 46px no-repeat;
-    filter: var(--sea-grade);
-  }
-
-  /* Window: the card as an old desktop window, a title bar fading across its top with the three classic buttons. */
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="window"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before {
-    inset: 4px 4px auto;
-    width: auto;
-    height: 9px;
-    background: linear-gradient(90deg, var(--theme-ornament), color-mix(in srgb, var(--theme-ornament) 35%, var(--theme-surface-base)));
-  }
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="window"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-    top: 5px;
-    right: 5px;
-    bottom: auto;
-    width: 25px;
-    height: 7px;
-    rotate: none;
-    background: var(--ornament-corner) no-repeat;
-  }
-
-  /* The rule under the page label (and the preview's own rule), drawn by the set in an 88×14 box whose line runs 9px
-     down (ornament-sets.ts). In the header it hangs a fixed 17px below the label's middle, so it reads as the label's
-     underline at every header height, flush with its left edge. */
-  :scope[data-ornamentation="ludicrous"] .ui-page-header::after,
-  :scope[data-ornamentation="ludicrous"] .theme-ornament {
-    width: 88px;
-    max-width: calc(100% - var(--spacing-page) * 2);
-    height: 14px;
-    opacity: 1;
-    background: var(--theme-ornament);
-    mask: var(--ornament-rule) left top / 88px 14px no-repeat;
-  }
-  :scope[data-ornamentation="ludicrous"] .ui-page-header::after {
-    top: calc(50% + 8px);
-    bottom: auto;
-  }
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="cord"] .ui-page-header::after,
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="cord"] .theme-ornament {
-    background: var(--ornament-rule) left top / 88px 14px no-repeat;
-    mask: none;
-    filter: var(--sea-grade);
-  }
-  /* Window: a segmented progress bar, part filled, in a sunken frame, centred on the same line. */
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="window"] .ui-page-header::after,
-  :scope[data-ornamentation="ludicrous"][data-ornament-set="window"] .theme-ornament {
-    box-sizing: border-box;
-    height: 10px;
-    margin-top: 4px;
-    padding: 2px;
-    mask: none;
-    border: 1px solid;
-    border-color: color-mix(in srgb, var(--theme-text-primary) 45%, var(--theme-surface-base)) color-mix(in srgb, #fff 70%, var(--theme-surface-base)) color-mix(in srgb, #fff 70%, var(--theme-surface-base)) color-mix(in srgb, var(--theme-text-primary) 45%, var(--theme-surface-base));
-    background: repeating-linear-gradient(90deg, var(--theme-ornament) 0 5px, transparent 5px 7px) left top / 66% 100% no-repeat content-box, var(--theme-surface-base);
-  }
-
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     /* Sidebar icons bob like a buoy on hover. */
     :scope[data-ornamentation="ludicrous"] .ui-nav-item:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) > .ui-nav-icon {
       animation: nav-bob 900ms ease-in-out both;
-    }
-  }
-
-  /* The corners above outrank ornamentation.css's forced-colours rule, so they repeat it. */
-  @media (forced-colors: active) {
-    :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
-    :scope[data-ornamentation="ludicrous"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-      content: none;
     }
   }
 }
@@ -110,10 +16,11 @@
 .ui-splash { position: fixed; z-index: 2147483000; pointer-events: none; mask-mode: luminance; }
 .ui-splash > img { position: absolute; opacity: 0; }
 .ui-splash-crown { transform-origin: 50% 100%; animation: splash-crown 1.1s linear both; }
-.ui-splash-ring { animation: splash-ring 1.8s linear both; }
+.ui-splash-ring { animation: splash-ring 1.5s linear .3s both; }
 
-/* The homepage's tapped splash (scene.interact.splash): the crown up in .26s, hanging .12s, gone by 1.1s; the ring
-   from .1s, spreading from .45 to 1.5 times its size and thinning away. */
+/* The homepage's tapped splash (scene.interact.splash): the crown up in .26s, hanging .12s, gone by 1.1s; then, once
+   the crown stands at its height, the ring of foam spreading at the foot from .45 to 1.5 times its size and thinning
+   away, all over by 1.8s (splash.ts's `life`). */
 @keyframes splash-crown {
   0% { opacity: 0; transform: scale(.55, .12); animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
   5% { opacity: 1; }
@@ -123,9 +30,9 @@
   100% { opacity: 0; transform: translateY(12%) scale(1.12, .4); }
 }
 @keyframes splash-ring {
-  0%, 5.5% { opacity: 0; transform: scale(.45); }
-  12% { opacity: 1; transform: scale(.72); }
-  40% { opacity: .55; transform: scale(1.22); }
+  0% { opacity: 0; transform: scale(.45); }
+  8% { opacity: 1; transform: scale(.72); }
+  36% { opacity: .55; transform: scale(1.22); }
   100% { opacity: 0; transform: scale(1.5); }
 }
 @keyframes nav-bob {

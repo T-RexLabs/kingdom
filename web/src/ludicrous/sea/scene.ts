@@ -2,6 +2,7 @@
 // its Living Sea the strip shows: the swells, the calm near waves, the ship riding them, Rexie on the bowsprit, the
 // bow's spray and the gulls, always in fair weather. The world is the homepage sky's size.
 import { sprite } from "./art";
+import { weather } from "./weather";
 
 const sky = sprite("sky", "day");
 const { horizon } = sky;
@@ -31,10 +32,10 @@ export const scene = {
     near: { strip: "waves-calm", scale: 0.7, top: 1590 },
   } as const,
   /**
-   * Fair weather's sea (the homepage's scene.weather.fair): how fast the near waves and the swells pass (world units/s),
-   * and the ship's own gentle rise and fall on top of riding the waves (`bob` world units, over `bobPeriod` s).
+   * Fair weather's sea: how fast the near waves and the swells pass (weather.ts), and the ship's own gentle rise and fall
+   * on top of riding the waves (`bob` world units, over `bobPeriod` s).
    */
-  fair: { near: 44, swells: 16, bob: 4, bobPeriod: 5.5 },
+  fair: { near: weather.fair.near, swells: weather.fair.swells, bob: 4, bobPeriod: 5.5 },
   /**
    * The bow's spray (the homepage's FX-01, FX-02): whenever the water climbs the bow by a sheet's `from` (world units),
    * that sheet and the drops are thrown from where the stem meets the water, and a wash `delay` s later streams back

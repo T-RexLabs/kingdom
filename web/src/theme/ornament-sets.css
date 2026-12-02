@@ -1,0 +1,105 @@
+/* The theme's ornament set, at High and Ludicrous: its corner on cards and its rule under the page label, drawn by
+   ornament-sets.ts and handed over as --ornament-* by applyPresentation() (data-ornament-set picks the set). Each
+   preview owns its level, like ornamentation.css, whose plainer rule and corners these replace. Nothing here changes a
+   control's size, border, click area or focus ring, and forced colours show none of it. */
+@scope ([data-ornamentation]) to ([data-ornamentation]) {
+  /* The homepage's scene grade for the time of day (its tintFor): the sea strip's ship and sea take it, and so does the
+     cord, so the two always match; Rexie Ahoy's stage sets its own hour (a bare selector here matches only below the
+     scope's root, so the root's own time is matched by :scope). Day leaves them as painted. */
+  :scope, [data-time="day"] { --sea-grade: none; }
+  :scope[data-time="dusk"], [data-time="dusk"] { --sea-grade: brightness(.95) saturate(1.12) sepia(.22) hue-rotate(-10deg); }
+  :scope[data-time="night"], [data-time="night"] { --sea-grade: brightness(.6) saturate(.78) sepia(0) hue-rotate(10deg); }
+
+  /* Cards: the set's corner at the top left and, turned round, at the bottom right, just inside the border and drawn
+     round the card's own curve: each card takes the drawing for its rounding (ornament-sets.ts draws one for each). */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button)) {
+    position: relative;
+    --corner: var(--ornament-corner);
+    --corner-size: var(--ornament-corner-size);
+  }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button)).rounded-lg { --corner: var(--ornament-corner-lg); --corner-size: var(--ornament-corner-lg-size); }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button)).rounded-xl { --corner: var(--ornament-corner-xl); --corner-size: var(--ornament-corner-xl-size); }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button)).rounded-2xl { --corner: var(--ornament-corner-2xl); --corner-size: var(--ornament-corner-2xl-size); }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
+    content: "";
+    position: absolute;
+    width: var(--corner-size);
+    height: var(--corner-size);
+    pointer-events: none;
+  }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before { top: 0; left: 0; }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after { right: 0; bottom: 0; rotate: 180deg; }
+
+  /* A single-colour set is a mask, filled with the theme's ornament colour; the cord is a picture in the ship's colours. */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]):not([data-ornament-set="cord"], [data-ornament-set="window"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]):not([data-ornament-set="cord"], [data-ornament-set="window"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
+    background: var(--theme-ornament);
+    mask: var(--corner) left top / 100% 100% no-repeat;
+  }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="cord"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="cord"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
+    background: var(--corner) left top / 100% 100% no-repeat;
+    filter: var(--sea-grade);
+  }
+
+  /* Window: the card as an old desktop window, a title bar fading across its top with the three classic buttons. */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="window"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before {
+    inset: 4px 4px auto;
+    width: auto;
+    height: 9px;
+    background: linear-gradient(90deg, var(--theme-ornament), color-mix(in srgb, var(--theme-ornament) 35%, var(--theme-surface-base)));
+  }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="window"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
+    top: 5px;
+    right: 5px;
+    bottom: auto;
+    width: 25px;
+    height: 7px;
+    rotate: none;
+    background: var(--ornament-corner) no-repeat;
+  }
+
+  /* The rule under the page label (and the preview's own rule), drawn by the set in an 88×14 box whose line runs 9px
+     down (ornament-sets.ts). In the header it hangs a fixed 17px below the label's middle, so it reads as the label's
+     underline at every header height, flush with its left edge. */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .ui-page-header::after,
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .theme-ornament {
+    width: 88px;
+    max-width: calc(100% - var(--spacing-page) * 2);
+    height: 14px;
+    opacity: 1;
+    background: var(--theme-ornament);
+    mask: var(--ornament-rule) left top / 88px 14px no-repeat;
+  }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .ui-page-header::after {
+    top: calc(50% + 8px);
+    bottom: auto;
+  }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="cord"] .ui-page-header::after,
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="cord"] .theme-ornament {
+    background: var(--ornament-rule) left top / 88px 14px no-repeat;
+    mask: none;
+    filter: var(--sea-grade);
+  }
+  /* Window: a segmented progress bar, part filled, in a sunken frame, centred on the same line. */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="window"] .ui-page-header::after,
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"])[data-ornament-set="window"] .theme-ornament {
+    box-sizing: border-box;
+    height: 10px;
+    margin-top: 4px;
+    padding: 2px;
+    mask: none;
+    border: 1px solid;
+    border-color: color-mix(in srgb, var(--theme-text-primary) 45%, var(--theme-surface-base)) color-mix(in srgb, #fff 70%, var(--theme-surface-base)) color-mix(in srgb, #fff 70%, var(--theme-surface-base)) color-mix(in srgb, var(--theme-text-primary) 45%, var(--theme-surface-base));
+    background: repeating-linear-gradient(90deg, var(--theme-ornament) 0 5px, transparent 5px 7px) left top / 66% 100% no-repeat content-box, var(--theme-surface-base);
+  }
+
+  /* The corners above outrank ornamentation.css's forced-colours rule, so they repeat it. */
+  @media (forced-colors: active) {
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
+      content: none;
+    }
+  }
+}

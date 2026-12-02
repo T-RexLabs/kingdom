@@ -172,7 +172,7 @@ export function AnalyticsPage() {
     <WorkspacePage
       section="Analytics"
       eyebrow="How It's Going"
-      wash="stroke"
+      wash="splash"
       title="Analytics"
       description="Understand outcomes, resource use, and where work gets stuck."
       actions={
