@@ -329,6 +329,9 @@ func TestLinuxBubblewrapCancellation(t *testing.T) {
 func requireLinuxSandbox(t *testing.T, ctx context.Context, runner *Runner) {
 	t.Helper()
 	if err := runner.ProbeSandbox(ctx); err != nil {
+		if os.Getenv("KINGDOM_TEST_LINUX_NATIVE_SANDBOX") == "1" {
+			t.Fatalf("required Bubblewrap sandbox is unavailable: %v", err)
+		}
 		path, executableErr := bubblewrapExecutable()
 		if executableErr != nil {
 			t.Skipf("Bubblewrap is unavailable: %v", executableErr)
