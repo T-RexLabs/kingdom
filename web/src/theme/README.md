@@ -6,7 +6,7 @@ This guide is for contributors building UI that responds to the active theme. Th
 
 Call `initializeDefaultPresentation()` once before mounting authentication and loading surfaces. Then mount [`ThemeProvider`](theme-provider.tsx) inside the authenticated local session boundary. The default theme styles the page immediately. `ThemeProvider` keeps application content behind a loading surface until it has loaded the workspace catalog and checked the person's saved theme. See [`presentation.ts`](presentation.ts) for root styling and [`preferences.ts`](preferences.ts) for browser preference storage.
 
-The selected preference is only `{id, resolvedDigest}`. It is stored in browser `localStorage` under a key that includes the server's nonsecret workspace ID. If the saved revision is missing or cannot be read, Kingdom falls back to Obsidian Court and preserves the preference. `error` exposes the recovery message.
+The selected preference is only `{id, resolvedDigest}`. It is stored in browser `localStorage` under a key that includes the server's nonsecret workspace ID. If the saved revision is missing or cannot be read, Kingdom falls back to the default theme, Nautilus, and preserves the preference. `error` exposes the recovery message.
 
 ## Read and Change Theme State
 
@@ -28,7 +28,7 @@ The Appearance editor stores its draft and pending operation in `sessionStorage`
 
 ## Use Shared Theme Components
 
-[`primitives.tsx`](primitives.tsx) provides `ThemeIcon`, `RoleIdentity`, `RolePortrait`, `ThemeArtwork`, and `ThemeCopy` for the package's supported slots. Use `useThemeToken()`, `useRoleIdentity()`, and `useThemeCopy()` for existing components.
+[`primitives.tsx`](primitives.tsx) provides `ThemeIcon`, `RoleIdentity`, `RoleAvatar`, `ThemeArtwork`, and `ThemeCopy` for the package's supported slots. Show a role with `RoleAvatar`: its portrait in a ring, or its icon when there is no portrait. [`artwork.css`](artwork.css) places the paper, the washes, and the divider. Mark an opaque surface with `ui-paper` to give it the theme's paper. Each art primitive has a view (`RoleAvatarView`, `TitleWashView`) that takes its image URL, for previews of manifests other than the active one; look images up with `artworkURL()`. Give a page its title with `PageTitle` (in `components/`): an eyebrow, the title, and one wash shape chosen for that page. Use `SectionDivider` between sections and `ThemeScene` for words written inside a whole picture. No artwork or portraits show at `minimal` ornamentation (`showsArtwork()`). Use `useThemeToken()`, `useRoleIdentity()`, and `useThemeCopy()` for existing components.
 
 Role identities show the canonical responsibility alongside the themed name. Unknown future roles get a neutral label and icon. Generated replies and operational labels remain application owned.
 
@@ -50,6 +50,6 @@ Resolved manifests and bundled fixtures use the canonical schema and generated A
 
 [`assets.ts`](assets.ts) builds image and font URLs from validated asset IDs. Revision assets use the authenticated revision route. Uploaded preview assets use the exact submitted bytes as isolated blob resources. Authored SVG stays an image and is never inserted into the document. Fonts load from local files, use fixed fallback stacks, and still pass through browser decoding and sanitization.
 
-Bundled SVG URLs may fill missing preview assets inherited from a built in theme. Draft upload bytes take priority. Revoke only blob URLs allocated by the preview; bundled URLs and revision URLs are owned elsewhere. Browser branding follows the active theme asset and is restored when a private preview ends.
+Bundled image URLs may fill missing preview assets inherited from a built in theme. Draft upload bytes take priority. Revoke only blob URLs allocated by the preview; bundled URLs and revision URLs are owned elsewhere. Browser branding follows the active theme asset and is restored when a private preview ends.
 
 For bundled font provenance and update steps, see [`fonts/README.md`](fonts/README.md).

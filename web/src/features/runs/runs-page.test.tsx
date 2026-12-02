@@ -7,7 +7,7 @@ import { RunsPage } from "./runs-page";
 
 vi.mock("@/theme", async () => {
   const actual = await vi.importActual<typeof import("@/theme")>("@/theme");
-  return { ...actual, useTheme: () => ({ theme: actual.builtInThemes[3] }), useThemeCopy: (slot: keyof (typeof actual.builtInThemes)[number]["copy"]) => actual.builtInThemes[0].copy[slot], useRoleIdentity: (role: string) => actual.roleIdentity(actual.builtInThemes[3], role), ThemeIcon: () => <span aria-hidden="true" /> };
+  return { ...actual, useTheme: () => ({ theme: actual.builtInThemes[3] }), useThemeCopy: (slot: keyof (typeof actual.builtInThemes)[number]["copy"]) => actual.builtInThemes[0].copy[slot], useRoleIdentity: (role: string) => actual.roleIdentity(actual.builtInThemes[3], role), ThemeIcon: () => <span aria-hidden="true" />, TitleWash: () => null, ThemeArtwork: () => null };
 });
 
 vi.mock("react-virtuoso", () => ({ Virtuoso: ({ data, itemContent }: { data: unknown[]; itemContent: (index: number, item: unknown) => ReactNode }) => <div>{data.map((item, index) => <div key={index}>{itemContent(index, item)}</div>)}</div> }));
@@ -226,6 +226,24 @@ afterEach(() => {
   useInfiniteRunsMock.mockReset();
   routerState.search = {};
   routerState.listeners.clear();
+});
+
+describe("runs page empty states", () => {
+  it("welcomes the first run, with planning as the next step, when nothing has run", () => {
+    queryState.byFilter.__all__ = buildInfiniteRunsState([]);
+    render(<RunsPage />);
+    expect(screen.getByRole("heading", { name: "No Runs Yet" })).toBeInTheDocument();
+    expect(screen.getByText("Each Decree you start runs here, step by step.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Plan Work" })).toHaveAttribute("href", "/work-orders/planning");
+    expect(screen.queryByRole("region", { name: "Runs" })).not.toBeInTheDocument();
+  });
+  it("keeps the list and says nothing matched when a filter finds no runs", () => {
+    routerState.search = { state_filter: "running" };
+    queryState.byFilter.running = buildInfiniteRunsState([]);
+    render(<RunsPage />);
+    expect(screen.getByText("No runs match these filters.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No Runs Yet" })).not.toBeInTheDocument();
+  });
 });
 
 describe("runs page quick filters", () => {

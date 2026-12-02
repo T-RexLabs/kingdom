@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "resolverVersion": 1,
   "id": "workstation-98",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Workstation 98",
   "description": "A warm sepia desktop for a dependable corporate team.",
   "colorScheme": "light",
@@ -18,6 +18,11 @@
     "accent.hover": "#553c2a",
     "accent.pressed": "#6e5542",
     "accent.subtle": "#c9baa4",
+    "action.background": "#5a3e2b",
+    "action.hover": "#553c2a",
+    "action.foreground": "#ffffff",
+    "action.border": "#5a3e2b",
+    "ornament": "#5a3e2b",
     "border.default": "#b4a895",
     "border.strong": "#655d52",
     "canvas": "#e9e1d2",
@@ -129,72 +134,58 @@
   "identities": {
     "operator": {
       "name": "Workstation User",
-      "description": "Issues work and makes human approval decisions.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "governance": {
       "name": "Managing Director",
-      "description": "Records runtime-owned plan decisions and completion.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "coordinator": {
       "name": "Project Manager",
-      "description": "Synthesizes advisory perspectives and coordinates clear handoffs.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "plan-author": {
       "name": "Business Analyst",
-      "description": "Turns intent into an execution-ready plan and refines rework.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "architecture-advisor": {
       "name": "Systems Architect",
-      "description": "Advises on functional, architectural and contract fit.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "risk-advisor": {
       "name": "Risk Analyst",
-      "description": "Advises on security, trust boundaries, resilience and risk.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "systems-advisor": {
       "name": "Systems Engineer",
-      "description": "Advises on performance, scalability, efficiency and maintainability.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "usability-advisor": {
       "name": "Usability Specialist",
-      "description": "Advises on usability, operability and support burden.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "builder": {
       "name": "Software Engineer",
-      "description": "Implements the approved plan and verifies the resulting changes.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "reviewer": {
       "name": "Code Reviewer",
-      "description": "Reviews implementation against the work brief and approved plan.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "qa-validator": {
       "name": "Quality Assurance",
-      "description": "Validates functional behavior, tests and requirement coverage.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "security-validator": {
       "name": "Security Analyst",
-      "description": "Validates security posture and reported security concerns.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "resilience-validator": {
       "name": "Reliability Engineer",
-      "description": "Validates recovery, chaos and failure-mode behavior.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "planning-assistant": {
       "name": "Planning Consultant",
-      "description": "Helps clarify intent and produce a reviewable plan in conversation.",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     }
   },
@@ -322,7 +313,8 @@
     },
     "brand": {
       "path": "assets/brand/technology-rex-black.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     }
   }
 }

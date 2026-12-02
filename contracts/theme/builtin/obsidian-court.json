@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "resolverVersion": 1,
   "id": "obsidian-court",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Obsidian Court",
   "description": "Ink, brass and quiet ceremony.",
   "colorScheme": "dark",
@@ -29,6 +29,11 @@
     "accent.pressed": "#b5975a",
     "accent.foreground": "#000000",
     "accent.subtle": "#2b2d22",
+    "action.background": "#d0ad66",
+    "action.hover": "#d4b575",
+    "action.foreground": "#000000",
+    "action.border": "#d0ad66",
+    "ornament": "#d0ad66",
     "focus.ring": "#d0ad66",
     "focus.offset": "#151b19",
     "selection.background": "#d0ad66",
@@ -127,72 +132,58 @@
   "identities": {
     "operator": {
       "name": "Allfather",
-      "description": "Issues work and makes human approval decisions.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "governance": {
       "name": "King",
-      "description": "Records runtime-owned plan decisions and completion.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "coordinator": {
       "name": "Chancellor",
-      "description": "Synthesizes advisory perspectives and coordinates clear handoffs.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "plan-author": {
       "name": "Council Member",
-      "description": "Turns intent into an execution-ready plan and refines rework.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "architecture-advisor": {
       "name": "Noble Delegate",
-      "description": "Advises on functional, architectural and contract fit.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "risk-advisor": {
       "name": "Clergy Delegate",
-      "description": "Advises on security, trust boundaries, resilience and risk.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "systems-advisor": {
       "name": "Burgher Delegate",
-      "description": "Advises on performance, scalability, efficiency and maintainability.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "usability-advisor": {
       "name": "Peasant Delegate",
-      "description": "Advises on usability, operability and support burden.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "builder": {
       "name": "Berserker",
-      "description": "Implements the approved plan and verifies the resulting changes.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "reviewer": {
       "name": "Shieldmaiden",
-      "description": "Reviews implementation against the work brief and approved plan.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "qa-validator": {
       "name": "Scout",
-      "description": "Validates functional behavior, tests and requirement coverage.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "security-validator": {
       "name": "Nightraven",
-      "description": "Validates security posture and reported security concerns.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "resilience-validator": {
       "name": "Loki Servant",
-      "description": "Validates recovery, chaos and failure-mode behavior.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     },
     "planning-assistant": {
       "name": "Scribe",
-      "description": "Helps clarify intent and produce a reviewable plan in conversation.",
       "lore": "A member of the court, bound to a clear responsibility and an accountable record."
     }
   },
@@ -210,7 +201,8 @@
   "assets": {
     "brand": {
       "path": "assets/brand/technology-rex-white.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     }
   }
 }

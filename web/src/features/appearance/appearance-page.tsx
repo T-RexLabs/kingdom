@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { WorkspacePage } from "@/components/workspace-page";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
 import {
@@ -128,6 +130,8 @@ export function AppearancePage() {
   return (
     <WorkspacePage
       section="Appearance"
+      eyebrow="How Kingdom Looks"
+      wash="cloud"
       title="Make It Yours"
       description={appearance.theme.copy["appearance.description"]}
       actions={
@@ -142,7 +146,7 @@ export function AppearancePage() {
             <RefreshCw size={15} />
             Refresh
           </Button>
-          <Link to="/appearance/create" className="appearance-action">
+          <Link to="/appearance/create" className={buttonVariants()}>
             <Plus size={15} />
             Create Theme
           </Link>
@@ -232,13 +236,10 @@ export function AppearancePage() {
             ))}
           </div>
         ) : (
-          <div className="appearance-empty">
-            <h3>No Theme Packages Available</h3>
-            <p>
-              The bundled fallback is still active. Refresh to load the
-              workspace catalog.
-            </p>
-          </div>
+          <EmptyState title="No Theme Packages Available" heading="h3">
+            The bundled fallback is still active. Refresh to load the workspace
+            catalog.
+          </EmptyState>
         )}
       </section>
       <section className="mt-10" aria-labelledby="source-files-heading">
@@ -284,20 +285,19 @@ export function AppearancePage() {
             ))}
           </div>
         ) : (
-          <div className="appearance-empty">
-            <FileCode2 className="mx-auto mb-3 text-accent" />
-            <h3>Start with a File or an Idea</h3>
-            <p>
-              Create a theme here, or add an agent-authored package to the
-              shared theme directory.
-            </p>
-            <Link
-              to="/appearance/create"
-              className="appearance-link mt-4 inline-flex"
-            >
-              Create Theme
-            </Link>
-          </div>
+          <EmptyState
+            title="Start with a File or an Idea"
+            heading="h3"
+            icon={<FileCode2 />}
+            action={
+              <Link to="/appearance/create" className="appearance-link inline-flex">
+                Create Theme
+              </Link>
+            }
+          >
+            Create a theme here, or add an agent-authored package to the shared
+            theme directory.
+          </EmptyState>
         )}
       </section>
       {appearance.catalog?.diagnostics?.map((diagnostic, index) => (

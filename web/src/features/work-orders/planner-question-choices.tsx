@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { selectedEdge, selectedFill, unselectedHover } from "@/components/ui/selection";
 import type { QuestionPayload } from "./planner-operation-controller";
 
 type ChoiceOption = { label: string; value: string };
@@ -93,10 +95,10 @@ export function PlannerQuestionChoices({
                   }
                   className={`ui-button ui-button--outline ui-choice rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
                     isSelected
-                      ? "border border-accent/60 bg-accent/20 text-accent"
+                      ? `border ${selectedEdge} ${selectedFill}`
                       : answered || multiSelectAnswered
                         ? "cursor-default border border-border/30 bg-surface-raised/20 text-foreground-subtle/50"
-                        : "border border-accent/30 bg-accent/5 text-foreground hover:border-accent/60 hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-50"
+                        : `border border-border-strong bg-surface text-foreground ${unselectedHover} disabled:cursor-not-allowed disabled:opacity-50`
                   }`}
                 >
                   {option.label}
@@ -119,9 +121,9 @@ export function PlannerQuestionChoices({
                 type="button"
                 onClick={() => onSubmitMultiSelect?.(options.filter((option) => resolvedSelectedValues.includes(option.value)))}
                 disabled={disabled || resolvedSelectedValues.length === 0 || multiSelectAnswered}
-                className="ui-button ui-button--default rounded-full border border-accent/40 bg-accent/10 px-3.5 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className={buttonVariants({ size: "sm" })}
               >
-                Submit selection
+                Submit Selection
               </button>
             </div>
           ) : null}

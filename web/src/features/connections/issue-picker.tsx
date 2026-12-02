@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "@/api/client";
+import { selectedFill, unselectedHover } from "@/components/ui/selection";
 import { useConnections } from "@/api/hooks";
 import type { components } from "@/api/schema";
 import { Link } from "@tanstack/react-router";
@@ -364,7 +365,7 @@ export function IssuePicker({
                   </div>
                   {incomplete ? <p role="status" className="text-xs text-status-warning">GitHub returned partial search results. Search is capped at 1,000 issues.</p> : null}
                   <div className="max-h-64 min-w-0 divide-y divide-border overflow-auto rounded-md border border-border lg:max-h-none lg:min-h-0 lg:flex-1">
-                    {loadingIssues && issues.length === 0 ? <p className="flex items-center gap-2 p-3 text-xs text-foreground-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading issues...</p> : issues.length === 0 ? <p className="p-3 text-xs text-foreground-muted">No issues found. Pull requests are excluded.</p> : issues.map((item) => <button type="button" key={`${item.native_id}-${item.issue.issue_number}`} onClick={() => setSelected(item)} className={cn("w-full min-w-0 p-3 text-left hover:bg-surface-raised", selected?.native_id === item.native_id && "bg-accent/10")}><span className="text-xs text-foreground-subtle">#{item.issue.issue_number} / {item.issue.state}</span><p className="break-words text-sm font-medium">{item.issue.title}</p></button>)}
+                    {loadingIssues && issues.length === 0 ? <p className="flex items-center gap-2 p-3 text-xs text-foreground-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading issues...</p> : issues.length === 0 ? <p className="p-3 text-xs text-foreground-muted">No issues found. Pull requests are excluded.</p> : issues.map((item) => <button type="button" key={`${item.native_id}-${item.issue.issue_number}`} onClick={() => setSelected(item)} aria-pressed={selected?.native_id === item.native_id} className={cn("w-full min-w-0 p-3 text-left", selected?.native_id === item.native_id ? selectedFill : unselectedHover)}><span className="text-xs text-foreground-subtle">#{item.issue.issue_number} / {item.issue.state}</span><p className="break-words text-sm font-medium">{item.issue.title}</p></button>)}
                   </div>
                   {issueCursor ? <Button type="button" variant="ghost" size="sm" onClick={() => void loadMoreIssues()} disabled={loadingIssues}>{loadingIssues ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Load More Issues</Button> : null}
                   {/* Whether comments come along changes what the import is

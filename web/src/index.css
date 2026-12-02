@@ -2,6 +2,7 @@
 @import "./theme/fonts.css";
 @import "./theme/classic-theme.css";
 @import "./theme/ornamentation.css";
+@import "./theme/artwork.css";
 @import "./theme/ludicrous-interactions.css";
 
 /* Semantic application vocabulary. Values come from the canonical resolved
@@ -19,6 +20,11 @@
   --color-accent-bright: var(--theme-accent-hover);
   --color-accent-foreground: var(--theme-accent-foreground);
   --color-accent-subtle: var(--theme-accent-subtle);
+  --color-action: var(--theme-action-background);
+  --color-action-hover: var(--theme-action-hover);
+  --color-action-foreground: var(--theme-action-foreground);
+  --color-action-border: var(--theme-action-border);
+  --color-ornament: var(--theme-ornament);
   --color-border: var(--theme-border-default);
   --color-border-strong: var(--theme-border-strong);
   --color-surface: var(--theme-surface-base);
@@ -113,6 +119,8 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
     box-shadow: var(--theme-shadow);
   }
 }
+/* surfaces.buttonShape: every theme root sets --theme-button-radius, and every button takes its corners from it. */
+.ui-button { border-radius: var(--theme-button-radius); }
 .theme-surface { background: var(--theme-surface-base); border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); }
 .theme-overlay { background: var(--theme-surface-overlay); border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); box-shadow: var(--theme-shadow); }
 .theme-tool { background: var(--theme-tool-background); border: var(--theme-border-width) solid var(--theme-tool-border); border-radius: var(--theme-radius); }

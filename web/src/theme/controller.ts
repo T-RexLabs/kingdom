@@ -70,7 +70,7 @@ export class ThemeController {
         if (this.state.selected && !catalog.items.some((item) => item.id === this.state.selected?.id && item.resolvedDigest === this.state.selected?.resolvedDigest)) {
           this.selectionRequest++;
           this.activate(null);
-          this.update({ error: "Your selected theme is unavailable. Obsidian Court is active; your saved preference is preserved." });
+          this.update({ error: `Your selected theme is unavailable. ${defaultTheme.name} is active; your saved preference is preserved.` });
         }
         this.update({ loading: false });
         return;
@@ -82,7 +82,7 @@ export class ThemeController {
       if (!ref) throw new Error("The default theme revision is unavailable.");
       if (saved && !catalog.items.some((item) => item.id === saved.id && item.resolvedDigest === saved.resolvedDigest)) {
         this.activate(null);
-        this.update({ error: "Your selected theme is unavailable. Obsidian Court is active; your saved preference is preserved." });
+        this.update({ error: `Your selected theme is unavailable. ${defaultTheme.name} is active; your saved preference is preserved.` });
         return;
       }
       const pkg = themePackage(await this.client.revision(ref), ref);

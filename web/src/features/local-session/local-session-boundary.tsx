@@ -141,7 +141,7 @@ export function LocalSessionBoundary({ children }: { children: ReactNode }) {
     return (
       <main className="grid min-h-dvh place-items-center bg-background px-5 text-foreground">
         <div role="status" aria-live="polite" className="flex items-center gap-3 text-sm text-foreground-muted">
-          <span className="grid h-9 w-9 place-items-center border border-accent/35 bg-accent/10 text-accent">
+          <span className="grid h-9 w-9 place-items-center border border-accent/35 bg-accent-subtle text-accent">
             <ShieldCheck aria-hidden="true" className="h-4 w-4 motion-safe:animate-pulse" />
           </span>
           <span>{state.recovery ? "Restoring local session..." : "Opening Kingdom..."}</span>
@@ -157,7 +157,7 @@ export function LocalSessionBoundary({ children }: { children: ReactNode }) {
       <section aria-labelledby="local-session-title" className="relative w-full max-w-xl border border-border bg-surface/95 shadow-2xl shadow-black/40">
         <div className="flex items-center justify-between border-b border-border px-5 py-4 sm:px-7 sm:py-5">
           <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 place-items-center border border-accent/40 bg-accent/10 text-accent">
+            <span className="grid h-11 w-11 place-items-center border border-accent/40 bg-accent-subtle text-accent">
               {unsupported ? <Laptop aria-hidden="true" className="h-5 w-5" /> : <WifiOff aria-hidden="true" className="h-5 w-5" />}
             </span>
             <div>

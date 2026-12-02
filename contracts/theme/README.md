@@ -18,11 +18,17 @@ The JSON Schema Draft 07 file is canonical. [`scripts/generate_theme_contract.mj
 
 ## Keep Themes in the Presentation Boundary
 
-A package may set semantic colors, typography, surfaces, fixed plain text slots, role display names and descriptions, lore, icons, local artwork, and an optional bounded communication style preference (`agentVoice` in the manifest). A role icon has one source: `icons["role.<canonical-role-id>"]`. Render authored values as text. Never interpret them as HTML or Markdown.
+A package may set semantic colors, typography, surfaces, fixed plain text slots, role display names, lore, portraits, icons, local artwork, and an optional bounded communication style preference (`agentVoice` in the manifest). A role icon has one source: `icons["role.<canonical-role-id>"]`. Render authored values as text. Never interpret them as HTML or Markdown.
 
 Themes do not control canonical role responsibilities, authorization, execution state, error meaning, or commands. They cannot supply CSS, JavaScript, remote assets, provider settings, or role instructions. `agentVoice` is style-only guidance: an operator must explicitly choose the exact theme revision as a Communication Style in Agents settings before it affects new work. Visual theme selection does not update agent settings. Workspace and per-agent Communication Styles and Agent Guidance are stored separately from theme selection, and runs and planning sessions capture immutable configuration snapshots when created.
 
+`palette.action` and `palette.ornament` are optional. Derivation turns `action` into `tokens.action.*` for the main button and `ornament` into `tokens.ornament` (portrait rings, rules, and selection marks) plus warmer `accent.subtle` and raised surfaces; without them, these follow the accent. A palette set on top of a base keeps the base's action and ornament unless it sets its own. `surfaces.buttonShape` selects `square`, `rounded` (following `surfaces.radius`), or `pill` buttons; it is a fixed app style like chrome.
+
 `surfaces.chrome` selects the app's `flat` or `classic` control style. `surfaces.iconRendering` selects `mask`, which uses the foreground color, or `original`, which keeps the validated artwork colors. A missing value means `flat` or `mask` at presentation time. The resolver does not add these defaults to the resolved manifest, preserving existing revision identities. An inherited value from the selected base stays in effect unless the author overrides it. These are fixed app styles, not stylesheets supplied by a theme.
+
+`artwork` slots and role portraits are raster or SVG images that the app places itself. `paper` is a grain tile around mid grey, blended softly over the canvas, cards, and panels, so it adds texture without changing the theme's colors. The four washes (`washSplash`, `washCloud`, `washStreak`, `washStroke`) sit behind page titles at sizes and places the app sets for each shape, and should be transparent where nothing is painted. `planningEmpty` and `overview` are always shown whole, never cropped; `planningEmpty` should leave its middle clear for the welcome text. `divider` is drawn in a 324 by 28 frame and only its shape is used. The app shows artwork and portraits at every ornamentation level except `minimal`.
+
+Nautilus's artwork and Rexie are licensed under CC BY-NC-ND 4.0, separately from the MIT code; each such asset's `license` says so. See [`LICENSE-ARTWORK.md`](../../LICENSE-ARTWORK.md).
 
 Workstation 98 uses `classic` chrome, original pixel artwork, `bundled:classic-sans`, and different role names. Its explicit cream inset token and distinct semantic status colors are part of that theme. Names may change; canonical responsibilities and status meanings do not.
 

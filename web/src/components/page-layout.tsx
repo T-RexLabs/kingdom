@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import { LudicrousRegalia } from "./ludicrous-regalia";
 
@@ -16,7 +16,9 @@ export function PageHeader({ children, className }: { children: ReactNode; class
  * which is how a second, page-level scrollbar appears next to this one. The
  * `sr-only` utility is exactly such a descendant: it is `position: absolute`,
  * so every visually hidden label inside a page would otherwise leak out.
+ * `isolate` makes the page its own layer, so a title's wash (z-index -1) sits
+ * under everything on the page instead of over the cards that follow it.
  */
-export function PageContent({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("ui-page-content relative min-h-0 flex-1 overflow-auto px-page py-4", className)}>{children}</div>;
+export function PageContent({ children, className, ref }: { children: ReactNode; className?: string; ref?: Ref<HTMLDivElement> }) {
+  return <div ref={ref} className={cn("ui-page-content relative isolate min-h-0 flex-1 overflow-auto px-page py-4", className)}>{children}</div>;
 }

@@ -14,7 +14,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { Badge } from "@/components/ui/badge";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ThemeArtwork, useThemeCopy } from "@/theme";
+import { SectionDivider, ThemeArtwork, useThemeCopy } from "@/theme";
 import {
   runDisplayBadgeStatus,
   runDisplayStateLabel,
@@ -30,6 +30,8 @@ export function DashboardPage() {
   return (
     <WorkspacePage
       section="Overview"
+      eyebrow="Your Workspace"
+      wash="splash"
       title={title}
       description="Keep work moving. Pick up a plan, review a decision, or follow your agents."
       actions={
@@ -51,7 +53,7 @@ export function DashboardPage() {
     >
       <ThemeArtwork
         slot="overview"
-        className="mb-8 h-32 w-full rounded-xl object-cover sm:h-40"
+        className="mb-8 h-auto w-full rounded-xl"
       />
       <div className="space-y-10">
         <OverviewQueue
@@ -81,13 +83,11 @@ export function DashboardPage() {
             empty="No queued runs."
           />
         </div>
-        <section
-          className="border-t border-border pt-8"
-          aria-labelledby="overview-summary-heading"
-        >
+        <SectionDivider />
+        <section aria-labelledby="overview-summary-heading">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 id="overview-summary-heading" className="text-lg font-medium">
+              <h2 id="overview-summary-heading" className="font-display text-3xl leading-tight">
                 Last 24 Hours
               </h2>
               <p className="mt-1 text-xs text-foreground-muted">
@@ -178,7 +178,7 @@ function OverviewQueue({
   return (
     <section aria-label={title}>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-lg font-medium">{title}</h2>
+        <h2 className="font-display text-3xl leading-tight">{title}</h2>
         <Link
           to="/runs"
           search={{ state_filter: state }}
@@ -200,7 +200,7 @@ function OverviewQueue({
       {query.isLoading && !query.data ? (
         <Skeleton className="h-28" />
       ) : runs.length > 0 ? (
-        <div className="ui-card divide-y divide-border rounded-xl border border-border bg-surface">
+        <div className="ui-card ui-paper divide-y divide-border rounded-xl border border-border bg-surface">
           {runs.map((run) => (
             <RunRow
               key={run.run_id}
@@ -264,7 +264,7 @@ function PlanningQueue() {
   return (
     <section aria-label="Continue Planning">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-lg font-medium">Continue Planning</h2>
+        <h2 className="font-display text-3xl leading-tight">Continue Planning</h2>
         <Link
           to="/work-orders/planning"
           className="text-xs text-accent hover:underline"
@@ -285,7 +285,7 @@ function PlanningQueue() {
       {query.isLoading && !query.data ? (
         <Skeleton className="h-28" />
       ) : sessions.length > 0 ? (
-        <div className="ui-card divide-y divide-border rounded-xl border border-border bg-surface">
+        <div className="ui-card ui-paper divide-y divide-border rounded-xl border border-border bg-surface">
           {sessions.map((session) => (
             <Link
               key={session.planning_session_id}
@@ -338,9 +338,9 @@ function SummaryMetric({
   value: string | number;
 }) {
   return (
-    <div>
-      <p className="text-sm text-foreground-muted">{label}</p>
-      <p className="mt-3 font-display text-4xl tabular-nums">{value}</p>
+    <div className="border-t border-ornament pt-4">
+      <p className="font-display text-xl">{label}</p>
+      <p className="mt-2 font-display text-4xl tabular-nums">{value}</p>
     </div>
   );
 }

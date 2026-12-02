@@ -2,7 +2,7 @@ import type { PlanningMessage } from "@/api/hooks";
 import { MarkdownBlock } from "@/components/ui/markdown-block";
 import { formatTimestamp } from "@/lib/utils";
 import { RefreshCw } from "lucide-react";
-import { ThemeIcon } from "@/theme";
+import { RoleAvatar } from "@/theme";
 import { ActivitySources } from "@/features/activity/activity-sources";
 import type { ActivityItem } from "@/features/activity/activity-view";
 import { PlannerEditAction } from "./planner-message-actions";
@@ -101,6 +101,7 @@ export function PlannerMessageCard({
       <div
         className={`flex w-full max-w-3xl gap-2.5 ${isAssistant ? "" : "justify-end"}`}
       >
+        {isAssistant ? <RoleAvatar role="planning-assistant" size={28} className="mt-3" /> : null}
         <div
           className={`min-w-0 space-y-1.5 ${isAssistant ? "flex-1" : "text-right"} ${!isAssistant && isEditing ? "flex-1" : ""}`}
         >
@@ -109,7 +110,7 @@ export function PlannerMessageCard({
             className={`ui-chat-message overflow-hidden rounded-2xl px-4 py-3 text-sm text-left space-y-3 ${
               isAssistant
                 ? "w-full text-foreground"
-                : `${isEditing ? "w-full" : "w-fit ml-auto"} rounded-tr-md bg-accent/10 border border-accent/20 text-foreground`
+                : `${isEditing ? "w-full" : "w-fit ml-auto"} rounded-tr-md bg-accent-subtle border border-accent/20 text-foreground`
             }`}
           >
             {isEditing && onEditSubmit && onEditCancel ? (
@@ -199,11 +200,7 @@ export function PlannerMessageCard({
             </div>
           )}
         </div>
-        {!isAssistant ? (
-          <div className="ui-operator-avatar mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent/10 text-accent/70">
-            <ThemeIcon slot="role.operator" size="var(--ui-operator-avatar-icon-size, 14px)" />
-          </div>
-        ) : null}
+        {!isAssistant ? <RoleAvatar role="operator" size={28} className="mt-1" /> : null}
       </div>
     </div>
   );

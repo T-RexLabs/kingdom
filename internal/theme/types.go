@@ -11,7 +11,6 @@ import (
 const (
 	SchemaVersion    = 1
 	ResolverVersion  = 1
-	DefaultID        = "obsidian-court"
 	MaxManifestBytes = 256 << 10
 	MaxAssetBytes    = 8 << 20
 	MaxPackageBytes  = 32 << 20
@@ -44,12 +43,12 @@ type Surfaces struct {
 	Ornamentation string   `json:"ornamentation,omitempty"`
 	Chrome        string   `json:"chrome,omitempty"`
 	IconRendering string   `json:"iconRendering,omitempty"`
+	ButtonShape   string   `json:"buttonShape,omitempty"`
 }
 type Identity struct {
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
-	Lore        string `json:"lore,omitempty"`
-	Portrait    string `json:"portrait,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Lore     string `json:"lore,omitempty"`
+	Portrait string `json:"portrait,omitempty"`
 }
 type Asset struct {
 	Path      string `json:"path"`

@@ -1,3 +1,4 @@
+import { selectedEdge } from "@/components/ui/selection";
 import {
   useCallback,
   useId,
@@ -10,7 +11,7 @@ import * as d3 from "d3";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import type { RunGraphResponse, RunNodeExecution } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
-import { ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
+import { RoleAvatar, ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
 import { cn, nodeLabel } from "@/lib/utils";
 import { statusLabel } from "@/lib/status-system";
 import { layoutRunGraph, observedProviderRunning } from "./run-graph-model";
@@ -323,9 +324,6 @@ export function DAGVisualization({
                 const runtime = node.execution_ownership === "runtime_owned";
                 const identity = roleIdentity(theme, node.required_role);
                 const label = runtime ? nodeLabel(node.node_id) : identity.name;
-                const icon = runtime
-                  ? (`node.${node.node_id.replaceAll("_", "-")}` as IconSlot)
-                  : (`role.${node.required_role}` as const);
                 const active = activeNodes.has(node.node_id);
                 return (
                   <foreignObject
@@ -350,7 +348,7 @@ export function DAGVisualization({
                           ? "bg-surface text-foreground-muted"
                           : "bg-surface-raised text-foreground",
                         selectedNodeId === node.node_id
-                          ? "border-accent ring-1 ring-accent/25"
+                          ? `${selectedEdge} ring-1 ring-ornament/40`
                           : active
                             ? "border-status-running/70"
                             : "border-border",
@@ -365,13 +363,17 @@ export function DAGVisualization({
                           : undefined
                       }
                     >
-                      <ThemeIcon
-                        slot={icon}
-                        size={runtime ? 12 : 18}
-                        className={
-                          active ? "text-status-running" : "text-accent/80"
-                        }
-                      />
+                      {runtime ? (
+                        <ThemeIcon
+                          slot={`node.${node.node_id.replaceAll("_", "-")}` as IconSlot}
+                          size={12}
+                          className={
+                            active ? "text-status-running" : "text-accent/80"
+                          }
+                        />
+                      ) : (
+                        <RoleAvatar role={node.required_role} size={24} />
+                      )}
                       <span className="min-w-0 flex-1">
                         <span
                           className={cn(

@@ -39,7 +39,7 @@
     width: var(--ornament-rule-width);
     max-width: calc(100% - var(--spacing-page) * 2);
     height: 2px;
-    background: var(--theme-accent-base);
+    background: var(--theme-ornament);
     opacity: var(--ornament-rule-opacity);
   }
 

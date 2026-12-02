@@ -1,4 +1,5 @@
 import { FloatingNode, useFloatingNodeId, useInteractions } from "@floating-ui/react";
+import { selectedFill } from "@/components/ui/selection";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import { usePopoverFloating } from "@/lib/use-popover-floating";
@@ -186,7 +187,7 @@ function CalendarMonth({ id, value, initialFocus, onChange }: {
                     <Button
                       ref={key === activeKey ? initialFocus : undefined}
                       type="button"
-                      variant={selected ? "default" : "ghost"}
+                      variant="ghost"
                       aria-label={dayFormatter.format(date)}
                       aria-current={isToday ? "date" : undefined}
                       aria-pressed={selected}
@@ -196,6 +197,7 @@ function CalendarMonth({ id, value, initialFocus, onChange }: {
                       onClick={() => onChange(key)}
                       className={cn(
                         "h-9 w-full min-w-0 px-0 text-xs tabular-nums",
+                        selected && [selectedFill, "font-semibold"],
                         !selected && date.getUTCMonth() !== active.getUTCMonth() && "text-foreground-subtle",
                         !selected && isToday && "ring-1 ring-inset ring-accent font-semibold text-accent",
                       )}

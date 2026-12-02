@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render as rtlRender, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { RunDetailPage } from "./run-detail-page";
 import type { ReactNode, Ref } from "react";
 import { ApiError } from "@/api/client";
@@ -17,11 +18,12 @@ function render(ui: ReactNode = <RunDetailPage />) {
       mutations: { retry: false },
     },
   });
-  const rendered = rtlRender(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  const wrap = (node: ReactNode) => <QueryClientProvider client={queryClient}><TestThemeProvider>{node}</TestThemeProvider></QueryClientProvider>;
+  const rendered = rtlRender(wrap(ui));
   return {
     ...rendered,
     queryClient,
-    rerender: (nextUi: ReactNode) => rendered.rerender(<QueryClientProvider client={queryClient}>{nextUi}</QueryClientProvider>),
+    rerender: (nextUi: ReactNode) => rendered.rerender(wrap(nextUi)),
   };
 }
 

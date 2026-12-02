@@ -36,14 +36,13 @@ vi.mock("@/api/hooks", () => ({
 }));
 vi.mock("@/theme", () => ({
   ThemeArtwork: () => null,
-  ThemeIcon: () => <span aria-hidden="true" />,
-  RolePortrait: () => null,
+  RoleAvatar: () => null,
+  TitleWash: () => null,
   useThemeCopy: () => "The Court",
   useTheme: () => ({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock }),
   useRoleIdentity: (role: string) => ({
     name: role === "governance" ? "Regent" : "Operator",
     canonicalName: role === "governance" ? "Governance" : "Operator",
-    description: "Coordinates the work.",
     lore: "A clear path forward.",
   }),
 }));

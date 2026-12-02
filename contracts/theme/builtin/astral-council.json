@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "resolverVersion": 1,
   "id": "astral-council",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Astral Council",
   "description": "A thoughtful council among the stars.",
   "colorScheme": "dark",
@@ -29,6 +29,11 @@
     "accent.pressed": "#ae95db",
     "accent.foreground": "#000000",
     "accent.subtle": "#352e48",
+    "action.background": "#c7abfa",
+    "action.hover": "#ccb3fa",
+    "action.foreground": "#000000",
+    "action.border": "#c7abfa",
+    "ornament": "#c7abfa",
     "focus.ring": "#c7abfa",
     "focus.offset": "#211d30",
     "selection.background": "#c7abfa",
@@ -127,72 +132,58 @@
   "identities": {
     "operator": {
       "name": "Pathfinder",
-      "description": "Issues work and makes human approval decisions.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "governance": {
       "name": "Council",
-      "description": "Records runtime-owned plan decisions and completion.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "coordinator": {
       "name": "Envoy",
-      "description": "Synthesizes advisory perspectives and coordinates clear handoffs.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "plan-author": {
       "name": "Starmapper",
-      "description": "Turns intent into an execution-ready plan and refines rework.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "architecture-advisor": {
       "name": "Astronomer",
-      "description": "Advises on functional, architectural and contract fit.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "risk-advisor": {
       "name": "Warden",
-      "description": "Advises on security, trust boundaries, resilience and risk.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "systems-advisor": {
       "name": "Steward",
-      "description": "Advises on performance, scalability, efficiency and maintainability.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "usability-advisor": {
       "name": "Wayfarer",
-      "description": "Advises on usability, operability and support burden.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "builder": {
       "name": "Artificer",
-      "description": "Implements the approved plan and verifies the resulting changes.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "reviewer": {
       "name": "Sentinel",
-      "description": "Reviews implementation against the work brief and approved plan.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "qa-validator": {
       "name": "Observer",
-      "description": "Validates functional behavior, tests and requirement coverage.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "security-validator": {
       "name": "Watcher",
-      "description": "Validates security posture and reported security concerns.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "resilience-validator": {
       "name": "Trickster",
-      "description": "Validates recovery, chaos and failure-mode behavior.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "planning-assistant": {
       "name": "Archivist",
-      "description": "Helps clarify intent and produce a reviewable plan in conversation.",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     }
   },
@@ -210,7 +201,8 @@
   "assets": {
     "brand": {
       "path": "assets/brand/technology-rex-white.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     }
   }
 }

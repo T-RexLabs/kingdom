@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { selectedFill } from "./selection";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AnalyticsTimeRange } from "@/lib/analytics-time-range";
@@ -258,6 +259,16 @@ describe("combined calendar time window", () => {
     changeEndpoint("To", "2026-09-30");
     const calendar = await openCalendar(user, "To");
     expect(calendarDay(calendar, "2026-09-30").closest('[aria-selected]')).toHaveAttribute("aria-selected", "true");
+    // A chosen day looks like every other selection, never like the main action button.
+    expect(calendarDay(calendar, "2026-09-30")).toHaveClass(...selectedFill.split(" "));
+    expect(calendarDay(calendar, "2026-09-30")).not.toHaveClass("ui-button--default");
+  });
+
+  it("marks the chosen time window with the shared selected fill", () => {
+    render(<TimeRangePicker value={{ kind: "relative", minutes: 1440 }} onChange={vi.fn()} />);
+    const chosen = screen.getAllByRole("button", { pressed: true })[0];
+    expect(chosen).toHaveClass(...selectedFill.split(" "));
+    for (const other of screen.getAllByRole("button", { pressed: false })) expect(other).not.toHaveClass(...selectedFill.split(" "));
   });
 
   it("preserves typed local or RFC3339 clock precision when selecting application calendar dates", async () => {

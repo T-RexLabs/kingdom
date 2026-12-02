@@ -1,6 +1,9 @@
 import { useInfiniteRuns } from "@/api/hooks";
+import { selectedFill, unselectedHover } from "@/components/ui/selection";
+import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { WorkspacePage } from "@/components/workspace-page";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -41,9 +44,13 @@ export function RunsPage() {
       : "Runs could not be loaded."
     : null;
 
+  // Nothing has ever run here: welcome the first run instead of showing an empty list.
+  const neverRun = !retained.isInitialLoading && items.length === 0 && !error && !search.q && activeFilter === "all";
   return (
     <WorkspacePage
       section="Runs"
+      eyebrow={`Every ${workName}`}
+      wash="streak"
       title="Runs"
       description={`Follow ${workNames} from their first observation to their final result.`}
       actions={
@@ -121,145 +128,154 @@ export function RunsPage() {
                   replace: true,
                 })
               }
-              className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${activeFilter === filter.value ? "bg-accent/10 text-accent" : "text-foreground-muted hover:bg-surface-raised hover:text-foreground"}`}
+              className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${activeFilter === filter.value ? selectedFill : `text-foreground-muted ${unselectedHover}`}`}
             >
               {filter.label}
             </button>
           ))}
         </div>
-        <section
-          aria-label="Runs"
-          aria-busy={retained.isRetainingPreviousData}
-          className="ui-inset-panel overflow-hidden rounded-2xl border border-border bg-surface/40"
-        >
-          <div className="flex items-center justify-between border-b border-border px-5 py-3 text-xs text-foreground-muted">
-            <span>{items.length} Loaded</span>
-            <span>
-              {retained.isRetainingPreviousData
-                ? "Updating runs…"
-                : search.q
-                  ? `Results for “${search.q}”`
-                  : "Most Recent First"}
-            </span>
-          </div>
-          {error && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 border-b border-border p-4 text-sm text-status-failed"
-            >
-              <span>{error}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  void (runs.isFetchNextPageError
-                    ? runs.fetchNextPage()
-                    : runs.refetch())
-                }
-              >
-                Retry
-              </Button>
+        {neverRun ? (
+          <EmptyState
+            title="No Runs Yet"
+            action={
+              <Link to="/work-orders/planning" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                Plan Work
+              </Link>
+            }
+          >
+            Each {workName} you start runs here, step by step.
+          </EmptyState>
+        ) : (
+          <section
+            aria-label="Runs"
+            aria-busy={retained.isRetainingPreviousData}
+            className="ui-inset-panel overflow-hidden rounded-2xl border border-border bg-surface/40"
+          >
+            <div className="flex items-center justify-between border-b border-border px-5 py-3 text-xs text-foreground-muted">
+              <span>{items.length} Loaded</span>
+              <span>
+                {retained.isRetainingPreviousData
+                  ? "Updating runs…"
+                  : search.q
+                    ? `Results for “${search.q}”`
+                    : "Most Recent First"}
+              </span>
             </div>
-          )}
-          {retained.isInitialLoading ? (
-            <p className="p-10 text-center text-sm text-foreground-muted">
-              Loading runs…
-            </p>
-          ) : items.length === 0 && !error ? (
-            <div className="flex flex-col items-center gap-3 px-5 py-14 text-center">
-              <p className="text-sm text-foreground-muted">
-                {search.q || activeFilter !== "all"
-                  ? "No runs match these filters."
-                  : "Create a work order to start your first run."}
+            {error && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 border-b border-border p-4 text-sm text-status-failed"
+              >
+                <span>{error}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void (runs.isFetchNextPageError
+                      ? runs.fetchNextPage()
+                      : runs.refetch())
+                  }
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            {retained.isInitialLoading ? (
+              <p className="p-10 text-center text-sm text-foreground-muted">
+                Loading runs…
               </p>
-            </div>
-          ) : items.length > 0 ? (
-            <Virtuoso
-              style={{
-                height: Math.min(640, Math.max(112, items.length * 104)),
-              }}
-              data={items}
-              increaseViewportBy={200}
-              itemContent={(_index, run) => {
-                const governance = describeManualGovernanceState(run);
-                const needsDecision =
-                  governance.isAwaitingPlanApproval ||
-                  governance.isAwaitingFinalApproval;
-                return (
-                  <Link
-                    to="/runs/$runId"
-                    params={{ runId: run.run_id }}
-                    className="group flex min-h-24 items-center gap-4 border-b border-border/70 px-5 py-4 transition-colors hover:bg-surface-raised/60"
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-accent">
-                      <ThemeIcon slot="nav.runs" size={19} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium">
-                          {run.work_order_title || run.run_id}
-                        </span>
-                        <Badge
-                          variant="status"
-                          status={runDisplayBadgeStatus(run)}
-                        >
-                          {runDisplayStateLabel(run)}
-                        </Badge>
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-foreground-muted">
-                        <span>
-                          Started{" "}
-                          <time
-                            title={
-                              run.started_at
-                                ? timestampDescription(run.started_at)
-                                : undefined
-                            }
-                            dateTime={run.started_at}
+            ) : items.length === 0 && !error ? (
+              <p className="px-5 py-14 text-center text-sm text-foreground-muted">
+                No runs match these filters.
+              </p>
+            ) : items.length > 0 ? (
+              <Virtuoso
+                style={{
+                  height: Math.min(640, Math.max(112, items.length * 104)),
+                }}
+                data={items}
+                increaseViewportBy={200}
+                itemContent={(_index, run) => {
+                  const governance = describeManualGovernanceState(run);
+                  const needsDecision =
+                    governance.isAwaitingPlanApproval ||
+                    governance.isAwaitingFinalApproval;
+                  return (
+                    <Link
+                      to="/runs/$runId"
+                      params={{ runId: run.run_id }}
+                      className="group flex min-h-24 items-center gap-4 border-b border-border/70 px-5 py-4 transition-colors hover:bg-surface-raised/60"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-accent">
+                        <ThemeIcon slot="nav.runs" size={19} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-medium">
+                            {run.work_order_title || run.run_id}
+                          </span>
+                          <Badge
+                            variant="status"
+                            status={runDisplayBadgeStatus(run)}
                           >
-                            {run.started_at
-                              ? formatExactTime(run.started_at)
-                              : run.start_state === "unrecorded"
-                                ? "Observation Not Recorded"
-                                : "Not Started"}
-                          </time>
-                        </span>
-                        <span>
-                          Updated <RelativeTime iso={run.last_activity_at} />
-                        </span>
+                            {runDisplayStateLabel(run)}
+                          </Badge>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-foreground-muted">
+                          <span>
+                            Started{" "}
+                            <time
+                              title={
+                                run.started_at
+                                  ? timestampDescription(run.started_at)
+                                  : undefined
+                              }
+                              dateTime={run.started_at}
+                            >
+                              {run.started_at
+                                ? formatExactTime(run.started_at)
+                                : run.start_state === "unrecorded"
+                                  ? "Observation Not Recorded"
+                                  : "Not Started"}
+                            </time>
+                          </span>
+                          <span>
+                            Updated <RelativeTime iso={run.last_activity_at} />
+                          </span>
+                        </div>
+                        {needsDecision && (
+                          <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-accent">
+                            <Shield size={12} />
+                            {governance.isAwaitingPlanApproval
+                              ? "Plan Decision Required"
+                              : "Final Decision Required"}
+                          </span>
+                        )}
                       </div>
-                      {needsDecision && (
-                        <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-accent">
-                          <Shield size={12} />
-                          {governance.isAwaitingPlanApproval
-                            ? "Plan Decision Required"
-                            : "Final Decision Required"}
-                        </span>
-                      )}
-                    </div>
-                    <ArrowUpRight
-                      size={16}
-                      className="shrink-0 text-foreground-subtle transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
-                    />
-                  </Link>
-                );
-              }}
-            />
-          ) : null}
-          {runs.hasNextPage && (
-            <div className="flex justify-center border-t border-border p-4">
-              <Button
-                variant="outline"
-                disabled={
-                  runs.isFetchingNextPage || retained.isRetainingPreviousData
-                }
-                onClick={() => void runs.fetchNextPage()}
-              >
-                {runs.isFetchingNextPage ? "Loading runs…" : "Load More Runs"}
-              </Button>
-            </div>
-          )}
-        </section>
+                      <ArrowUpRight
+                        size={16}
+                        className="shrink-0 text-foreground-subtle transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                      />
+                    </Link>
+                  );
+                }}
+              />
+            ) : null}
+            {runs.hasNextPage && (
+              <div className="flex justify-center border-t border-border p-4">
+                <Button
+                  variant="outline"
+                  disabled={
+                    runs.isFetchingNextPage || retained.isRetainingPreviousData
+                  }
+                  onClick={() => void runs.fetchNextPage()}
+                >
+                  {runs.isFetchingNextPage ? "Loading runs…" : "Load More Runs"}
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </WorkspacePage>
   );

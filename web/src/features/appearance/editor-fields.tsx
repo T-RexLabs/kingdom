@@ -93,37 +93,32 @@ export function EditorColors({
       <section>
         <h3 className="mb-4 text-sm font-medium">Palette</h3>
         <div className="grid grid-cols-2 gap-4">
-          {(["accent", "canvas", "surface", "text"] as const).map((key) => (
-            <Field key={key} label={key[0].toUpperCase() + key.slice(1)}>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  aria-label={`${key} color picker`}
-                  value={
-                    /^#[a-f0-9]{6}$/i.test(stringAt(manifest, "palette", key))
-                      ? stringAt(manifest, "palette", key)
-                      : view.palette[key]
-                  }
-                  onChange={(event) =>
-                    update(["palette", key], event.target.value)
-                  }
-                  className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
-                />
-                <input
-                  className="appearance-input font-mono text-xs"
-                  value={
-                    optionalStringAt(manifest, "palette", key) ??
-                    view.palette[key]
-                  }
-                  onChange={(event) =>
-                    update(["palette", key], event.target.value)
-                  }
-                  aria-label={`${key[0].toUpperCase() + key.slice(1)} Color`}
-                />
-              </div>
-            </Field>
-          ))}
+          {(["accent", "canvas", "surface", "text", "action", "ornament"] as const).map((key) => {
+            const label = key[0].toUpperCase() + key.slice(1);
+            // Action and Ornament are optional; until set, they show the color derived from the accent.
+            const shown = optionalStringAt(manifest, "palette", key) ?? view.palette[key] ?? view.tokens[key === "action" ? "action.background" : "ornament"];
+            return (
+              <Field key={key} label={label}>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={`${key} palette color picker`}
+                    value={/^#[a-f0-9]{6}$/i.test(shown) ? shown : "#000000"}
+                    onChange={(event) => update(["palette", key], event.target.value)}
+                    className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
+                  />
+                  <input
+                    className="appearance-input font-mono text-xs"
+                    value={shown}
+                    onChange={(event) => update(["palette", key], event.target.value)}
+                    aria-label={`${label} Palette Color`}
+                  />
+                </div>
+              </Field>
+            );
+          })}
         </div>
+        <p className="appearance-help mt-3">Action colors the main button and Ornament colors rings, rules, and selection marks. Without them, both follow the accent.</p>
         {(explicitTokens || !manifest.base) && (
           <div className="mt-4 rounded-lg border border-border p-4 text-xs text-foreground-muted">
             <p>
@@ -202,7 +197,11 @@ export function EditorColors({
             value={optionalStringAt(manifest, "surfaces", "iconRendering") ?? view.surfaces.iconRendering ?? "mask"}
             onChange={(next) => update(["surfaces", "iconRendering"], next)}
             options={[{ value: "mask", label: "Match Text" }, { value: "original", label: "Original Artwork" }]} />
-          <NumericSetting label="Corner Radius" min={0} help="Pixels. Use 0 for square corners; decimal values are welcome."
+          <SelectField id="theme-button-shape" label="Button Shape" disabled={disabled}
+            value={optionalStringAt(manifest, "surfaces", "buttonShape") ?? view.surfaces.buttonShape ?? "rounded"}
+            onChange={(next) => update(["surfaces", "buttonShape"], next)}
+            options={[{ value: "square", label: "Square" }, { value: "rounded", label: "Rounded" }, { value: "pill", label: "Pill" }]} />
+          <NumericSetting label="Corner Radius" min={0} help="Pixels, for cards, panels, fields, and Rounded buttons. Use 0 for square corners; decimal values are welcome."
             value={numberAt(manifest, "surfaces", "radius", view.surfaces.radius)}
             change={(next) => update(["surfaces", "radius"], next)} />
           <NumericSetting label="Border Width" min={0} help="Pixels. Use 0 for no border; decimal values are welcome."
@@ -293,18 +292,6 @@ export function EditorIdentity({
           }
         />
       </Field>
-      <Field label="Description">
-        <textarea
-          className="appearance-input min-h-24"
-          value={
-            optionalStringAt(manifest, "identities", role, "description") ??
-            identity.description
-          }
-          onChange={(event) =>
-            update(["identities", role, "description"], event.target.value)
-          }
-        />
-      </Field>
       <Field label="Lore">
         <textarea
           className="appearance-input min-h-32"
@@ -384,9 +371,9 @@ export function EditorIdentity({
       </details>
       <details className="appearance-form-section">
         <summary className="text-sm">Artwork</summary>
-        <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears.</p>
+        <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears. Artwork and portraits are hidden at Minimal ornamentation.</p>
         <div className="mt-4 space-y-4">
-          {["overview", "planningEmpty", "agentBackdrop"].map((key) => (
+          {["overview", "planningEmpty", "agentBackdrop", "paper", "washSplash", "washCloud", "washStreak", "washStroke", "empty", "divider"].map((key) => (
             <ThemeImagePicker
               key={key}
               id={`theme-artwork-${key}`}
@@ -394,7 +381,7 @@ export function EditorIdentity({
               label={key
                 .replace(/([A-Z])/g, " $1")
                 .replace(/\b\w/g, (char) => char.toUpperCase())}
-              help={{ overview: "An illustration below the Overview welcome header.", planningEmpty: "An illustration above the welcome message in a new planning session.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image." }[key]}
+              help={{ overview: "A picture below the Overview title, always shown whole.", planningEmpty: "A whole picture with an empty middle. The planning welcome is written inside it on wide screens.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image.", paper: "A seamless texture around mid grey, blended softly over pages, cards, and panels. It is drawn at half its pixel size.", washSplash: "A small round splash of paint, behind the eyebrow of some page titles. Leave the background transparent.", washCloud: "A broad cloud of paint, behind the whole title of some pages.", washStreak: "A short thin streak of paint, behind the eyebrow of some page titles.", washStroke: "A long brush stroke, behind the title and description of some pages.", empty: "A small picture shown in empty lists and pages.", divider: "A line drawing between sections, about 324 by 28. Only its shape is used, in the accent color." }[key]}
               disabled={disabled}
                 value={stringAt(manifest, "artwork", key)}
                 inheritedValue={stringAt(base, "artwork", key)}

@@ -3864,6 +3864,10 @@ export interface components {
                 canvas?: components["schemas"]["ThemeColor"];
                 surface?: components["schemas"]["ThemeColor"];
                 text?: components["schemas"]["ThemeColor"];
+                /** @description Optional. The main button's color; without it the main button is the accent. */
+                action?: components["schemas"]["ThemeColor"];
+                /** @description Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text. */
+                ornament?: components["schemas"]["ThemeColor"];
             };
             tokens?: {
                 canvas?: components["schemas"]["ThemeColor"];
@@ -3882,6 +3886,11 @@ export interface components {
                 "accent.pressed"?: components["schemas"]["ThemeColor"];
                 "accent.foreground"?: components["schemas"]["ThemeColor"];
                 "accent.subtle"?: components["schemas"]["ThemeColor"];
+                "action.background"?: components["schemas"]["ThemeColor"];
+                "action.hover"?: components["schemas"]["ThemeColor"];
+                "action.foreground"?: components["schemas"]["ThemeColor"];
+                "action.border"?: components["schemas"]["ThemeColor"];
+                ornament?: components["schemas"]["ThemeColor"];
                 "focus.ring"?: components["schemas"]["ThemeColor"];
                 "focus.offset"?: components["schemas"]["ThemeColor"];
                 "selection.background"?: components["schemas"]["ThemeColor"];
@@ -3947,6 +3956,11 @@ export interface components {
                  * @enum {string}
                  */
                 chrome?: "flat" | "classic";
+                /**
+                 * @description Application-owned button outline: square corners, rounded corners that follow surfaces.radius, or fully rounded pills. Omission uses rounded buttons.
+                 * @enum {string}
+                 */
+                buttonShape?: "square" | "rounded" | "pill";
                 /**
                  * @description Render validated SVG icon assets as a foreground mask or in their original colors. Omission uses mask.
                  * @enum {string}
@@ -4016,9 +4030,26 @@ export interface components {
                 "brand.tagline"?: string;
             };
             artwork?: {
+                /** @description A picture shown whole below the Overview title; it is never cropped. */
                 overview?: components["schemas"]["ThemeAssetReference"];
+                /** @description A whole picture with an empty middle, never cropped. On wide screens Kingdom writes the planning welcome inside it; on narrow ones, below it. */
                 planningEmpty?: components["schemas"]["ThemeAssetReference"];
+                /** @description A banner at the top of each agent card. */
                 agentBackdrop?: components["schemas"]["ThemeAssetReference"];
+                /** @description Tileable texture laid over the canvas, cards, and panels. */
+                paper?: components["schemas"]["ThemeAssetReference"];
+                /** @description A small, round splash of paint with droplets, laid behind the eyebrow of some page titles. */
+                washSplash?: components["schemas"]["ThemeAssetReference"];
+                /** @description A broad cloud of paint, laid behind the whole title of some pages. */
+                washCloud?: components["schemas"]["ThemeAssetReference"];
+                /** @description A short, thin streak of paint, laid behind the eyebrow of some page titles. */
+                washStreak?: components["schemas"]["ThemeAssetReference"];
+                /** @description A long brush stroke of paint, laid behind the title and description of some pages. */
+                washStroke?: components["schemas"]["ThemeAssetReference"];
+                /** @description Picture shown in empty states. */
+                empty?: components["schemas"]["ThemeAssetReference"];
+                /** @description A line drawing between sections, drawn to fit a wide 324 by 28 frame. Kingdom uses only its shape and colors it with the accent. */
+                divider?: components["schemas"]["ThemeAssetReference"];
             };
             assets?: {
                 [key: string]: components["schemas"]["ThemeAsset"];
@@ -4037,7 +4068,6 @@ export interface components {
         ThemeAssetReference: string;
         ThemeIdentity: {
             name?: string;
-            description?: string;
             lore?: string;
             portrait?: components["schemas"]["ThemeAssetReference"];
         };

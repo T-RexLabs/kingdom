@@ -1,5 +1,5 @@
 import { defaultTheme } from "./contract";
-import { builtinAssetURLs, imageAssetURL, themeFonts } from "./assets";
+import { artworkURL, builtinAssetURLs, cssURL, imageAssetURL, themeFonts } from "./assets";
 import { applyBrowserBrand } from "./browser-brand";
 import type { ThemeState } from "./controller";
 
@@ -12,6 +12,7 @@ export function tokenVariable(slot: string): string {
 export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" | "activePackage">, root: HTMLElement = document.documentElement): () => void {
   const { theme, assetURLs, activePackage } = state;
   const fonts = themeFonts(theme, assetURLs, activePackage?.resolvedDigest ?? "builtin");
+  const paper = artworkURL(theme, assetURLs, theme.artwork.paper);
   const properties: Record<string, string> = Object.fromEntries(Object.entries(theme.tokens).map(([slot, value]) => [tokenVariable(slot), value]));
   Object.assign(properties, {
     "--theme-font-body": fonts.families.body,
@@ -24,13 +25,19 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
     "--theme-shadow": theme.surfaces.elevation === "soft" ? "0 12px 40px rgb(0 0 0 / 0.12)" : "none",
     // A zero shadow can be composed with classic inset bevels; `none` cannot.
     "--theme-surface-shadow": theme.surfaces.elevation === "soft" ? "0 12px 40px rgb(0 0 0 / 0.12)" : "0 0 transparent",
+    // Paper tiles are drawn at half their pixel size, so the grain stays sharp on dense screens.
+    "--theme-art-paper": paper ? `image-set(${cssURL(paper)} 2x)` : "none",
+    "--theme-button-radius": buttonRadius[theme.surfaces.buttonShape ?? "rounded"],
     "color-scheme": theme.colorScheme,
   });
   const previous = Object.fromEntries(Object.keys(properties).map((key) => [key, [root.style.getPropertyValue(key), root.style.getPropertyPriority(key)]]));
-  const attributes = { "data-theme": theme.id, "data-color-scheme": theme.colorScheme, "data-ornamentation": theme.surfaces.ornamentation, "data-chrome": theme.surfaces.chrome ?? "flat" };
+  const attributes: Record<string, string | null> = { "data-theme": theme.id, "data-color-scheme": theme.colorScheme, "data-ornamentation": theme.surfaces.ornamentation, "data-chrome": theme.surfaces.chrome ?? "flat", "data-paper": paper ? "" : null };
   const oldAttributes = Object.fromEntries(Object.keys(attributes).map((key) => [key, root.getAttribute(key)]));
   for (const [key, value] of Object.entries(properties)) root.style.setProperty(key, value);
-  for (const [key, value] of Object.entries(attributes)) root.setAttribute(key, value);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value === null) root.removeAttribute(key);
+    else root.setAttribute(key, value);
+  }
   const chromeColor = root === document.documentElement ? document.querySelector<HTMLMetaElement>('meta[name="theme-color"]') : null;
   const previousChromeColor = chromeColor?.content;
   const brandAsset = imageAssetURL(theme, assetURLs, theme.icons.brand);
@@ -61,6 +68,10 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
     }
   };
 }
+
+// Every theme root sets its own button corners, so a nested preview never inherits its page's shape.
+const buttonRadius = { square: "0px", rounded: "var(--theme-radius)", pill: "999px" } as const;
+
 
 // Call once before mounting authentication/loading surfaces. The actual pinned
 // revision remains behind ThemeProvider's workspace-aware loading boundary.

@@ -9,7 +9,7 @@ export function ModalContentCard({ className, ...props }: HTMLAttributes<HTMLDiv
 }
 
 export function ModalContentSection({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div className={cn("ui-inset-panel space-y-1 rounded-lg border border-border bg-surface px-3 py-3", className)} {...props} />;
+	return <div className={cn("ui-inset-panel ui-paper space-y-1 rounded-lg border border-border bg-surface px-3 py-3", className)} {...props} />;
 }
 
 /**

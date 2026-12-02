@@ -12,7 +12,8 @@ import (
 )
 
 func TestArchiveHTTPBudgetMatchesCanonicalPackageBudget(t *testing.T) {
-	manifest := draftForTest()
+	// Obsidian Court inherits only its brand, so four full assets reach the package budget exactly.
+	manifest := draftOnBase("obsidian-court")
 	assets := map[string]any{}
 	for i := 0; i < 4; i++ {
 		id := fmt.Sprintf("image%d", i)

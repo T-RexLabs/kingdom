@@ -2,77 +2,84 @@
   "schemaVersion": 1,
   "resolverVersion": 1,
   "id": "nautilus",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Nautilus",
   "description": "A capable crew and a steady course.",
   "colorScheme": "light",
   "palette": {
-    "canvas": "#f3f0e7",
-    "surface": "#faf8f1",
+    "canvas": "#f4f0e5",
+    "surface": "#fbf7ee",
     "text": "#213f43",
-    "accent": "#23616a"
+    "accent": "#213f43",
+    "action": "#e3ac42",
+    "ornament": "#b8924a"
   },
   "tokens": {
-    "canvas": "#f3f0e7",
-    "surface.base": "#faf8f1",
-    "surface.inset": "#f6f3eb",
-    "surface.elevated": "#f0f0e9",
-    "surface.overlay": "#ebebe5",
+    "canvas": "#f4f0e5",
+    "surface.base": "#fbf7ee",
+    "surface.inset": "#f7f3e9",
+    "surface.elevated": "#f0eadc",
+    "surface.overlay": "#eee7d6",
     "text.primary": "#213f43",
-    "text.secondary": "#4d6364",
-    "text.subtle": "#536261",
+    "text.secondary": "#4c6263",
+    "text.subtle": "#52605f",
     "text.inverse": "#ffffff",
-    "border.default": "#cacfcb",
-    "border.strong": "#727d7b",
-    "accent.base": "#23616a",
-    "accent.hover": "#235d65",
-    "accent.pressed": "#40757c",
+    "border.default": "#cbcfc8",
+    "border.strong": "#727c7a",
+    "accent.base": "#213f43",
+    "accent.hover": "#213f43",
+    "accent.pressed": "#3f585a",
     "accent.foreground": "#ffffff",
-    "accent.subtle": "#e0e6e1",
-    "focus.ring": "#23616a",
-    "focus.offset": "#faf8f1",
+    "accent.subtle": "#efe5d0",
+    "action.background": "#e3ac42",
+    "action.hover": "#f0d5a1",
+    "action.foreground": "#0b1c20",
+    "action.border": "#0b1c20",
+    "ornament": "#b8924a",
+    "focus.ring": "#213f43",
+    "focus.offset": "#fbf7ee",
     "selection.background": "#23616a",
-    "selection.foreground": "#ffffff",
-    "control.disabledBackground": "#f7f4ec",
-    "control.disabledForeground": "#8e9c9a",
-    "code.background": "#f3f0e7",
+    "selection.foreground": "#fbf7ee",
+    "control.disabledBackground": "#f8f4ea",
+    "control.disabledForeground": "#8e9b99",
+    "code.background": "#f4f0e5",
     "code.foreground": "#213f43",
-    "tool.background": "#f8f6ef",
-    "tool.border": "#cacfcb",
-    "chart.axis": "#4d6364",
-    "chart.grid": "#d9dcd7",
+    "tool.background": "#f9f5ec",
+    "tool.border": "#cbcfc8",
+    "chart.axis": "#4c6263",
+    "chart.grid": "#dadbd4",
     "dag.edge": "#718281",
-    "dag.edgeCompleted": "#23616a",
-    "dag.edgeActive": "#23616a",
-    "dag.nodeActiveBackground": "#e5e9e4",
-    "status.neutral.background": "#edede8",
+    "dag.edgeCompleted": "#213f43",
+    "dag.edgeActive": "#213f43",
+    "dag.nodeActiveBackground": "#e5e5dd",
+    "status.neutral.background": "#eeece5",
     "status.neutral.foreground": "#616c74",
     "status.neutral.border": "#7b8993",
-    "status.running.background": "#e8edf1",
+    "status.running.background": "#e9ecee",
     "status.running.foreground": "#336ab6",
     "status.running.border": "#438cef",
-    "status.attention.background": "#f7eedd",
+    "status.attention.background": "#f8edda",
     "status.attention.foreground": "#916219",
     "status.attention.border": "#c18321",
-    "status.succeeded.background": "#e5efe4",
+    "status.succeeded.background": "#e6efe2",
     "status.succeeded.foreground": "#1e7854",
     "status.succeeded.border": "#28a271",
-    "status.failed.background": "#f7e8e2",
+    "status.failed.background": "#f8e7e0",
     "status.failed.foreground": "#b3454c",
     "status.failed.border": "#dd555e",
-    "status.cancelled.background": "#f0eaed",
+    "status.cancelled.background": "#f1eaea",
     "status.cancelled.foreground": "#7d5ca2",
     "status.cancelled.border": "#9970c5",
-    "status.rework.background": "#f4e9e9",
+    "status.rework.background": "#f5e8e7",
     "status.rework.foreground": "#9b5184",
     "status.rework.border": "#c265a5",
-    "chart.category1": "#23616a",
+    "chart.category1": "#213f43",
     "chart.category2": "#438cef",
     "chart.category3": "#28a271",
     "chart.category4": "#9970c5",
     "chart.category5": "#c18321",
     "chart.category6": "#c265a5",
-    "chart.category7": "#369ea2",
+    "chart.category7": "#369ca1",
     "chart.category8": "#dd555e"
   },
   "typography": {
@@ -86,7 +93,8 @@
     "radius": 10,
     "borderWidth": 1,
     "elevation": "soft",
-    "ornamentation": "balanced"
+    "ornamentation": "balanced",
+    "buttonShape": "pill"
   },
   "icons": {
     "nav.overview": "lucide:compass",
@@ -127,73 +135,73 @@
   "identities": {
     "operator": {
       "name": "Captain",
-      "description": "Issues work and makes human approval decisions.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-operator"
     },
     "governance": {
       "name": "Bridge",
-      "description": "Records runtime-owned plan decisions and completion.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-governance"
     },
     "coordinator": {
       "name": "First Mate",
-      "description": "Synthesizes advisory perspectives and coordinates clear handoffs.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-coordinator"
     },
     "plan-author": {
       "name": "Navigator",
-      "description": "Turns intent into an execution-ready plan and refines rework.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-plan-author"
     },
     "architecture-advisor": {
       "name": "Cartographer",
-      "description": "Advises on functional, architectural and contract fit.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-architecture-advisor"
     },
     "risk-advisor": {
       "name": "Lookout",
-      "description": "Advises on security, trust boundaries, resilience and risk.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-risk-advisor"
     },
     "systems-advisor": {
       "name": "Purser",
-      "description": "Advises on performance, scalability, efficiency and maintainability.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-systems-advisor"
     },
     "usability-advisor": {
       "name": "Deckhand",
-      "description": "Advises on usability, operability and support burden.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-usability-advisor"
     },
     "builder": {
       "name": "Chief Engineer",
-      "description": "Implements the approved plan and verifies the resulting changes.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-builder"
     },
     "reviewer": {
       "name": "Quartermaster",
-      "description": "Reviews implementation against the work brief and approved plan.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-reviewer"
     },
     "qa-validator": {
       "name": "Surveyor",
-      "description": "Validates functional behavior, tests and requirement coverage.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-qa-validator"
     },
     "security-validator": {
       "name": "Watchkeeper",
-      "description": "Validates security posture and reported security concerns.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-security-validator"
     },
     "resilience-validator": {
       "name": "Stormchaser",
-      "description": "Validates recovery, chaos and failure-mode behavior.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-resilience-validator"
     },
     "planning-assistant": {
       "name": "Logkeeper",
-      "description": "Helps clarify intent and produce a reviewable plan in conversation.",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear."
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-planning-assistant"
     }
   },
   "copy": {
@@ -206,11 +214,125 @@
     "workOrder.plural": "Missions",
     "brand.tagline": "A steady course. A capable crew."
   },
-  "artwork": {},
+  "artwork": {
+    "paper": "asset:art-paper",
+    "empty": "asset:art-empty",
+    "washSplash": "asset:art-wash-splash",
+    "washCloud": "asset:art-wash-cloud",
+    "washStreak": "asset:art-wash-streak",
+    "washStroke": "asset:art-wash-stroke",
+    "divider": "asset:art-divider"
+  },
   "assets": {
     "brand": {
       "path": "assets/brand/technology-rex-black.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-operator": {
+      "path": "assets/nautilus/portraits/operator.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-governance": {
+      "path": "assets/nautilus/portraits/governance.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-coordinator": {
+      "path": "assets/nautilus/portraits/coordinator.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-plan-author": {
+      "path": "assets/nautilus/portraits/plan-author.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-architecture-advisor": {
+      "path": "assets/nautilus/portraits/architecture-advisor.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-risk-advisor": {
+      "path": "assets/nautilus/portraits/risk-advisor.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-systems-advisor": {
+      "path": "assets/nautilus/portraits/systems-advisor.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-usability-advisor": {
+      "path": "assets/nautilus/portraits/usability-advisor.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-builder": {
+      "path": "assets/nautilus/portraits/builder.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-reviewer": {
+      "path": "assets/nautilus/portraits/reviewer.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-qa-validator": {
+      "path": "assets/nautilus/portraits/qa-validator.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-security-validator": {
+      "path": "assets/nautilus/portraits/security-validator.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-resilience-validator": {
+      "path": "assets/nautilus/portraits/resilience-validator.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "portrait-planning-assistant": {
+      "path": "assets/nautilus/portraits/planning-assistant.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-paper": {
+      "path": "assets/nautilus/paper.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-empty": {
+      "path": "assets/nautilus/empty.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-wash-splash": {
+      "path": "assets/nautilus/wash-splash.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-wash-cloud": {
+      "path": "assets/nautilus/wash-cloud.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-wash-streak": {
+      "path": "assets/nautilus/wash-streak.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-wash-stroke": {
+      "path": "assets/nautilus/wash-stroke.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
+    "art-divider": {
+      "path": "assets/nautilus/divider.svg",
+      "mediaType": "image/svg+xml",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     }
   }
 }

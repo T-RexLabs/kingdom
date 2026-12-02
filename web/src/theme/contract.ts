@@ -20,12 +20,12 @@ export type ArtworkSlot = keyof NonNullable<ThemeManifest["artwork"]>;
 
 type Complete<T> = Required<NonNullable<T>>;
 export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "palette" | "tokens" | "typography" | "surfaces" | "icons" | "identities" | "copy" | "artwork" | "assets" | "colorScheme"> & {
-  palette: Complete<ThemeManifest["palette"]>;
+  palette: Complete<Omit<NonNullable<ThemeManifest["palette"]>, "action" | "ornament">> & Pick<NonNullable<ThemeManifest["palette"]>, "action" | "ornament">;
   tokens: Complete<ThemeManifest["tokens"]>;
   typography: Complete<ThemeManifest["typography"]>;
-  surfaces: Complete<Omit<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering">> & Pick<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering">;
+  surfaces: Complete<Omit<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">> & Pick<NonNullable<ThemeManifest["surfaces"]>, "chrome" | "iconRendering" | "buttonShape">;
   icons: Complete<ThemeManifest["icons"]>;
-  identities: { [K in RoleID]: components["schemas"]["ThemeIdentity"] & { name: string; description: string } };
+  identities: { [K in RoleID]: components["schemas"]["ThemeIdentity"] & { name: string } };
   copy: Complete<ThemeManifest["copy"]>;
   artwork: NonNullable<ThemeManifest["artwork"]>;
   assets: NonNullable<ThemeManifest["assets"]>;
@@ -64,8 +64,13 @@ export function validReference(value: unknown): value is ThemeReference {
   return typeof ref.id === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(ref.id) && typeof ref.resolvedDigest === "string" && /^[a-f0-9]{64}$/.test(ref.resolvedDigest);
 }
 export const builtInThemes: readonly ResolvedThemeManifest[] = [obsidianText, nautilusText, astralText, labText, workstationText].map((raw) => resolvedManifest(JSON.parse(raw)));
-export const defaultTheme = builtInThemes[0];
-const neutralTheme = builtInThemes[3];
+function builtIn(id: string): ResolvedThemeManifest {
+  const theme = builtInThemes.find((item) => item.id === id);
+  if (!theme) throw new Error(`Missing built-in theme ${id}.`);
+  return theme;
+}
+export const defaultTheme = builtIn("nautilus");
+const neutralTheme = builtIn("software-lab");
 export function canonicalRoleName(role: string): string {
   return neutralTheme.identities[role as RoleID]?.name ?? role.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
@@ -74,7 +79,12 @@ export function roleIdentity(manifest: ResolvedThemeManifest, role: string) {
   return {
     role,
     canonicalName,
-    ...{ name: canonicalName, description: "Role details are unavailable.", lore: undefined, portrait: undefined },
+    ...{ name: canonicalName, lore: undefined, portrait: undefined },
     ...manifest.identities[role as RoleID],
   };
+}
+
+/** Minimal ornamentation keeps the interface flat: no artwork, and role icons instead of portraits. */
+export function showsArtwork(theme: ResolvedThemeManifest): boolean {
+  return theme.surfaces.ornamentation !== "minimal";
 }

@@ -46,7 +46,7 @@ export function accentTextClass(accent: "accent" | "loki"): string {
 
 export function accentBannerClass(accent: "accent" | "loki"): string {
   return accent === "accent"
-    ? "border-accent/30 bg-accent/10 text-accent"
+    ? "border-accent/30 bg-accent-subtle text-accent"
     : "border-role-loki/40 bg-role-loki/10 text-role-loki";
 }
 

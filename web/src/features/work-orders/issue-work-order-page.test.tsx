@@ -1374,5 +1374,5 @@ describe("issue work order page", () => {
 
 vi.mock("@/theme", async () => {
   const actual = await vi.importActual<typeof import("@/theme")>("@/theme");
-  return { useThemeCopy: () => "Work Order", useTheme: () => ({ theme: actual.defaultTheme }), roleIdentity: (_theme: unknown, role: string) => ({ name: actual.canonicalRoleName(role) }) };
+  return { useThemeCopy: () => "Work Order", TitleWash: () => null, useTheme: () => ({ theme: actual.defaultTheme }), roleIdentity: (_theme: unknown, role: string) => ({ name: actual.canonicalRoleName(role) }) };
 });

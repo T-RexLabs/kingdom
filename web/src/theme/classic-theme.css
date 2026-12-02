@@ -22,12 +22,11 @@
   }
 
   .ui-button,
-  .appearance-action,
   .appearance-icon-button {
     border: var(--theme-border-width) solid;
     border-color: var(--classic-light) var(--classic-dark) var(--classic-dark)
       var(--classic-light);
-    border-radius: var(--theme-radius);
+    border-radius: var(--theme-button-radius);
     background: var(--classic-face);
     color: var(--theme-text-primary);
     box-shadow: var(--classic-raised);
@@ -35,14 +34,12 @@
     transition: none;
   }
   .ui-button:hover:not(:disabled),
-  .appearance-action:hover:not(:disabled),
   .appearance-icon-button:hover:not(:disabled) {
     background: var(--classic-face);
     color: var(--theme-text-primary);
   }
   .ui-button:active:not(:disabled),
   .ui-button[aria-pressed="true"],
-  .appearance-action:active:not(:disabled),
   .appearance-icon-button:active:not(:disabled) {
     border-color: var(--classic-dark) var(--classic-light) var(--classic-light)
       var(--classic-dark);
@@ -56,14 +53,12 @@
     color: var(--theme-status-failed-foreground);
   }
   .ui-button:disabled,
-  .appearance-action:disabled,
   .appearance-icon-button:disabled {
     opacity: 1;
     color: var(--theme-text-subtle);
     text-shadow: 1px 1px var(--classic-light);
   }
   .ui-button:focus-visible,
-  .appearance-action:focus-visible,
   .appearance-icon-button:focus-visible {
     outline: 1px dotted var(--theme-text-primary);
     outline-offset: -5px;
@@ -406,8 +401,7 @@
     background: var(--theme-surface-inset);
     box-shadow: var(--classic-inset);
   }
-  .ui-operator-avatar {
-    --ui-operator-avatar-icon-size: 16px;
+  .theme-role-avatar:not([data-portrait]) {
     border: 1px solid var(--classic-mid);
     border-radius: 0;
     background: var(--classic-face);

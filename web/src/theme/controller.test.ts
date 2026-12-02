@@ -3,8 +3,10 @@ import { builtInThemes, defaultTheme, themePackage, type ThemeCatalog, type Them
 import { ThemeController, type ThemeClient } from "./controller";
 import { preferenceKey } from "./preferences";
 
+// Package 0 is always the default theme, so ref(0) is what an unselected workspace shows.
+const ordered = [defaultTheme, ...builtInThemes.filter((theme) => theme.id !== defaultTheme.id)];
 function pkg(index: number): ThemePackage {
-  return themePackage({ manifest: structuredClone(builtInThemes[index]), sourceDigest: "a".repeat(64), resolvedDigest: String(index + 1).repeat(64) });
+  return themePackage({ manifest: structuredClone(ordered[index]), sourceDigest: "a".repeat(64), resolvedDigest: String(index + 1).repeat(64) });
 }
 const packages = [0, 1, 2, 3].map(pkg);
 function ref(index: number): ThemeReference { return { id: packages[index].manifest.id, resolvedDigest: packages[index].resolvedDigest }; }
@@ -37,7 +39,7 @@ describe("personal theme selection", () => {
     response.resolve(packages[1]);
     await loading;
     expect(controller.getSnapshot().loading).toBe(false);
-    expect(controller.getSnapshot().theme.id).toBe("nautilus");
+    expect(controller.getSnapshot().theme.id).toBe(packages[1].manifest.id);
   });
   it("isolates preferences by workspace and stores only a revision reference", async () => {
     localStorage.setItem(preferenceKey("another-workspace"), JSON.stringify(ref(3)));
@@ -85,7 +87,7 @@ describe("personal theme selection", () => {
     expect(await newer).toBe(true);
     first.resolve(packages[1]);
     expect(await older).toBe(false);
-    expect(controller.getSnapshot().theme.id).toBe("software-lab");
+    expect(controller.getSnapshot().theme.id).toBe(packages[3].manifest.id);
     expect(JSON.parse(localStorage.getItem(preferenceKey("workspace-one"))!)).toEqual(ref(3));
   });
   it("rejects a mismatched response without losing the current selection", async () => {
@@ -110,7 +112,7 @@ describe("private preview", () => {
     expect(controller.getSnapshot().selected).toEqual(ref(1));
     expect(JSON.parse(localStorage.getItem(preferenceKey("workspace-one"))!)).toEqual(ref(1));
     controller.cancelPreview();
-    expect(controller.getSnapshot().theme.id).toBe("nautilus");
+    expect(controller.getSnapshot().theme.id).toBe(packages[1].manifest.id);
     expect(controller.getSnapshot().isPreviewing).toBe(false);
   });
   it("invalidates an earlier asynchronous selection when preview starts", async () => {
@@ -123,7 +125,7 @@ describe("private preview", () => {
     controller.previewTheme(packages[3]);
     response.resolve(packages[1]);
     expect(await selection).toBe(false);
-    expect(controller.getSnapshot().theme.id).toBe("software-lab");
+    expect(controller.getSnapshot().theme.id).toBe(packages[3].manifest.id);
     controller.cancelPreview();
     expect(controller.getSnapshot().selected).toEqual(ref(0));
   });

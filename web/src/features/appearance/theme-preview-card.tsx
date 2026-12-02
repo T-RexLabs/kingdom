@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { builtinAssetURLs, imageAssetURL, revisionAssets, type ThemeAssetURLs } from "@/theme/assets";
-import { canonicalRoleName, type IconSlot, type RoleID } from "@/theme/contract";
+import { artworkURL, builtinAssetURLs, revisionAssets, type ThemeAssetURLs } from "@/theme/assets";
+import { canonicalRoleName, type ArtworkSlot, type IconSlot, type RoleID } from "@/theme/contract";
+import { RoleAvatarView, TitleWashView } from "@/theme/primitives";
 import { applyPresentation } from "@/theme/presentation";
 import { ManifestIcon } from "@/theme/theme-icon";
 import { LudicrousRegalia } from "@/components/ludicrous-regalia";
@@ -22,8 +23,8 @@ const navigation: { slot: IconSlot; label: string }[] = [
 ];
 
 type SampleProps = { manifest: ResolvedThemeManifest; urls: ThemeAssetURLs };
-function PreviewArtwork({ manifest, urls, slot, label }: SampleProps & { slot: "overview" | "planningEmpty" | "agentBackdrop"; label: string }) {
-  const src = imageAssetURL(manifest, urls, manifest.artwork[slot]);
+function PreviewArtwork({ manifest, urls, slot, label }: SampleProps & { slot: ArtworkSlot; label: string }) {
+  const src = artworkURL(manifest, urls, manifest.artwork[slot]);
   return src ? <img className="theme-preview-artwork" src={src} alt={label} /> : null;
 }
 function SampleHeading({ children }: { children: string }) {
@@ -34,7 +35,7 @@ function SampleButton({ children, active = false }: { children: React.ReactNode;
 }
 function OverviewSample({ manifest, urls }: SampleProps) {
   return <div className="theme-preview-stack">
-    <SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading>
+    <div className="ui-page-title"><TitleWashView shape="splash" src={artworkURL(manifest, urls, manifest.artwork.washSplash)} /><p className="ui-eyebrow">Your Workspace</p><SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading></div>
     <p>Keep work moving. Pick up a plan, review a decision, or follow your agents.</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="overview" label="Overview artwork" />
     <div className="theme-preview-actions"><SampleButton>Plan Work</SampleButton><SampleButton active><ManifestIcon theme={manifest} assetURLs={urls} slot="work-order" size={14} />New {manifest.copy["workOrder.singular"]}</SampleButton></div>
@@ -55,13 +56,12 @@ function PlanningSample({ manifest, urls }: SampleProps) {
 }
 function AgentSample({ manifest, urls, role }: SampleProps & { role: RoleID }) {
   const identity = manifest.identities[role];
-  const portrait = imageAssetURL(manifest, urls, identity.portrait);
+  const portrait = artworkURL(manifest, urls, identity.portrait);
   return <div className="theme-preview-stack">
     <p className="theme-preview-secondary">{manifest.copy["agents.heading"]}</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="agentBackdrop" label="Agent backdrop artwork" />
     <div className="theme-preview-identity"><ManifestIcon theme={manifest} assetURLs={urls} slot={`role.${role}`} title={`${canonicalRoleName(role)} icon`} size={24} /><div><SampleHeading>{identity.name}</SampleHeading><p className="theme-preview-secondary">{canonicalRoleName(role)}</p></div></div>
-    <p>{identity.description}</p>
-    {portrait && <img className="theme-preview-portrait" src={portrait} alt={`${identity.name} portrait`} />}
+    {portrait && <RoleAvatarView role={role} size={96} portrait={portrait} alt={`${identity.name} portrait`} icon={<ManifestIcon theme={manifest} assetURLs={urls} slot={`role.${role}`} size={48} />} />}
     {identity.lore && <p className="theme-preview-lore" style={{ fontFamily: "var(--theme-font-display)" }}>{identity.lore}</p>}
   </div>;
 }
@@ -124,7 +124,7 @@ export function ThemePreviewCard({ manifest, pkg, files, compact = false, role =
         <div className="ui-window-titlebar theme-preview-titlebar" style={classic ? undefined : { color: colors["text.secondary"] }}><span>Theme Sample</span><span>{compact ? "Typography & Color" : contexts.find((item) => item.value === pane)?.label}</span></div>
         <LudicrousRegalia />
         <div className="theme-ornament theme-preview-ornament" aria-hidden="true" />
-        {compact ? <><SampleHeading>An Idea Becomes Reality</SampleHeading><div className="theme-preview-actions" aria-hidden="true">{["Plan", "Build", "Review"].map((step) => <span key={step} className="ui-button ui-button--outline theme-preview-button" style={classic ? undefined : { borderRadius: "var(--theme-radius)" }}>{step}</span>)}</div></> : <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${pane}`} tabIndex={0} className="theme-preview-panel-content" key={pane}>
+        {compact ? <><SampleHeading>An Idea Becomes Reality</SampleHeading><div className="theme-preview-actions" aria-hidden="true">{["Plan", "Build", "Review"].map((step) => <span key={step} className="ui-button ui-button--outline theme-preview-button">{step}</span>)}</div></> : <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${pane}`} tabIndex={0} className="theme-preview-panel-content" key={pane}>
           {pane === "overview" && <OverviewSample manifest={manifest} urls={urls} />}
           {pane === "planning" && <PlanningSample manifest={manifest} urls={urls} />}
           {pane === "agent" && <AgentSample manifest={manifest} urls={urls} role={role} />}

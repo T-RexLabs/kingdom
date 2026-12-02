@@ -60,7 +60,6 @@ it("isolates flat sample text from classic chrome and leaves classic bevels appl
   const classic = builtInThemes.find((theme) => theme.id === "workstation-98")!;
   const view = render(<ThemePreviewCard manifest={flat} compact />);
   expect(screen.getByText("Theme Sample").parentElement).toHaveStyle({ color: flat.tokens["text.secondary"] });
-  expect(screen.getByText("Plan").style.borderRadius).toBe("var(--theme-radius)");
   expect(screen.getByLabelText(`${flat.name} presentation sample`)).toHaveAttribute("data-chrome", "flat");
   view.rerender(<ThemePreviewCard manifest={classic} compact />);
   expect(screen.getByText("Theme Sample").parentElement?.style.color).toBe("");
@@ -104,13 +103,12 @@ it("updates body, display and monospace typography inside its scoped preview", (
 });
 it("previews the selected role and its validated portrait, rather than always Builder", () => {
   const manifest = structuredClone(builtInThemes[0]);
-  manifest.identities.reviewer = { name: "Test Reviewer", description: "A changed responsibility description.", lore: "New role lore.", portrait: "asset:portrait" };
+  manifest.identities.reviewer = { name: "Test Reviewer", lore: "New role lore.", portrait: "asset:portrait" };
   manifest.icons["role.reviewer"] = "lucide:flask-conical";
   manifest.assets.portrait = { path: "assets/portrait.png", mediaType: "image/png" };
   const pkg = themePackage({ manifest, sourceDigest: "a".repeat(64), resolvedDigest: "b".repeat(64) });
   render(<ThemePreviewCard manifest={manifest} pkg={pkg} files={{ "assets/portrait.png": btoa("validated image") }} role="reviewer" context="agent" />);
   expect(screen.getByText("Test Reviewer")).toBeInTheDocument();
-  expect(screen.getByText("A changed responsibility description.")).toBeInTheDocument();
   expect(screen.getByText("New role lore.")).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Test Reviewer portrait" })).toHaveAttribute("src", `data:image/png;base64,${btoa("validated image")}`);
   expect(screen.getByRole("img", { name: "Reviewer icon" })).toHaveTextContent("flask-conical");

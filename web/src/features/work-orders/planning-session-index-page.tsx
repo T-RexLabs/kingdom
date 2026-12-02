@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { useThemeCopy, ThemeArtwork } from "@/theme";
+import { useThemeCopy, ThemeScene } from "@/theme";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModelSelectField } from "./model-select-field";
 import { ThinkingEffortField } from "./thinking-effort-field";
@@ -75,11 +75,10 @@ export function PlanningSessionIndexPage() {
     <div className="flex h-full min-h-0 overflow-y-auto px-6 py-12 sm:px-10">
       <div className="mx-auto my-auto w-full max-w-2xl py-8">
         <div className="space-y-8">
-          <div className="space-y-4">
-            <ThemeArtwork slot="planningEmpty" className="h-32 w-full rounded-xl object-cover sm:h-40" />
+          <ThemeScene slot="planningEmpty">
             <h2 className="font-display text-4xl leading-tight sm:text-5xl">{emptyTitle}</h2>
             <p className="max-w-xl text-sm leading-7 text-foreground-muted">{emptyDescription}</p>
-          </div>
+          </ThemeScene>
 
           <div className="space-y-5 rounded-2xl border border-border bg-surface p-5 sm:p-6">
             <div><label htmlFor="new-session-title" className="mb-2 block text-sm font-medium">Session Title <span className="font-normal text-foreground-muted">(Optional)</span></label><input data-ui-field="" id="new-session-title" value={title} disabled={recoveryPending} onChange={(event) => setTitle(event.target.value)} placeholder="What would you like to explore?" className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-1 focus:ring-accent" /></div>

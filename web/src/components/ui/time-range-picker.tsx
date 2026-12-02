@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { selectedEdge, selectedFill } from "@/components/ui/selection";
 import { FloatingNode, FloatingTree, useFloatingNodeId, useInteractions } from "@floating-ui/react";
 import { CalendarDays, ChevronDown, RotateCcw } from "lucide-react";
 import { DEFAULT_ANALYTICS_TIME_RANGE, parseAnalyticsTimestamp, type AnalyticsTimeRange } from "@/lib/analytics-time-range";
@@ -90,7 +91,7 @@ function TimeRangePickerControl({ value, onChange, className }: TimeRangePickerP
               }}
               className={cn(
                 "min-w-8 px-2 font-mono",
-                relativeMinutes === minutes && "bg-accent/15 text-accent hover:bg-accent/20 hover:text-accent",
+                relativeMinutes === minutes && selectedFill,
               )}
             >
               {label}
@@ -106,7 +107,7 @@ function TimeRangePickerControl({ value, onChange, className }: TimeRangePickerP
           })}
           variant="outline"
           size="sm"
-          className={cn("min-h-10 max-w-full", !preset && "border-accent bg-accent/10 text-accent")}
+          className={cn("min-h-10 max-w-full", !preset && [selectedEdge, selectedFill])}
         >
           <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="whitespace-normal text-left">{value.kind === "absolute" ? calendarRangeLabel(value) : preset ? "Custom" : durationLabel(value.minutes)}</span>

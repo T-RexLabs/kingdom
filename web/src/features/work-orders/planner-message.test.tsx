@@ -31,6 +31,7 @@ vi.mock("@/api/hooks", async () => {
 vi.mock("@/theme", async () => ({
   ...(await vi.importActual<typeof import("@/theme")>("@/theme")),
   ThemeIcon: ({ slot }: { slot: string }) => <span data-theme-icon={slot} />,
+  RoleAvatar: ({ role }: { role: string }) => <span data-role-avatar={role} />,
 }));
 
 describe("PlannerMessageCard", () => {
@@ -72,7 +73,8 @@ describe("PlannerMessageCard", () => {
     );
     const row = screen.getByText("Hi").closest(".group")?.firstElementChild;
     expect(row).toHaveClass("justify-end");
-    expect(row?.querySelector('.ui-operator-avatar [data-theme-icon="role.operator"]')).not.toBeNull();
+    expect(row?.querySelector('[data-role-avatar="operator"]')).not.toBeNull();
+    expect(row?.querySelector('[data-role-avatar="planning-assistant"]')).toBeNull();
   });
 
   it("keeps one Show Activity disclosure above the canonical reply", async () => {

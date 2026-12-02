@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import {
   useAgents,
   useAgentConfiguration,
@@ -20,9 +21,8 @@ import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { Modal } from "@/components/ui/modal-shell";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import {
-  ThemeIcon,
   ThemeArtwork,
-  RolePortrait,
+  RoleAvatar,
   useRoleIdentity,
   useTheme,
   useThemeCopy,
@@ -90,6 +90,8 @@ export function AgentsPage() {
   return (
     <WorkspacePage
       section="Agents"
+      eyebrow="Who Does What"
+      wash="cloud"
       title={title}
       description="Meet the agents and their responsibilities"
       actions={
@@ -131,12 +133,9 @@ export function AgentsPage() {
           Loading agents…
         </p>
       ) : groups.length === 0 && !error ? (
-        <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
-          <h2 className="text-lg">No Agents Yet</h2>
-          <p className="mt-2 text-sm text-foreground-muted">
-            Agents will appear when the runtime registers its roles.
-          </p>
-        </div>
+        <EmptyState title="No Agents Yet">
+          Agents will appear when the runtime registers its roles.
+        </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {groups.map((group) => (
@@ -311,19 +310,17 @@ function AgentCard({
     <button
       type="button"
       onClick={onSelect}
-      className="ui-card group flex min-h-60 flex-col rounded-xl border border-border bg-surface p-6 text-left transition-colors hover:border-accent/60 hover:bg-surface-raised"
+      className="ui-card ui-paper group flex min-h-60 flex-col rounded-xl border border-border bg-surface p-6 text-left transition-colors hover:border-accent/60 hover:bg-surface-raised"
       aria-label={`About ${identity.name}`}
     >
       <ThemeArtwork slot="agentBackdrop" className="mb-5 h-24 w-full rounded-lg object-cover" />
-      <span className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent">
-        <ThemeIcon slot={`role.${group.id}`} className="h-5 w-5" />
-      </span>
+      <RoleAvatar role={group.id} size={64} className="mb-5" />
       <h2 className="font-display text-3xl leading-tight">{identity.name}</h2>
       {identity.name !== identity.canonicalName && (
         <p className="mt-1 text-xs text-accent">{identity.canonicalName}</p>
       )}
       <p className="mb-6 mt-3 text-sm leading-relaxed text-foreground-muted">
-        {identity.description}
+        {group.description}
       </p>
       <span
         className="mt-auto inline-flex items-center gap-2 text-xs text-foreground-muted"
@@ -449,7 +446,7 @@ function AgentDetails({
   return (
     <Modal open onClose={onClose} title={identity.name} caption={identity.canonicalName} size="md">
       <div className="space-y-6">
-        <RolePortrait role={group.id} className="h-24 w-24 rounded-xl object-cover" />
+        <RoleAvatar role={group.id} size={128} />
         {identity.lore && (
           <p className="font-display text-2xl leading-relaxed text-foreground-muted">{identity.lore}</p>
         )}
