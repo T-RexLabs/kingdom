@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/testutil/testdb"
 )
 
 func boundRunGuardianFixture(t *testing.T) (*Store, *sql.DB, providerrequest.Binding, AcknowledgeProviderCommandGuardianRequest) {
 	t.Helper()
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	s, activation := requestActivationFixture(t, db)
 	if _, err := s.ActivateProviderInvocation(context.Background(), activation); err != nil {
 		t.Fatal(err)

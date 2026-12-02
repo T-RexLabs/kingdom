@@ -9,14 +9,13 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestWorkspaceManagerCreateAndRelease(t *testing.T) {
 	t.Parallel()
 
-	db := openWorkspaceTestDB(t)
-	applyWorkspaceMigration(t, db)
+	db := testdb.Open(t)
 	seedWorkspaceRun(t, db)
 
 	root := t.TempDir()
@@ -65,8 +64,7 @@ func TestWorkspaceManagerCreateAndRelease(t *testing.T) {
 func TestWorkspaceManagerCreateWorkspaceResetsExistingDirectory(t *testing.T) {
 	t.Parallel()
 
-	db := openWorkspaceTestDB(t)
-	applyWorkspaceMigration(t, db)
+	db := testdb.Open(t)
 	seedWorkspaceRun(t, db)
 
 	root := t.TempDir()
@@ -100,8 +98,7 @@ func TestWorkspaceManagerCreateWorkspaceResetsExistingDirectory(t *testing.T) {
 func TestWorkspaceManagerCreateWorkspaceDuplicateIDDoesNotResetExistingDirectory(t *testing.T) {
 	t.Parallel()
 
-	db := openWorkspaceTestDB(t)
-	applyWorkspaceMigration(t, db)
+	db := testdb.Open(t)
 	seedWorkspaceRun(t, db)
 
 	root := t.TempDir()
@@ -149,8 +146,7 @@ func TestWorkspaceManagerCreateWorkspaceDuplicateIDDoesNotResetExistingDirectory
 func TestWorkspaceManagerReleaseWorkspaceCleanupFailureDoesNotMarkReleased(t *testing.T) {
 	t.Parallel()
 
-	db := openWorkspaceTestDB(t)
-	applyWorkspaceMigration(t, db)
+	db := testdb.Open(t)
 	seedWorkspaceRun(t, db)
 
 	root := t.TempDir()
@@ -204,8 +200,7 @@ func TestWorkspaceManagerReleaseWorkspaceCleanupFailureDoesNotMarkReleased(t *te
 func TestWorkspaceManagerReleaseWorkspaceWithoutCleanupPreservesDirectory(t *testing.T) {
 	t.Parallel()
 
-	db := openWorkspaceTestDB(t)
-	applyWorkspaceMigration(t, db)
+	db := testdb.Open(t)
 	seedWorkspaceRun(t, db)
 
 	root := t.TempDir()
@@ -241,35 +236,6 @@ func TestWorkspaceManagerReleaseWorkspaceWithoutCleanupPreservesDirectory(t *tes
 	}
 	if status != "released" {
 		t.Fatalf("expected released status without cleanup, got %q", status)
-	}
-}
-
-func openWorkspaceTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		t.Fatalf("enable fk: %v", err)
-	}
-
-	return db
-}
-
-func applyWorkspaceMigration(t *testing.T, db *sql.DB) {
-	t.Helper()
-
-	raw, err := dbmigrations.Read("0001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := db.Exec(string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
 	}
 }
 

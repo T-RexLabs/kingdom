@@ -12,14 +12,13 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestStoreEnqueueAttemptIdempotent(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -51,8 +50,7 @@ func TestStoreEnqueueAttemptIdempotent(t *testing.T) {
 func TestStoreEnqueueAttemptPersistsExecutionMode(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -92,8 +90,7 @@ func TestStoreEnqueueAttemptPersistsExecutionMode(t *testing.T) {
 func TestStoreEnqueueAttemptRequiresCompatibleExplicitCompletionMode(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -126,8 +123,7 @@ func TestStoreEnqueueAttemptRequiresCompatibleExplicitCompletionMode(t *testing.
 func TestStoreUpdateProviderSessionIDRoundTripsOnAttempt(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -174,8 +170,7 @@ func TestStoreUpdateProviderSessionIDRoundTripsOnAttempt(t *testing.T) {
 func TestStoreGetRunExecutionDetailIncludesCanonicalSettlementProjection(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer Reviewer', 0, '2026-03-01T12:00:00Z')`)
@@ -239,8 +234,7 @@ func TestStoreGetRunExecutionDetailIncludesCanonicalSettlementProjection(t *test
 func TestStoreGetRunExecutionDetailReturnsFalseForUnknownAttempt(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -256,8 +250,7 @@ func TestStoreGetRunExecutionDetailReturnsFalseForUnknownAttempt(t *testing.T) {
 func TestStoreListLatestRunExecutionOutputsUsesLatestCommittedAttemptPerNode(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer Reviewer', 0, '2026-03-01T12:00:00Z')`)
@@ -331,8 +324,7 @@ func TestStoreListLatestRunExecutionOutputsUsesLatestCommittedAttemptPerNode(t *
 func TestStoreAcquireLeaseHonorsExpiry(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -394,8 +386,7 @@ func TestStoreAcquireLeaseHonorsExpiry(t *testing.T) {
 func TestStoreAcquireLeaseUsesRFC3339NanoChronology(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -460,8 +451,7 @@ func activateProviderInvocationForTest(t *testing.T, s *Store, ctx context.Conte
 func TestStoreClaimQueuedProviderAttemptFencesCompetingClaimantsWithoutStarting(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -518,8 +508,7 @@ func TestStoreClaimQueuedProviderAttemptFencesCompetingClaimantsWithoutStarting(
 func TestStoreClaimQueuedProviderAttemptHonorsNanosecondExpiryBoundary(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -541,8 +530,7 @@ func TestStoreClaimQueuedProviderAttemptHonorsNanosecondExpiryBoundary(t *testin
 func TestStoreClaimQueuedProviderAttemptLeavesRuntimeOwnedLeaseEmpty(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -577,8 +565,7 @@ func TestStoreClaimQueuedProviderAttemptLeavesRuntimeOwnedLeaseEmpty(t *testing.
 func TestStoreRenewProviderAttemptLeasePreservesGeneration(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -625,8 +612,7 @@ func TestStoreRenewProviderAttemptLeasePreservesGeneration(t *testing.T) {
 func TestStoreRenewProviderAttemptLeaseHonorsNanosecondExpiryBoundary(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -664,8 +650,7 @@ func TestStoreRenewProviderAttemptLeaseRejectsWrongOrExpiredOwner(t *testing.T) 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			db := openTestDB(t)
-			applyMigration(t, db, "0001_initial_schema.up.sql")
+			db := testdb.Open(t)
 			seedMinimumGraph(t, db)
 			s := New(db)
 			ctx := context.Background()
@@ -700,8 +685,7 @@ func TestStoreRenewProviderAttemptLeaseRejectsWrongOrExpiredOwner(t *testing.T) 
 func TestStoreCommitRecoveredTerminalRejectsActiveUnsettledProviderInvocation(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -762,8 +746,7 @@ func TestStoreCommitRecoveredTerminalRejectsActiveUnsettledProviderInvocation(t 
 func TestStoreNextAttemptSeqAndQueuedListing(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -821,8 +804,7 @@ func TestStoreNextAttemptSeqAndQueuedListing(t *testing.T) {
 func TestStoreListPendingOutboxAndPublish(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -874,8 +856,7 @@ func TestStoreListPendingOutboxAndPublish(t *testing.T) {
 func TestStoreRecordOutboxFailureAndMarkFailed(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -951,8 +932,7 @@ func TestStoreRecordOutboxFailureAndMarkFailed(t *testing.T) {
 func TestStoreQueueAttemptCancelIsIdempotent(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -998,8 +978,7 @@ func TestStoreQueueAttemptCancelIsIdempotent(t *testing.T) {
 func TestStoreListPendingAttemptCancelsPublishAndFailure(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1108,8 +1087,7 @@ func TestStoreListPendingAttemptCancelsPublishAndFailure(t *testing.T) {
 func TestStoreListPendingAttemptCancelsPrefersProviderSessionID(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1165,8 +1143,7 @@ func TestStoreListPendingAttemptCancelsPrefersProviderSessionID(t *testing.T) {
 func TestStoreQueueOutboxIsIdempotent(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1211,8 +1188,7 @@ func TestStoreQueueOutboxIsIdempotent(t *testing.T) {
 func TestStoreFinalizeTerminalWritesSettledAttemptStateAndUpsertsLegacyEvent(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1298,8 +1274,7 @@ func TestStoreFinalizeTerminalWritesSettledAttemptStateAndUpsertsLegacyEvent(t *
 func TestStoreFinalizeTerminalNoopsWhenAttemptAlreadyTerminalized(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1386,8 +1361,7 @@ func TestStoreFinalizeTerminalNoopsWhenAttemptAlreadyTerminalized(t *testing.T) 
 func TestStoreFinalizeTerminalPreservesSuccessReasonCodeInAttemptEventLog(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1577,41 +1551,6 @@ func canonicalStructuredPayloadForStoreTest(outputText string) string {
 	return `{}`
 }
 
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite test db: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
-
-	return db
-}
-
-func applyMigration(t *testing.T, db *sql.DB, fileName string) {
-	t.Helper()
-	_ = fileName
-
-	entries, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	for _, name := range entries {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		if _, err := db.Exec(string(raw)); err != nil {
-			t.Fatalf("apply migration %s: %v", name, err)
-		}
-	}
-}
-
 func seedMinimumGraph(t *testing.T, db *sql.DB) {
 	t.Helper()
 
@@ -1628,8 +1567,7 @@ func seedMinimumGraph(t *testing.T, db *sql.DB) {
 
 func TestStoreListRunNodeExecutionsIncludesNodesWithoutPhysicalAttempts(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	records, err := New(db).ListRunNodeExecutions(context.Background(), "run_1")
 	if err != nil {
@@ -1645,8 +1583,7 @@ func TestStoreListRunNodeExecutionsIncludesNodesWithoutPhysicalAttempts(t *testi
 
 func TestStoreListRunNodeExecutionsOrdersLogicalNodesByCurrentActivity(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	for _, nodeID := range []string{"active_running", "active_starting", "blocked_node", "ready_node", "pending_node"} {
@@ -1676,8 +1613,7 @@ func TestStoreListRunNodeExecutionsOrdersLogicalNodesByCurrentActivity(t *testin
 
 func TestStoreListRunNodeExecutionsOrdersVariablePrecisionActivityChronologically(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	const wholeSecond = "2026-09-25T10:00:00Z"
@@ -1718,8 +1654,7 @@ func TestStoreListRunNodeExecutionsOrdersVariablePrecisionActivityChronologicall
 
 func TestStoreListRunNodeExecutionsRanksAutomaticRecoveryByRFC3339NanoTime(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	const wholeSecond = "2026-09-25T10:00:00Z"
@@ -1767,8 +1702,7 @@ func TestStoreListRunNodeExecutionsRanksAutomaticRecoveryByRFC3339NanoTime(t *te
 
 func TestStoreListRunNodeExecutionsRanksManualRecoveryByRFC3339NanoTime(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	const wholeSecond = "2026-09-25T10:00:00Z"
@@ -1813,8 +1747,7 @@ func TestStoreListRunNodeExecutionsRanksManualRecoveryByRFC3339NanoTime(t *testi
 
 func TestStoreProjectsAutomaticRetryRunningOnlyAfterTargetRuns(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	const (
 		sourceAttemptID = "run_1:work_intake:1"
@@ -1878,8 +1811,7 @@ func TestStoreProjectsAutomaticRetryRunningOnlyAfterTargetRuns(t *testing.T) {
 
 func TestStoreListRunNodeAttemptsPageOrdersRetryRelationshipsAndPreservesCurrentLineageForEmptyPage(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	const now = "2026-03-01T12:00:00Z"
 	mustExec(t, db, `UPDATE node_runs SET node_status = 'failed', finished_at = '`+now+`' WHERE node_run_id = 'nr_1'`)

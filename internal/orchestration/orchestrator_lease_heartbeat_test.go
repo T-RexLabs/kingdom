@@ -11,11 +11,11 @@ import (
 
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestProviderLeaseHeartbeatRenewsSilentExecution(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	store := executionstore.New(db)
 	base := time.Now().UTC().Truncate(time.Second)
@@ -83,8 +83,7 @@ func TestProviderLeaseHeartbeatRenewsSilentExecution(t *testing.T) {
 }
 
 func TestProviderLeaseOwnershipLossCancelsAdapterAndCannotSettle(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	store := executionstore.New(db)
 	base := time.Now().UTC().Truncate(time.Second)
@@ -162,8 +161,7 @@ func TestRuntimeOwnedAttemptDoesNotStartProviderLeaseHeartbeat(t *testing.T) {
 }
 
 func TestProviderLeaseHeartbeatReportsDatabaseErrorsThroughAsyncDrain(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	store := executionstore.New(db)
 	base := time.Now().UTC().Truncate(time.Second)

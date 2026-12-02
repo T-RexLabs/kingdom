@@ -15,13 +15,13 @@ import (
 	"kingdom/internal/core/retryengine"
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/core/workflow"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/idempotency"
 	kingdom "kingdom/internal/orchestration"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
 )
@@ -29,8 +29,7 @@ import (
 func TestIntegrationTransitionAtomicRollbackOnEventConflict(t *testing.T) {
 	t.Parallel()
 
-	db := openDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	svc := state.NewTransitionService(db, loadEventSchemas(t))
@@ -78,8 +77,7 @@ func TestIntegrationTransitionAtomicRollbackOnEventConflict(t *testing.T) {
 func TestIntegrationIdempotencyReserveFinalizeAndDuplicate(t *testing.T) {
 	t.Parallel()
 
-	db := openDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	// The retention clock is seeded from real time and only moves forward, so a
 	// fixed test clock must start from zero or the test expires with age.
 	mustExec(t, db, `UPDATE idempotency_retention_clock SET high_water_unix = 0 WHERE singleton = 1`)
@@ -138,8 +136,7 @@ func TestIntegrationIdempotencyReserveFinalizeAndDuplicate(t *testing.T) {
 }
 
 func TestIntegrationExternalPlanningAttachIsAtomic(t *testing.T) {
-	db := openDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	ctx := context.Background()
 	at := "2026-03-01T12:00:00Z"
 	externalStore := state.NewExternalStore(db)
@@ -201,8 +198,7 @@ func TestIntegrationExternalPlanningAttachIsAtomic(t *testing.T) {
 func TestIntegrationReconcilerReassignsStaleAttemptAndReconcilesLeases(t *testing.T) {
 	t.Parallel()
 
-	db := openDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	now := "2026-03-01T12:05:30Z"
@@ -274,8 +270,7 @@ func TestIntegrationSchedulerDispatchOrderDeterministicAcrossInputPermutations(t
 func TestIntegrationReconcilerFailurePathDoesNotUseNodeAttemptOrdinalForExhaustion(t *testing.T) {
 	t.Parallel()
 
-	db := openDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	now := "2026-03-01T12:03:00Z"
@@ -302,8 +297,7 @@ func TestIntegrationReconcilerFailurePathDoesNotUseNodeAttemptOrdinalForExhausti
 func TestIntegrationRuntimeDispatchPersistsResponseArtifactsWithIsolatedResponseWorkspace(t *testing.T) {
 	t.Parallel()
 
-	db := openDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedDispatchGraph(t, db)
 	snapshotTx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
@@ -359,47 +353,6 @@ func TestIntegrationRuntimeDispatchPersistsResponseArtifactsWithIsolatedResponse
 		}
 		return fmt.Errorf("run_dispatch not yet succeeded")
 	})
-}
-
-func openDB(t *testing.T) *sql.DB {
-	t.Helper()
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	mustExec(t, db, "PRAGMA foreign_keys = ON")
-	return db
-}
-
-func applyMigration(t *testing.T, db *sql.DB, fileName string) {
-	t.Helper()
-
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	apply := false
-	for _, name := range names {
-		if name == fileName {
-			apply = true
-		}
-		if !apply {
-			continue
-		}
-		raw, readErr := dbmigrations.Read(name)
-		if readErr != nil {
-			t.Fatalf("read migration %s: %v", name, readErr)
-		}
-		if _, execErr := db.Exec(string(raw)); execErr != nil {
-			t.Fatalf("apply migration %s: %v", name, execErr)
-		}
-	}
-	if !apply {
-		t.Fatalf("migration %s not found", fileName)
-	}
 }
 
 func seedMinimumGraph(t *testing.T, db *sql.DB) {

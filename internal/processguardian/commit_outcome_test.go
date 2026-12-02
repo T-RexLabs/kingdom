@@ -13,20 +13,17 @@ import (
 	"time"
 
 	"kingdom/internal/core/providerexecution"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestRunnerKeepsGateClosedAndPublishesEvidenceAfterConfirmedCommitError(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
 	store, acknowledgement := processGuardianCommitOutcomeFixture(t, db)
 
 	runtimeRoot := t.TempDir()
@@ -94,19 +91,6 @@ func TestRunnerKeepsGateClosedAndPublishesEvidenceAfterConfirmedCommitError(t *t
 
 func processGuardianCommitOutcomeFixture(t *testing.T, db *sql.DB) (*executionstore.Store, executionstore.AcknowledgeProviderCommandGuardianRequest) {
 	t.Helper()
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list database migrations: %v", err)
-	}
-	for _, name := range names {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %q: %v", name, err)
-		}
-		if _, err := db.Exec(string(raw)); err != nil {
-			t.Fatalf("apply migration %q: %v", name, err)
-		}
-	}
 	for _, statement := range []string{
 		`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('governance', 'Governance', 1, '2026-03-01T12:00:00Z')`,
 		`INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_governance', 'governance', 'idle', NULL, 0, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`,

@@ -8,6 +8,7 @@ import (
 
 	"kingdom/internal/acp"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestPlanningOperationBundleCommitErrorsIdentifyUnknownOutcome(t *testing.T) {
@@ -81,14 +82,10 @@ func TestPlanningOperationBundleCommitErrorsIdentifyUnknownOutcome(t *testing.T)
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+			connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 			db := connector.OpenDB()
 			db.SetMaxOpenConns(1)
 			t.Cleanup(func() { _ = db.Close() })
-			if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-				t.Fatalf("enable foreign keys: %v", err)
-			}
-			applyMigration(t, db, "0001_initial_schema.up.sql")
 
 			store := NewPlanningStore(db)
 			ctx := context.Background()

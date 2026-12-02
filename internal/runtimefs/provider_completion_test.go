@@ -15,10 +15,11 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/securefs"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestProviderContentBeyondFormerHandoffLimitVerifiedAndImmutable(t *testing.T) {
-	store, err := NewStore(openRuntimeFSTestDB(t), t.TempDir())
+	store, err := NewStore(testdb.Empty(t), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestProviderContentBeyondFormerHandoffLimitVerifiedAndImmutable(t *testing.
 }
 
 func TestProviderContentReaderRejectsTruncationAndLinks(t *testing.T) {
-	store, err := NewStore(openRuntimeFSTestDB(t), t.TempDir())
+	store, err := NewStore(testdb.Empty(t), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestProviderContentReaderRejectsTruncationAndLinks(t *testing.T) {
 }
 
 func TestProviderInvocationContentCleanupRemovesPreEnvelopeOrphans(t *testing.T) {
-	store, err := NewStore(openRuntimeFSTestDB(t), t.TempDir())
+	store, err := NewStore(testdb.Empty(t), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestProviderTerminalHandoffIsInvocationDerivedExactAndIdentityDeleted(t *te
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -165,7 +166,7 @@ func TestProviderTerminalHandoffWireBound(t *testing.T) {
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -203,7 +204,7 @@ func TestProviderTerminalHandoffCleanupRefusesReplacedFile(t *testing.T) {
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -236,7 +237,7 @@ func TestProviderTerminalHandoffCleanupDoesNotFollowLeafSymlink(t *testing.T) {
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -271,7 +272,7 @@ func TestProviderTerminalHandoffCleanupDoesNotFollowSymlinkedHandoffDirectory(t 
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}

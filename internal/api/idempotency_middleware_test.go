@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,9 +15,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/idempotency"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 )
 
 func newAuthenticatedIdempotencyMiddlewareForTest(store *state.IdempotencyStore) func(http.Handler) http.Handler {
@@ -913,35 +912,9 @@ func assertZeroedBytes(t *testing.T, name string, value []byte) {
 
 func newIdempotencyStoreForAPITest(t *testing.T) *state.IdempotencyStore {
 	t.Helper()
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		t.Fatalf("enable foreign keys pragma: %v", err)
-	}
-
-	raw, err := dbmigrations.Read("0001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := db.Exec(string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
-	raw, err = dbmigrations.Read("0003_external_sources_and_idempotency_retention.up.sql")
-	if err != nil {
-		t.Fatalf("read idempotency retention migration: %v", err)
-	}
-	if _, err := db.Exec(string(raw)); err != nil {
-		t.Fatalf("apply idempotency retention migration: %v", err)
-	}
+	db := testdb.Open(t)
 	if _, err := db.Exec(`UPDATE idempotency_retention_clock SET high_water_unix = 0 WHERE singleton = 1`); err != nil {
 		t.Fatalf("reset idempotency retention clock: %v", err)
 	}
-
 	return state.NewIdempotencyStore(db)
 }

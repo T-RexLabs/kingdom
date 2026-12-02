@@ -2,12 +2,10 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"testing"
-	"time"
 
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestShouldProjectRunCollectionEventWhitelist(t *testing.T) {
@@ -43,8 +41,7 @@ func TestShouldProjectRunCollectionEventWhitelist(t *testing.T) {
 func TestAppendRunCollectionEventProjectsStablePendingApprovalKey(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_1', 'Pending Plan', 'Pending Plan', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_1', 'work-order-v1', 'v1', '{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[]}', '2026-03-01T12:00:00Z')`)
@@ -86,8 +83,7 @@ func TestAppendRunCollectionEventProjectsStablePendingApprovalKey(t *testing.T) 
 func TestAppendRunCollectionEventOmitsStalePendingApprovalKeyForTerminalRun(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_1', 'Cancelled Pending Plan', 'Cancelled Pending Plan', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_1', 'work-order-v1', 'v1', '{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[]}', '2026-03-01T12:00:00Z')`)
@@ -126,25 +122,5 @@ func TestAppendRunCollectionEventOmitsStalePendingApprovalKeyForTerminalRun(t *t
 	}
 	if payload["display_state"] != "cancelled" {
 		t.Fatalf("expected projected display_state cancelled, got %#v", payload["display_state"])
-	}
-}
-
-func applyAllMigrationsForRunCollectionEventTest(t *testing.T, db *sql.DB) {
-	t.Helper()
-
-	entries, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	migrations := make([]SQLMigration, 0, len(entries))
-	for _, name := range entries {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		migrations = append(migrations, SQLMigration{Name: name, SQL: raw})
-	}
-	if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("apply migrations: %v", err)
 	}
 }

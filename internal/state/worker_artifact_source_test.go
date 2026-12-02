@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 type generatedWorkerArtifacts struct {
@@ -76,8 +77,7 @@ func streamedWorkerRequest(source WorkerArtifactSource) WorkerOutputValidationRe
 func TestWorkerArtifactSourceRollsBackLateMetadataCloseSchemaAndHashFailures(t *testing.T) {
 	for _, failure := range []string{"metadata", "eof_error", "close", "schema", "hash"} {
 		t.Run(failure, func(t *testing.T) {
-			db := openTestDB(t)
-			applyMigration(t, db, "0001_initial_schema.up.sql")
+			db := testdb.Open(t)
 			seedMinimumGraph(t, db)
 			cursor := &generatedWorkerArtifacts{count: 2049, failure: failure}
 			req := streamedWorkerRequest(func(ctx context.Context) (WorkerArtifactIterator, error) {
@@ -106,14 +106,12 @@ func TestWorkerArtifactSourceRollsBackLateMetadataCloseSchemaAndHashFailures(t *
 }
 
 func TestWorkerArtifactSourceMetadataBeyondSixteenMiBHasBoundedLiveMemory(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "artifacts.sqlite"))
+	db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=cache_size(-1024)&_pragma=mmap_size(0)&_pragma=temp_store(FILE)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	mustExec(t, db, `PRAGMA foreign_keys=ON; PRAGMA cache_size=-1024; PRAGMA mmap_size=0; PRAGMA temp_store=FILE`)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	seedMinimumGraph(t, db)
 	validator := NewWorkerOutputValidator(db, loadSchemaSet(t))
 	cursor := &generatedWorkerArtifacts{count: 10000, pathPrefix: strings.Repeat("p", 2048) + "/"}
@@ -146,8 +144,7 @@ func TestWorkerArtifactSourceMetadataBeyondSixteenMiBHasBoundedLiveMemory(t *tes
 }
 
 func TestWorkerArtifactSourceRejectsCompetingMetadataInputs(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	opened := false
 	req := streamedWorkerRequest(func(context.Context) (WorkerArtifactIterator, error) {

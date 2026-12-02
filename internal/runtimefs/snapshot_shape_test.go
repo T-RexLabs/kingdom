@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"kingdom/internal/providerlimits"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestRestoreSnapshotFileToDirectory(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "run_shape")
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
@@ -80,8 +80,7 @@ func TestRestoreSnapshotFileToDirectory(t *testing.T) {
 }
 
 func TestRestoreSnapshotDirectoryToFile(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "run_reverse_shape")
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
@@ -120,7 +119,7 @@ func TestRestoreSnapshotDirectoryToFile(t *testing.T) {
 }
 
 func TestSnapshotIndexLiveDescendants(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
+	db := testdb.Empty(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

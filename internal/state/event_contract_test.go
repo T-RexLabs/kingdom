@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	coreschemas "kingdom/internal/core/schemas"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestTransitionServiceRejectsEventEnvelopeThatViolatesSchema(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	svc := NewTransitionService(db, loadStateTestSchemas(t))
@@ -60,8 +61,7 @@ func TestAttemptEventIngestorRejectsEventEnvelopeThatViolatesSchema(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db := openTestDB(t)
-			applyMigration(t, db, "0001_initial_schema.up.sql")
+			db := testdb.Open(t)
 			seedMinimumGraph(t, db)
 
 			ingestor := NewAttemptEventIngestor(db, loadStateTestSchemas(t))

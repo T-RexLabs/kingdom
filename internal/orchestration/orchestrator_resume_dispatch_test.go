@@ -9,12 +9,12 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestResumePromptContinuesFromCheckpointAndEndsWithPinnedFinalChecks(t *testing.T) {
 	ctx := context.Background()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('builder', 'Builder', 0, '2026-03-01T12:00:00Z')`)
 	seedReadyDispatchNodeRun(t, db, readyDispatchNodeRunSeed{
 		RunID: "run_resume_prompt", WorkOrderID: "wo_resume_prompt", WorkflowID: "wf_resume_prompt", NodeRunID: "nr_resume_prompt", NodeID: "implementation", NodeClass: "delegated_execution", RequiredRole: "builder", AgentID: "agent_resume_prompt",

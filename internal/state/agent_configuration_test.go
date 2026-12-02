@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestAgentConfigurationSnapshotsStayPinnedForRunsAndPlanningSessions(t *testing.T) {
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 	ctx := context.Background()
 	if err := EnsureCanonicalRoles(ctx, db, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
@@ -175,28 +175,29 @@ func TestAgentConfigurationSnapshotsStayPinnedForRunsAndPlanningSessions(t *test
 	}
 }
 
+// agentSettingsMigration introduced agent configuration snapshots.
+const agentSettingsMigration = "0005_agent_voice_and_guidance.up.sql"
+
 func TestAgentConfigurationMigrationDoesNotFabricatePromptSnapshots(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	ctx := context.Background()
 	names, err := dbmigrations.List()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var beforeAgentSettings []SQLMigration
-	for _, name := range names[:len(names)-1] {
+	var beforeAgentSettings []dbmigrations.Migration
+	for _, name := range names {
+		if name >= agentSettingsMigration {
+			break
+		}
 		raw, err := dbmigrations.Read(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		beforeAgentSettings = append(beforeAgentSettings, SQLMigration{Name: name, SQL: raw})
+		beforeAgentSettings = append(beforeAgentSettings, dbmigrations.Migration{Name: name, SQL: raw})
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'), applied_at TEXT NOT NULL)`); err != nil {
+	if err := dbmigrations.Apply(ctx, db, beforeAgentSettings, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
-	}
-	for _, migration := range beforeAgentSettings {
-		if err := applyMigrationTx(ctx, db, migration, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := EnsureCanonicalRoles(ctx, db, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
@@ -218,13 +219,7 @@ func TestAgentConfigurationMigrationDoesNotFabricatePromptSnapshots(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	allMigrations := append([]SQLMigration(nil), beforeAgentSettings...)
-	newMigration, err := dbmigrations.Read(names[len(names)-1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	allMigrations = append(allMigrations, SQLMigration{Name: names[len(names)-1], SQL: newMigration})
-	if err := ApplySQLMigrations(ctx, db, allMigrations, time.Date(2026, 10, 2, 12, 0, 1, 0, time.UTC)); err != nil {
+	if err := dbmigrations.ApplyAll(ctx, db, time.Date(2026, 10, 2, 12, 0, 1, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	var runSnapshots, planningSnapshots int
@@ -243,8 +238,7 @@ func TestAgentConfigurationMigrationDoesNotFabricatePromptSnapshots(t *testing.T
 }
 
 func TestAgentRoleGuidanceDistinguishesInheritanceFromExplicitEmpty(t *testing.T) {
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 	ctx := context.Background()
 	if err := EnsureCanonicalRoles(ctx, db, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
@@ -273,8 +267,7 @@ func TestAgentRoleGuidanceDistinguishesInheritanceFromExplicitEmpty(t *testing.T
 }
 
 func TestInheritedAgentVoiceRejectsStoredOverrideFields(t *testing.T) {
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 	ctx := context.Background()
 	if err := EnsureCanonicalRoles(ctx, db, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
@@ -288,8 +281,7 @@ func TestInheritedAgentVoiceRejectsStoredOverrideFields(t *testing.T) {
 }
 
 func TestResetAgentRoleGuidanceReturnsVersionFromItsCompareAndSwap(t *testing.T) {
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 	ctx := context.Background()
 	if err := EnsureCanonicalRoles(ctx, db, time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
@@ -330,8 +322,7 @@ func TestResetAgentRoleGuidanceReturnsVersionFromItsCompareAndSwap(t *testing.T)
 }
 
 func TestAgentConfigurationSnapshotsAreRequiredForPersistedWork(t *testing.T) {
-	db := openTestDB(t)
-	applyAllMigrationsForRunCollectionEventTest(t, db)
+	db := testdb.Open(t)
 	ctx := context.Background()
 	if _, err := LoadRunAgentConfigurationSnapshot(ctx, db, "missing-run"); err == nil {
 		t.Fatal("a run without its required settings snapshot must be rejected")

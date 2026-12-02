@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestProviderRequestCancellationPublicationRequiresDisposal(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	s, req := requestActivationFixture(t, db)
 	ctx := context.Background()
 	if _, err := s.ActivateProviderInvocation(ctx, req); err != nil {
@@ -38,7 +39,7 @@ func TestProviderRequestCancellationPublicationRequiresDisposal(t *testing.T) {
 }
 
 func TestProviderRequestCancellationLineageFailureKeepsAdmissionOpen(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	s, req := requestActivationFixture(t, db)
 	ctx := context.Background()
 	if _, err := s.ActivateProviderInvocation(ctx, req); err != nil {
@@ -54,7 +55,7 @@ func TestProviderRequestCancellationLineageFailureKeepsAdmissionOpen(t *testing.
 }
 
 func TestProviderRequestObserveTerminalCannotClearAuthority(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	s, req := requestActivationFixture(t, db)
 	ctx := context.Background()
 	if _, err := s.ActivateProviderInvocation(ctx, req); err != nil {
@@ -70,7 +71,7 @@ func TestProviderRequestObserveTerminalCannotClearAuthority(t *testing.T) {
 }
 
 func TestProviderRequestExpiredQueuedClaimCannotStealBoundLease(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	s, req := requestActivationFixture(t, db)
 	ctx := context.Background()
 	if _, err := s.ActivateProviderInvocation(ctx, req); err != nil {

@@ -19,6 +19,7 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/testutil/testdb"
 )
 
 type serviceRunnerFunc func(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error)
@@ -127,7 +128,7 @@ func managedServerRoutes(handler http.HandlerFunc) http.HandlerFunc {
 
 func testAuthority(t *testing.T) *providerrequest.Authority {
 	t.Helper()
-	return providerrequest.NewAuthority(migratedDatabase(t, t.TempDir()), nil)
+	return providerrequest.NewAuthority(testdb.Open(t), nil)
 }
 
 func TestServiceStartsLazilyAndCollapsesConcurrentClients(t *testing.T) {

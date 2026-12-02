@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestStoreAcknowledgeProviderCommandGuardianFencesActiveLeaseAndReplaysExactly(t *testing.T) {
@@ -45,13 +46,10 @@ func TestStoreAcknowledgeProviderCommandGuardianFencesActiveLeaseAndReplaysExact
 }
 
 func TestStoreAcknowledgeProviderCommandGuardianConfirmsDurableCommitError(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
 	s, db, settlement := providerCommandGuardianFixtureWithDB(t, db)
 	ack := providerCommandGuardianAcknowledgement(t, s, settlement, "guard_commit_then_error", 1)
 
@@ -83,13 +81,10 @@ func TestStoreAcknowledgeProviderCommandGuardianConfirmsDurableCommitError(t *te
 }
 
 func TestStoreAcknowledgeProviderCommandGuardianRejectsMismatchedDurableCommitReadback(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
 	s, db, settlement := providerCommandGuardianFixtureWithDB(t, db)
 	ack := providerCommandGuardianAcknowledgement(t, s, settlement, "guard_mismatched_commit", 1)
 	if _, err := db.Exec(`CREATE TRIGGER alter_acknowledged_guard_lease AFTER INSERT ON provider_process_guards WHEN NEW.guard_id = 'guard_mismatched_commit' BEGIN UPDATE provider_process_guards SET lease_version = lease_version + 1 WHERE guard_id = NEW.guard_id; END`); err != nil {
@@ -289,7 +284,7 @@ func TestAttemptCommandGuardiansQuiescentRejectsAcknowledgedGuard(t *testing.T) 
 
 func providerCommandGuardianFixture(t *testing.T) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
 	t.Helper()
-	return providerCommandGuardianFixtureWithDB(t, openTestDB(t))
+	return providerCommandGuardianFixtureWithDB(t, testdb.Open(t))
 }
 
 func providerCommandGuardianFixtureWithDB(t *testing.T, db *sql.DB) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {

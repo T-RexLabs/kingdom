@@ -16,9 +16,9 @@ import (
 
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/workflow"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil/providerledger"
+	"kingdom/internal/testutil/testdb"
 
 	"modernc.org/sqlite"
 )
@@ -211,28 +211,11 @@ func newAPIServerForCommitOutcomeTest(t *testing.T) (*Server, *sql.DB, *runCreat
 func newAPIServerForCommitOutcomeTestWithConfig(t *testing.T, cfg ServerConfig) (*Server, *sql.DB, *runCreationCommitTestConnector) {
 	t.Helper()
 
-	connector := &runCreationCommitTestConnector{base: &sqlite.Driver{}, dsn: ":memory:"}
+	connector := &runCreationCommitTestConnector{base: &sqlite.Driver{}, dsn: testdb.DSN(t)}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	t.Cleanup(providerledger.Register(db))
-
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		t.Fatalf("enable foreign keys pragma: %v", err)
-	}
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	for _, name := range names {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		if _, err := db.Exec(string(raw)); err != nil {
-			t.Fatalf("apply migration %s: %v", name, err)
-		}
-	}
 	seedRoles(t, db)
 
 	cfg.DB = db

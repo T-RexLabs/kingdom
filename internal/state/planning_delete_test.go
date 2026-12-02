@@ -11,11 +11,11 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestCreatePlanningSessionOwnsAndDeletesCanonicalTitle(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	store := NewPlanningStore(db)
 	ctx := context.Background()
 	const sessionID = "planning-title-owner"
@@ -71,7 +71,7 @@ func TestCreatePlanningSessionOwnsAndDeletesCanonicalTitle(t *testing.T) {
 }
 
 func TestDeletePlanningSessionRemovesOwnedSnapshotAndActivityData(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	applyMigrationsBeforePlanningDeleteFix(t, db)
 	store := NewPlanningStore(db)
 	ctx := context.Background()
@@ -140,7 +140,9 @@ func TestDeletePlanningSessionRemovesOwnedSnapshotAndActivityData(t *testing.T) 
 	if _, err := db.ExecContext(ctx, `INSERT INTO planning_provider_content_chunks(planning_provider_invocation_id,sha256,ordinal,content) VALUES(?,?,0,?)`, "delete-owned-invocation", providerSHA, providerBytes); err != nil {
 		t.Fatalf("insert provider content chunk: %v", err)
 	}
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	if err := dbmigrations.ApplyAll(context.Background(), db, time.Date(2026, 10, 3, 12, 0, 1, 0, time.UTC)); err != nil {
+		t.Fatalf("apply remaining migrations: %v", err)
+	}
 
 	var legacyOwner string
 	if err := db.QueryRowContext(ctx, `SELECT planning_session_id FROM request_contents WHERE content_id=?`, legacyMessageContentID).Scan(&legacyOwner); err != nil || legacyOwner != "delete-owned-session" {
@@ -219,7 +221,9 @@ func TestDeletePlanningSessionRemovesOwnedSnapshotAndActivityData(t *testing.T) 
 			t.Fatalf("immutable planner record accepted direct deletion: %s", query)
 		}
 	}
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	if err := dbmigrations.ApplyAll(context.Background(), db, time.Date(2026, 10, 3, 12, 0, 1, 0, time.UTC)); err != nil {
+		t.Fatalf("apply remaining migrations: %v", err)
+	}
 
 	deleted, err := store.DeleteSession(ctx, "delete-owned-session")
 	if err != nil || !deleted {
@@ -242,7 +246,7 @@ func TestDeletePlanningSessionRemovesOwnedSnapshotAndActivityData(t *testing.T) 
 }
 
 func TestDeletePlanningSessionKeepsContentReferencedByAnotherSession(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	applyMigrationsBeforePlanningDeleteFix(t, db)
 	store := NewPlanningStore(db)
 	ctx := context.Background()
@@ -257,7 +261,9 @@ func TestDeletePlanningSessionKeepsContentReferencedByAnotherSession(t *testing.
 			t.Fatalf("create session %s: %v", id, err)
 		}
 	}
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	if err := dbmigrations.ApplyAll(context.Background(), db, time.Date(2026, 10, 3, 12, 0, 1, 0, time.UTC)); err != nil {
+		t.Fatalf("apply remaining migrations: %v", err)
+	}
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -311,7 +317,7 @@ func applyMigrationsBeforePlanningDeleteFix(t *testing.T, db *sql.DB) {
 	if err != nil {
 		t.Fatalf("list migrations: %v", err)
 	}
-	migrations := make([]SQLMigration, 0, len(names))
+	migrations := make([]dbmigrations.Migration, 0, len(names))
 	for _, name := range names {
 		if name >= "0006_planning_session_owned_cascades.up.sql" || !strings.HasSuffix(name, ".up.sql") {
 			continue
@@ -320,9 +326,9 @@ func applyMigrationsBeforePlanningDeleteFix(t *testing.T, db *sql.DB) {
 		if err != nil {
 			t.Fatalf("read migration %s: %v", name, err)
 		}
-		migrations = append(migrations, SQLMigration{Name: name, SQL: raw})
+		migrations = append(migrations, dbmigrations.Migration{Name: name, SQL: raw})
 	}
-	if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)); err != nil {
+	if err := dbmigrations.Apply(context.Background(), db, migrations, time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("apply migrations before planning deletion fix: %v", err)
 	}
 }

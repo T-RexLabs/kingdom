@@ -13,9 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/providerlimits"
-	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
 )
@@ -23,8 +22,7 @@ import (
 func TestCaptureRestoreAndDiffSnapshots(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -97,8 +95,7 @@ func TestCaptureRestoreAndDiffSnapshots(t *testing.T) {
 
 func TestResponseOnlyWorkspaceIsAttemptScopedAndSafelyRemoved(t *testing.T) {
 	t.Parallel()
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -182,8 +179,7 @@ func TestResponseOnlyWorkspaceIsAttemptScopedAndSafelyRemoved(t *testing.T) {
 }
 
 func TestCaptureSnapshotSyncsPublishedBlobDirectoryBeforeMetadataCommit(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -255,8 +251,7 @@ func TestCaptureSnapshotSyncsPublishedBlobDirectoryBeforeMetadataCommit(t *testi
 func TestRecoverQuarantinedExecutionTargetDiscardsDirtyGeneration(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -325,8 +320,7 @@ func TestRecoverQuarantinedExecutionTargetDiscardsDirtyGeneration(t *testing.T) 
 func TestRecoverQuarantinedExecutionTargetRemainsUnknownAcrossBatchesAndRestart(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	const runID = "run_quarantined_target_batches"
 	const capturedAt = "2026-03-01T12:00:00Z"
 	seedRuntimeFSRun(t, db, runID)
@@ -416,8 +410,7 @@ func TestRecoverQuarantinedExecutionTargetRemainsUnknownAcrossBatchesAndRestart(
 func TestResolveSnapshotManifestDropsNewlyProtectedHistoricalPaths(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -442,8 +435,7 @@ func TestResolveSnapshotManifestDropsNewlyProtectedHistoricalPaths(t *testing.T)
 func TestCopyBlobRejectsCorruptCanonicalBytes(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -483,8 +475,7 @@ func TestCopyBlobRejectsCorruptCanonicalBytes(t *testing.T) {
 func TestCaptureSnapshotHashesFilesWithMatchingMetadata(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -539,8 +530,7 @@ func TestCaptureSnapshotHashesFilesWithMatchingMetadata(t *testing.T) {
 func TestCaptureSnapshotCompactsLineageAtDepthLimit(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -607,8 +597,7 @@ func TestCaptureSnapshotCompactsLineageAtDepthLimit(t *testing.T) {
 func TestResolveSnapshotManifestRejectsOverLimitLineage(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -635,8 +624,7 @@ func TestResolveSnapshotManifestRejectsOverLimitLineage(t *testing.T) {
 func TestRestoreSnapshotReplacesMatchingMetadataWithWrongContent(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -743,8 +731,7 @@ func TestRestoreSnapshotReplacesNonDirectoryParent(t *testing.T) {
 func TestRestoreSnapshotDeletionUnlinksSymlinkWithoutFollowingIt(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -822,8 +809,7 @@ func TestRestoreSnapshotRemovesExtraSymlinkWithoutFollowingIt(t *testing.T) {
 func TestRestoreSnapshotDeletionDoesNotFollowSymlinkParent(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -883,8 +869,7 @@ func TestRestoreSnapshotPreservesRealDirectoryOnFileShapeConflict(t *testing.T) 
 func TestRestoreSnapshotPreservesModeAndDeletesExtraFiles(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -925,8 +910,7 @@ func TestRestoreSnapshotPreservesModeAndDeletesExtraFiles(t *testing.T) {
 func TestRecoverMissingSnapshotBlobsRequiresMatchingSourceDigest(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	originalRoot := t.TempDir()
 	originalStore, err := NewStore(db, originalRoot)
 	if err != nil {
@@ -971,8 +955,7 @@ func TestRecoverMissingSnapshotBlobsRequiresMatchingSourceDigest(t *testing.T) {
 func TestCountChangesAgainstSnapshotIgnoresKingdomRuntimePaths(t *testing.T) {
 	t.Parallel()
 
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -1002,8 +985,7 @@ func TestCountChangesAgainstSnapshotIgnoresKingdomRuntimePaths(t *testing.T) {
 }
 
 func TestCaptureRestoreRecoveryAcceptsFormerWorkspaceByteLimits(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -1063,8 +1045,7 @@ func TestCaptureRestoreRecoveryAcceptsFormerWorkspaceByteLimits(t *testing.T) {
 }
 
 func TestCopyBlobChecksDigestBeyondFormerWorkspaceFileLimit(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)
@@ -1090,8 +1071,7 @@ func TestCopyBlobChecksDigestBeyondFormerWorkspaceFileLimit(t *testing.T) {
 }
 
 func TestRecoverMissingSnapshotBlobsDoesNotFollowSourceSymlinks(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	originalStore, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new original runtime fs store: %v", err)
@@ -1123,20 +1103,6 @@ func TestRecoverMissingSnapshotBlobsDoesNotFollowSourceSymlinks(t *testing.T) {
 	}
 }
 
-func openRuntimeFSTestDB(t testing.TB) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
-	return db
-}
-
 func readTestBlob(store *Store, blobID string) ([]byte, error) {
 	var data bytes.Buffer
 	_, err := store.CopyBlob(context.Background(), blobID, &data)
@@ -1153,28 +1119,6 @@ func readTestDiff(store *Store, left, right string) ([]SnapshotDiffEntry, error)
 	var diff []SnapshotDiffEntry
 	err := store.VisitSnapshotDiff(context.Background(), left, right, func(e SnapshotDiffEntry) error { diff = append(diff, e); return nil })
 	return diff, err
-}
-
-func applyRuntimeFSMigrations(t testing.TB, db *sql.DB) {
-	t.Helper()
-	entries, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	migrations := make([]state.SQLMigration, 0, len(entries))
-	for _, name := range entries {
-		if name < "0001_initial_schema.up.sql" || filepath.Ext(name) != ".sql" {
-			continue
-		}
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		migrations = append(migrations, state.SQLMigration{Name: name, SQL: raw})
-	}
-	if err := state.ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("apply migrations: %v", err)
-	}
 }
 
 func mustRuntimeFSExec(t *testing.T, db *sql.DB, statement string) {
@@ -1197,8 +1141,7 @@ func writeTestFile(t testing.TB, root, relativePath, body string) {
 
 func captureRestoreSecurityFixture(t *testing.T, runID, snapshotID, relativePath string) (*Store, string) {
 	t.Helper()
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatalf("new runtime fs store: %v", err)

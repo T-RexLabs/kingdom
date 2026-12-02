@@ -28,7 +28,6 @@ import (
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/shutdown"
-	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	webui "kingdom/web"
 )
@@ -339,22 +338,8 @@ func envBoolOrDefault(key string, fallback bool) bool {
 }
 
 func ensureSchema(db *sql.DB) error {
-	migrationNames, err := dbmigrations.List()
-	if err != nil {
-		return fmt.Errorf("list canonical migrations: %w", err)
-	}
-	migrations := make([]state.SQLMigration, 0, len(migrationNames))
-	for _, name := range migrationNames {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			return fmt.Errorf("read canonical migration %s: %w", name, err)
-		}
-		migrations = append(migrations, state.SQLMigration{Name: name, SQL: raw})
-	}
-
-	if err := state.ApplySQLMigrations(context.Background(), db, migrations, time.Now().UTC()); err != nil {
+	if err := dbmigrations.ApplyAll(context.Background(), db, time.Now().UTC()); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
-
 	return nil
 }
