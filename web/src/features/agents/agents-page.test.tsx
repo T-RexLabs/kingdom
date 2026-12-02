@@ -34,18 +34,21 @@ vi.mock("@/api/hooks", () => ({
   },
   useUpdateWorkspaceAgentVoice: () => ({ mutateAsync: updateWorkspaceVoiceMock, isPending: false }),
 }));
-vi.mock("@/theme", () => ({
-  ThemeArtwork: () => null,
-  RoleAvatar: () => null,
-  TitleWash: () => null,
-  useThemeCopy: () => "The Court",
-  useTheme: () => ({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock, choice: "day", time: "day", chooseTime: vi.fn() }),
-  useRoleIdentity: (role: string) => ({
-    name: role === "governance" ? "Regent" : "Operator",
-    canonicalName: role === "governance" ? "Governance" : "Operator",
-    lore: "A clear path forward.",
-  }),
-}));
+vi.mock("@/theme", async () => {
+  const { themeContext } = await import("@/test/theme-context");
+  return {
+    ThemeArtwork: () => null,
+    RoleAvatar: () => null,
+    TitleWash: () => null,
+    useThemeCopy: () => "The Court",
+    useTheme: () => themeContext({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock }),
+    useRoleIdentity: (role: string) => ({
+      name: role === "governance" ? "Regent" : "Operator",
+      canonicalName: role === "governance" ? "Governance" : "Operator",
+      lore: "A clear path forward.",
+    }),
+  };
+});
 
 describe("agents page", () => {
   beforeEach(() => {

@@ -10,6 +10,8 @@ This covers:
 
 * The Nautilus theme's artwork: everything in `contracts/theme/builtin/assets/nautilus/` (the crew portraits, paper,
   washes, divider, and empty-state picture).
+* The sea strip's and the main button splash's artwork, from the T-Rex Labs homepage: everything in
+  `web/src/ludicrous/sea/art/` (the sea, the ship, the skies, the spray, the splash's crown and ring, and Rexie's poses).
 * Rexie, the Technology Rex: `contracts/theme/builtin/assets/brand/`, `web/public/t-rex-black.svg`,
   `web/public/t-rex-white.svg`, and `web/public/favicon.svg`.
 

@@ -41,6 +41,7 @@ type Surfaces struct {
 	BorderWidth   *float64 `json:"borderWidth,omitempty"`
 	Elevation     string   `json:"elevation,omitempty"`
 	Ornamentation string   `json:"ornamentation,omitempty"`
+	OrnamentSet   string   `json:"ornamentSet,omitempty"`
 	Chrome        string   `json:"chrome,omitempty"`
 	IconRendering string   `json:"iconRendering,omitempty"`
 	ButtonShape   string   `json:"buttonShape,omitempty"`

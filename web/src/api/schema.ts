@@ -3880,6 +3880,11 @@ export interface components {
                 /** @enum {string} */
                 ornamentation?: "minimal" | "balanced" | "high" | "ludicrous";
                 /**
+                 * @description The card corners and page-tab rule Ludicrous draws, from the family Kingdom provides, in the theme's own colors.
+                 * @enum {string}
+                 */
+                ornamentSet?: "cord" | "gilt" | "stars" | "circuit" | "window";
+                /**
                  * @description Application-owned structural styling. Omission uses flat chrome.
                  * @enum {string}
                  */

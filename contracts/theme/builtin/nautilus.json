@@ -256,6 +256,7 @@
     "borderWidth": 1,
     "elevation": "soft",
     "ornamentation": "balanced",
+    "ornamentSet": "cord",
     "buttonShape": "pill"
   },
   "icons": {

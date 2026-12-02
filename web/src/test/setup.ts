@@ -61,6 +61,15 @@ globalThis.ResizeObserver = class implements ResizeObserver {
 	disconnect() {}
 };
 
+// jsdom does not implement matchMedia. Here no media query matches, so motion runs as it would with nothing reduced;
+// a test that needs a query to match stubs its own.
+if (typeof window.matchMedia !== "function") {
+	window.matchMedia = (query: string) => ({
+		matches: false, media: query, onchange: null,
+		addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+	});
+}
+
 export function intersectAllObservers() {
 	for (const observer of [...TestIntersectionObserver.instances]) observer.intersect();
 }

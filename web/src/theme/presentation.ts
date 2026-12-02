@@ -1,3 +1,4 @@
+import { ornamentSetProperties } from "./ornament-sets";
 import { defaultTheme } from "./contract";
 import { artworkURL, builtinAssetURLs, cssURL, imageAssetURL, themeFonts } from "./assets";
 import { applyBrowserBrand } from "./browser-brand";
@@ -50,9 +51,11 @@ export function applyPresentation(state: Pick<ThemeState, "theme" | "assetURLs" 
     // A zero shadow can be composed with classic inset bevels; `none` cannot.
     "--theme-surface-shadow": theme.surfaces.elevation === "soft" ? "0 12px 40px rgb(0 0 0 / 0.12)" : "0 0 transparent",
     "--theme-button-radius": buttonRadius[theme.surfaces.buttonShape ?? "rounded"],
+    ...ornamentSetProperties(theme.surfaces.ornamentSet),
   }, {
     "data-theme": theme.id,
     "data-ornamentation": theme.surfaces.ornamentation,
+    "data-ornament-set": theme.surfaces.ornamentSet,
     "data-chrome": theme.surfaces.chrome ?? "flat",
     "data-paper": artworkURL(theme, assetURLs, theme.artwork.paper) ? "" : null,
   });

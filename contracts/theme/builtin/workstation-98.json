@@ -250,6 +250,7 @@
     "borderWidth": 2,
     "elevation": "flat",
     "ornamentation": "minimal",
+    "ornamentSet": "window",
     "chrome": "classic",
     "iconRendering": "original"
   },

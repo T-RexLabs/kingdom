@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactN
 import { ThemeContext } from "./context";
 import { ThemeController, type ThemeClient } from "./controller";
 import { applyPresentation, applyTimeOfDay } from "./presentation";
+import { startSplashes } from "@/ludicrous/splash";
 import { TimeOfDayClock } from "./time-of-day";
 import { fadeTimeChange } from "./time-fade";
 
@@ -15,6 +16,8 @@ export function ThemeProvider({ children, client }: { children: ReactNode; clien
   useLayoutEffect(() => applyPresentation({ theme, assetURLs, activePackage }), [theme, assetURLs, activePackage]);
   useLayoutEffect(() => applyTimeOfDay({ theme, assetURLs, time }), [theme, assetURLs, time]);
   useEffect(() => { void controller.initialize(); return controller.dispose; }, [controller]);
+  // Ludicrous's splash on main actions: one listener, which checks each action's own scope.
+  useEffect(() => startSplashes(), []);
   return (
     <ThemeContext value={{ ...state, ...timeOfDay, chooseTime: clock.choose, refreshCatalog: controller.refreshCatalog, selectTheme: controller.selectTheme, previewTheme: controller.previewTheme, cancelPreview: controller.cancelPreview }}>
       {state.loading ? <div className="theme-loading" role="status" aria-live="polite"><span className="theme-loading-mark" aria-hidden="true" /><span>Loading your workspace…</span></div> : children}

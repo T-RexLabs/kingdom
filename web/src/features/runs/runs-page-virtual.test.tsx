@@ -46,8 +46,8 @@ function result(items: ReturnType<typeof run>[]) {
 let collection: ReturnType<typeof result>;
 let filtered: ReturnType<typeof result>;
 
-vi.mock("@/theme", () => ({
-  useTheme: () => ({ choice: "day", time: "day", chooseTime: vi.fn() }),
+vi.mock("@/theme", async () => ({
+  useTheme: (await import("@/test/theme-context")).themeContext,
   useThemeCopy: () => "Work Order",
   ThemeIcon: () => <span aria-hidden="true" />,
   TitleWash: () => null,

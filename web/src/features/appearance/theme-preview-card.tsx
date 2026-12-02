@@ -4,7 +4,7 @@ import { canonicalRoleName, type ArtworkSlot, type IconSlot, type RoleID } from 
 import { RoleAvatarView, TitleWashView } from "@/theme/primitives";
 import { applyPresentation, applyTimeOfDay } from "@/theme/presentation";
 import { ManifestIcon } from "@/theme/theme-icon";
-import { LudicrousRegalia } from "@/components/ludicrous-regalia";
+import { SeaStrip } from "@/components/sea-strip";
 import type { ResolvedThemeManifest, ThemePackage } from "@/theme";
 import type { Time } from "@/theme/time-of-day";
 import "./theme-preview-card.css";
@@ -125,7 +125,7 @@ export function ThemePreviewCard({ manifest, pkg, files, compact = false, role =
       <div className="theme-study-rail" style={{ borderColor: colors["border.default"], color: colors["accent.base"] }}><ManifestIcon theme={manifest} assetURLs={urls} slot="brand" title={compact ? undefined : "Brand icon"} size={24} />{compact ? <><i /><i /><i /></> : navigation.map(({ slot, label }) => <ManifestIcon key={slot} theme={manifest} assetURLs={urls} slot={slot} title={`${label} navigation icon`} size={18} />)}</div>
       <div className="theme-preview-content">
         <div className="ui-window-titlebar theme-preview-titlebar" style={classic ? undefined : { color: colors["text.secondary"] }}><span>Theme Sample</span><span>{compact ? "Typography & Color" : contexts.find((item) => item.value === pane)?.label}</span></div>
-        <LudicrousRegalia />
+        {manifest.surfaces.ornamentation === "ludicrous" && <SeaStrip time={time} held={compact} />}
         <div className="theme-ornament theme-preview-ornament" aria-hidden="true" />
         {compact ? <><SampleHeading>An Idea Becomes Reality</SampleHeading><div className="theme-preview-actions" aria-hidden="true">{["Plan", "Build", "Review"].map((step) => <span key={step} className="ui-button ui-button--outline theme-preview-button">{step}</span>)}</div></> : <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${pane}`} tabIndex={0} className="theme-preview-panel-content" key={pane}>
           {pane === "overview" && <OverviewSample manifest={manifest} urls={urls} />}

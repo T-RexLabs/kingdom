@@ -7069,6 +7069,17 @@ components:
                 ],
                 "type": "string"
               },
+              "ornamentSet": {
+                "enum": [
+                  "cord",
+                  "gilt",
+                  "stars",
+                  "circuit",
+                  "window"
+                ],
+                "description": "The card corners and page-tab rule Ludicrous draws, from the family Kingdom provides, in the theme's own colors.",
+                "type": "string"
+              },
               "chrome": {
                 "enum": [
                   "flat",

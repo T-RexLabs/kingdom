@@ -50,4 +50,4 @@ describe("mobile workspace", () => {
   });
 });
 
-vi.mock("@/theme", () => ({ useTheme: () => ({ choice: "day", time: "day", chooseTime: vi.fn() }), useThemeCopy: () => "Work Order" }));
+vi.mock("@/theme", async () => ({ useTheme: (await import("@/test/theme-context")).themeContext, useThemeCopy: () => "Work Order" }));
