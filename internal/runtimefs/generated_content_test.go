@@ -7,12 +7,13 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestGeneratedContentExcludedAcrossUmbrellaSnapshotLifecycle(t *testing.T) {
 	t.Parallel()
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "run_generated_content")
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {

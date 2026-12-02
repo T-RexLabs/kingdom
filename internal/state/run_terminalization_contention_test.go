@@ -5,13 +5,14 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
 	"modernc.org/sqlite"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 type runTerminalizationWALConnector struct {
@@ -54,13 +55,12 @@ func (c *runTerminalizationWALConn) ExecContext(ctx context.Context, query strin
 func TestRunTerminalizationRetriesConcurrentPreparationWriter(t *testing.T) {
 	for _, scenario := range []struct{ terminal, writer string }{{"cancelled", "heartbeat"}, {"failed", "heartbeat"}, {"cancelled", "provider_activated"}, {"cancelled", "default_timestamp"}} {
 		t.Run(scenario.terminal+"/"+scenario.writer, func(t *testing.T) {
-			dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", filepath.Join(t.TempDir(), "cancellation.db"))
+			dsn := testdb.DSN(t) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 			otherDB, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { otherDB.Close() })
-			applyMigration(t, otherDB, "0001_initial_schema.up.sql")
 			seedMinimumGraph(t, otherDB)
 			connector := &runTerminalizationWALConnector{dsn: dsn, base: &sqlite.Driver{}}
 			db := sql.OpenDB(connector)

@@ -11,13 +11,13 @@ import (
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestProviderFailureSchedulesRetryWhileLaunchObservationIsDelayed(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	const attemptID = "run_1:work_intake:1"
 	const invocationID = "pinv_starting_failure"

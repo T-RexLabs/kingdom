@@ -10,11 +10,11 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 func requestActivationFixture(t *testing.T, db *sql.DB) (*Store, ActivateProviderInvocationRequest) {
 	t.Helper()
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	seedMinimumGraph(t, db)
 	s := New(db)
 	s.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 4, 0, time.UTC) }
@@ -37,7 +37,7 @@ func requestActivationFixture(t *testing.T, db *sql.DB) (*Store, ActivateProvide
 func TestProviderRequestActivationIsAtomicAndIdentityFenced(t *testing.T) {
 	for _, mutation := range []string{"none", "session", "lease", "invalid identity", "omitted identity", "expired"} {
 		t.Run(mutation, func(t *testing.T) {
-			db := openTestDB(t)
+			db := testdb.Open(t)
 			s, req := requestActivationFixture(t, db)
 			switch mutation {
 			case "session":
@@ -80,11 +80,10 @@ func TestProviderRequestActivationIsAtomicAndIdentityFenced(t *testing.T) {
 }
 
 func TestProviderRequestActivationConfirmsExactBindingAfterCommitError(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	mustExec(t, db, `PRAGMA foreign_keys=ON`)
 	s, req := requestActivationFixture(t, db)
 	connector.FailNextDurableCommit(func() { connector.FailNextQueryContaining("FROM provider_requests") })
 	if _, err := s.ActivateProviderInvocation(context.Background(), req); err != nil {
@@ -121,7 +120,7 @@ func TestProviderSettlementRejectsForeignRequestObservation(t *testing.T) {
 func TestProviderRequestRollbackFencesDispatch(t *testing.T) {
 	for _, action := range []string{"unlaunched", "dispatched rollback"} {
 		t.Run(action, func(t *testing.T) {
-			db := openTestDB(t)
+			db := testdb.Open(t)
 			s, req := requestActivationFixture(t, db)
 			if _, err := s.ActivateProviderInvocation(context.Background(), req); err != nil {
 				t.Fatal(err)
@@ -166,7 +165,7 @@ func TestProviderRequestRollbackFencesDispatch(t *testing.T) {
 }
 
 func TestProviderRequestCannotFinalizeThroughOutboxWithoutSettlement(t *testing.T) {
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	s, req := requestActivationFixture(t, db)
 	if _, err := s.ActivateProviderInvocation(context.Background(), req); err != nil {
 		t.Fatal(err)

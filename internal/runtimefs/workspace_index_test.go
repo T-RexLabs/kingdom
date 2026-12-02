@@ -7,11 +7,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestWorkspaceIndexUsesDiskAndReleasesPagedCursors(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "index")
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
@@ -113,8 +114,7 @@ func TestWorkspaceIndexUsesDiskAndReleasesPagedCursors(t *testing.T) {
 }
 
 func TestDuplicateBlobsDoNotSyncOrStagePerWorkspaceEntry(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "deduplicate")
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {

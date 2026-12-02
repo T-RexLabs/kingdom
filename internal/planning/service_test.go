@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -16,12 +15,12 @@ import (
 
 	"kingdom/internal/acp"
 	"kingdom/internal/core/providerexecution"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/providerlimits"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/planningfixture"
 	"kingdom/internal/testutil/providerledger"
+	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
 )
@@ -3094,21 +3093,8 @@ func latestSessionOperation(t *testing.T, store *state.PlanningStore, sessionID 
 
 func stateTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db := openPlanningTestDB(t)
-	entries, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, name := range entries {
-		if strings.HasSuffix(name, ".up.sql") {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		applyPlanningMigration(t, db, name)
-	}
+	db := testdb.Open(t)
+	t.Cleanup(providerledger.Register(db))
 	return db
 }
 
@@ -3146,32 +3132,6 @@ func seedHeartbeatTitleOperation(t *testing.T, suffix string) (*sql.DB, *state.P
 		t.Fatalf("create planning operation: %v", err)
 	}
 	return db, store, operationID
-}
-
-func openPlanningTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	t.Cleanup(providerledger.Register(db))
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
-	return db
-}
-
-func applyPlanningMigration(t *testing.T, db *sql.DB, fileName string) {
-	t.Helper()
-	raw, err := dbmigrations.Read(fileName)
-	if err != nil {
-		t.Fatalf("read migration %s: %v", fileName, err)
-	}
-	if _, err := db.Exec(string(raw)); err != nil {
-		t.Fatalf("apply migration %s: %v", fileName, err)
-	}
 }
 
 func writeTestFile(t *testing.T, root, relativePath, content string) {

@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"modernc.org/sqlite"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 // Intercept the first mailbox mutation after SendMessage has read its WAL
@@ -57,13 +57,12 @@ func (c *mailboxWALConn) ExecContext(ctx context.Context, query string, args []d
 func TestMailboxSendRetriesConcurrentWALWriter(t *testing.T) {
 	for _, scenario := range []string{"generated_id", "same_message", "replacement_read_marker"} {
 		t.Run(scenario, func(t *testing.T) {
-			dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", filepath.Join(t.TempDir(), "mailbox.db"))
+			dsn := testdb.DSN(t) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 			otherDB, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { otherDB.Close() })
-			applyMigration(t, otherDB, "0001_initial_schema.up.sql")
 			seedDelegationPolicyFixture(t, otherDB)
 			connector := &mailboxWALConnector{dsn: dsn, base: &sqlite.Driver{}}
 			db := sql.OpenDB(connector)

@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"kingdom/internal/testutil/providerledger"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestNextPendingPlanningRetryDuePreservesNanosecondOrdering(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	if _, err := db.Exec(`CREATE TABLE retry_decisions (subject_kind TEXT, decision TEXT, dispatch_state TEXT, due_at TEXT, retry_decision_id TEXT)`); err != nil {
 		t.Fatalf("create retry decision fixture table: %v", err)
 	}
@@ -574,8 +575,7 @@ func TestDeletePlanningSessionCascadesPlanningRetryDecisions(t *testing.T) {
 
 func newPlanningRetryStore(t *testing.T) (*PlanningStore, PlanningOperation, time.Time) {
 	t.Helper()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	store := NewPlanningStore(db)
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	if _, err := store.CreateSession(context.Background(), CreatePlanningSessionRequest{PlanningSessionID: "session_retry", Title: "Retry", TitleState: "custom", LifecycleState: PlanningSessionLifecycleStateActive, ConversationState: PlanningSessionConversationStateReady, ProjectRoot: "/workspace", ModelSelectionJSON: `{}`, CreatedAt: now.Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339)}); err != nil {

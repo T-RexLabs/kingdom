@@ -6,14 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 // Keep both sizes: their ratio distinguishes repeated scans from linear work.
 func BenchmarkWorkspaceMetadata(b *testing.B) {
 	for _, count := range []int{1000, 10000} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
-			db := openRuntimeFSTestDB(b)
-			applyRuntimeFSMigrations(b, db)
+			db := testdb.Open(b)
 			store, err := NewStore(db, b.TempDir())
 			if err != nil {
 				b.Fatal(err)
@@ -69,8 +70,7 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 func BenchmarkSnapshotShapeRestore(b *testing.B) {
 	for _, count := range []int{1000, 10000} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
-			db := openRuntimeFSTestDB(b)
-			applyRuntimeFSMigrations(b, db)
+			db := testdb.Open(b)
 			store, err := NewStore(db, b.TempDir())
 			if err != nil {
 				b.Fatal(err)

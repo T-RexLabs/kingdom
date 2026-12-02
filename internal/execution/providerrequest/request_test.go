@@ -10,33 +10,10 @@ import (
 	"time"
 
 	"kingdom/internal/core/providerexecution"
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 	_ "modernc.org/sqlite"
 )
 
-func database(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", t.TempDir()+"/state.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = db.Exec(string(raw)); err != nil {
-			t.Fatalf("migration %s: %v", name, err)
-		}
-	}
-	return db
-}
 func execSQL(t *testing.T, db *sql.DB, q string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(q, args...); err != nil {
@@ -57,7 +34,7 @@ func transaction(t *testing.T, db *sql.DB, f func(*sql.Tx) error) error {
 }
 func fixture(t *testing.T, kind OwnerKind) (*sql.DB, Binding, time.Time) {
 	t.Helper()
-	db := database(t)
+	db := testdb.Open(t)
 	now := time.Date(2026, 10, 18, 10, 0, 0, 0, time.UTC)
 	stamp := now.Format(time.RFC3339Nano)
 	expires := now.Add(time.Hour).Format(time.RFC3339Nano)

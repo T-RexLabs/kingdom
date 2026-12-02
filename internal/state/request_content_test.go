@@ -11,33 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 	_ "modernc.org/sqlite"
 )
-
-func requestContentDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
-	requestContentExec(t, db, `PRAGMA foreign_keys=ON`)
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		requestContentExec(t, db, string(raw))
-	}
-	return db
-}
 
 func requestContentExec(t *testing.T, db *sql.DB, query string) {
 	t.Helper()
@@ -62,7 +39,7 @@ func (requestContentReadFailure) Read([]byte) (int, error) {
 }
 
 func TestCreateWorkOrderPublishesCanonicalChunksAtomically(t *testing.T) {
-	db := requestContentDB(t)
+	db := testdb.Open(t)
 	const size = (17 << 20) + 7
 	hash := sha256.New()
 	io.CopyN(hash, requestContentRepeatReader('d'), size)
@@ -97,7 +74,7 @@ func TestCreateWorkOrderPublishesCanonicalChunksAtomically(t *testing.T) {
 func TestCreateWorkOrderRollsBackChunksOnInputAndLatePublicationFailures(t *testing.T) {
 	for _, failure := range []string{"short", "changed", "read", "late"} {
 		t.Run(failure, func(t *testing.T) {
-			db := requestContentDB(t)
+			db := testdb.Open(t)
 			const size = (1 << 20) + 3
 			h := sha256.New()
 			io.CopyN(h, requestContentRepeatReader('x'), size)
@@ -130,7 +107,7 @@ func TestCreateWorkOrderRollsBackChunksOnInputAndLatePublicationFailures(t *test
 }
 
 func TestCanonicalWorkOrderContentNeverFallsBackOnCorruption(t *testing.T) {
-	db := requestContentDB(t)
+	db := testdb.Open(t)
 	if err := state.NewExternalStore(db).CreateWorkOrder(context.Background(), state.CreateWorkOrderRequest{WorkOrderID: "corrupt", Title: "Corrupt", Text: "original", CreatedAt: "2026-03-01T12:00:00Z"}); err != nil {
 		t.Fatal(err)
 	}

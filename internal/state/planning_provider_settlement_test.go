@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kingdom/internal/testutil/providerledger"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestPlanningStoreGetLatestReusablePlanningProviderInvocation(t *testing.T) {
@@ -395,8 +396,7 @@ func TestPlanningStoreActivatePlanningProviderInvocationOpensAndLinksOperation(t
 	t.Parallel()
 
 	ctx := context.Background()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	store := NewPlanningStore(db)
 
 	if _, err := store.CreateSession(ctx, CreatePlanningSessionRequest{
@@ -606,17 +606,16 @@ func TestPlanningOperationLeaseFencesUseTemporalFractionComparisons(t *testing.T
 
 func newPlanningProviderSettlementTestStore(t *testing.T) (*PlanningStore, PlanningOperation) {
 	t.Helper()
-	return newPlanningProviderSettlementTestStoreWithDB(t, openTestDB(t))
+	return newPlanningProviderSettlementTestStoreWithDB(t, testdb.Open(t))
 }
 
 func newPlanningOperationTestStore(t *testing.T) (*PlanningStore, PlanningOperation) {
 	t.Helper()
-	return newPlanningOperationTestStoreWithDB(t, openTestDB(t))
+	return newPlanningOperationTestStoreWithDB(t, testdb.Open(t))
 }
 
 func newPlanningOperationTestStoreWithDB(t *testing.T, db *sql.DB) (*PlanningStore, PlanningOperation) {
 	t.Helper()
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	store := NewPlanningStore(db)
 	ctx := context.Background()
 

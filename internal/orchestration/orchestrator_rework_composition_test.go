@@ -11,6 +11,7 @@ import (
 
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 type scriptedExecutionStep struct {
@@ -55,8 +56,7 @@ func (a *scriptedExecutionAdapter) Execute(ctx context.Context, req opencode.Exe
 }
 
 func TestRuntimeDispatchLoopValidationReworkWaitsForWaveSettlementAndSucceeds(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedValidationReworkFlowRun(t, db)
 
 	releaseNightValidator := make(chan struct{})

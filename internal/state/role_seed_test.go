@@ -12,14 +12,13 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 	t.Parallel()
 
-	db := openRoleSeedTestDB(t)
-	applyRoleSeedMigration(t, db)
+	db := testdb.Open(t)
 
 	if err := EnsureCanonicalRoles(context.Background(), db, time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("seed canonical roles: %v", err)
@@ -82,15 +81,14 @@ func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 func TestEnsureCanonicalRolesRetriesBusyLock(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "roles_busy.db")
-	db, err := sql.Open("sqlite", dbPath)
+	dsn := testdb.DSN(t)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	applyRoleSeedMigration(t, db)
 
-	locker, err := sql.Open("sqlite", dbPath)
+	locker, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("open lock sqlite db: %v", err)
 	}
@@ -186,29 +184,5 @@ func TestIsSQLiteBusyError(t *testing.T) {
 	}
 	if IsSQLiteBusy(fmt.Errorf("constraint failed")) {
 		t.Fatal("did not expect non-busy sqlite error to be classified as busy")
-	}
-}
-
-func openRoleSeedTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable fk pragma: %v", err)
-	}
-	return db
-}
-
-func applyRoleSeedMigration(t *testing.T, db *sql.DB) {
-	t.Helper()
-	raw, err := dbmigrations.Read("0001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := db.Exec(string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
 	}
 }

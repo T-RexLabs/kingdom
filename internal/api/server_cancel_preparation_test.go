@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,7 +16,7 @@ import (
 
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/workflow"
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 // The first agent update occurs after terminalization has selected the live
@@ -71,23 +70,12 @@ func (c *cancelPreparationWALConn) ExecContext(ctx context.Context, query string
 }
 
 func TestServerCancelQueuedPreparationsRetriesConcurrentWALWriter(t *testing.T) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", filepath.Join(t.TempDir(), "cancel.db"))
+	dsn := testdb.DSN(t) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 	otherDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = otherDB.Close() })
-	migrations, err := dbmigrations.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range migrations {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		mustExecSQL(t, otherDB, string(raw))
-	}
 	seedRoles(t, otherDB)
 	connector := &cancelPreparationWALConnector{dsn: dsn, base: &sqlite.Driver{}}
 	db := sql.OpenDB(connector)
