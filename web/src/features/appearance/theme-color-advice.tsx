@@ -26,7 +26,7 @@ function ColorAdvice({ warnings }: { warnings: readonly ThemeDiagnostic[] }) {
     </div>
     <Button variant="ghost" size="sm" className="mt-2" aria-expanded={details} aria-controls={detailsID} onClick={() => setDetails(!details)}>{details ? "Hide Details" : "Show Details"}</Button>
     {details && <ul id={detailsID} className="mt-3 space-y-3 text-foreground-muted">
-      {warnings.map((warning, index) => <li key={`${warning.path}:${index}`}><span className="block font-medium text-foreground">{warning.path.replace(/^\/tokens\//, "").replaceAll(".", " · ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b\w/g, (letter) => letter.toUpperCase())}</span>{warning.message}</li>)}
+      {warnings.map((warning, index) => <li key={`${warning.path}:${index}`}><span className="block font-medium text-foreground">{warning.path.replace(/^\/times\/(\w+)\/tokens\//, "$1.").replaceAll(".", " · ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b\w/g, (letter) => letter.toUpperCase())}</span>{warning.message}</li>)}
     </ul>}
   </section>;
 }

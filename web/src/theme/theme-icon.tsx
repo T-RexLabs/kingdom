@@ -24,7 +24,9 @@ export function ManifestIcon({ theme, assetURLs, slot, size = 20, title, classNa
   const reference = theme.icons[slot as IconSlot];
   const assetID = reference?.startsWith("asset:") ? reference.slice(6) : "";
   if (assetID && theme.assets[assetID]?.mediaType === "image/svg+xml" && assetURLs[assetID]) {
-    return <AssetIcon key={assetURLs[assetID]} url={assetURLs[assetID]} original={theme.surfaces.iconRendering === "original"} size={size} title={title} className={className} />;
+    // The brand is always a shape in the current color (the accent, where Kingdom draws it), so it reads at every time of
+    // day, whatever the theme's icons do.
+    return <AssetIcon key={assetURLs[assetID]} url={assetURLs[assetID]} original={slot !== "brand" && theme.surfaces.iconRendering === "original"} size={size} title={title} className={className} />;
   }
   const symbol = reference?.startsWith("lucide:") ? reference.slice(7) : "circle";
   if (!lucideNames.has(symbol)) return <Circle size={size} className={className} role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true} />;

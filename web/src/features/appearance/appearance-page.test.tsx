@@ -13,7 +13,7 @@ vi.mock("@tanstack/react-router", () => ({ Link: ({ children, to, className }: {
 const digest = "b".repeat(64);
 let index = 0;
 function setup() {
-  const context: ThemeContextValue = { catalog: { workspaceID: `appearance-${++index}`, sources: ["custom"], items: [{ id: "custom", name: "Custom Theme", version: "1.0.0", builtin: false, resolvedDigest: digest }] }, selected: null, activePackage: null, theme: defaultTheme, assetURLs: {}, isPreviewing: false, loading: false, error: null, refreshCatalog: vi.fn(async () => {}), selectTheme: vi.fn(async () => true), previewTheme: vi.fn(), cancelPreview: vi.fn() };
+  const context: ThemeContextValue = { catalog: { workspaceID: `appearance-${++index}`, sources: ["custom"], items: [{ id: "custom", name: "Custom Theme", version: "1.0.0", builtin: false, resolvedDigest: digest }] }, selected: null, activePackage: null, theme: defaultTheme, assetURLs: {}, isPreviewing: false, loading: false, error: null, refreshCatalog: vi.fn(async () => {}), selectTheme: vi.fn(async () => true), previewTheme: vi.fn(), cancelPreview: vi.fn(), choice: "day", time: "day", chooseTime: vi.fn() };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><ThemeContext.Provider value={context}><AppearancePage /></ThemeContext.Provider></QueryClientProvider>);
   return context;

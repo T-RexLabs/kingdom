@@ -1,5 +1,9 @@
 import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
+import { selectedFill } from "@/components/ui/selection";
+import { cn } from "@/lib/utils";
+import { timeNames, times, type Time } from "@/theme/time-of-day";
 import { AdvancedColors } from "./advanced-colors";
 import {
   builtInThemes,
@@ -72,11 +76,16 @@ export function EditorColors({
   manifest,
   resolved,
   disabled,
+  time,
+  setTime,
   change,
 }: {
   manifest: ThemeManifest;
   resolved?: ResolvedThemeManifest;
   disabled: boolean;
+  /** The time of day whose colors are being edited; the preview shows it too. */
+  time: Time;
+  setTime: (time: Time) => void;
   change: (next: ThemeManifest) => void;
 }) {
   const base =
@@ -85,18 +94,30 @@ export function EditorColors({
     ) ?? defaultTheme;
   const view = resolved ?? base;
   const ornamentation = optionalStringAt(manifest, "surfaces", "ornamentation") ?? view.surfaces.ornamentation;
-  const explicitTokens = Object.keys(objectValue(manifest.tokens)).length > 0;
+  const colors = view.times[time];
+  const explicitTokens = Object.keys(objectValue(objectValue(objectValue(manifest.times)[time]).tokens)).length > 0;
   const update = (path: string[], value: unknown) =>
     change(setDraftField(manifest, path, value));
   return (
     <fieldset disabled={disabled} className="space-y-7">
       <section>
-        <h3 className="mb-4 text-sm font-medium">Palette</h3>
+        <h3 id="theme-time-label" className="mb-2 text-sm font-medium">Time of Day</h3>
+        <div role="group" aria-labelledby="theme-time-label" className="inline-flex gap-0.5 rounded-md border border-border bg-background p-1">
+          {times.map((option) => (
+            <Button key={option} type="button" variant="ghost" size="sm" aria-pressed={time === option} onClick={() => setTime(option)} className={cn(time === option && selectedFill)}>
+              {timeNames[option]}
+            </Button>
+          ))}
+        </div>
+        <p className="appearance-help mt-2">Each time of day has its own colors. A time you don't change keeps the colors of the theme it's built on.</p>
+      </section>
+      <section>
+        <h3 className="mb-4 text-sm font-medium">{timeNames[time]} Palette</h3>
         <div className="grid grid-cols-2 gap-4">
           {(["accent", "canvas", "surface", "text", "action", "ornament"] as const).map((key) => {
             const label = key[0].toUpperCase() + key.slice(1);
             // Action and Ornament are optional; until set, they show the color derived from the accent.
-            const shown = optionalStringAt(manifest, "palette", key) ?? view.palette[key] ?? view.tokens[key === "action" ? "action.background" : "ornament"];
+            const shown = optionalStringAt(manifest, "times", time, "palette", key) ?? colors.palette[key] ?? colors.tokens[key === "action" ? "action.background" : "ornament"];
             return (
               <Field key={key} label={label}>
                 <div className="flex items-center gap-2">
@@ -104,13 +125,13 @@ export function EditorColors({
                     type="color"
                     aria-label={`${key} palette color picker`}
                     value={/^#[a-f0-9]{6}$/i.test(shown) ? shown : "#000000"}
-                    onChange={(event) => update(["palette", key], event.target.value)}
+                    onChange={(event) => update(["times", time, "palette", key], event.target.value)}
                     className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
                   />
                   <input
                     className="appearance-input font-mono text-xs"
                     value={shown}
-                    onChange={(event) => update(["palette", key], event.target.value)}
+                    onChange={(event) => update(["times", time, "palette", key], event.target.value)}
                     aria-label={`${label} Palette Color`}
                   />
                 </div>
@@ -137,7 +158,7 @@ export function EditorColors({
                   >["id"],
                   version: defaultTheme.version,
                 };
-                delete next.tokens;
+                delete next.times?.[time]?.tokens;
                 change(next);
               }}
             >
@@ -146,7 +167,7 @@ export function EditorColors({
           </div>
         )}
       </section>
-      <AdvancedColors manifest={manifest} resolved={view} change={change} />
+      <AdvancedColors manifest={manifest} resolved={view} time={time} change={change} />
       <section className="appearance-form-section">
         <h3>Typography</h3>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -229,9 +250,9 @@ export function EditorColors({
           <div className="space-y-2 sm:col-span-2">
           <SelectField id="theme-color-scheme" label="Native Control Scheme" disabled={disabled}
               value={
-                optionalStringAt(manifest, "colorScheme") ?? view.colorScheme
+                optionalStringAt(manifest, "times", time, "colorScheme") ?? colors.colorScheme
               }
-              onChange={(next) => update(["colorScheme"], next)}
+              onChange={(next) => update(["times", time, "colorScheme"], next)}
               options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]}
           />
           <p className="appearance-help">Changes browser-drawn controls, such as checkboxes and date pickers. The palette stays the same.</p>

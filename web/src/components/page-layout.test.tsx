@@ -1,18 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { PageContent, PageHeader } from "./page-layout";
 
 describe("page layout", () => {
   it("keeps header chrome compact on narrow screens", () => {
     render(
-      <PageHeader>
-        <div>Header content</div>
-      </PageHeader>,
+      <TestThemeProvider>
+        <PageHeader>
+          <div>Header content</div>
+        </PageHeader>
+      </TestThemeProvider>,
     );
 
     const header = screen.getByText("Header content").closest("header");
     expect(header).toHaveClass("h-12", "sm:h-[76px]", "shrink-0");
     expect(header).not.toHaveClass("min-h-[76px]");
+    expect(header).toContainElement(screen.getByRole("button", { name: /^Time of day: day/ }));
   });
 
   // An absolutely positioned descendant only gets clipped by a scroll viewport

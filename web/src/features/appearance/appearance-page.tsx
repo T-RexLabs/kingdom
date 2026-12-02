@@ -22,6 +22,7 @@ import {
   type ThemeCatalog,
   type ThemeReference,
 } from "@/theme";
+import type { Time } from "@/theme/time-of-day";
 import { themeAPI, themeError, fileBase64, exportTheme } from "./theme-api";
 import { useThemeOperation } from "./use-theme-operation";
 import { ThemePreviewCard } from "./theme-preview-card";
@@ -226,6 +227,7 @@ export function AppearancePage() {
                 key={items[0].id}
                 items={items}
                 active={appearance.selected}
+                time={appearance.time}
                 busy={selecting === items[0].id || locked}
                 onChoose={choose}
                 onRemove={() =>
@@ -337,6 +339,7 @@ export function AppearancePage() {
 function InstalledTheme({
   items,
   active,
+  time,
   busy,
   onChoose,
   onRemove,
@@ -344,6 +347,8 @@ function InstalledTheme({
 }: {
   items: Summary[];
   active: ThemeReference | null;
+  /** Each theme's sample is shown at the time of day on screen. */
+  time: Time;
   busy: boolean;
   onChoose: (ref: ThemeReference) => Promise<void>;
   onRemove: () => void;
@@ -367,7 +372,7 @@ function InstalledTheme({
   return (
     <article className={`appearance-theme-card ${chosen ? "selected" : ""}`}>
       {manifest ? (
-        <ThemePreviewCard manifest={manifest} pkg={query.data} compact />
+        <ThemePreviewCard manifest={manifest} pkg={query.data} time={time} compact />
       ) : (
         <div className="appearance-thumbnail-placeholder">
           {query.isPending ? "Loading preview…" : "Preview unavailable"}

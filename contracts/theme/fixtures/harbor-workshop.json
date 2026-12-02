@@ -10,8 +10,12 @@
     "id": "nautilus",
     "version": "1.2.0"
   },
-  "palette": {
-    "accent": "#236575"
+  "times": {
+    "day": {
+      "palette": {
+        "accent": "#236575"
+      }
+    }
   },
   "typography": {
     "body": "bundled:system-sans",

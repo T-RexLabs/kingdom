@@ -2,10 +2,11 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties }
 import { artworkURL, builtinAssetURLs, revisionAssets, type ThemeAssetURLs } from "@/theme/assets";
 import { canonicalRoleName, type ArtworkSlot, type IconSlot, type RoleID } from "@/theme/contract";
 import { RoleAvatarView, TitleWashView } from "@/theme/primitives";
-import { applyPresentation } from "@/theme/presentation";
+import { applyPresentation, applyTimeOfDay } from "@/theme/presentation";
 import { ManifestIcon } from "@/theme/theme-icon";
 import { LudicrousRegalia } from "@/components/ludicrous-regalia";
 import type { ResolvedThemeManifest, ThemePackage } from "@/theme";
+import type { Time } from "@/theme/time-of-day";
 import "./theme-preview-card.css";
 
 export type ThemePreviewContext = "overview" | "planning" | "agent" | "controls";
@@ -85,8 +86,9 @@ function ControlSample({ manifest, urls }: SampleProps) {
   </div>;
 }
 
-export function ThemePreviewCard({ manifest, pkg, files, compact = false, role = "builder", context = "controls" }: {
-  manifest: ResolvedThemeManifest; pkg?: ThemePackage; files?: Readonly<Record<string, string>>; compact?: boolean; role?: RoleID; context?: ThemePreviewContext;
+/** A sample of a theme at a time of day. */
+export function ThemePreviewCard({ manifest, pkg, files, compact = false, role = "builder", context = "controls", time }: {
+  manifest: ResolvedThemeManifest; pkg?: ThemePackage; files?: Readonly<Record<string, string>>; compact?: boolean; role?: RoleID; context?: ThemePreviewContext; time: Time;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLDivElement>(null);
@@ -106,7 +108,8 @@ export function ThemePreviewCard({ manifest, pkg, files, compact = false, role =
     }));
   }, [pkg, files, manifest]);
   useLayoutEffect(() => root.current ? applyPresentation({ theme: manifest, activePackage: pkg ?? null, assetURLs: urls }, root.current) : undefined, [manifest, pkg, urls]);
-  const colors = manifest.tokens;
+  useLayoutEffect(() => root.current ? applyTimeOfDay({ theme: manifest, assetURLs: urls, time }, root.current) : undefined, [manifest, urls, time]);
+  const colors = manifest.times[time].tokens;
   const classic = manifest.surfaces.chrome === "classic";
   const sampleStyle: CSSProperties = { background: colors.canvas, color: colors["text.primary"], borderColor: classic ? undefined : colors["border.default"], fontFamily: "var(--theme-font-body)", fontWeight: "var(--theme-weight-body)" };
   const selectPane = (next: ThemePreviewContext) => setSelection({ context, pane: next });

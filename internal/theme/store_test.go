@@ -296,7 +296,7 @@ func TestInvalidSourceRemainsJSONSerializable(t *testing.T) {
 func TestRevisionRetainsAuthoredSourceAndAssetPaths(t *testing.T) {
 	s, _ := storeForTest(t)
 	draft := assetDraft("assets/authored-icon.svg")
-	draft["palette"] = map[string]string{"accent": "#65bac5"}
+	draft["times"] = map[string]any{"day": map[string]any{"palette": map[string]string{"accent": "#65bac5"}}}
 	raw := append([]byte("\n  "), rawForTest(t, draft)...)
 	files := map[string][]byte{"assets/authored-icon.svg": []byte(safeSVG)}
 	preview, err := s.Resolver().Resolve(raw, files)
@@ -321,7 +321,7 @@ func TestRevisionRetainsAuthoredSourceAndAssetPaths(t *testing.T) {
 	if err := json.Unmarshal(restored.Manifest, &original); err != nil {
 		t.Fatal(err)
 	}
-	if original.Base == nil || len(original.Tokens) != 0 {
+	if original.Base == nil || len(original.Times["day"].Tokens) != 0 {
 		t.Fatal("source was flattened, so palette edits would be masked")
 	}
 	// Equivalent publication must replay the first authored snapshot.

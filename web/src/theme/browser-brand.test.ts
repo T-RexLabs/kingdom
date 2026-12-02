@@ -13,17 +13,19 @@ class BrandImage {
 
 describe("browser brand rendering", () => {
   let icon: HTMLLinkElement;
-  let context: { fillStyle: string; fillRect: ReturnType<typeof vi.fn>; drawImage: ReturnType<typeof vi.fn> };
+  let context: { fillStyle: string; globalCompositeOperation: string; fillRect: ReturnType<typeof vi.fn>; drawImage: ReturnType<typeof vi.fn> };
+  let fills: string[];
   const cleanups: (() => void)[] = [];
-  function apply(assetURL: string | undefined, canvasColor = "#0d1110") {
-    const cleanup = applyBrowserBrand(assetURL, canvasColor);
+  function apply(assetURL: string | undefined, canvasColor = "#0d1110", inkColor = "#d0ad66") {
+    const cleanup = applyBrowserBrand(assetURL, canvasColor, inkColor);
     cleanups.push(cleanup);
     return cleanup;
   }
   beforeEach(() => {
     BrandImage.instances = [];
     vi.stubGlobal("Image", BrandImage);
-    context = { fillStyle: "", fillRect: vi.fn(), drawImage: vi.fn() };
+    fills = [];
+    context = { fillStyle: "", globalCompositeOperation: "source-over", fillRect: vi.fn(() => fills.push(context.fillStyle)), drawImage: vi.fn() };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
     vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,rendered");
     icon = document.createElement("link");
@@ -39,13 +41,14 @@ describe("browser brand rendering", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps the fallback until a contrast-backed PNG is ready and preserves artwork proportions", () => {
+  it("keeps the fallback until the brand's shape is drawn in the ink on the canvas, in its proportions", () => {
     const restore = apply("/brand.svg");
     expect(icon.getAttribute("href")).toBe("/favicon.svg");
     const image = BrandImage.instances[0];
     expect(image.src).toBe(new URL("/brand.svg", location.href).href);
     image.onload?.();
-    expect(context.fillStyle).toBe("#0d1110");
+    expect(context.globalCompositeOperation).toBe("source-in");
+    expect(fills).toEqual(["#d0ad66", "#0d1110"]);
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, 64, 64);
     expect(context.drawImage).toHaveBeenCalledWith(image, expect.closeTo(4), expect.closeTo(18), expect.closeTo(56), expect.closeTo(28));
     expect(HTMLCanvasElement.prototype.toDataURL).toHaveBeenCalledWith("image/png");
@@ -57,12 +60,12 @@ describe("browser brand rendering", () => {
   });
 
   it("renders the selected custom brand and canvas color", () => {
-    apply("/api/v1/themes/custom/revisions/revision/assets/brand", "#faf5e6");
+    apply("/api/v1/themes/custom/revisions/revision/assets/brand", "#faf5e6", "#213f43");
     const image = BrandImage.instances[0];
     image.naturalWidth = 100;
     image.naturalHeight = 200;
     image.onload?.();
-    expect(context.fillStyle).toBe("#faf5e6");
+    expect(fills).toEqual(["#213f43", "#faf5e6"]);
     expect(context.drawImage).toHaveBeenCalledWith(image, expect.closeTo(18), expect.closeTo(4), expect.closeTo(28), expect.closeTo(56));
   });
 
@@ -107,7 +110,7 @@ describe("browser brand rendering", () => {
     BrandImage.instances[1].onload?.();
     oldLoad?.();
     restoreOld();
-    expect(context.drawImage).toHaveBeenCalledTimes(1);
+    expect(context.drawImage).toHaveBeenCalledTimes(2);
     expect(context.drawImage).toHaveBeenCalledWith(BrandImage.instances[1], expect.closeTo(4), expect.closeTo(18), expect.closeTo(56), expect.closeTo(28));
     expect(icon.getAttribute("href")).toBe("data:image/png;base64,rendered");
   });

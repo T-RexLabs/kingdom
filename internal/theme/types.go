@@ -50,6 +50,19 @@ type Identity struct {
 	Lore     string `json:"lore,omitempty"`
 	Portrait string `json:"portrait,omitempty"`
 }
+
+// Times are the times of day a theme colors, in the order the day passes.
+// A resolved theme has all three; one its author left out is a copy of day.
+var Times = []string{"day", "dusk", "night"}
+
+// Colors are one time of day's colors: a palette, the semantic tokens derived
+// from it, and the scheme of browser-drawn controls.
+type Colors struct {
+	ColorScheme string            `json:"colorScheme,omitempty"`
+	Palette     map[string]string `json:"palette,omitempty"`
+	Tokens      map[string]string `json:"tokens,omitempty"`
+}
+
 type Asset struct {
 	Path      string `json:"path"`
 	MediaType string `json:"mediaType"`
@@ -65,9 +78,7 @@ type Manifest struct {
 	Description     string              `json:"description,omitempty"`
 	AgentVoice      string              `json:"agentVoice,omitempty"`
 	Base            *Reference          `json:"base,omitempty"`
-	ColorScheme     string              `json:"colorScheme,omitempty"`
-	Palette         map[string]string   `json:"palette,omitempty"`
-	Tokens          map[string]string   `json:"tokens,omitempty"`
+	Times           map[string]Colors   `json:"times,omitempty"`
 	Typography      Typography          `json:"typography"`
 	Surfaces        Surfaces            `json:"surfaces"`
 	Icons           map[string]string   `json:"icons,omitempty"`

@@ -12,7 +12,8 @@ function localImageURL(value: string | undefined): string | undefined {
   } catch { /* An unavailable image leaves the static browser icon in place. */ }
 }
 
-export function applyBrowserBrand(assetURL: string | undefined, canvasColor: string): () => void {
+/** The favicon: the brand's shape in `inkColor` on a `canvasColor` tile, the way the app draws it. */
+export function applyBrowserBrand(assetURL: string | undefined, canvasColor: string, inkColor: string): () => void {
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!icon) return () => {};
   const previous = { href: icon.getAttribute("href"), type: icon.getAttribute("type") };
@@ -28,16 +29,22 @@ export function applyBrowserBrand(assetURL: string | undefined, canvasColor: str
       if (disposed || owners.get(icon) !== owner || !icon.isConnected) return;
       try {
         if (!source.naturalWidth || !source.naturalHeight) return;
+        const shape = document.createElement("canvas");
         const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 64;
+        shape.width = shape.height = canvas.width = canvas.height = 64;
+        const ink = shape.getContext("2d");
         const context = canvas.getContext("2d");
-        if (!context) return;
-        context.fillStyle = canvasColor;
-        context.fillRect(0, 0, 64, 64);
+        if (!ink || !context) return;
         const scale = 56 / Math.max(source.naturalWidth, source.naturalHeight);
         const width = source.naturalWidth * scale;
         const height = source.naturalHeight * scale;
-        context.drawImage(source, (64 - width) / 2, (64 - height) / 2, width, height);
+        ink.drawImage(source, (64 - width) / 2, (64 - height) / 2, width, height);
+        ink.globalCompositeOperation = "source-in";
+        ink.fillStyle = inkColor;
+        ink.fillRect(0, 0, 64, 64);
+        context.fillStyle = canvasColor;
+        context.fillRect(0, 0, 64, 64);
+        context.drawImage(shape, 0, 0);
         const png = canvas.toDataURL("image/png");
         if (!png.startsWith("data:image/png;")) return;
         icon.setAttribute("type", "image/png");

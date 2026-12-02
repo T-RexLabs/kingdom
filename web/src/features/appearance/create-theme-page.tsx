@@ -83,6 +83,8 @@ export function CreateThemePage() {
     search.source && !search.revision ? "file" : "colors",
   );
   const [role, setRole] = useState<RoleID>("builder");
+  // The colors being edited start at the time of day on screen.
+  const [editingTime, setEditingTime] = useState(appearance.time);
   const [approvedTarget, setApprovedTarget] = useState<{
     target: string;
     generation: number;
@@ -642,6 +644,8 @@ export function CreateThemePage() {
                   manifest={manifest}
                   resolved={validated?.manifest}
                   disabled={locked}
+                  time={editingTime}
+                  setTime={setEditingTime}
                   change={change}
                 />
               )}
@@ -749,6 +753,7 @@ export function CreateThemePage() {
               manifest={visual}
               role={role}
               context={effectiveTab === "identity" ? "agent" : "controls"}
+              time={editingTime}
               pkg={previewQuery.data?.pkg}
               files={previewQuery.data?.assets}
             />

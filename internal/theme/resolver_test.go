@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -115,11 +117,14 @@ func TestAgentVoiceIsOptionalNormalizedAndNeverInheritedFromVisualBase(t *testin
 func TestThemeInputBoundaries(t *testing.T) {
 	r := resolverForTest(t)
 	tests := map[string]func(map[string]any){
-		"voice":         func(m map[string]any) { m["voice"] = "pirate" },
-		"runtime":       func(m map[string]any) { m["runtime"] = map[string]any{"model": "anything"} },
-		"css":           func(m map[string]any) { m["css"] = "body {}" },
-		"unknown token": func(m map[string]any) { m["tokens"] = map[string]string{"gold": "#112233"} },
-		"unknown role":  func(m map[string]any) { m["identities"] = map[string]any{"king": map[string]string{"name": "King"}} },
+		"voice":   func(m map[string]any) { m["voice"] = "pirate" },
+		"runtime": func(m map[string]any) { m["runtime"] = map[string]any{"model": "anything"} },
+		"css":     func(m map[string]any) { m["css"] = "body {}" },
+		"unknown token": func(m map[string]any) {
+			m["times"] = map[string]any{"day": map[string]any{"tokens": map[string]string{"gold": "#112233"}}}
+		},
+		"unknown time": func(m map[string]any) { m["times"] = map[string]any{"noon": map[string]any{"colorScheme": "light"}} },
+		"unknown role": func(m map[string]any) { m["identities"] = map[string]any{"king": map[string]string{"name": "King"}} },
 		"second icon source": func(m map[string]any) {
 			m["identities"] = map[string]any{"builder": map[string]string{"icon": "lucide:hammer"}}
 		},
@@ -149,13 +154,12 @@ func TestThemeInputBoundaries(t *testing.T) {
 func TestPaletteKeepsExplicitOverridesAndResolvedIdentity(t *testing.T) {
 	r := resolverForTest(t)
 	m := draftForTest()
-	m["palette"] = map[string]string{"accent": "#65bac5"}
-	m["tokens"] = map[string]string{"chart.grid": "#182f32"}
+	m["times"] = map[string]any{"day": map[string]any{"palette": map[string]string{"accent": "#65bac5"}, "tokens": map[string]string{"chart.grid": "#182f32"}}}
 	p, err := r.Resolve(rawForTest(t, m), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Manifest.Tokens["accent.base"] != "#65bac5" || p.Manifest.Tokens["chart.grid"] != "#182f32" {
+	if day := p.Manifest.Times["day"].Tokens; day["accent.base"] != "#65bac5" || day["chart.grid"] != "#182f32" {
 		t.Fatal("wrong override order")
 	}
 	flattened, err := r.Resolve(rawForTest(t, p.Manifest), p.Assets)
@@ -219,27 +223,109 @@ func TestAssetReferencesAndDigestIgnoreIncidentalPaths(t *testing.T) {
 }
 
 // builtinTokenChoices are the only built-in tokens that differ from their palette's derivation, each a deliberate
-// choice: Workstation 98's cream fields inside sepia window chrome, and the homepage's teal text selection on cream
-// and near-black ink on its brass button for Nautilus.
-var builtinTokenChoices = map[string]map[string]string{
-	"workstation-98": {"surface.inset": "#fffaf0"},
+// choice: Workstation 98's pale fields inside its window chrome by day and dusk, and for Nautilus the homepage's
+// text selection (its accent on its paper) and the near-black ink on its brass button at every time.
+var builtinTokenChoices = map[string]map[string]map[string]string{
+	"workstation-98": {"day": {"surface.inset": "#fffaf0"}, "dusk": {"surface.inset": "#f4fbfb"}},
 	"nautilus": {
-		"selection.background": "#23616a", "selection.foreground": "#fbf7ee",
-		"action.foreground": "#0b1c20", "action.border": "#0b1c20",
+		"day":   {"selection.background": "#23616a", "selection.foreground": "#fbf7ee", "action.foreground": "#0b1c20", "action.border": "#0b1c20"},
+		"dusk":  {"selection.background": "#8c4a2c", "selection.foreground": "#f9f1e6", "action.foreground": "#0b1c20", "action.border": "#0b1c20"},
+		"night": {"selection.background": "#8ccaca", "selection.foreground": "#15292e", "action.foreground": "#0b1c20", "action.border": "#0b1c20"},
 	},
 }
 
 func TestBuiltinTokensMatchCanonicalPaletteResolver(t *testing.T) {
 	r := resolverForTest(t)
 	for _, p := range r.Builtins() {
-		choices := builtinTokenChoices[p.Manifest.ID]
-		for key, expected := range derivePalette(p.Manifest.Palette) {
-			if choice, ok := choices[key]; ok {
-				expected = choice
+		for _, time := range Times {
+			colors, choices := p.Manifest.Times[time], builtinTokenChoices[p.Manifest.ID][time]
+			for key, expected := range derivePalette(colors.Palette) {
+				if choice, ok := choices[key]; ok {
+					expected = choice
+				}
+				if colors.Tokens[key] != expected {
+					t.Errorf("%s %s token %s = %s, want %s", p.Manifest.ID, time, key, colors.Tokens[key], expected)
+				}
 			}
-			if p.Manifest.Tokens[key] != expected {
-				t.Errorf("%s token %s = %s, want %s", p.Manifest.ID, key, p.Manifest.Tokens[key], expected)
-			}
+		}
+	}
+}
+
+// Every built-in is a light theme by day and a dark one at night, with three distinct palettes and none of them
+// below the contrast Kingdom advises.
+func TestBuiltinsColorEachTimeOfDay(t *testing.T) {
+	r := resolverForTest(t)
+	for _, p := range r.Builtins() {
+		times := p.Manifest.Times
+		if times["day"].ColorScheme != "light" || times["night"].ColorScheme != "dark" {
+			t.Errorf("%s: day is %s and night is %s, want light and dark", p.Manifest.ID, times["day"].ColorScheme, times["night"].ColorScheme)
+		}
+		if reflect.DeepEqual(times["day"].Palette, times["dusk"].Palette) || reflect.DeepEqual(times["dusk"].Palette, times["night"].Palette) {
+			t.Errorf("%s: each time needs its own palette", p.Manifest.ID)
+		}
+		if len(p.Warnings) > 0 {
+			t.Errorf("%s: contrast advice %+v", p.Manifest.ID, p.Warnings)
+		}
+	}
+}
+
+func TestTimesLeftOutLookTheSameAsDay(t *testing.T) {
+	r := resolverForTest(t)
+	nautilus, ok := r.builtins["nautilus"]
+	if !ok {
+		t.Fatal("Nautilus builtin missing")
+	}
+	m := cloneManifest(nautilus.Manifest)
+	m.ID = "day-only"
+	m.Times = map[string]Colors{"day": m.Times["day"]}
+	p, err := r.Resolve(rawForTest(t, m), nautilus.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, time := range Times {
+		if !reflect.DeepEqual(p.Manifest.Times[time], nautilus.Manifest.Times["day"]) {
+			t.Errorf("%s = %+v, want a copy of day", time, p.Manifest.Times[time])
+		}
+	}
+}
+
+func TestContrastAdviceNamesOnlyTheTimesAThemeHas(t *testing.T) {
+	r := resolverForTest(t)
+	nautilus := r.builtins["nautilus"]
+	m := cloneManifest(nautilus.Manifest)
+	m.ID = "pale-day"
+	day := m.Times["day"]
+	day.Tokens["text.primary"] = day.Tokens["canvas"]
+	m.Times = map[string]Colors{"day": day}
+	p, err := r.Resolve(rawForTest(t, m), nautilus.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Warnings) == 0 {
+		t.Fatal("unreadable text should be advised")
+	}
+	for _, w := range p.Warnings {
+		if !strings.HasPrefix(w.Path, "/times/day/") {
+			t.Errorf("advice for a time the theme doesn't have: %s", w.Path)
+		}
+	}
+}
+
+func TestPaletteChangeInOneTimeKeepsTheOthers(t *testing.T) {
+	r := resolverForTest(t)
+	base := r.builtins["nautilus"].Manifest
+	m := draftOnBase("nautilus")
+	m["times"] = map[string]any{"night": map[string]any{"palette": map[string]string{"canvas": "#000000"}}}
+	p, err := r.Resolve(rawForTest(t, m), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Manifest.Times["night"].Tokens["canvas"]; got != "#000000" {
+		t.Errorf("night canvas = %s, want the new palette's", got)
+	}
+	for _, time := range []string{"day", "dusk"} {
+		if !reflect.DeepEqual(p.Manifest.Times[time], base.Times[time]) {
+			t.Errorf("%s changed with night's palette", time)
 		}
 	}
 }
@@ -248,8 +334,7 @@ func TestThemeContrastIsAdvisoryThroughoutPublication(t *testing.T) {
 	s, _ := storeForTest(t)
 	// Near-black on Obsidian Court's dark canvas is unreadable.
 	draft := draftOnBase("obsidian-court")
-	draft["palette"] = map[string]string{"accent": "#0d1110"}
-	draft["tokens"] = map[string]string{"text.primary": "#0d1110"}
+	draft["times"] = map[string]any{"night": map[string]any{"palette": map[string]string{"accent": "#0d1110"}, "tokens": map[string]string{"text.primary": "#0d1110"}}}
 	source := rawForTest(t, draft)
 	preview, err := s.resolver.Resolve(source, nil)
 	if err != nil {
@@ -267,11 +352,11 @@ func TestThemeContrastIsAdvisoryThroughoutPublication(t *testing.T) {
 			t.Fatal("low contrast should produce advisory warnings")
 		}
 		for _, warning := range response.Warnings {
-			if warning.Code != "contrast" || warning.Path == "" || warning.Message == "" {
+			if warning.Code != "contrast" || !strings.HasPrefix(warning.Path, "/times/night/tokens/") || warning.Message == "" {
 				t.Fatalf("unexpected warning: %#v", warning)
 			}
 		}
-		if p.Manifest.Tokens["text.primary"] != "#0d1110" || p.Manifest.Tokens["accent.base"] != "#0d1110" {
+		if night := p.Manifest.Times["night"].Tokens; night["text.primary"] != "#0d1110" || night["accent.base"] != "#0d1110" {
 			t.Fatal("contrast warning changed authored colors")
 		}
 	}
@@ -295,24 +380,24 @@ func TestThemeContrastIsAdvisoryThroughoutPublication(t *testing.T) {
 	}
 }
 
-func TestNautilusPreservesApprovedLightPalette(t *testing.T) {
-	r := resolverForTest(t)
-	for _, p := range r.Builtins() {
-		if p.Manifest.ID != "nautilus" {
-			continue
-		}
-		if p.Manifest.ColorScheme != "light" {
-			t.Fatalf("Nautilus color scheme=%q, want light", p.Manifest.ColorScheme)
-		}
-		// The homepage by day in fair weather: its paper, ink for text and links, and brass.
-		for key, want := range map[string]string{"canvas": "#f4f0e5", "surface": "#fbf7ee", "text": "#213f43", "accent": "#213f43", "action": "#e3ac42", "ornament": "#b8924a"} {
-			if got := p.Manifest.Palette[key]; got != want {
-				t.Errorf("Nautilus %s=%s, want %s", key, got, want)
-			}
-		}
-		return
+// Nautilus is the homepage in fair weather at each time of day: its paper, its ink for text and links, and its brass.
+func TestNautilusFollowsTheHomepageThroughTheDay(t *testing.T) {
+	nautilus, ok := resolverForTest(t).builtins["nautilus"]
+	if !ok {
+		t.Fatal("Nautilus builtin missing")
 	}
-	t.Fatal("Nautilus builtin missing")
+	brass := map[string]string{"action": "#e3ac42", "ornament": "#b8924a"}
+	for time, want := range map[string]Colors{
+		"day":   {ColorScheme: "light", Palette: map[string]string{"canvas": "#f4f0e5", "surface": "#fbf7ee", "text": "#213f43", "accent": "#213f43"}},
+		"dusk":  {ColorScheme: "light", Palette: map[string]string{"canvas": "#f2e7d8", "surface": "#f9f1e6", "text": "#3a2b33", "accent": "#3a2b33"}},
+		"night": {ColorScheme: "dark", Palette: map[string]string{"canvas": "#0f2125", "surface": "#15292e", "text": "#ece6d6", "accent": "#ece6d6"}},
+	} {
+		maps.Copy(want.Palette, brass)
+		got := nautilus.Manifest.Times[time]
+		if got.ColorScheme != want.ColorScheme || !reflect.DeepEqual(got.Palette, want.Palette) {
+			t.Errorf("Nautilus %s = %s %v, want %s %v", time, got.ColorScheme, got.Palette, want.ColorScheme, want.Palette)
+		}
+	}
 }
 
 func TestNautilusArtAndRexieAreLicensed(t *testing.T) {
@@ -331,13 +416,13 @@ func TestNautilusArtAndRexieAreLicensed(t *testing.T) {
 func TestPaletteActionAndOrnamentCarryThroughAnAccentChange(t *testing.T) {
 	r := resolverForTest(t)
 	m := draftOnBase("nautilus")
-	m["palette"] = map[string]string{"accent": "#7a3b2e"}
+	m["times"] = map[string]any{"day": map[string]any{"palette": map[string]string{"accent": "#7a3b2e"}}}
 	p, err := r.Resolve(rawForTest(t, m), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{"accent.base": "#7a3b2e", "action.background": "#e3ac42", "ornament": "#b8924a", "accent.subtle": mix("#fbf7ee", "#b8924a", .18)} {
-		if got := p.Manifest.Tokens[key]; got != want {
+		if got := p.Manifest.Times["day"].Tokens[key]; got != want {
 			t.Errorf("%s = %s, want %s: a new accent keeps the base's action and ornament", key, got, want)
 		}
 	}
@@ -358,7 +443,7 @@ func TestPaletteWithoutActionOrOrnamentFollowsTheAccent(t *testing.T) {
 func TestActionContrastIsAdvised(t *testing.T) {
 	r := resolverForTest(t)
 	m := draftOnBase("nautilus")
-	m["tokens"] = map[string]string{"action.foreground": "#e3ac42", "action.border": "#f4f0e5"}
+	m["times"] = map[string]any{"day": map[string]any{"tokens": map[string]string{"action.foreground": "#e3ac42", "action.border": "#f4f0e5"}}}
 	p, err := r.Resolve(rawForTest(t, m), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +452,7 @@ func TestActionContrastIsAdvised(t *testing.T) {
 	for _, w := range p.Warnings {
 		found[w.Path] = true
 	}
-	for _, path := range []string{"/tokens/action.foreground", "/tokens/action.border"} {
+	for _, path := range []string{"/times/day/tokens/action.foreground", "/times/day/tokens/action.border"} {
 		if !found[path] {
 			t.Errorf("no contrast advice for %s in %+v", path, p.Warnings)
 		}

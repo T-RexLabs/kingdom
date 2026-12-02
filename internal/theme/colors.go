@@ -90,7 +90,9 @@ func derivePalette(p map[string]string) map[string]string {
 		if contrast(text, action) < 4.5 {
 			ink = contrastText(action)
 		}
-		t["action.background"], t["action.hover"], t["action.foreground"], t["action.border"] = action, mix(action, surface, .55), ink, ink
+		// Hover lifts the button away from its ink, so the label reads better
+		// under the pointer on a light page and a dark one alike.
+		t["action.background"], t["action.hover"], t["action.foreground"], t["action.border"] = action, mix(action, contrastText(ink), .55), ink, ink
 	}
 	if ornament, ok := p["ornament"]; ok {
 		t["ornament"] = ornament
@@ -110,13 +112,22 @@ func derivePalette(p map[string]string) map[string]string {
 
 // contrastWarnings offers readability guidance without overriding authored colors
 // or blocking experimentation, private preview, saving, or publication.
-func contrastWarnings(m Manifest) []Diagnostic {
-	t := m.Tokens
+// It checks the given times, in the order the day passes.
+func contrastWarnings(m Manifest, times []string) []Diagnostic {
+	var issues []Diagnostic
+	for _, time := range times {
+		issues = append(issues, timeContrastWarnings(time, m.Times[time].Tokens)...)
+	}
+	return issues
+}
+
+// timeContrastWarnings checks one time of day's tokens.
+func timeContrastWarnings(time string, t map[string]string) []Diagnostic {
 	var issues []Diagnostic
 	check := func(fg, bg string, min float64) {
 		ratio := contrast(t[fg], t[bg])
 		if ratio+.001 < min {
-			issues = append(issues, Diagnostic{"/tokens/" + fg, "contrast", fmt.Sprintf("Contrast against %s is %.2f:1; use at least %.1f:1 (suggested %s).", bg, ratio, min, readable(t[fg], t[bg], min))})
+			issues = append(issues, Diagnostic{"/times/" + time + "/tokens/" + fg, "contrast", fmt.Sprintf("Contrast against %s is %.2f:1; use at least %.1f:1 (suggested %s).", bg, ratio, min, readable(t[fg], t[bg], min))})
 		}
 	}
 	for _, bg := range []string{"canvas", "surface.base", "surface.inset", "surface.elevated", "surface.overlay", "tool.background", "dag.nodeActiveBackground"} {
@@ -136,9 +147,12 @@ func contrastWarnings(m Manifest) []Diagnostic {
 	for _, bg := range []string{"action.background", "action.hover"} {
 		check("action.foreground", bg, 4.5)
 	}
-	// A pale main button is told apart from the page by its border.
+	// A main button stands out from the page by its fill or, when the fill is
+	// pale against it, by its border.
 	for _, bg := range []string{"canvas", "surface.base"} {
-		check("action.border", bg, 3)
+		if contrast(t["action.background"], t[bg]) < 3 {
+			check("action.border", bg, 3)
+		}
 	}
 	check("selection.foreground", "selection.background", 4.5)
 	check("code.foreground", "code.background", 4.5)

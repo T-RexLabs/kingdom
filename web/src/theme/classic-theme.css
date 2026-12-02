@@ -338,7 +338,6 @@
   .ui-brand {
     border-radius: 0;
     padding: 4px 6px;
-    color: var(--theme-text-primary);
   }
   .ui-brand .font-display {
     font-family: var(--theme-font-body);

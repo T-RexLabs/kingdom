@@ -7000,233 +7000,19 @@ components:
               "version"
             ]
           },
-          "palette": {
+          "times": {
             "type": "object",
             "additionalProperties": false,
+            "description": "Colors for each time of day. Kingdom follows the clock (dusk 5 to 7 and 18 to 21, night 21 to 5, day otherwise) unless the person pins a time. A complete theme gives day; a time it leaves out looks the same as its day. A theme built on a base inherits each time it leaves out from the base.",
             "properties": {
-              "accent": {
-                "$ref": "#/components/schemas/ThemeColor"
+              "day": {
+                "$ref": "#/components/schemas/ThemeTimeColors"
               },
-              "canvas": {
-                "$ref": "#/components/schemas/ThemeColor"
+              "dusk": {
+                "$ref": "#/components/schemas/ThemeTimeColors"
               },
-              "surface": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "text": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "action": {
-                "$ref": "#/components/schemas/ThemeColor",
-                "description": "Optional. The main button's color; without it the main button is the accent."
-              },
-              "ornament": {
-                "$ref": "#/components/schemas/ThemeColor",
-                "description": "Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text."
-              }
-            }
-          },
-          "tokens": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "canvas": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "surface.base": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "surface.inset": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "surface.elevated": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "surface.overlay": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "text.primary": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "text.secondary": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "text.subtle": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "text.inverse": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "border.default": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "border.strong": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "accent.base": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "accent.hover": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "accent.pressed": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "accent.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "accent.subtle": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "action.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "action.hover": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "action.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "action.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "ornament": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "focus.ring": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "focus.offset": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "selection.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "selection.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "control.disabledBackground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "control.disabledForeground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "code.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "code.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "tool.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "tool.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.axis": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.grid": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "dag.edge": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "dag.edgeCompleted": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "dag.edgeActive": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "dag.nodeActiveBackground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.neutral.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.neutral.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.neutral.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.running.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.running.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.running.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.attention.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.attention.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.attention.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.succeeded.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.succeeded.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.succeeded.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.failed.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.failed.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.failed.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.cancelled.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.cancelled.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.cancelled.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.rework.foreground": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.rework.background": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "status.rework.border": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category1": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category2": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category3": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category4": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category5": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category6": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category7": {
-                "$ref": "#/components/schemas/ThemeColor"
-              },
-              "chart.category8": {
-                "$ref": "#/components/schemas/ThemeColor"
+              "night": {
+                "$ref": "#/components/schemas/ThemeTimeColors"
               }
             }
           },
@@ -7564,14 +7350,6 @@ components:
               "$ref": "#/components/schemas/ThemeAsset"
             },
             "maxProperties": 64
-          },
-          "colorScheme": {
-            "enum": [
-              "light",
-              "dark"
-            ],
-            "description": "Inherited from base when omitted; required for a complete resolved package.",
-            "type": "string"
           }
         },
         "required": [
@@ -7653,5 +7431,418 @@ components:
           "path",
           "mediaType"
         ]
+      }
+    ThemeTimeColors:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The colors of one time of day: a palette, the semantic tokens derived from it, and the scheme of browser-drawn controls.",
+        "properties": {
+          "colorScheme": {
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "Browser-drawn controls, such as checkboxes and date pickers, follow this scheme.",
+            "type": "string"
+          },
+          "palette": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "accent": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "canvas": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "surface": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "text": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action": {
+                "$ref": "#/components/schemas/ThemeColor",
+                "description": "Optional. The main button's color; without it the main button is the accent."
+              },
+              "ornament": {
+                "$ref": "#/components/schemas/ThemeColor",
+                "description": "Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text."
+              }
+            }
+          },
+          "tokens": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "canvas": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "surface.base": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "surface.inset": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "surface.elevated": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "surface.overlay": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "text.primary": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "text.secondary": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "text.subtle": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "text.inverse": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "border.default": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "border.strong": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "accent.base": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "accent.hover": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "accent.pressed": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "accent.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "accent.subtle": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.hover": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "action.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "ornament": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "focus.ring": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "focus.offset": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "selection.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "selection.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "control.disabledBackground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "control.disabledForeground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "code.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "code.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "tool.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "tool.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.axis": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.grid": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "dag.edge": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "dag.edgeCompleted": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "dag.edgeActive": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "dag.nodeActiveBackground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.neutral.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.neutral.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.neutral.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.running.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.running.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.running.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.attention.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.attention.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.attention.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.succeeded.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.succeeded.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.succeeded.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.failed.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.failed.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.failed.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.cancelled.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.cancelled.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.cancelled.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.rework.foreground": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.rework.background": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "status.rework.border": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category1": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category2": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category3": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category4": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category5": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category6": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category7": {
+                "$ref": "#/components/schemas/ThemeColor"
+              },
+              "chart.category8": {
+                "$ref": "#/components/schemas/ThemeColor"
+              }
+            }
+          }
+        }
+      }
+    ThemeCompleteTimeColors:
+      {
+        "description": "In a complete theme, each time it gives is complete.",
+        "type": "object",
+        "required": [
+          "colorScheme",
+          "palette",
+          "tokens"
+        ],
+        "properties": {
+          "colorScheme": {},
+          "palette": {
+            "type": "object",
+            "properties": {
+              "accent": {},
+              "canvas": {},
+              "surface": {},
+              "text": {}
+            },
+            "required": [
+              "accent",
+              "canvas",
+              "surface",
+              "text"
+            ]
+          },
+          "tokens": {
+            "type": "object",
+            "properties": {
+              "canvas": {},
+              "surface.base": {},
+              "surface.inset": {},
+              "surface.elevated": {},
+              "surface.overlay": {},
+              "text.primary": {},
+              "text.secondary": {},
+              "text.subtle": {},
+              "text.inverse": {},
+              "border.default": {},
+              "border.strong": {},
+              "accent.base": {},
+              "accent.hover": {},
+              "accent.pressed": {},
+              "accent.foreground": {},
+              "accent.subtle": {},
+              "action.background": {},
+              "action.hover": {},
+              "action.foreground": {},
+              "action.border": {},
+              "ornament": {},
+              "focus.ring": {},
+              "focus.offset": {},
+              "selection.background": {},
+              "selection.foreground": {},
+              "control.disabledBackground": {},
+              "control.disabledForeground": {},
+              "code.background": {},
+              "code.foreground": {},
+              "tool.background": {},
+              "tool.border": {},
+              "chart.axis": {},
+              "chart.grid": {},
+              "dag.edge": {},
+              "dag.edgeCompleted": {},
+              "dag.edgeActive": {},
+              "dag.nodeActiveBackground": {},
+              "status.neutral.foreground": {},
+              "status.neutral.background": {},
+              "status.neutral.border": {},
+              "status.running.foreground": {},
+              "status.running.background": {},
+              "status.running.border": {},
+              "status.attention.foreground": {},
+              "status.attention.background": {},
+              "status.attention.border": {},
+              "status.succeeded.foreground": {},
+              "status.succeeded.background": {},
+              "status.succeeded.border": {},
+              "status.failed.foreground": {},
+              "status.failed.background": {},
+              "status.failed.border": {},
+              "status.cancelled.foreground": {},
+              "status.cancelled.background": {},
+              "status.cancelled.border": {},
+              "status.rework.foreground": {},
+              "status.rework.background": {},
+              "status.rework.border": {},
+              "chart.category1": {},
+              "chart.category2": {},
+              "chart.category3": {},
+              "chart.category4": {},
+              "chart.category5": {},
+              "chart.category6": {},
+              "chart.category7": {},
+              "chart.category8": {}
+            },
+            "required": [
+              "canvas",
+              "surface.base",
+              "surface.inset",
+              "surface.elevated",
+              "surface.overlay",
+              "text.primary",
+              "text.secondary",
+              "text.subtle",
+              "text.inverse",
+              "border.default",
+              "border.strong",
+              "accent.base",
+              "accent.hover",
+              "accent.pressed",
+              "accent.foreground",
+              "accent.subtle",
+              "action.background",
+              "action.hover",
+              "action.foreground",
+              "action.border",
+              "ornament",
+              "focus.ring",
+              "focus.offset",
+              "selection.background",
+              "selection.foreground",
+              "control.disabledBackground",
+              "control.disabledForeground",
+              "code.background",
+              "code.foreground",
+              "tool.background",
+              "tool.border",
+              "chart.axis",
+              "chart.grid",
+              "dag.edge",
+              "dag.edgeCompleted",
+              "dag.edgeActive",
+              "dag.nodeActiveBackground",
+              "status.neutral.foreground",
+              "status.neutral.background",
+              "status.neutral.border",
+              "status.running.foreground",
+              "status.running.background",
+              "status.running.border",
+              "status.attention.foreground",
+              "status.attention.background",
+              "status.attention.border",
+              "status.succeeded.foreground",
+              "status.succeeded.background",
+              "status.succeeded.border",
+              "status.failed.foreground",
+              "status.failed.background",
+              "status.failed.border",
+              "status.cancelled.foreground",
+              "status.cancelled.background",
+              "status.cancelled.border",
+              "status.rework.foreground",
+              "status.rework.background",
+              "status.rework.border",
+              "chart.category1",
+              "chart.category2",
+              "chart.category3",
+              "chart.category4",
+              "chart.category5",
+              "chart.category6",
+              "chart.category7",
+              "chart.category8"
+            ]
+          }
+        }
       }
     # END GENERATED THEME CONTRACT

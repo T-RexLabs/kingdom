@@ -15,7 +15,7 @@ const router = vi.hoisted(() => ({ search: {} as { source?: string; revision?: s
 vi.mock("@tanstack/react-router", () => ({ useSearch: () => router.search, useNavigate: () => router.navigate, Link: ({ children, to, className }: { children: ReactNode; to: string; className?: string }) => <a href={to} className={className}>{children}</a> }));
 let index = 0;
 function appearanceContext(): ThemeContextValue {
-  return { catalog: { workspaceID: `editor-${++index}`, sources: [], items: [] }, selected: null, activePackage: null, theme: defaultTheme, assetURLs: {}, isPreviewing: false, loading: false, error: null, refreshCatalog: vi.fn(async () => {}), selectTheme: vi.fn(async () => true), previewTheme: vi.fn(), cancelPreview: vi.fn() };
+  return { catalog: { workspaceID: `editor-${++index}`, sources: [], items: [] }, selected: null, activePackage: null, theme: defaultTheme, assetURLs: {}, isPreviewing: false, loading: false, error: null, refreshCatalog: vi.fn(async () => {}), selectTheme: vi.fn(async () => true), previewTheme: vi.fn(), cancelPreview: vi.fn(), choice: "day", time: "day", chooseTime: vi.fn() };
 }
 function setup(context = appearanceContext()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

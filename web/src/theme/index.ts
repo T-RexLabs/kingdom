@@ -1,6 +1,6 @@
 export { initializeDefaultPresentation } from "./presentation";
 export { ThemeProvider } from "./theme-provider";
-export { useTheme, useThemeToken, useThemeCopy, useRoleIdentity } from "./context";
+export { useTheme, useThemeCopy, useRoleIdentity } from "./context";
 export { ThemeIcon } from "./theme-icon";
 export { ThemeCopy, ThemeArtwork, RoleIdentity, RoleAvatar, RoleAvatarView, ThemeScene, TitleWash, TitleWashView, SectionDivider } from "./primitives";
 export type { WashShape } from "./primitives";

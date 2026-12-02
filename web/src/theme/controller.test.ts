@@ -107,7 +107,7 @@ describe("private preview", () => {
     await controller.initialize();
     await controller.selectTheme(ref(1));
     controller.previewTheme(packages[3]);
-    expect(controller.getSnapshot().theme.colorScheme).toBe("light");
+    expect(controller.getSnapshot().theme.id).toBe(packages[3].manifest.id);
     expect(controller.getSnapshot().isPreviewing).toBe(true);
     expect(controller.getSnapshot().selected).toEqual(ref(1));
     expect(JSON.parse(localStorage.getItem(preferenceKey("workspace-one"))!)).toEqual(ref(1));
@@ -134,14 +134,14 @@ describe("private preview", () => {
     await controller.initialize();
     const editable = structuredClone(packages[3]);
     controller.previewTheme(editable);
-    editable.manifest.tokens.canvas = "url(https://bad.invalid)";
-    expect(controller.getSnapshot().theme.tokens.canvas).toMatch(/^#[0-9a-f]{6}$/);
+    editable.manifest.times.day.tokens.canvas = "url(https://bad.invalid)";
+    expect(controller.getSnapshot().theme.times.day.tokens.canvas).toMatch(/^#[0-9a-f]{6}$/);
   });
   it("does not install an invalid response as CSS", async () => {
     const controller = new ThemeController(client());
     await controller.initialize();
     const invalid = structuredClone(packages[3]);
-    invalid.manifest.tokens.canvas = "red; background-image:url(https://bad.invalid)";
+    invalid.manifest.times.night.tokens.canvas = "red; background-image:url(https://bad.invalid)";
     expect(() => controller.previewTheme(invalid)).toThrow("not a complete");
     expect(controller.getSnapshot().theme.id).toBe(defaultTheme.id);
   });

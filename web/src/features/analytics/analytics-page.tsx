@@ -1022,7 +1022,7 @@ function ExecutionDetailErrorState({
   onRetry: () => void;
 }) {
   return (
-    <Card className="border-status-failed/40 bg-status-failed/5">
+    <Card className="border-status-failed/40 bg-status-failed-background">
       <CardContent className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <p className="text-sm font-semibold text-foreground">
@@ -1061,7 +1061,7 @@ function SnapshotErrorState({
   onRetry: () => void;
 }) {
   return (
-    <Card className="border-status-failed/40 bg-status-failed/5">
+    <Card className="border-status-failed/40 bg-status-failed-background">
       <CardContent className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <p className="text-sm font-semibold text-foreground">{title}</p>
