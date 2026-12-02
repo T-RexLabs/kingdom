@@ -52,9 +52,6 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		return err
 	}
 	gate := exec.Command(os.Args[0], HiddenGateMode)
-	if identityToken := processIdentityEnvironmentValue(spec.Command.Env); identityToken != "" {
-		gate.Env = withProcessIdentityEnvironment(os.Environ(), identityToken)
-	}
 	gate.Stdin = newWireSpecReader(spec)
 	gate.Stdout = stdout
 	gate.Stderr = stderr

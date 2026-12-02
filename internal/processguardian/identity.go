@@ -5,11 +5,8 @@ import (
 	"strings"
 )
 
-const processIdentityEnvironmentName = "KINGDOM_PROCESS_INSTANCE_TOKEN"
-
-// ProcessIdentityToken returns the platform's best available token for the
-// current process generation. Linux guarded commands include a random launch
-// marker so same-tick PID reuse remains distinguishable.
+// ProcessIdentityToken returns a token for the process generation that owns pid,
+// so a recorded process can be told apart from a later one with the same PID.
 func ProcessIdentityToken(pid int) (string, error) {
 	if pid <= 0 {
 		return "", fmt.Errorf("process id must be positive")
@@ -33,28 +30,4 @@ func ProcessIdentityMatches(pid int, expected string) (bool, error) {
 		return false, err
 	}
 	return actual == expected, nil
-}
-
-func processIdentityEnvironmentValue(environment []string) string {
-	for _, entry := range environment {
-		name, value, ok := strings.Cut(entry, "=")
-		if ok && name == processIdentityEnvironmentName {
-			return value
-		}
-	}
-	return ""
-}
-
-func withProcessIdentityEnvironment(environment []string, token string) []string {
-	result := make([]string, 0, len(environment)+1)
-	for _, entry := range environment {
-		name, _, _ := strings.Cut(entry, "=")
-		if name != processIdentityEnvironmentName {
-			result = append(result, entry)
-		}
-	}
-	if token != "" {
-		result = append(result, processIdentityEnvironmentName+"="+token)
-	}
-	return result
 }

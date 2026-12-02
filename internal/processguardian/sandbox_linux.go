@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -85,7 +83,7 @@ func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, std
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: process.setupError(err)})
 	}
-	childIdentity, err := linuxNamespaceIdentity(pid)
+	childIdentity, err := processIdentityToken(pid)
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: fmt.Sprintf("identify Bubblewrap namespace: %v", err)})
 	}
@@ -396,23 +394,11 @@ func nativeUnixTreeAbsent(ownership Ownership) (bool, bool, error) {
 	if ownership.TreeID <= 1 || ownership.TreeID != ownership.ChildPID || token == "" || token != ownership.ChildIdentityToken {
 		return false, true, fmt.Errorf("Bubblewrap namespace identity is inconsistent")
 	}
-	current, err := linuxNamespaceIdentity(ownership.TreeID)
-	if errors.Is(err, fs.ErrNotExist) {
+	current, err := processIdentityToken(ownership.TreeID)
+	if processIdentityNotFound(err) {
 		return true, true, nil
 	}
 	return err == nil && current != token, true, err
-}
-
-func linuxNamespaceIdentity(pid int) (string, error) {
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	if err != nil {
-		return "", fmt.Errorf("read boot identity: %w", err)
-	}
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return "", err
-	}
-	return linuxProcessIdentityToken(strings.TrimSpace(string(boot)), stat, nil)
 }
 
 func terminateNativeUnixTree(ownership Ownership, _ time.Duration, force time.Duration) (bool, error) {

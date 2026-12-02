@@ -95,9 +95,6 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	if err != nil {
 		return nil, fmt.Errorf("resolve absolute guarded command path: %w", err)
 	}
-	if err := configureCommandIdentity(&command); err != nil {
-		return nil, fmt.Errorf("configure guarded process identity: %w", err)
-	}
 	guardID, err := newRandomHex(16)
 	if err != nil {
 		return nil, fmt.Errorf("generate guard id: %w", err)
@@ -150,10 +147,6 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	}
 
 	cmd := exec.Command(r.executable, HiddenGuardianMode)
-	if err := configureGuardianIdentity(cmd); err != nil {
-		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
-		return nil, fmt.Errorf("configure guardian process identity: %w", err)
-	}
 	configureGuardianIO(cmd, specReader, controlReader, statusWriter, stdoutWriter, stderrWriter, childStdinReader)
 	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || runtime.GOOS == "windows")
 	if err := attachGuardianReservation(cmd, command.Sandbox); err != nil {

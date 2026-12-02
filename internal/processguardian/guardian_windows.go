@@ -380,9 +380,6 @@ func processIdentityNotFound(err error) bool {
 	return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 }
 
-func configureCommandIdentity(*Command) error   { return nil }
-func configureGuardianIdentity(*exec.Cmd) error { return nil }
-
 func controlEOF(control io.Reader) <-chan struct{} {
 	done := make(chan struct{})
 	go func() { _, _ = readControl(control); close(done) }()

@@ -3,7 +3,9 @@
 package processguardian
 
 import (
+	"context"
 	"errors"
+	"io"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -43,6 +45,70 @@ func TestManagedProcessAbsentTreatsReusedProcessGroupIDAsAbsent(t *testing.T) {
 	}
 	if !ManagedProcessAbsent(pid, pid, "previous-process-generation", "previous-process-generation") {
 		t.Fatal("live process group with a different leader generation was treated as the recorded provider tree")
+	}
+}
+
+func TestAcknowledgedTreeTracksDescendantsOfUnreapedLeader(t *testing.T) {
+	leader := exec.Command("/bin/sh", "-c", "read -r _; sleep 60 >/dev/null 2>&1 & echo started")
+	leader.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	release, err := leader.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := leader.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := leader.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := leader.Process.Pid
+	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+	identity, err := processIdentityToken(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownership := Ownership{ChildPID: pid, ChildIdentityToken: identity, TreeID: pid, TreeIdentityToken: identity}
+	if _, err := io.WriteString(release, "go\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Output reaches EOF when the leader exits. Delaying Wait leaves it unreaped.
+	if started, err := io.ReadAll(output); err != nil || string(started) != "started\n" {
+		t.Fatalf("leader output %q, error %v", started, err)
+	}
+	if absent, err := acknowledgedTreeAbsent(ownership); err != nil || absent {
+		t.Fatalf("tree with a live descendant: absent %t, error %v", absent, err)
+	}
+	if err := leader.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := terminateGroup(ownership, 100, 1000); err != nil {
+		t.Fatalf("terminate remaining descendant: %v", err)
+	}
+	if absent, err := acknowledgedTreeAbsent(ownership); err != nil || !absent {
+		t.Fatalf("terminated tree: absent %t, error %v", absent, err)
+	}
+}
+
+func TestRunnerStopsCommandThatClearsItsEnvironment(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: 100 * time.Millisecond, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := runner.Start(t.Context(), shellCommand("exec env -i /bin/sh -c 'echo ready; exec sleep 60'"), func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make([]byte, len("ready\n"))
+	if _, err := io.ReadFull(handle.Stdout(), ready); err != nil {
+		t.Fatal(err)
+	}
+	if err := handle.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := handle.Wait(t.Context())
+	if err != nil || !result.Quiescent || !groupAbsent(result.TreeID) {
+		t.Fatalf("quiescent %t, group absent %t, error %v", result.Quiescent, groupAbsent(result.TreeID), err)
 	}
 }
 

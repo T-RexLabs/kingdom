@@ -28,13 +28,7 @@ func processIdentityToken(int) (string, error) {
 	return "", fmt.Errorf("process identity is unsupported on this platform")
 }
 
-func processIdentityNotFound(error) bool { return false }
-func configureCommandIdentity(*Command) error {
-	return fmt.Errorf("process identity is unsupported on this platform")
-}
-func configureGuardianIdentity(*exec.Cmd) error {
-	return fmt.Errorf("process identity is unsupported on this platform")
-}
+func processIdentityNotFound(error) bool                                                        { return false }
 func configureGuardianIO(*exec.Cmd, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File) {}
 func guardianFiles() (*os.File, *os.File, *os.File, *os.File, *os.File, *os.File, error) {
 	return nil, nil, nil, nil, nil, nil, fmt.Errorf("process guardian is unsupported on this platform")
