@@ -37,14 +37,15 @@ const seatbeltBaseProfile = `(version 1)
 (allow sysctl-read
   (sysctl-name-prefix "hw.")
   (sysctl-name "kern.osrelease" "kern.ostype" "kern.osversion"
-               "kern.osproductversion" "kern.argmax" "kern.hostname" "kern.maxfilesperproc"))
+               "kern.osproductversion" "kern.version" "kern.argmax" "kern.hostname" "kern.maxfilesperproc"))
 ; dyld reads the root directory during shared-cache lookup.
 (allow file-read-data (literal "/"))
 (allow file-read* file-map-executable process-exec
   (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
   (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/System/Library"))
 (allow file-read*
-  (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime" "/private/etc/ssl/cert.pem"))
+  (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime"
+           "/private/etc/ssl/cert.pem" "/private/etc/ssl/openssl.cnf" "/private/var/select/sh"))
 (allow file-write-data (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
 `
 
@@ -79,6 +80,11 @@ func seatbeltArguments(executable string, spec SandboxSpec, helperArgs ...string
 	}
 	for _, root := range spec.ToolchainRoots {
 		addPathRule("allow file-read* file-map-executable process-exec", "subpath", root)
+	}
+	// Path resolution stats every parent of an allowed root. This grants the
+	// parents' metadata without exposing their entries.
+	for _, root := range slices.Concat([]string{workspace, scratch}, spec.ToolchainRoots) {
+		addPathRule("allow file-read-metadata", "path-ancestors", root)
 	}
 	// Protected paths are checked after allowed roots. Seatbelt applies the last
 	// matching rule. Reserve these names even before the workspace contains them.
@@ -300,7 +306,8 @@ func verifySeatbeltSpawnDenied() error {
 	// XNU's posix_spawn can change a child's process group atomically, so it
 	// must be denied independently of setpgid and setsid. Use a valid no-op
 	// executable to distinguish denial from an invalid native request. ENOSYS
-	// lets runtimes such as libuv select their fork/exec implementation.
+	// selects the fork/exec fallback in runtimes that have one. libuv built with
+	// assertions, as in official Node.js releases, aborts instead.
 	path, err := unix.BytePtrFromString("/usr/bin/true")
 	if err != nil {
 		return err

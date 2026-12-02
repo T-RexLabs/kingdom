@@ -94,8 +94,10 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	if strings.Contains(profile, workspace) || strings.Contains(strings.Join(args, " "), "command-secret") {
 		t.Fatal("host path or broker credential appeared in the profile or arguments")
 	}
-	if !slices.Contains(args, "PATH_0="+workspace) || !slices.Contains(args, "PATH_3="+protected) {
-		t.Fatal("path parameters are missing")
+	for _, path := range []string{workspace, protected} {
+		if !slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "PATH_") && strings.HasSuffix(arg, "="+path) }) {
+			t.Fatalf("path parameter for %q is missing", path)
+		}
 	}
 	for _, rule := range []string{
 		"(deny default)", "SYS_setsid SYS_setpgid", "(with errno ENOSYS) (syscall-number SYS_posix_spawn)",
@@ -178,6 +180,60 @@ func TestSeatbeltNativeLaunch(t *testing.T) {
 	}
 	if content, err := os.ReadFile(filepath.Join(workspace, "marker-copy")); err != nil || string(content) != "run" {
 		t.Fatalf("workspace copy = %q with error %v", content, err)
+	}
+}
+
+func TestSeatbeltRunsSystemTools(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := seatbeltTestDirectory(t)
+	workspace := filepath.Join(root, "projects", "workspace")
+	toolchain := filepath.Join(root, "tools", "toolchain")
+	sibling := filepath.Join(root, "projects", "sibling")
+	protected := filepath.Join(workspace, ".git")
+	for _, directory := range []string{workspace, toolchain, sibling, protected} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct {
+		name, script string
+		exit         int
+	}{
+		{name: "shell starts without diagnostics", script: "/bin/sh -c :"},
+		{name: "kernel version is readable", script: "/usr/bin/uname -v >/dev/null"},
+		{name: "curl starts and stays offline", script: "/usr/bin/curl -s --max-time 5 https://kingdom.invalid", exit: 6},
+		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
+		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
+		{name: "parents cannot be listed", script: "/bin/ls " + strconv.Quote(filepath.Dir(workspace)) + " 2>/dev/null", exit: 1},
+		{name: "siblings stay hidden", script: "/usr/bin/stat " + strconv.Quote(sibling) + " 2>/dev/null", exit: 1},
+		{name: "protected paths stay hidden", script: "/usr/bin/stat .git 2>/dev/null", exit: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			handle, err := runner.Start(ctx, Command{
+				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
+				Sandbox: &SandboxSpec{
+					Workspace: workspace, ScratchDir: t.TempDir(),
+					ToolchainRoots: []string{toolchain}, ProtectedPaths: []string{protected},
+				},
+			}, func(context.Context, Ownership) error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = handle.Stdin().Close()
+			stderr, err := io.ReadAll(handle.Stderr())
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := handle.Wait(ctx)
+			if err != nil || result.ExitCode != test.exit || !result.Quiescent || len(stderr) != 0 {
+				t.Fatalf("exit %d, want %d, quiescent %t, stderr %q, error %v", result.ExitCode, test.exit, result.Quiescent, stderr, err)
+			}
+		})
 	}
 }
 
