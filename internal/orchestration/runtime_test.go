@@ -12915,16 +12915,6 @@ func loadOrchestrationSchemaSet(t *testing.T) *coreschemas.Set {
 	return schemaSet
 }
 
-func queryNextEventSeqForAttempt(t *testing.T, db *sql.DB, attemptID string) int {
-	t.Helper()
-
-	var maxSeq int
-	if err := db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM events WHERE attempt_id = ?`, attemptID).Scan(&maxSeq); err != nil {
-		t.Fatalf("query next event seq: %v", err)
-	}
-	return maxSeq + 1
-}
-
 func queryEventCount(t *testing.T, db *sql.DB, runID, eventType string) int {
 	t.Helper()
 	var count int
@@ -13449,16 +13439,6 @@ func queryEventCountForAttempt(t *testing.T, db *sql.DB, attemptID string) int {
 		t.Fatalf("query event count for attempt: %v", err)
 	}
 	return count
-}
-
-func queryLatestAttemptReasonCode(t *testing.T, db *sql.DB, attemptID, eventType string) string {
-	t.Helper()
-
-	var reasonCode string
-	if err := db.QueryRow(`SELECT reason_code FROM events WHERE attempt_id = ? AND event_type = ? ORDER BY created_at DESC, seq DESC LIMIT 1`, attemptID, eventType).Scan(&reasonCode); err != nil {
-		t.Fatalf("query latest attempt reason_code: %v", err)
-	}
-	return reasonCode
 }
 
 func mustExec(t *testing.T, db *sql.DB, query string) {

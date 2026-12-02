@@ -1745,15 +1745,6 @@ func TestReconcilerIncludesDiagnosticsInStaleFailurePayload(t *testing.T) {
 	}
 }
 
-func queryProgressEventCountForAttemptOrNode(t *testing.T, db *sql.DB, attemptID, nodeRunID string) int {
-	t.Helper()
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE event_type = 'attempt.progress' AND (attempt_id = ? OR node_run_id = ?)`, attemptID, nodeRunID).Scan(&count); err != nil {
-		t.Fatalf("query progress event count: %v", err)
-	}
-	return count
-}
-
 type staleProviderHandoffFenceFixture struct {
 	db           *sql.DB
 	store        *executionstore.Store
@@ -2361,21 +2352,6 @@ func queryLatestAttemptFailedPayload(t *testing.T, db *sql.DB, attemptID string)
 	payload := make(map[string]any)
 	if err := json.Unmarshal([]byte(payloadRaw), &payload); err != nil {
 		t.Fatalf("decode attempt.failed payload: %v", err)
-	}
-	return payload
-}
-
-func queryLatestEventPayloadForType(t *testing.T, db *sql.DB, runID, eventType string) map[string]any {
-	t.Helper()
-
-	var payloadRaw string
-	if err := db.QueryRow(`SELECT payload_json FROM events WHERE run_id = ? AND event_type = ? ORDER BY run_event_seq DESC LIMIT 1`, runID, eventType).Scan(&payloadRaw); err != nil {
-		t.Fatalf("query %s payload: %v", eventType, err)
-	}
-
-	payload := make(map[string]any)
-	if err := json.Unmarshal([]byte(payloadRaw), &payload); err != nil {
-		t.Fatalf("decode %s payload: %v", eventType, err)
 	}
 	return payload
 }

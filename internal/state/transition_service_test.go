@@ -2832,16 +2832,6 @@ func queryReworkCycleCount(t *testing.T, db *sql.DB, runID string) int {
 	return count
 }
 
-func queryEscalationEventCount(t *testing.T, db *sql.DB, runID string, reasonCode string) int {
-	t.Helper()
-
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE run_id = ? AND event_type = 'escalation.raised' AND reason_code = ?`, runID, reasonCode).Scan(&count); err != nil {
-		t.Fatalf("query escalation event count: %v", err)
-	}
-	return count
-}
-
 func queryTransitionCount(t *testing.T, db *sql.DB, runID string) int {
 	t.Helper()
 
