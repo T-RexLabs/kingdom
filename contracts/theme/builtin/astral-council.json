@@ -249,7 +249,7 @@
     "radius": 10,
     "borderWidth": 1,
     "elevation": "soft",
-    "ornamentation": "balanced",
+    "ornamentation": "high",
     "ornamentSet": "stars"
   },
   "icons": {

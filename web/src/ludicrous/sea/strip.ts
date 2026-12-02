@@ -1,23 +1,21 @@
 // The sea strip: a strip-sized slice of the homepage's Living Sea (its swells, its calm near waves, the ship riding them
 // with Rexie on the bowsprit, the bow's spray and the gulls) under the homepage's sky for the time of day. One
 // requestAnimationFrame loop moves it while it is on screen, the tab is visible and motion isn't reduced; otherwise it
-// holds still, as a held strip (a small preview) always does. The scene's grade for the time of day comes from
-// ludicrous.css (--sea-grade), which grades the ornament cord the same way. The layout is the homepage's world, scaled so the band from the mast tops to the waterline fills the
-// strip's height, with the ship's middle `shipAcross` of the way across.
+// holds still, as a held strip does (a small preview, or the strip under Rexie Ahoy while it's open). The scene's grade
+// for the time of day comes from ornament-sets.css (--sea-grade), which grades the ornament cord the same way. The
+// layout is the homepage's world, scaled so the band from the mast tops to the waterline fills the strip's height, with
+// the ship's middle `shipAcross` of the way across.
 import { scene } from "./scene";
 import { rexieLayout, seaStrip, shipLayout, sprayCopies, sprayLayout, type RexiePose, type Strip } from "./geometry";
 import { advance, still, stripTransform, shipFrame, type Travel } from "./motion";
 import { startSpray } from "./spray";
 import { placeSky } from "./sky";
-import type { FxName } from "./art";
+import { skyURLs, type FxName } from "./art";
 import type { Time } from "@/theme/time-of-day";
 import swellsURL from "./art/swells.avif";
 import nearURL from "./art/waves-calm.avif";
 import shipBackURL from "./art/ship-back.avif";
 import shipFrontURL from "./art/ship-front.avif";
-import skyDayURL from "./art/sky-day.avif";
-import skyDuskURL from "./art/sky-dusk.avif";
-import skyNightURL from "./art/sky-night.avif";
 import sprayLargeURL from "./art/spray-large.avif";
 import sprayMediumURL from "./art/spray-medium.avif";
 import spraySmallURL from "./art/spray-small.avif";
@@ -28,7 +26,6 @@ import washSmallURL from "./art/wash-small.avif";
 import spyglass from "./art/rexie-spyglass.svg?raw";
 import dozing from "./art/rexie-dozing.svg?raw";
 
-const skies: Record<Time, string> = { day: skyDayURL, dusk: skyDuskURL, night: skyNightURL };
 const spray: Partial<Record<FxName, string>> = {
   "spray-large": sprayLargeURL, "spray-medium": sprayMediumURL, "spray-small": spraySmallURL, droplets: dropletsURL,
   "wash-large": washLargeURL, "wash-medium": washMediumURL, "wash-small": washSmallURL,
@@ -64,12 +61,14 @@ const picture = (src: string, cls: string, style = "") => {
 export interface SeaStrip {
   /** Show a time of day, first when the strip starts: its sky, Rexie's pose, and the gulls (who roost at night). */
   setTime(time: Time): void;
+  /** Hold the strip still where it is (or let it move again). */
+  setHeld(held: boolean): void;
   /** Stop moving and let go of the strip. */
   stop(): void;
 }
 
-/** Builds the sea in `root` (an empty, sized element) and, unless `held`, moves it. It shows nothing until given a time. */
-export function startSeaStrip(root: HTMLElement, { held = false } = {}): SeaStrip {
+/** Builds the sea in `root` (an empty, sized element) and moves it. It shows nothing until given a time. */
+export function startSeaStrip(root: HTMLElement): SeaStrip {
   const sky = el("sea-sky"), world = el("sea-world");
   const swellRow = el("sea-row"), nearRow = el("sea-row");
   const ship = el("sea-ship", shipLayout.style);
@@ -102,7 +101,7 @@ export function startSeaStrip(root: HTMLElement, { held = false } = {}): SeaStri
     near = seaStrip(scene.sea.near, from, to);
     fill(swellRow, swells, swellsURL);
     fill(nearRow, near, nearURL);
-    const url = `url("${skies[current]}")`;
+    const url = `url("${skyURLs[current]}")`;
     sky.replaceChildren(...placeSky(current, view, height, k).pieces.map(({ left: x, top: y, width, height: h, mirror, size }) =>
       el(`sea-paint${mirror ? " mirror" : ""}`, `left:${x}px;top:${y}px;width:${width}px;height:${h}px;background-image:${url};background-size:${size[0]}px ${size[1]}px`)));
     draw(travel, 0);
@@ -129,7 +128,7 @@ export function startSeaStrip(root: HTMLElement, { held = false } = {}): SeaStri
 
   // The loop runs only while the strip is seen and moving is welcome.
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let raf = 0, last = 0, onScreen = false;
+  let raf = 0, last = 0, onScreen = false, held = false;
   const frame = (now: number) => {
     const dt = last ? Math.min((now - last) / 1000, scene.maxStep) : 0;
     last = now;
@@ -167,6 +166,10 @@ export function startSeaStrip(root: HTMLElement, { held = false } = {}): SeaStri
 
   return {
     setTime,
+    setHeld(next) {
+      held = next;
+      update();
+    },
     stop() {
       seen.disconnect();
       sized.disconnect();

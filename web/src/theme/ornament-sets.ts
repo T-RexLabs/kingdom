@@ -1,8 +1,8 @@
 import type { ResolvedThemeManifest } from "./contract";
 
-// Ludicrous's ornament sets: the card corner (drawn at the top left; the bottom right is the same turned round) and the
+// The ornament sets (High and Ludicrous): the card corner (drawn at the top left; the bottom right is the same turned round) and the
 // rule under the page label, for each set a theme can name. A single-colour set is a mask, filled with the theme's
-// ornament colour by ludicrous.css, so it follows the theme and the time of day; the cord is a picture in the ship's
+// ornament colour by ornament-sets.css, so it follows the theme and the time of day; the cord is a picture in the ship's
 // own colours, given the sea strip's grade for the time. Window draws its title bar and progress bar in CSS; only its
 // title-bar buttons are a picture, the classic grey every old desktop gave them.
 
@@ -88,49 +88,83 @@ const pad = (x: number, y: number, r = 1.9) => `<circle cx="${f(x)}" cy="${f(y)}
 
 /**
  * Every rule is drawn in the same box: it starts flush with the page label's left edge, and its line runs along `AXIS`,
- * so ludicrous.css can set any set the same distance under the label. Anything raised off the line (the crown, the
+ * so ornament-sets.css can set any set the same distance under the label. Anything raised off the line (the crown, the
  * sparkle, the porthole) fits above it.
  */
 const RULE = { width: 88, height: 14, axis: 9 } as const;
 const rule = (body: string) => svg(RULE.width, RULE.height, body);
 
-/** Each set's card corner (46×46) and rule. */
-const drawings: Record<OrnamentSet, { corner: string; rule: string }> = {
-  cord: {
-    corner: svg(46, 46, cord(bend(5.5, 8, 25))),
-    rule: rule(cord([[1, 9], [37, 9]], 2.4) + cord([[51, 9], [87, 9]], 2.4) + porthole(44, 9, 4.2)),
+/**
+ * A card's corner, drawn for the card's own rounding (`r`, px): concentric with it, a few px inside the border, so it
+ * follows the card's curve whatever its radius, and its legs run only `LEG` px on past the bend, so it stays in the
+ * card's margin and clear of a first row or divider. Each returns the drawing and its square box's size.
+ */
+const LEG = 12;
+type Corner = { markup: string; size: number };
+/** A quarter arc round the top-left corner, radius `b`, `at` in from both edges (from the left side to the top). */
+const arc = (at: number, b: number) => `M${f(at)} ${f(at + b)}A${f(b)} ${f(b)} 0 0 1 ${f(at + b)} ${f(at)}`;
+/** The point halfway round that arc. */
+const mid = (at: number, b: number) => at + b * (1 - Math.SQRT1_2);
+const boxed = (extent: number, body: string): Corner => { const size = Math.ceil(extent + 2); return { markup: svg(size, size, body), size }; };
+const corners: Record<Exclude<OrnamentSet, "window">, (r: number) => Corner> = {
+  // The cord, laid round the corner and capped at both ends.
+  cord: (r) => { const at = 5.5, b = Math.max(r - at, 1.5); return boxed(at + b + LEG, cord(bend(at, b, LEG))); },
+  // Two gilt lines, the inner one shorter, each round the curve and tapering away along the edges; a lozenge on the
+  // inner one's curve.
+  gilt: (r) => {
+    const line = (at: number, w: number, len: number) => { const b = Math.max(r - at, 0); return `<path d="${arc(at, b)}" stroke="${INK}" stroke-width="${w}"/>` + taper(at, at + b, at, at + b + len, w) + taper(at + b, at, at + b + len, at, w); };
+    const outer = Math.max(r - 4, 0), inner = Math.max(r - 8, 0);
+    return boxed(4 + outer + LEG + 8, line(4, 1.3, LEG + 8) + line(8, .7, LEG) + lozenge(mid(8, inner), mid(8, inner), 3.2));
   },
-  gilt: {
-    corner: svg(46, 46, taper(4, 4, 40, 4, 1.3) + taper(4, 4, 4, 40, 1.3) + taper(8, 8, 30, 8, .7) + taper(8, 8, 8, 30, .7) + lozenge(8, 8, 3.2)),
-    rule: rule(taper(36, 9, 1, 9, 1.2) + taper(52, 9, 87, 9, 1.2) + lozenge(38, 9, 1.7) + lozenge(50, 9, 1.7) + crown(44, 8.6, 8.5)),
+  // An orbit arc round the curve with a sparkle on it, and a trail of fading dots along each edge.
+  stars: (r) => {
+    const at = 4.5, b = Math.max(r - at, 9), from = at + b + 4;
+    const dots = [0, 1, 2, 3].map((i) => `<circle cx="${at}" cy="${f(from + i * 4)}" r=".8" fill="${INK}" opacity="${f(1 - i * .22)}"/><circle cx="${f(from + i * 4)}" cy="${at}" r=".8" fill="${INK}" opacity="${f(1 - i * .22)}"/>`).join("");
+    return boxed(from + 13, `<path d="${arc(at, b)}" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>` + sparkle(mid(at, b), mid(at, b), 5) + dots);
   },
-  stars: {
-    corner: svg(46, 46, `<path d="M4.5 18A13.5 13.5 0 0 1 18 4.5" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>` + sparkle(8.5, 8.5, 5)
-      + [0, 1, 2, 3, 4].map((i) => `<circle cx="4.5" cy="${22 + i * 4}" r=".8" fill="${INK}" opacity="${f(1 - i * .18)}"/><circle cx="${22 + i * 4}" cy="4.5" r=".8" fill="${INK}" opacity="${f(1 - i * .18)}"/>`).join("")),
-    rule: rule(`<path d="M6 9H37M51 9H82" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>` + sparkle(44, 9, 5) + `<circle cx="2" cy="9" r="1.1" fill="${INK}"/><circle cx="86" cy="9" r="1.1" fill="${INK}"/>`),
-  },
-  circuit: {
-    corner: (() => {
-      // Parallel traces keep their pitch round the bend: each 45-degree run sits one pitch further in.
-      const pitch = 4.6, run = (i: number) => { const o = 5 + i * pitch, diag = 18 + i * pitch * Math.SQRT2, end = 36 - i * 5; return { o, c: diag - 2 * o, end }; };
-      const traces = [0, 1].map((i) => { const { o, c, end } = run(i); return `<path d="M${f(o)} ${end}V${f(o + c)}L${f(o + c)} ${f(o)}H${end}"/>`; }).join("");
-      return svg(46, 46, `<g stroke="${INK}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${traces}</g>` + [0, 1].map((i) => { const { o, end } = run(i); return pad(o, end) + pad(end, o); }).join(""));
-    })(),
-    // Two traces on either side of the line, stepping down one pitch halfway along.
-    rule: rule(`<g stroke="${INK}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.6H39.8L42.8 7.6H83.5"/><path d="M4.5 8.4H38.2L41.2 11.4H83.5"/></g>` + pad(2.3, 4.6, 1.6) + pad(2.3, 8.4, 1.6) + pad(85.7, 7.6, 1.6) + pad(85.7, 11.4, 1.6)),
-  },
-  window: {
-    // The title bar's three buttons (minimise, maximise, close), bevelled in the classic grey.
-    corner: svg(25, 7, `<g shape-rendering="crispEdges">${[0, 9, 18].map((x) => `<rect x="${x}" y="0" width="7" height="7" fill="#d4d0c8"/><path d="M${x + .5} 7V.5H${x + 7}" stroke="#ffffff"/><path d="M${x} 6.5H${x + 6.5}V0" stroke="#404040"/>`).join("")}<path d="M2 5H5" stroke="#000"/><path d="M11.5 2.5H13.5V4.5H11.5Z" stroke="#000"/><path d="M20 2L23 5M23 2L20 5" stroke="#000"/></g>`),
-    rule: "",
+  // Two traces at an even pitch, each cutting the corner at 45 degrees as far in as the curve needs, ending in pads.
+  circuit: (r) => {
+    const pitch = 4.6, run = (i: number) => {
+      const o = 5 + i * pitch, diag = Math.max(18, r * (2 - Math.SQRT2) + 12) + i * pitch * Math.SQRT2;
+      return { o, c: diag - 2 * o, end: diag - o + 14 - i * 6 };
+    };
+    const traces = [0, 1].map((i) => { const { o, c, end } = run(i); return `<path d="M${f(o)} ${f(end)}V${f(o + c)}L${f(o + c)} ${f(o)}H${f(end)}"/>`; }).join("");
+    const pads = [0, 1].map((i) => { const { o, end } = run(i); return pad(o, end) + pad(end, o); }).join("");
+    return boxed(run(0).end + 2, `<g stroke="${INK}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${traces}</g>${pads}`);
   },
 };
+/** Window's corner: its title bar's three buttons (minimise, maximise, close), bevelled in the classic grey. */
+const windowButtons = svg(25, 7, `<g shape-rendering="crispEdges">${[0, 9, 18].map((x) => `<rect x="${x}" y="0" width="7" height="7" fill="#d4d0c8"/><path d="M${x + .5} 7V.5H${x + 7}" stroke="#ffffff"/><path d="M${x} 6.5H${x + 6.5}V0" stroke="#404040"/>`).join("")}<path d="M2 5H5" stroke="#000"/><path d="M11.5 2.5H13.5V4.5H11.5Z" stroke="#000"/><path d="M20 2L23 5M23 2L20 5" stroke="#000"/></g>`);
 
-/** The CSS custom properties that hand a theme's set to ludicrous.css. */
-export function ornamentSetProperties(set: OrnamentSet): Record<string, string> {
-  const { corner, rule } = drawings[set];
-  return {
-    "--ornament-corner": dataURL(corner),
-    "--ornament-rule": rule ? dataURL(rule) : "none",
-  };
+/** Each set's rule. */
+const rules: Record<OrnamentSet, string> = {
+  cord: rule(cord([[1, 9], [37, 9]], 2.4) + cord([[51, 9], [87, 9]], 2.4) + porthole(44, 9, 4.2)),
+  gilt: rule(taper(36, 9, 1, 9, 1.2) + taper(52, 9, 87, 9, 1.2) + lozenge(38, 9, 1.7) + lozenge(50, 9, 1.7) + crown(44, 8.6, 8.5)),
+  stars: rule(`<path d="M6 9H37M51 9H82" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>` + sparkle(44, 9, 5) + `<circle cx="2" cy="9" r="1.1" fill="${INK}"/><circle cx="86" cy="9" r="1.1" fill="${INK}"/>`),
+  // Two traces on either side of the line, stepping down one pitch halfway along.
+  circuit: rule(`<g stroke="${INK}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.6H39.8L42.8 7.6H83.5"/><path d="M4.5 8.4H38.2L41.2 11.4H83.5"/></g>` + pad(2.3, 4.6, 1.6) + pad(2.3, 8.4, 1.6) + pad(85.7, 7.6, 1.6) + pad(85.7, 11.4, 1.6)),
+  window: "",
+};
+
+/** How cards round their corners: the theme's radius times each of these (index.css's --radius-md, -lg, -xl, -2xl),
+ *  ornament-sets.css picking each card's by its rounding class. */
+const roundings = { "": 1, "-lg": 1.25, "-xl": 1.5, "-2xl": 2 } as const;
+
+/** The CSS custom properties that hand a theme's set to ornament-sets.css: its rule, and its corner for each of the
+ *  cards' roundings of the theme's corner `radius` (px), with that drawing's size. Each is drawn inside the card's
+ *  border (`border` px wide), round its inner curve. */
+export function ornamentSetProperties(set: OrnamentSet, radius: number, border: number): Record<string, string> {
+  const properties: Record<string, string> = { "--ornament-rule": rules[set] ? dataURL(rules[set]) : "none" };
+  for (const [suffix, scale] of Object.entries(roundings)) {
+    // Window's corner is its title bar's buttons, whatever the rounding (ornament-sets.css sizes it).
+    if (set === "window") {
+      properties[`--ornament-corner${suffix}`] = dataURL(windowButtons);
+      properties[`--ornament-corner${suffix}-size`] = "0px";
+      continue;
+    }
+    const { markup, size } = corners[set](Math.max(0, radius * scale - border));
+    properties[`--ornament-corner${suffix}`] = dataURL(markup);
+    properties[`--ornament-corner${suffix}-size`] = `${size}px`;
+  }
+  return properties;
 }

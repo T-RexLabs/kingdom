@@ -2,6 +2,7 @@
 @import "./theme/fonts.css";
 @import "./theme/classic-theme.css";
 @import "./theme/ornamentation.css";
+@import "./theme/ornament-sets.css";
 @import "./theme/artwork.css";
 @import "./theme/motion.css";
 @import "./theme/ludicrous.css";

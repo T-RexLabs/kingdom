@@ -1,14 +1,11 @@
-/* Each preview owns its level; every boundary resets the variables so a surrounding theme cannot leak in. Ludicrous's
-   own flourishes (its sea strip, ornament sets and splash) live in ludicrous.css. */
+/* Each preview owns its level; every boundary resets the variables so a surrounding theme cannot leak in. Balanced's
+   plain rule under the page label is here; at High and Ludicrous the theme's ornament set replaces it
+   (ornament-sets.css), and Ludicrous's own flourishes live in ludicrous.css. */
 
 @scope ([data-ornamentation]) to ([data-ornamentation]) {
   :scope {
     --ornament-rule-width: 2.5rem;
     --ornament-rule-opacity: .6;
-  }
-  :scope[data-ornamentation="high"] {
-    --ornament-rule-width: 5rem;
-    --ornament-rule-opacity: .8;
   }
 
   :scope .theme-ornament {
@@ -36,36 +33,6 @@
     height: 2px;
     background: var(--theme-ornament);
     opacity: var(--ornament-rule-opacity);
-  }
-
-  /* High's panel ornaments stay inside the existing padding and never change the
-     border, shadow, radius, or layout. Interactive controls retain their chrome. */
-  :scope[data-ornamentation="high"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button)) {
-    position: relative;
-  }
-  :scope[data-ornamentation="high"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before,
-  :scope[data-ornamentation="high"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-    content: "";
-    position: absolute;
-    pointer-events: none;
-    width: 1.25rem;
-    max-width: calc(100% - 8px);
-    height: 1.25rem;
-    max-height: calc(100% - 8px);
-    border: 0 solid var(--theme-accent-base);
-    opacity: .5;
-  }
-  :scope[data-ornamentation="high"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::before {
-    inset: 4px auto auto 4px;
-    border-top-width: 1px;
-    border-left-width: 1px;
-    border-top-left-radius: max(0px, calc(var(--theme-radius) - 4px));
-  }
-  :scope[data-ornamentation="high"] :is(.ui-card:not(.border-0), .ui-inset-panel, .theme-surface):not(:is(button, [role="button"], .ui-button))::after {
-    inset: auto 4px 4px auto;
-    border-bottom-width: 1px;
-    border-right-width: 1px;
-    border-bottom-right-radius: max(0px, calc(var(--theme-radius) - 4px));
   }
 
   @media (forced-colors: active) {

@@ -1,5 +1,5 @@
 /* The sea strip (strip.ts): the world's layers placed in percentages of the world, which the strip sizes in pixels. The
-   scene's grade for the time of day (--sea-grade, set by ludicrous.css) colours every layer but the sky and the lights,
+   scene's grade for the time of day (--sea-grade, set by ornament-sets.css) colours every layer but the sky and the lights,
    as on the homepage. */
 .sea-strip { position: relative; overflow: hidden; height: 150px; background: #0c6e85; isolation: isolate; }
 @media (max-width: 640px) { .sea-strip { height: 120px; } }
@@ -14,11 +14,14 @@
 .sea-strip .sea-sprays { position: absolute; inset: 0; filter: var(--sea-grade); }
 .sea-strip .sea-splash { position: absolute; opacity: 0; }
 .sea-strip[data-moving] :is(.sea-row, .sea-ship, .sea-splash) { will-change: transform; }
-/* Rexie on the bowsprit, in the homepage's day colours, mirrored to face the bow. */
-.sea-strip .sea-rexie { position: absolute; display: block; color: #213f43; line-height: 0; }
-.sea-strip .sea-rexie svg { width: 100%; height: auto; overflow: visible; transform: scaleX(-1); }
-.sea-strip .sea-rexie .rx-body { fill: #f6f1e4; }
-.sea-strip .sea-rexie .rx-crown { fill: #d8b36a; }
+/* Rexie on the bowsprit, in the homepage's day colours, mirrored to face the bow (hidden while he's away in Rexie Ahoy);
+   and in mid-leap off it, on his way there (features/ahoy/passage.ts). */
+.sea-strip .sea-rexie { position: absolute; display: block; }
+.sea-strip[data-rexie-away] .sea-rexie { visibility: hidden; }
+:is(.sea-strip .sea-rexie, .ahoy-flier) { color: #213f43; line-height: 0; }
+:is(.sea-strip .sea-rexie, .ahoy-flier) svg { width: 100%; height: auto; overflow: visible; transform: scaleX(-1); }
+:is(.sea-strip .sea-rexie, .ahoy-flier) .rx-body { fill: #f6f1e4; }
+:is(.sea-strip .sea-rexie, .ahoy-flier) .rx-crown { fill: #d8b36a; }
 /* The gulls, drawn by the ship's pen: dark against the sky by day and at dusk; roosting at night. */
 .sea-strip .sea-gulls { position: absolute; color: #213f43; }
 .sea-strip[data-time="dusk"] .sea-gulls { color: #3a2b33; }
@@ -38,4 +41,21 @@
 @keyframes sea-gull-up { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
 @keyframes sea-gull-level { 0% { opacity: 0; } 25% { opacity: 1; } 50% { opacity: 0; } 75%, 100% { opacity: 1; } }
 @keyframes sea-gull-down { 0% { opacity: 0; } 50% { opacity: 1; } 75%, 100% { opacity: 0; } }
-@media (forced-colors: active) { .sea-strip { display: none; } }
+/* Under a page header a button lies over the strip and opens Rexie Ahoy. Its label shows on hover and keyboard focus
+   (always, where nothing can hover), in the theme's surface; its focus ring is drawn just inside the strip, so nothing
+   around it moves. */
+/* Closed off from the page below, as part of the header and not a picture on the page: a firm rule in the theme's
+   strong border colour, and a soft shade on the page under it. */
+.sea-strip-playable { position: relative; z-index: 1; border-bottom: 2px solid var(--theme-border-strong); box-shadow: 0 6px 10px -6px rgb(0 0 0 / .28); }
+.sea-strip-play { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.sea-strip-play:focus-visible { outline: none; }
+.sea-strip-play:focus-visible::after { content: ""; position: absolute; inset: 3px; border: 2px solid var(--theme-accent-base); border-radius: 4px; pointer-events: none; }
+.sea-strip-label {
+  position: absolute; right: 12px; bottom: 10px; padding: 6px 12px; border-radius: 999px;
+  font: 500 .8125rem/1 var(--theme-font-body); color: var(--theme-text-primary);
+  background: color-mix(in srgb, var(--theme-surface-base) 92%, transparent); border: 1px solid var(--theme-border-strong);
+  opacity: 0; transition: opacity .2s;
+}
+.sea-strip-play:is(:hover, :focus-visible) .sea-strip-label { opacity: 1; }
+@media (hover: none) { .sea-strip-label { opacity: 1; } }
+@media (forced-colors: active) { .sea-strip, .sea-strip-playable { display: none; } }

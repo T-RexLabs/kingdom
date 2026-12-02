@@ -90,10 +90,17 @@ it("settles at its still frame when motion is reduced, even while paused", () =>
   expect(frame).toHaveBeenCalledTimes(calls);
 });
 
-it("never moves when held", () => {
-  sea = startSeaStrip(root, { held: true });
+it("holds still while held, and moves again when let go", () => {
+  sea = startSeaStrip(root);
+  sea.setHeld(true);
   sea.setTime("dusk");
   intersectAllObservers();
   expect(frame).not.toHaveBeenCalled();
+  expect(root).not.toHaveAttribute("data-moving");
+  sea.setHeld(false);
+  expect(frame).toHaveBeenCalledTimes(1);
+  expect(root).toHaveAttribute("data-moving");
+  sea.setHeld(true);
+  expect(cancel).toHaveBeenCalledWith(7);
   expect(root).not.toHaveAttribute("data-moving");
 });

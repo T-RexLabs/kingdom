@@ -12,6 +12,9 @@ This covers:
   washes, divider, and empty-state picture).
 * The sea strip's and the main button splash's artwork, from the T-Rex Labs homepage: everything in
   `web/src/ludicrous/sea/art/` (the sea, the ship, the skies, the spray, the splash's crown and ring, and Rexie's poses).
+* Rexie Ahoy's artwork, from the T-Rex Labs homepage: everything in `web/src/features/ahoy/art/` (the sea and the
+  seabed, the weather's skies and waves, the horizon, the hazards and pickups, the lantern, and Rexie rowing). Its
+  sounds are not artwork: they are public domain recordings, credited in `web/src/features/ahoy/sounds/CREDITS.md`.
 * Rexie, the Technology Rex: `contracts/theme/builtin/assets/brand/`, `web/public/t-rex-black.svg`,
   `web/public/t-rex-white.svg`, and `web/public/favicon.svg`.
 

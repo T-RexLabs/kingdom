@@ -249,7 +249,7 @@
     "radius": 0,
     "borderWidth": 2,
     "elevation": "flat",
-    "ornamentation": "minimal",
+    "ornamentation": "high",
     "ornamentSet": "window",
     "chrome": "classic",
     "iconRendering": "original"

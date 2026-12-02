@@ -36,7 +36,7 @@ function SampleButton({ children, active = false }: { children: React.ReactNode;
 }
 function OverviewSample({ manifest, urls }: SampleProps) {
   return <div className="theme-preview-stack">
-    <div className="ui-page-title"><TitleWashView shape="splash" src={artworkURL(manifest, urls, manifest.artwork.washSplash)} /><p className="ui-eyebrow">Your Workspace</p><SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading></div>
+    <div className="ui-page-title"><TitleWashView shape="stroke" src={artworkURL(manifest, urls, manifest.artwork.washStroke)} /><p className="ui-eyebrow">Your Workspace</p><SampleHeading>{manifest.copy["overview.welcome"]}</SampleHeading></div>
     <p>Keep work moving. Pick up a plan, review a decision, or follow your agents.</p>
     <PreviewArtwork manifest={manifest} urls={urls} slot="overview" label="Overview artwork" />
     <div className="theme-preview-actions"><SampleButton>Plan Work</SampleButton><SampleButton active><ManifestIcon theme={manifest} assetURLs={urls} slot="work-order" size={14} />New {manifest.copy["workOrder.singular"]}</SampleButton></div>

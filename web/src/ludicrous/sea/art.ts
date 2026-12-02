@@ -2,6 +2,10 @@
 // picture's own pixels), copied from the homepage's src/data/art.json and art/rexie/poses.json. The pictures beside it
 // in ./art are web-sized copies of the same files.
 import data from "./art.json";
+import type { Time } from "@/theme/time-of-day";
+import skyDayURL from "./art/sky-day.avif";
+import skyDuskURL from "./art/sky-dusk.avif";
+import skyNightURL from "./art/sky-night.avif";
 
 type Point = [number, number];
 
@@ -57,3 +61,6 @@ export function sprite<G extends keyof Art, N extends keyof Art[G]>(group: G, na
   return art[group][name];
 }
 export const rexieDoodle = art.rexie;
+
+/** The clear sky for each time of day. */
+export const skyURLs: Record<Time, string> = { day: skyDayURL, dusk: skyDuskURL, night: skyNightURL };
