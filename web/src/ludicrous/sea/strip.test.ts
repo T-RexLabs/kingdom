@@ -6,6 +6,9 @@ import { startSeaStrip, type SeaStrip } from "./strip";
 let visibility: DocumentVisibilityState, reduce: { matches: boolean; change?: () => void };
 let frame: MockInstance<typeof requestAnimationFrame>, cancel: MockInstance<typeof cancelAnimationFrame>;
 let root: HTMLDivElement, sea: SeaStrip;
+/** jsdom has no Web Animations: each one is recorded and finishes at once. */
+let animated: Keyframe[][];
+const animate = Element.prototype.animate;
 
 beforeEach(() => {
   visibility = "visible";
@@ -18,10 +21,20 @@ beforeEach(() => {
   }) as unknown as MediaQueryList);
   frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 7);
   cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+  animated = [];
+  Element.prototype.animate = function (frames: Keyframe[]) {
+    animated.push(frames);
+    return { finished: Promise.resolve(), cancel: vi.fn() } as unknown as Animation;
+  };
   root = document.createElement("div");
   document.body.append(root);
 });
-afterEach(() => { sea.stop(); root.remove(); vi.restoreAllMocks(); });
+afterEach(() => {
+  sea.stop();
+  root.remove();
+  vi.restoreAllMocks();
+  Element.prototype.animate = animate;
+});
 
 it("builds the sea, follows the time of day, and lets go when stopped", () => {
   sea = startSeaStrip(root);
@@ -31,11 +44,8 @@ it("builds the sea, follows the time of day, and lets go when stopped", () => {
   expect(root.querySelectorAll(".sea-splash").length).toBeGreaterThan(0);
   sea.setTime("day");
   expect(root).toHaveAttribute("data-time", "day");
-  // Rexie keeps watch with his spyglass by day and dozes at night.
-  const day = root.querySelector(".sea-rexie")!.innerHTML;
   sea.setTime("night");
   expect(root).toHaveAttribute("data-time", "night");
-  expect(root.querySelector(".sea-rexie")!.innerHTML).not.toBe(day);
   sea.stop();
   expect(root.childElementCount).toBe(0);
 });
@@ -103,4 +113,36 @@ it("holds still while held, and moves again when let go", () => {
   sea.setHeld(true);
   expect(cancel).toHaveBeenCalledWith(7);
   expect(root).not.toHaveAttribute("data-moving");
+});
+
+it("poses Rexie for the crew's work, fading him from one pose to the next", async () => {
+  sea = startSeaStrip(root);
+  const rexie = () => root.querySelector(".sea-rexie")!;
+  // At rest he fishes by day; his first pose simply shows.
+  sea.setTime("day");
+  const fishing = rexie().innerHTML;
+  expect(animated).toHaveLength(0);
+  // A Mission at work: he fades out and back in with his spyglass.
+  sea.setWork("working");
+  expect(root).toHaveAttribute("data-work", "working");
+  await vi.waitFor(() => expect(rexie().innerHTML).not.toBe(fishing));
+  expect(animated).toEqual([[{ opacity: 1 }, { opacity: 0 }], [{ opacity: 0 }, { opacity: 1 }]]);
+  // The same pose again changes nothing; the night only changes how he rests.
+  const working = rexie().innerHTML;
+  sea.setTime("night");
+  expect(rexie().innerHTML).toBe(working);
+  // Resting at night, he dozes rather than fishes.
+  sea.setWork("resting");
+  await vi.waitFor(() => expect(rexie().innerHTML).not.toBe(working));
+  expect(rexie().innerHTML).not.toBe(fishing);
+});
+
+it("changes pose at once when motion is reduced", () => {
+  reduce.matches = true;
+  sea = startSeaStrip(root);
+  sea.setTime("day");
+  const resting = root.querySelector(".sea-rexie")!.innerHTML;
+  sea.setWork("waiting");
+  expect(root.querySelector(".sea-rexie")!.innerHTML).not.toBe(resting);
+  expect(animated).toHaveLength(0);
 });

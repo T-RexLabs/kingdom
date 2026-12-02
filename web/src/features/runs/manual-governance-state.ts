@@ -63,3 +63,18 @@ export function runPlanStateLabel(run: ManualGovernanceRun): string {
   }
   return PLAN_STATE_LABELS[run.plan_state] ?? capitalize(run.plan_state.replace(/_/g, " "));
 }
+
+/** The decision a manual-approval run waits on you for, if any: its plan, or its final approval. */
+export function pendingDecisionStage(run: ManualGovernanceRun): "plan" | "final" | null {
+  if (run.autonomous_approvals !== false) {
+    return null;
+  }
+  const state = describeManualGovernanceState(run);
+  if (state.isAwaitingPlanApproval) {
+    return "plan";
+  }
+  if (state.isAwaitingFinalApproval) {
+    return "final";
+  }
+  return null;
+}

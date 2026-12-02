@@ -70,3 +70,25 @@ export function dropsFrame(s: number): { x: number; y: number; opacity: number }
   const fade = Math.max(0, (s - life * fadeFrom) / (life * (1 - fadeFrom)));
   return { x: vx * s, y: vy * s + (gravity * s * s) / 2, opacity: Math.min(1, s / appear) * (1 - fade) };
 }
+
+/** Eased in and out, 0–1. */
+export const ease = (p: number) => 0.5 - Math.cos(Math.PI * p) / 2;
+
+/**
+ * The message in a bottle `age` s after it began to surface, and `opened` s after it was opened, if it was
+ * (scene.bottle): how far it has risen out of the water (`lift`, shares of its height; below 0 still under), its rock
+ * about the waves' slope (degrees), its scale and opacity, and its ring of foam's scale and opacity.
+ */
+export function bottleFrame(age: number, opened?: number) {
+  const { rise, rock, foam, pop } = scene.bottle;
+  const up = ease(Math.min(1, age / rise)), p = opened === undefined ? 0 : Math.min(1, opened / pop.time);
+  const rising = ease(Math.min(1, p / pop.peak)), falling = ease(Math.max(0, (p - pop.peak) / (1 - pop.peak)));
+  const beat = Math.sin((2 * Math.PI * age) / rock.period);
+  return {
+    lift: pop.hop[0] * rising + (pop.hop[1] - pop.hop[0]) * falling - (1 - up),
+    rock: rock.angle * beat,
+    scale: 1 + (pop.swell[0] - 1) * rising + (pop.swell[1] - pop.swell[0]) * falling,
+    opacity: up * (1 - falling),
+    foam: { scale: foam.from + (1 - foam.from) * up + foam.breathe * beat, opacity: foam.opacity * up * (1 - ease(p)) },
+  };
+}

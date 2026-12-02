@@ -50,12 +50,12 @@ const art = data as unknown as {
   sea: Record<"swells" | "waves-calm", SeaStrip>;
   ship: Record<"ship-front", ShipFront>;
   sky: Record<"day" | "dusk" | "night", Sky>;
-  fx: Record<"spray-large" | "spray-medium" | "spray-small" | "droplets" | "wash-large" | "wash-medium" | "wash-small" | "crown" | "ring", Footed>;
-  rexie: { frame: number; line: number; poses: Record<"spyglass" | "dozing", { view: [number, number, number, number]; soles: Point[] }> };
+  fx: Record<"spray-large" | "spray-medium" | "spray-small" | "droplets" | "wash-large" | "wash-medium" | "wash-small" | "crown" | "ring" | "bottle" | "foam", Footed>;
+  rexie: { frame: number; line: number; poses: Record<"spyglass" | "dozing" | "fishing" | "proud" | "surprised", { view: [number, number, number, number]; soles: Point[] }> };
 };
 
 type Art = Omit<typeof art, "rexie">;
-/** The spray and splash pictures. */
+/** The effects' pictures: the spray and splashes, and the message in a bottle with its foam. */
 export type FxName = keyof Art["fx"];
 export function sprite<G extends keyof Art, N extends keyof Art[G]>(group: G, name: N): Art[G][N] {
   return art[group][name];

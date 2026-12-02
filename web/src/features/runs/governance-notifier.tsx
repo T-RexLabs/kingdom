@@ -2,7 +2,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { usePendingGovernanceRuns, type RunSummary } from "@/api/hooks";
 import { useNotifications } from "@/components/notifications";
-import { describeManualGovernanceState } from "./manual-governance-state";
+import { pendingDecisionStage } from "./manual-governance-state";
 
 const STORAGE_KEY = "kingdom:dismissed-governance-notices";
 const SUMMARY_NOTIFICATION_ID = "governance-pending-summary";
@@ -21,20 +21,6 @@ interface PendingGovernanceSummary {
 
 function notificationId() {
 	return SUMMARY_NOTIFICATION_ID;
-}
-
-function stageForRun(run: RunSummary): "plan" | "final" | null {
-	if (run.autonomous_approvals !== false) {
-		return null;
-	}
-	const state = describeManualGovernanceState(run);
-	if (state.isAwaitingPlanApproval) {
-		return "plan";
-	}
-	if (state.isAwaitingFinalApproval) {
-		return "final";
-	}
-	return null;
 }
 
 function titleForStage(stage: "plan" | "final") {
@@ -69,7 +55,7 @@ function collectPendingGovernanceItems(runs: RunSummary[], activeRunID: string |
 		if (activeRunID !== null && run.run_id === activeRunID) {
 			return [];
 		}
-		const stage = stageForRun(run);
+		const stage = pendingDecisionStage(run);
 		return stage === null ? [] : [{ run, stage }];
 	});
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeManualGovernanceState, runPlanStateLabel } from "./manual-governance-state";
+import { describeManualGovernanceState, pendingDecisionStage, runPlanStateLabel } from "./manual-governance-state";
 
 describe("manual governance state", () => {
   it("requires autonomous_approvals to be false before exposing manual actions", () => {
@@ -31,5 +31,14 @@ describe("manual governance state", () => {
 
     expect(state.isAwaitingFinalApproval).toBe(true);
     expect(state.noticeTitle).toBe("Awaiting Your Final Approval");
+  });
+});
+
+describe("pending decision stage", () => {
+  it("names the decision a manual-approval run waits on you for, and none for a run that approves itself", () => {
+    expect(pendingDecisionStage({ display_state: "awaiting_plan_decision", plan_state: "awaiting_plan_decision", autonomous_approvals: false })).toBe("plan");
+    expect(pendingDecisionStage({ display_state: "awaiting_final_decision", plan_state: "approved", autonomous_approvals: false })).toBe("final");
+    expect(pendingDecisionStage({ display_state: "running", plan_state: "approved", autonomous_approvals: false })).toBeNull();
+    expect(pendingDecisionStage({ display_state: "awaiting_final_decision", plan_state: "approved", autonomous_approvals: true })).toBeNull();
   });
 });
