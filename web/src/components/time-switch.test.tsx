@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { builtInThemes, themePackage } from "@/theme/contract";
@@ -41,4 +41,30 @@ it("steps through following the clock, day, dusk, and night, repainting the page
   expect(screen.getByRole("button", { name: steps[0][0] })).toBeInTheDocument();
   expect(localStorage.getItem("kingdom:time-of-day:v1")).toBe("auto");
   view.unmount();
+});
+
+it("fades the page to the time chosen, committing the new time inside the fade", async () => {
+  const updates: Array<() => void> = [];
+  const start = vi.fn((update: () => void) => {
+    updates.push(update);
+    return { finished: new Promise<void>(() => {}) } as unknown as ViewTransition;
+  });
+  Object.defineProperty(document, "startViewTransition", { configurable: true, value: start });
+  try {
+    const user = userEvent.setup();
+    const view = render(<ThemeProvider client={client}><TimeSwitch /></ThemeProvider>);
+    const root = document.documentElement;
+    await user.click(await screen.findByRole("button", { name: "Time of day: dusk, following your clock. Switch to day" }));
+    expect(start).toHaveBeenCalledOnce();
+    expect(root).toHaveAttribute("data-time-fade");
+    expect(root).toHaveAttribute("data-time", "dusk");
+    act(() => updates[0]());
+    expect(root).toHaveAttribute("data-time", "day");
+    expect(root.style.getPropertyValue("--theme-canvas")).toBe(pkg.manifest.times.day.tokens.canvas);
+    expect(screen.getByRole("button", { name: "Time of day: day, pinned. Switch to dusk" })).toBeInTheDocument();
+    view.unmount();
+  } finally {
+    Reflect.deleteProperty(document, "startViewTransition");
+    document.documentElement.removeAttribute("data-time-fade");
+  }
 });

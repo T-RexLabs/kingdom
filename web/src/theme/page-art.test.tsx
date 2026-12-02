@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { PageTitle } from "@/components/page-title";
@@ -34,6 +34,32 @@ describe("page titles", () => {
       expect(view.container.querySelector(".ui-title-wash")).toBeNull();
       expect(view.getByText("Your Workspace")).toBeInTheDocument();
       view.unmount();
+    }
+  });
+});
+
+describe("pictures arriving", () => {
+  it("waits for a picture to load, then marks it arrived so High fades it in", () => {
+    const view = renderWith(nautilus, <PageTitle eyebrow="Your Workspace" title="Overview" wash="splash" />);
+    const picture = view.container.querySelector(".ui-title-wash img")!;
+    expect(picture).toHaveAttribute("data-arrival", "waiting");
+    fireEvent.load(picture);
+    expect(picture).toHaveAttribute("data-arrival", "arrived");
+  });
+  it("shows a picture the browser already holds at once", () => {
+    const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete")!;
+    const width = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth")!;
+    Object.defineProperty(HTMLImageElement.prototype, "complete", { configurable: true, get: () => true });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => 64 });
+    try {
+      const view = renderWith(nautilus, <PageTitle eyebrow="Your Workspace" title="Overview" wash="splash" />);
+      const picture = view.container.querySelector(".ui-title-wash img")!;
+      expect(picture).toHaveAttribute("data-arrival", "ready");
+      fireEvent.load(picture);
+      expect(picture).toHaveAttribute("data-arrival", "ready");
+    } finally {
+      Object.defineProperty(HTMLImageElement.prototype, "complete", complete);
+      Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", width);
     }
   });
 });

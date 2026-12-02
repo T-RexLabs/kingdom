@@ -56,16 +56,22 @@ export type TimeOfDay = { choice: TimeChoice; time: Time };
 
 /** Follows the clock while the choice is `auto`, waking once at each period's start rather than polling, and keeps
  * other tabs' choices in step. Timers don't run while a computer sleeps or a tab is frozen, and the clock itself can
- * move (a new time zone), so it looks again whenever the page is shown. */
+ * move (a new time zone), so it looks again whenever the page is shown. A change of time is committed through `fade`,
+ * which may hold it back until it can fade the page to it (time-fade.ts); until then the clock still shows the old
+ * time, so nothing can paint the new one early. A change of choice alone commits at once. */
 export class TimeOfDayClock {
   private state: TimeOfDay;
+  /** The newest state asked for, which the shown one catches up with once its fade commits. */
+  private target: TimeOfDay;
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private readonly now: () => Date;
-  constructor(now: () => Date = () => new Date()) {
-    this.now = now;
+  /** The clock wakes only while someone is listening. */
+  private started = false;
+  private readonly fade: (commit: () => void) => void;
+  constructor(fade: (commit: () => void) => void = (commit) => commit()) {
+    this.fade = fade;
     const choice = readTimeChoice();
-    this.state = { choice, time: timeOf(choice, now()) };
+    this.state = this.target = { choice, time: timeOf(choice, new Date()) };
   }
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -82,32 +88,41 @@ export class TimeOfDayClock {
     this.update(choice);
   };
   private update(choice: TimeChoice) {
-    const time = timeOf(choice, this.now());
-    if (choice !== this.state.choice || time !== this.state.time) {
-      this.state = { choice, time };
+    const next = { choice, time: timeOf(choice, new Date()) };
+    // The timer and the page's return follow the newest choice, even while its commit waits for a fade.
+    this.schedule(choice);
+    if (next.choice === this.target.choice && next.time === this.target.time) return;
+    this.target = next;
+    const commit = () => {
+      // A newer change has overtaken this one while it waited.
+      if (this.target !== next) return;
+      this.state = next;
       this.listeners.forEach((listener) => listener());
-    }
-    this.schedule();
+    };
+    if (next.time === this.state.time) commit();
+    else this.fade(commit);
   }
-  private schedule() {
+  private schedule(choice: TimeChoice) {
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (this.state.choice !== "auto") return;
-    const now = this.now();
-    this.timer = setTimeout(() => this.update(this.state.choice), nextPeriodStart(now).getTime() - now.getTime());
+    if (choice !== "auto" || !this.started) return;
+    const now = new Date();
+    this.timer = setTimeout(() => this.update("auto"), nextPeriodStart(now).getTime() - now.getTime());
   }
   private onStorage = (event: StorageEvent) => {
     if (event.key === choiceKey) this.update(readTimeChoice());
   };
   private onShown = () => {
-    if (document.visibilityState === "visible") this.update(this.state.choice);
+    if (document.visibilityState === "visible") this.update(this.target.choice);
   };
   private start() {
+    this.started = true;
     window.addEventListener("storage", this.onStorage);
     document.addEventListener("visibilitychange", this.onShown);
     this.update(readTimeChoice());
   }
   private stop() {
+    this.started = false;
     window.removeEventListener("storage", this.onStorage);
     document.removeEventListener("visibilitychange", this.onShown);
     clearTimeout(this.timer);

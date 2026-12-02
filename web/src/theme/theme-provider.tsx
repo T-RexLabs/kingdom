@@ -3,10 +3,11 @@ import { ThemeContext } from "./context";
 import { ThemeController, type ThemeClient } from "./controller";
 import { applyPresentation, applyTimeOfDay } from "./presentation";
 import { TimeOfDayClock } from "./time-of-day";
+import { fadeTimeChange } from "./time-fade";
 
 export function ThemeProvider({ children, client }: { children: ReactNode; client?: ThemeClient }) {
   const [controller] = useState(() => new ThemeController(client));
-  const [clock] = useState(() => new TimeOfDayClock());
+  const [clock] = useState(() => new TimeOfDayClock(fadeTimeChange));
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const timeOfDay = useSyncExternalStore(clock.subscribe, clock.getSnapshot);
   const { theme, assetURLs, activePackage } = state;
