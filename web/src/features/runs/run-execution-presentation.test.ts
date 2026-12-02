@@ -19,7 +19,7 @@ describe("run execution presentation", () => {
 	});
 
 	it("explains an unresponsive step that is still being stopped without asking the operator to act", () => {
-		const presentation = presentRunNodeExecution(node({ status: "paused", recovery: { phase: "paused", trigger: "automatic_retry", reason_code: "agent_unresponsive", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }), { status: "paused" });
+		const presentation = presentRunNodeExecution(node({ status: "blocked", recovery: { phase: "paused", trigger: "automatic_retry", reason_code: "agent_unresponsive", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }), { status: "paused" });
 		expect(presentation).toMatchObject({ heading: "Step Paused", description: "This step stopped responding. Kingdom is making sure it has fully stopped before starting anything new, so two attempts never change your project at the same time." });
 		expect(presentation.requiredAction).toBeUndefined();
 	});
