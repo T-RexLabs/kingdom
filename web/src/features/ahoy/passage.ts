@@ -15,9 +15,9 @@ const inward = { leap: 0.55, arc: 0.55, row: 1.5, fade: 0.45, fadeFrom: 0.8, str
 /** The way out: the game fades away over `fade` s. */
 const outward = { fade: 0.3 };
 
-/** Rexie's doodles' shapes: the strip's standing pose is drawn in a frame `frame` units tall, the rowing one in
- *  `rowing.height / 2` (it's drawn at twice its size); he's the same size in both. */
-const doodleFrame = 501.5, rowingFrame = rowing.height / 2;
+/** Rexie's rowing doodle is drawn at twice his size, so he's this many of its units tall. His pose on the strip is
+ *  drawn in its own units (its viewBox, as tall as that pose needs); he's the same size in both. */
+const rowingFrame = rowing.height / 2;
 
 type Box = { x: number; y: number; width: number };
 const at = ({ x, y }: Box) => `translate(${x}px, ${y}px)`;
@@ -51,8 +51,10 @@ export async function rowOut({ strip, stage, ready, opening, hear, signal }: {
     layer.remove();
   }, { once: true });
 
-  // His boat, waiting on the water just ahead of the bow, drawn at his size on the strip (in the strip's own box).
-  const height = (from.height * rowingFrame) / doodleFrame, width = (height * rowing.width) / rowing.height;
+  // His boat, waiting on the water just ahead of the bow, drawn at his size on the strip (in the strip's own box),
+  // whichever pose he stood in there.
+  const unit = from.height / standing.querySelector("svg")!.viewBox.baseVal.height;
+  const height = rowingFrame * unit, width = (height * rowing.width) / rowing.height;
   const seat: Box = { x: from.left - water.left - width * 0.55, y: water.height * 0.86 - height * 0.78, width };
   const boat = document.createElement("img");
   Object.assign(boat, { src: rowing.frames[0], alt: "", className: "ahoy-boat" });

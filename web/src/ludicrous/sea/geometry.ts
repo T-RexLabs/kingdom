@@ -64,7 +64,7 @@ type Surface = "felt" | "drawn";
  * The near sea's surface (world y) at world x, once its water has passed `passed` world units to the right (the ship
  * sails left). The profile is periodic over the tile, so any distance works.
  */
-function seaSurface(passed: number, x: number, surface: Surface): number {
+export function seaSurface(passed: number, x: number, surface: Surface): number {
   const { near } = layers, { tile, profile } = sprite("sea", near.strip), { step } = profile;
   const ys = surface === "felt" ? felt : profile.ys;
   const u = ((((x - passed) / near.scale) % tile.width) + tile.width) % tile.width;
@@ -198,4 +198,17 @@ export function sprayLayout(): SprayPicture[] {
     one(drops.sprite, scale),
     ...wash.sizes.map((s) => washed(s.sprite)),
   ];
+}
+
+/**
+ * The message in a bottle and its ring of foam (scene.bottle), at their world size with their boxes at the world's
+ * origin: bottle.ts moves them, each about its `anchor` (shares of its box): the bottle's waterline, the foam's middle.
+ */
+export function bottleLayout() {
+  const { width, sink, foam } = scene.bottle;
+  const one = (name: "bottle" | "foam", w: number, anchor: readonly [number, number]) => {
+    const s = sprite("fx", name), h = (w * s.h) / s.w;
+    return { w, h, anchor, style: `${box(0, 0, w, h)};transform-origin:${anchor[0] * 100}% ${anchor[1] * 100}%` };
+  };
+  return { bottle: one("bottle", width, [0.5, 1 - sink]), foam: one("foam", width * foam.size, [0.5, 0.5]) };
 }

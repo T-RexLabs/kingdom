@@ -26,6 +26,7 @@ function scene() {
   ship.className = "sea-ship";
   rexie.className = "sea-rexie";
   rexie.setAttribute("style", "left:12%;top:30%;width:4%;--rx-weight:1.4");
+  rexie.innerHTML = '<svg viewBox="-8 -8 656 501.5"></svg>';
   rexie.getBoundingClientRect = () => new DOMRect(300, 60, 40, 40);
   strip.getBoundingClientRect = () => new DOMRect(200, 50, 1000, 150);
   ship.append(rexie);
@@ -78,6 +79,24 @@ describe("the way in", () => {
     await expect(going).rejects.toBeDefined();
     expect(document.querySelector(".ahoy-passage")).toBeNull();
   });
+});
+
+it("gives him a boat his own size, whichever pose he stood in", async () => {
+  const boatWidth = async (viewHeight: number) => {
+    const { strip, stage } = scene(), rexie = strip.querySelector<HTMLElement>(".sea-rexie")!;
+    // A taller pose (the proud one's sparkles) is drawn in a taller box, at the same scale.
+    rexie.innerHTML = `<svg viewBox="-8 -8 656 ${viewHeight}"></svg>`;
+    rexie.getBoundingClientRect = () => new DOMRect(300, 60, 40, (40 * viewHeight) / 501.5);
+    const going = rowOut({ strip, stage, ready: Promise.resolve(), opening: vi.fn(), hear, signal: signal() });
+    const boat = await vi.waitFor(() => document.querySelector<HTMLElement>(".ahoy-boat")!);
+    const width = parseFloat(boat.style.width);
+    await going;
+    document.body.replaceChildren();
+    return width;
+  };
+  const standing = await boatWidth(501.5);
+  expect(standing).toBeGreaterThan(0);
+  expect(await boatWidth(521.5)).toBeCloseTo(standing, 6);
 });
 
 it("fades the game away on the way out", async () => {
