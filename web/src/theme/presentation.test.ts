@@ -33,6 +33,16 @@ describe("canonical presentation contract", () => {
     restore();
     expect(root.dataset.ornamentation).toBe("balanced");
   });
+  it("hands its ornament set to the root it presents on, and takes it back after a preview", () => {
+    const manifest = { ...defaultTheme, surfaces: { ...defaultTheme.surfaces, ornamentSet: "stars" as const } };
+    const root = document.createElement("div");
+    const restore = applyPresentation({ theme: manifest, assetURLs: {}, activePackage: null }, root);
+    expect(root.dataset.ornamentSet).toBe("stars");
+    expect(root.style.getPropertyValue("--ornament-corner")).toMatch(/^url\("data:image\/svg\+xml,/);
+    restore();
+    expect(root.dataset.ornamentSet).toBeUndefined();
+    expect(root.style.getPropertyValue("--ornament-corner")).toBe("");
+  });
   it.each(["unbounded", "crazy"])("rejects unsupported ornamentation %s in a resolved revision", (ornamentation) => {
     const manifest = { ...defaultTheme, surfaces: { ...defaultTheme.surfaces, ornamentation } };
     expect(() => resolvedManifest(manifest)).toThrow("not a complete supported presentation");

@@ -1,14 +1,17 @@
 import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
-import { LudicrousRegalia } from "./ludicrous-regalia";
+import { useTheme } from "@/theme";
+import { SeaStrip } from "./sea-strip";
 import { TimeSwitch } from "./time-switch";
 
-/** The bar at the top of every page: the page's own label or controls, then the time of day switch at its far end. */
+/** The bar at the top of every page: the page's own label or controls, then the time of day switch at its far end. At
+ * Ludicrous the sea strip runs under it. */
 export function PageHeader({ children, className }: { children: ReactNode; className?: string }) {
+  const { theme, time } = useTheme();
   return <><header className={cn("ui-page-header flex h-12 shrink-0 items-center gap-3 sm:h-[76px] border-b border-border px-page", className)}>
     <div className="flex min-w-0 flex-1 items-center">{children}</div>
     <TimeSwitch />
-  </header><LudicrousRegalia /></>;
+  </header>{theme.surfaces.ornamentation === "ludicrous" && <SeaStrip time={time} />}</>;
 }
 
 /**

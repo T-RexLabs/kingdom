@@ -249,7 +249,8 @@
     "radius": 10,
     "borderWidth": 1,
     "elevation": "soft",
-    "ornamentation": "minimal"
+    "ornamentation": "minimal",
+    "ornamentSet": "circuit"
   },
   "icons": {
     "nav.overview": "lucide:flask-conical",

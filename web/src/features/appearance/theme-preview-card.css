@@ -4,6 +4,8 @@
 .theme-preview-tabs button[aria-selected="true"] { border-bottom-color: var(--theme-ornament); color: var(--theme-text-primary); }
 .theme-preview-content { min-width: 0; flex: 1; font-size: .75rem; overflow-wrap: anywhere; }
 .theme-preview-titlebar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; font-size: .625rem; }
+/* The sea strip, sized for a sample. */
+.theme-preview-content .sea-strip { height: 104px; margin-bottom: .75rem; border-radius: var(--theme-radius); }
 .theme-preview-ornament { height: .25rem; width: 2.5rem; margin-bottom: .75rem; border-radius: var(--theme-radius); background: var(--theme-ornament); }
 .theme-preview-panel-content { max-height: 25rem; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: .25rem .5rem .25rem .125rem; margin: -.25rem -.5rem -.25rem -.125rem; }
 .theme-preview-stack { display: grid; gap: .85rem; min-width: 0; }

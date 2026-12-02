@@ -458,3 +458,34 @@ func TestActionContrastIsAdvised(t *testing.T) {
 		}
 	}
 }
+
+func TestOrnamentSetIsEachBuiltinsOwnAndInherited(t *testing.T) {
+	r := resolverForTest(t)
+	want := map[string]string{"nautilus": "cord", "obsidian-court": "gilt", "astral-council": "stars", "software-lab": "circuit", "workstation-98": "window"}
+	for id, set := range want {
+		if got := r.builtins[id].Manifest.Surfaces.OrnamentSet; got != set {
+			t.Errorf("%s ornament set = %q, want %q", id, got, set)
+		}
+	}
+	inherited, err := r.Resolve(rawForTest(t, draftOnBase("astral-council")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := inherited.Manifest.Surfaces.OrnamentSet; got != "stars" {
+		t.Errorf("a theme built on Astral Council draws %q, want its base's stars", got)
+	}
+	changed := draftOnBase("astral-council")
+	changed["surfaces"] = map[string]any{"ornamentSet": "circuit"}
+	p, err := r.Resolve(rawForTest(t, changed), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Manifest.Surfaces.OrnamentSet; got != "circuit" {
+		t.Errorf("a theme choosing circuit draws %q", got)
+	}
+	unknown := draftOnBase("nautilus")
+	unknown["surfaces"] = map[string]any{"ornamentSet": "anchors"}
+	if _, err := r.Resolve(rawForTest(t, unknown), nil); err == nil {
+		t.Error("an ornament set Kingdom doesn't draw was accepted")
+	}
+}

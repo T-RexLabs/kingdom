@@ -3,8 +3,8 @@
 @import "./theme/classic-theme.css";
 @import "./theme/ornamentation.css";
 @import "./theme/artwork.css";
-@import "./theme/ludicrous-interactions.css";
 @import "./theme/motion.css";
+@import "./theme/ludicrous.css";
 
 /* Semantic application vocabulary. Values come from the canonical resolved
    theme; layout, interaction, focus and state meaning remain application-owned. */

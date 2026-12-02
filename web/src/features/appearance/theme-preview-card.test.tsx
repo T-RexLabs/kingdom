@@ -17,6 +17,9 @@ it("keeps High and Ludicrous Mode previews independent of each other and the act
     const ludicrousSample = screen.getByLabelText("Ludicrous Sample presentation sample");
     expect(highSample).toHaveAttribute("data-ornamentation", "high");
     expect(ludicrousSample).toHaveAttribute("data-ornamentation", "ludicrous");
+    expect(ludicrousSample).toHaveAttribute("data-ornament-set", ludicrous.surfaces.ornamentSet);
+    expect(ludicrousSample.querySelector(".sea-strip")).not.toBeNull();
+    expect(highSample.querySelector(".sea-strip")).toBeNull();
     expect(document.documentElement).toHaveAttribute("data-ornamentation", "balanced");
     view.rerender(<><ThemePreviewCard time="day" manifest={{ ...high, surfaces: { ...high.surfaces, ornamentation: "minimal" } }} /><ThemePreviewCard time="day" manifest={ludicrous} /></>);
     expect(highSample).toHaveAttribute("data-ornamentation", "minimal");

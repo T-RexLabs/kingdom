@@ -25,9 +25,9 @@ it("offers four ornamentation levels and changes only the selected setting", asy
   render(<Editor />);
   const choices = [
     ["Minimal", "minimal", /plain surfaces/i],
-    ["Balanced", "balanced", /small accent lines/i],
-    ["High", "high", /stronger header accents/i],
-    ["Ludicrous Mode", "ludicrous", /mountain kingdom/i],
+    ["Balanced", "balanced", /full look: its paper, artwork/i],
+    ["High", "high", /gentle motion/i],
+    ["Ludicrous Mode", "ludicrous", /sea strip under every page header/i],
   ] as const;
   for (const [label, value, description] of choices) {
     await user.click(screen.getByRole("button", { name: "Ornamentation" }));
@@ -48,7 +48,7 @@ it("describes inherited ornamentation and prevents changes while the editor is d
   const selector = screen.getByRole("button", { name: "Ornamentation" });
   expect(selector).toHaveTextContent("Ludicrous Mode");
   expect(selector).toBeDisabled();
-  expect(screen.getByText(/mountain kingdom/i)).toBeInTheDocument();
+  expect(screen.getByText(/sea strip under every page header/i)).toBeInTheDocument();
   await user.click(selector);
   expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
@@ -229,4 +229,20 @@ it("edits the colors of the chosen time of day only", async () => {
   await user.click(screen.getByRole("button", { name: "Native Control Scheme" }));
   await user.click(screen.getByRole("option", { name: "Light" }));
   expect(JSON.parse(screen.getByTestId("draft").textContent!).times).toEqual({ night: { palette: { canvas: "#000000" }, colorScheme: "light" } });
+});
+
+it("chooses the ornament set Ludicrous draws, from the family Kingdom provides", async () => {
+  const user = userEvent.setup();
+  const initial = parseDraft(newDraft().source)!;
+  function Editor() {
+    const [manifest, change] = useState(initial);
+    return <><EditorColors manifest={manifest} resolved={defaultTheme} disabled={false} change={change} /><output data-testid="draft">{JSON.stringify(manifest)}</output></>;
+  }
+  render(<Editor />);
+  const selector = screen.getByRole("button", { name: "Ornament Set" });
+  expect(selector).toHaveTextContent("Ship's Cord");
+  await user.click(selector);
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Ship's Cord", "Gilt", "Stars", "Circuit", "Window"]);
+  await user.click(screen.getByRole("option", { name: "Stars" }));
+  expect(JSON.parse(screen.getByTestId("draft").textContent!).surfaces).toEqual({ ornamentSet: "stars" });
 });

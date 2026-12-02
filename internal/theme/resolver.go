@@ -407,6 +407,9 @@ func mergeManifest(base, overlay Manifest) Manifest {
 	if y.Ornamentation != "" {
 		x.Ornamentation = y.Ornamentation
 	}
+	if y.OrnamentSet != "" {
+		x.OrnamentSet = y.OrnamentSet
+	}
 	if y.Chrome != "" {
 		x.Chrome = y.Chrome
 	}
