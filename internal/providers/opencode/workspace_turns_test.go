@@ -132,6 +132,11 @@ func TestFileToolsStayClosedAfterACommandThatMayStillRun(t *testing.T) {
 	}
 	waiting := make(chan error, 1)
 	go func() { waiting <- turns.take(context.Background(), fileTools) }()
+	select {
+	case err := <-waiting:
+		t.Fatalf("the file tool did not wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
 	turns.abandon()
 	if err := <-waiting; err == nil {
 		t.Fatal("a file tool ran beside a command that may still run")

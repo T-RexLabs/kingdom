@@ -57,3 +57,37 @@ func TestFileToolPathsStayInsideTheWorkspace(t *testing.T) {
 		t.Errorf("the refusal must name the folder to use: %v", err)
 	}
 }
+
+func TestFileToolPathIsCleanedBeforeLinksAreFollowed(t *testing.T) {
+	workspace, outside := realTempDir(t), realTempDir(t)
+	writeFile(t, "x", workspace, "a", "x", "f")
+	writeFile(t, "x", workspace, "a", "b", "f")
+	writeFile(t, "private", outside, "f")
+	for name, target := range map[string]string{"link": filepath.Join(workspace, "a", "b"), "x": outside} {
+		if err := os.Symlink(target, filepath.Join(workspace, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// OpenCode removes ".." from the text first, so this is x/f, which is outside.
+	for _, path := range []string{workspace + "/link/../x/f", "link/../x/f"} {
+		if err := checkFileTool(workspace, "read", []string{path}); err == nil {
+			t.Errorf("%s was allowed", path)
+		}
+	}
+}
+
+func TestReadIgnoresInstructionsThatOpenCodeDoesNotLoad(t *testing.T) {
+	repository := realTempDir(t)
+	workspace := filepath.Join(repository, "packages", "app")
+	writeFile(t, "x", workspace, "a.txt")
+	writeFile(t, "shared", repository, "AGENTS.md")
+	if err := os.Symlink("../../AGENTS.md", filepath.Join(workspace, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFileTool(workspace, "read", []string{"a.txt"}); err != nil {
+		t.Errorf("a parent folder's instructions blocked a read: %v", err)
+	}
+	if err := checkFileTool(workspace, "read", []string{"AGENTS.md"}); err == nil {
+		t.Error("the linked file itself is outside the workspace")
+	}
+}

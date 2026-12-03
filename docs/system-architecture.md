@@ -60,7 +60,7 @@ Canonical request content stays immutable while referenced. Planning sessions ow
 
 Kingdom currently runs on one host, with state stored in SQLite. The installed server listens on loopback, and Kingdom does not provide scheduling across hosts or enterprise identity management.
 
-The shared OpenCode server and its file tools run on the host. Before Kingdom admits a file tool call, it resolves every path the call names and every `AGENTS.md` that OpenCode loads with a read, links included. It refuses a path outside the prepared workspace or inside `.kingdom`. File tools cannot change `.git`, and searches leave out `.kingdom`. A request's file tools and shell commands never run at the same time, so a command cannot replace a path that was just checked.
+The shared OpenCode server and its file tools run on the host. Before Kingdom admits a file tool call, it resolves every path the call names and every `AGENTS.md` that OpenCode loads with a read, links included. It refuses a path outside the prepared workspace or inside `.kingdom`. A request that can run commands may also not search with an ignore file linked from outside. File tools cannot change `.git`, and searches leave out `.kingdom`. A request's file tools and shell commands never run at the same time, so a command cannot replace a path that was just checked.
 
 The managed shell bridge is the OS sandbox boundary. The bridge derives the filesystem scope from the prepared workspace and the network scope from the claimed invocation's canonical workflow role and node class. Each native launcher applies those scopes before releasing the shell. The guardian retains durable ownership and keeps the attempt blocked when it lacks proof that the command tree stopped.
 

@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,7 +72,9 @@ func checkFileTool(workspace, tool string, paths []string) error {
 		// With a read, OpenCode also loads every AGENTS.md up to the workspace.
 		for directory := resolved; ; directory = filepath.Dir(directory) {
 			instructions := filepath.Join(directory, "AGENTS.md")
-			if _, err := os.Stat(instructions); err == nil {
+			target, err := filepath.EvalSymlinks(instructions)
+			// OpenCode skips instructions of a folder that contains the workspace.
+			if err == nil && !pathWithin(filepath.Dir(target), root) {
 				if _, _, err := checkFileToolPath(workspace, tool, instructions); err != nil {
 					return fmt.Errorf("%s cannot be read because its instructions are loaded with it: %w", path, err)
 				}
@@ -105,4 +108,49 @@ func checkFileToolPath(workspace, tool, path string) (root, resolved string, err
 		return "", "", fmt.Errorf("%s is Git metadata and cannot be changed", path)
 	}
 	return root, resolved, nil
+}
+
+var ignoreFileNames = []string{".gitignore", ".ignore", ".rgignore"}
+
+// checkSearchIgnoreFiles refuses a search that would use a linked ignore file
+// from outside the workspace. Ripgrep follows such links, and what a result
+// leaves out tells what the file contains.
+func checkSearchIgnoreFiles(workspace string, paths []string) error {
+	for _, path := range paths {
+		root, resolved, err := resolveWorkspacePath(workspace, path)
+		if err != nil {
+			return err
+		}
+		check := func(file string) error {
+			if _, err := os.Stat(file); err != nil {
+				return nil // Ripgrep cannot open it either.
+			}
+			if _, _, err := checkFileToolPath(workspace, "read", file); err != nil {
+				return fmt.Errorf("%s cannot be searched because of a linked ignore file: %w", path, err)
+			}
+			return nil
+		}
+		// Ignore files above the searched directory apply to it as well.
+		for directory := resolved; directory != root; {
+			directory = filepath.Dir(directory)
+			for _, name := range ignoreFileNames {
+				if err := check(filepath.Join(directory, name)); err != nil {
+					return err
+				}
+			}
+		}
+		err = filepath.WalkDir(resolved, func(file string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.Type()&fs.ModeSymlink == 0 {
+				return nil // Ripgrep skips what it cannot list.
+			}
+			if slices.Contains(ignoreFileNames, strings.ToLower(entry.Name())) {
+				return check(file)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

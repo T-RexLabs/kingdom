@@ -20,6 +20,7 @@ const [authority, token, instanceID, outbox] = globalThis[CONFIGURATION]
 const NATIVE_TOOLS = ["write", "edit", "patch", "read", "glob", "grep"]
 const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
 const SEARCH_LIMIT = 100
+const WIDEST_SEARCH = 10_000
 const RECEIPT_ATTEMPTS = 3
 const RECEIPT_RETRY_MS = 40
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -45,7 +46,7 @@ async function syncDirectory() {
   }
 }
 
-// A receipt is durable before delivery is attempted, so Kingdom can recover it
+// A receipt is saved before delivery is attempted, so Kingdom can recover it
 // even if this process or the authority is unavailable.
 async function persistReceipt(receipt) {
   const target = path.join(outbox, receipt.grantID + ".json")
@@ -67,8 +68,10 @@ async function deliverReceipt(receipt, target) {
     try {
       const result = await call("/v1/native/finish", receipt)
       if (!result.acknowledged) throw new Error("Receipt was not acknowledged")
-      await fs.rm(target, { force: true })
-      await syncDirectory()
+      if (target) {
+        await fs.rm(target, { force: true })
+        await syncDirectory()
+      }
       return
     } catch (error) {
       if (attempt === RECEIPT_ATTEMPTS) throw error
@@ -78,30 +81,38 @@ async function deliverReceipt(receipt, target) {
 }
 
 // A patch names its paths in header lines. They are read with the same trimming
-// as OpenCode's parser, so Kingdom checks exactly the paths it will use.
+// as OpenCode's parser, so Kingdom checks exactly the paths it will use. Inside
+// an update, a line that starts with a space is file content.
 function toolPaths(name, input) {
   if (name !== "patch") return [input.path ?? "."]
-  return input.patchText.split("\n").flatMap((line) => {
+  const paths = []
+  let updating = false
+  for (const line of input.patchText.split("\n")) {
     const text = line.trim()
     const header = PATCH_HEADERS.find((candidate) => text.startsWith(candidate))
-    return header ? [text.slice(header.length).trim()] : []
-  })
+    if (!header || (updating && line.startsWith(" "))) continue
+    updating = header === "*** Update File: " || header === "*** Move to: "
+    paths.push(text.slice(header.length).trim())
+  }
+  return paths
 }
 
 const kingdomState = (file) => file.split(/[\\/]/).some((part) => part.toLowerCase() === ".kingdom")
 
-// Kingdom's state is not part of the project. A search is cut off before its
-// results can be filtered, so it widens until enough of the project is found.
+// Kingdom's state is not part of the project. A search with its own file filter
+// cannot exclude it and is cut off before its results can be filtered, so it
+// widens until enough of the project is found or it would hold too much.
 async function searchProject(name, location, execute, input, context) {
+  const search = name === "grep" && !input.include ? { ...input, include: "!**/.kingdom" } : input
   const pathOf = name === "grep" ? (match) => match.entry.path : (entry) => entry.path
   const wanted = input.limit ?? SEARCH_LIMIT
   for (let limit = wanted; ; limit *= 10) {
-    const result = await execute({ ...input, limit }, context)
+    const result = await execute({ ...search, limit }, context)
     const visible = result.output.filter((item) => !kingdomState(pathOf(item)))
     if (limit === wanted && visible.length === result.output.length) return result
-    if (visible.length <= wanted && result.metadata.truncated) continue
+    if (visible.length <= wanted && result.metadata.truncated && limit < WIDEST_SEARCH) continue
     const output = visible.slice(0, wanted)
-    const truncated = visible.length > wanted
+    const truncated = result.metadata.truncated || visible.length > wanted
     return { output, content: searchText(name, location, output, truncated), metadata: { ...result.metadata, [name === "grep" ? "matches" : "count"]: output.length, truncated } }
   }
 }
@@ -232,7 +243,8 @@ export default {
               }
             } finally {
               const receipt = { identity, grantID: grant.grantID, identityDigest: grant.identityDigest, outcome, nativeStarted }
-              await deliverReceipt(receipt, await persistReceipt(receipt))
+              // A receipt that cannot be saved can still be delivered.
+              await deliverReceipt(receipt, await persistReceipt(receipt).catch(() => undefined))
             }
           }
         })

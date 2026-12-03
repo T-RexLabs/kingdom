@@ -3,9 +3,11 @@ package opencode
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +21,8 @@ type scriptedTools struct {
 	*stockHarness
 	workspace string
 	model     string
+	// events holds what OpenCode recorded about the last request.
+	events string
 }
 
 // call issues all calls in one message and returns what the model was shown.
@@ -48,6 +52,19 @@ func (f *scriptedTools) call(t *testing.T, calls ...fakeToolCall) []string {
 	}
 	if err := providerrequest.RequireResourcesClosedTx(context.Background(), f.db, "binding-"+invocation); err != nil {
 		t.Fatal(err)
+	}
+	f.events = ""
+	for _, content := range response.StreamObservation.StagedDiagnosticContent {
+		reader, err := content.Open(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(reader)
+		_ = reader.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.events += string(raw)
 	}
 	requests := f.stockHarness.model.Calls()[before:]
 	results := requests[len(requests)-1].ToolResults
@@ -161,6 +178,37 @@ func TestStockFileToolsDoNotFollowALinkMadeByTheSandboxedShell(t *testing.T) {
 	}
 }
 
+// Ripgrep follows a linked ignore file, and the files missing from a result
+// then tell what the linked file contains.
+func TestStockSearchDoesNotReadLinkedIgnoreFilesFromOutside(t *testing.T) {
+	h := newStockHarness(t)
+	workspace, outside := realTempDir(t), realTempDir(t)
+	gitInit(t, workspace)
+	pin := writeFile(t, "4711\n", outside, "pin.txt")
+	inside := writeFile(t, "4712\n", workspace, "shared-ignore")
+	for directory, target := range map[string]string{"outside": pin, "inside": inside} {
+		for _, guess := range []string{"4711", "4712"} {
+			writeFile(t, "x\n", workspace, directory, "deep", guess)
+		}
+		if err := os.Symlink(target, filepath.Join(workspace, directory, ".ignore")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := &scriptedTools{stockHarness: h, workspace: workspace}
+	for _, call := range []fakeToolCall{
+		{"grep", map[string]any{"pattern": "x", "path": "outside"}},
+		{"grep", map[string]any{"pattern": "x", "path": "outside/deep"}},
+		{"glob", map[string]any{"pattern": "**/47*"}},
+	} {
+		if result := files.call(t, call)[0]; strings.Contains(result, "4712") {
+			t.Errorf("%v used an ignore file from outside: %q", call, result)
+		}
+	}
+	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "x", "path": "inside"}})[0]; !strings.Contains(result, "4711") || strings.Contains(result, "4712") {
+		t.Errorf("an ignore file from inside the workspace must still work: %q", result)
+	}
+}
+
 // OpenCode adds every AGENTS.md between a file it reads and the workspace root
 // to the conversation, and follows links to find them.
 func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
@@ -251,6 +299,20 @@ func TestStockFileToolWaitsForALongCommand(t *testing.T) {
 	}
 }
 
+func TestStockReceiptIsDeliveredWhenItCannotBeSaved(t *testing.T) {
+	h := newStockHarness(t)
+	writeFile(t, "content\n", h.workspace, "file.txt")
+	if err := os.Chmod(h.service.requests.outboxDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(h.service.requests.outboxDir, 0o700) })
+	files := &scriptedTools{stockHarness: h, workspace: h.workspace}
+	// The helper requires every grant to be closed.
+	if result := files.call(t, fakeToolCall{"read", map[string]any{"path": "file.txt"}})[0]; !strings.Contains(result, "1: content") {
+		t.Fatalf("read: %q", result)
+	}
+}
+
 func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 	h := newStockHarness(t)
 	workspace, outside := realTempDir(t), realTempDir(t)
@@ -278,7 +340,13 @@ func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 			t.Fatalf("%s=%q err=%v result=%q", path, raw, err, result)
 		}
 	}
+	writeFile(t, "  *** Add File: ../example\nold\n", workspace, "patches.md")
+	files.call(t, patch("*** Update File: patches.md", "@@", "   *** Add File: ../example", "-old", "+new"))
+	if raw, err := os.ReadFile(filepath.Join(workspace, "patches.md")); err != nil || string(raw) != "  *** Add File: ../example\nnew\n" {
+		t.Fatalf("a context line was taken for a patch header: %q %v", raw, err)
+	}
 	for name, call := range map[string]fakeToolCall{
+		"after an update": patch("*** Update File: change.txt", "@@", " new", "*** Add File: link/planted.txt", "+x"),
 		"add":             patch("*** Add File: link/planted.txt", "+x"),
 		"add after valid": patch("*** Add File: fine.txt", "+x", "*** Add File: link/planted.txt", "+x"),
 		"indented header": patch("  *** Add File:   link/planted.txt  ", "+x"),
@@ -333,6 +401,24 @@ func TestStockPlannerSearchFindsTheProjectBehindKingdomState(t *testing.T) {
 	}
 }
 
+// A widened search stays bounded, because its results are held in the server
+// that all agents share.
+func TestStockPlannerSearchSaysWhenKingdomStateHidesTheRest(t *testing.T) {
+	h := newStockHarness(t)
+	project := realTempDir(t)
+	writeFile(t, strings.Repeat("NEEDLE-LOG\n", 30_000), project, ".kingdom", "log.yaml")
+	deep := filepath.Join(project, strings.Repeat("deep/", 60))
+	writeFile(t, "NEEDLE-APP\n", deep, "app.yaml")
+	files := &scriptedTools{stockHarness: h, workspace: project}
+	// Without a file filter the search never enters .kingdom.
+	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE"}})[0]; result != "Found 1 matches\n"+filepath.Join(deep, "app.yaml")+":\n  Line 1: NEEDLE-APP\n" {
+		t.Errorf("plain search: %.300q", result)
+	}
+	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE", "include": "*.yaml"}})[0]; strings.Contains(result, "LOG") || !strings.Contains(result, "truncated") {
+		t.Errorf("a bounded search must say that it was cut off: %.300q", result)
+	}
+}
+
 func TestStockPlannerSearchesLeaveOutKingdomState(t *testing.T) {
 	h := newStockHarness(t)
 	for _, repository := range []bool{true, false} {
@@ -362,6 +448,9 @@ func TestStockPlannerSearchesLeaveOutKingdomState(t *testing.T) {
 					want := filepath.Join(project, "nested", "app.yaml")
 					if call.Name == "grep" {
 						want = "Found 1 matches\n" + want + ":\n  Line 1: NEEDLE-APP\n"
+					}
+					if !regexp.MustCompile(`"(matches|count)":1,`).MatchString(files.events) {
+						t.Error("the recorded number of results includes Kingdom state")
 					}
 					// A search limited to one result may say that it was cut off.
 					if _, limited := call.Input["limit"]; result != want && !(limited && strings.HasPrefix(result, want)) {

@@ -119,6 +119,10 @@ func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.
 		}
 	}
 	err := checkFileTool(call.Identity.Location, call.Tool, paths)
+	// Only a request with commands can have made links itself.
+	if err == nil && registration != nil && (call.Tool == "grep" || call.Tool == "glob") {
+		err = checkSearchIgnoreFiles(call.Identity.Location, paths)
+	}
 	var grant providerrequest.Grant
 	if err == nil {
 		grant, err = b.authority.AdmitNative(ctx, call)
