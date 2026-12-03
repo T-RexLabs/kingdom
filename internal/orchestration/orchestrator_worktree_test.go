@@ -51,42 +51,41 @@ func worktreePorcelainZ(fields ...string) string {
 
 func TestEnsureOpenCodeProjectBoundaryShadowsAncestorCheckout(t *testing.T) {
 	t.Parallel()
-
-	checkoutRoot := t.TempDir()
-	if err := os.Mkdir(filepath.Join(checkoutRoot, ".git"), 0o755); err != nil {
-		t.Fatalf("create source checkout marker: %v", err)
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required to verify the project boundary")
 	}
-	projectRoot := filepath.Join(checkoutRoot, ".kingdom", "runtime", "run-targets", "run_1", "target")
-	if err := os.MkdirAll(projectRoot, 0o755); err != nil {
-		t.Fatalf("create direct execution root: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(projectRoot, ".git"), []byte("gitdir: /outside/source/.git\n"), 0o600); err != nil {
-		t.Fatalf("create stale direct-target Git pointer: %v", err)
-	}
-
-	if err := (&orchestrationLoop{}).ensureOpenCodeProjectBoundary(context.Background(), projectRoot, false); err != nil {
-		t.Fatalf("ensure direct execution project boundary: %v", err)
-	}
-	marker, err := os.Lstat(filepath.Join(projectRoot, ".git"))
-	if err != nil || !marker.IsDir() {
-		t.Fatalf("expected a directory boundary marker at the execution root, marker=%v err=%v", marker, err)
-	}
-	discoveredRoot := ""
-	for current := projectRoot; ; current = filepath.Dir(current) {
-		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
-			discoveredRoot = current
-			break
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-	}
-	if discoveredRoot != projectRoot {
-		t.Fatalf("OpenCode's upward .git discovery would select %q, want execution root %q", discoveredRoot, projectRoot)
-	}
-	if _, err := os.Stat(filepath.Join(checkoutRoot, ".git")); err != nil {
-		t.Fatalf("expected source checkout marker to remain untouched: %v", err)
+	for name, seed := range map[string]func(marker string) error{
+		"new": func(string) error { return nil },
+		"stale pointer": func(marker string) error {
+			return os.WriteFile(marker, []byte("gitdir: /outside/source/.git\n"), 0o600)
+		},
+		"empty": func(marker string) error { return os.Mkdir(marker, 0o700) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkoutRoot := t.TempDir()
+			if output, err := exec.Command("git", "init", "--quiet", checkoutRoot).CombinedOutput(); err != nil {
+				t.Fatalf("create source checkout: %v: %s", err, output)
+			}
+			projectRoot := filepath.Join(checkoutRoot, ".kingdom", "runtime", "run-targets", "run_1", "target")
+			if err := os.MkdirAll(projectRoot, 0o755); err != nil {
+				t.Fatalf("create direct execution root: %v", err)
+			}
+			if err := seed(filepath.Join(projectRoot, ".git")); err != nil {
+				t.Fatalf("seed project marker: %v", err)
+			}
+			// Run folders are reused, so preparing one again must also work.
+			for range 2 {
+				if err := (&orchestrationLoop{}).ensureOpenCodeProjectBoundary(context.Background(), projectRoot, false); err != nil {
+					t.Fatalf("ensure direct execution project boundary: %v", err)
+				}
+				// OpenCode asks Git for the project root and tells the agent about it.
+				top, err := exec.Command("git", "-C", projectRoot, "rev-parse", "--show-toplevel").CombinedOutput()
+				if err != nil || !sameOpenCodeProjectRoot(strings.TrimSpace(string(top)), projectRoot) {
+					t.Fatalf("Git selects %q, want execution root %q: %v", top, projectRoot, err)
+				}
+			}
+		})
 	}
 }
 

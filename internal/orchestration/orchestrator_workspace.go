@@ -377,8 +377,8 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 	return nil
 }
 
-// ensureOpenCodeProjectBoundary places an exact-root .git marker where
-// OpenCode's project discovery walks upward before invoking Git. Nested scopes
+// ensureOpenCodeProjectBoundary makes root the project that OpenCode discovers
+// through Git. A direct target gets an empty repository of its own. Nested scopes
 // in a managed worktree point at that worktree's Git metadata so ordinary Git
 // commands continue to track paths from the worktree root.
 func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, root string, useGitWorktree bool) error {
@@ -397,27 +397,25 @@ func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, r
 	if useGitWorktree {
 		return o.ensureManagedWorktreeProjectBoundary(ctx, root, marker, info, err)
 	}
-	if err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || info.Mode().IsRegular() {
-			// Direct targets are not Git worktrees. Never let a stale pointer widen
-			// OpenCode's project context to another checkout.
-			if err := os.Remove(marker); err != nil {
-				return fmt.Errorf("remove stale OpenCode project marker: %w", err)
-			}
-		} else if info.IsDir() {
-			return nil
-		} else {
+	if err == nil && !info.IsDir() {
+		if info.Mode()&os.ModeSymlink == 0 && !info.Mode().IsRegular() {
 			return fmt.Errorf("OpenCode project marker %q is not a file or directory", marker)
 		}
+		// Direct targets are not Git worktrees. Never let a stale pointer widen
+		// OpenCode's project context to another checkout.
+		if err := os.Remove(marker); err != nil {
+			return fmt.Errorf("remove stale OpenCode project marker: %w", err)
+		}
 	}
-	if err := os.Mkdir(marker, 0o700); err != nil {
-		if !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("create OpenCode project marker %q: %w", marker, err)
+	// Git skips a directory without these entries and selects the checkout above
+	// it. OpenCode would then present the real project as the agent's own.
+	for _, directory := range []string{"objects", "refs"} {
+		if err := os.MkdirAll(filepath.Join(marker, directory), 0o700); err != nil {
+			return fmt.Errorf("create OpenCode project marker: %w", err)
 		}
-		info, statErr := os.Lstat(marker)
-		if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("OpenCode project marker %q changed while being created", marker)
-		}
+	}
+	if err := os.WriteFile(filepath.Join(marker, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		return fmt.Errorf("create OpenCode project marker: %w", err)
 	}
 	return nil
 }
