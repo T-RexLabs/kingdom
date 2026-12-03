@@ -216,6 +216,22 @@ export function PopoverListbox({
     event.stopPropagation();
   }, [handleKeyboardSelect, items, open, selectedIndex, setActiveItemIndex]);
 
+  // Focus arrives a frame after opening, once the panel is positioned. A key
+  // pressed before then still goes to the trigger and moves the active option,
+  // so the option to focus is read when the frame runs. The focus manager picks
+  // its target on opening and would undo that key.
+  const focusesOption = triggerRole === "button" && !search;
+  const panel = floatingContext.elements.floating;
+  useEffect(() => {
+    if (!focusesOption || !panel) return;
+    const frame = requestAnimationFrame(() => {
+      const activeIndex = activeIndexRef.current;
+      const option = activeIndex === null ? null : listRef.current[activeIndex];
+      (option ?? panel).focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusesOption, panel]);
+
   const groupedItems = useMemo(() => buildGroupedItems(items, groupBy), [items, groupBy]);
 
   const [listRoot, setListRoot] = useState<HTMLDivElement | null>(null);
@@ -275,7 +291,7 @@ export function PopoverListbox({
 					handleListboxKeyDown(event, false);
 				}
 			}}
-			initialFocus={search ? -1 : 0}
+			initialFocus={search || focusesOption ? -1 : 0}
           className={panelClassName}
         >
               {search ? (
