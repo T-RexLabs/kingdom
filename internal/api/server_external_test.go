@@ -1098,7 +1098,7 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 		if err := json.Unmarshal(response.Body.Bytes(), &run); err != nil {
 			t.Fatal(err)
 		}
-		awaitAcpRun(t, handler, run.RunId.String(), 2*time.Second)
+		awaitAcpRun(t, handler, run.RunId.String())
 		return run
 	}
 	firstRun := createRun("attach-operation-one")
@@ -1398,7 +1398,7 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 	if err := json.Unmarshal(operation.Body.Bytes(), &run); err != nil {
 		t.Fatal(err)
 	}
-	awaitAcpRun(t, handler, run.RunId.String(), 2*time.Second)
+	awaitAcpRun(t, handler, run.RunId.String())
 	if bindings := planningBindingIDsForAcpRun(t, db, run.RunId.String()); len(bindings) != 1 || bindings[0] != fresh.LatestSnapshotId {
 		t.Fatalf("next planning operation bound stale snapshot: bindings=%v fresh=%q", bindings, fresh.LatestSnapshotId)
 	}

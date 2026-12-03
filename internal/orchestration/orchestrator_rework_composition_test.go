@@ -105,7 +105,7 @@ func TestRuntimeDispatchLoopValidationReworkWaitsForWaveSettlementAndSucceeds(t 
 		}
 	}()
 
-	testutil.Eventually(t, 8*time.Second, 20*time.Millisecond, func() error {
+	testutil.Eventually(t, 20*time.Millisecond, func() error {
 		attempt, status, err := lookupLatestNodeAttemptStatus(db, "run_rework_flow", "implementation")
 		if err != nil {
 			return err
@@ -128,7 +128,7 @@ func TestRuntimeDispatchLoopValidationReworkWaitsForWaveSettlementAndSucceeds(t 
 
 	releaseNight()
 
-	awaitRunStatus(t, db, "run_rework_flow", 12*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_rework_flow", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			if status == "failed" {
 				var failedNodeID string

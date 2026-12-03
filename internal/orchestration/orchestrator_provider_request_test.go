@@ -168,7 +168,7 @@ func TestDispatchPreparesRequestBeforeActivatingAndBindsItsIdentityAndLease(t *t
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"Plan drafted."}})
 
 	dispatch.dispatchAndDrain(t)
-	testutil.Eventually(t, 10*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := dispatch.rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return err
 		}
@@ -366,7 +366,7 @@ func TestAttemptCancellationInterruptsProviderRequestAndSettlesInterrupted(t *te
 	if err := loop.waitForAsyncDrain(ctx); err != nil {
 		t.Fatalf("drain the interrupted request: %v", err)
 	}
-	testutil.Eventually(t, 10*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		_, err := loop.convergeProviderTerminalHandoffsWithLimit(ctx, 8)
 		if err != nil {
 			return err

@@ -253,7 +253,7 @@ func newMemoryRuntime(t *testing.T, cfg Config) (*Runtime, error) {
 		return nil, err
 	}
 	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 		defer cancel()
 		if err := rt.GracefulClose(cleanupCtx); err != nil {
 			_ = rt.ForceClose()
@@ -629,7 +629,7 @@ func TestRuntimeStartRecoversDurableExecutionBeforeStartupReconcile(t *testing.T
 
 	// Startup recognizes durable terminal authority immediately; projection is
 	// admitted independently and must not be mistaken for a stale live attempt.
-	testutil.Eventually(t, 10*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus, outboxStatus string
 		if err := db.QueryRow(`SELECT nr.node_status, ao.status FROM node_runs nr
 			JOIN attempt_outbox ao ON ao.node_run_id = nr.node_run_id WHERE ao.attempt_id = ?`, attemptID).Scan(&nodeStatus, &outboxStatus); err != nil {
@@ -705,7 +705,7 @@ func TestRuntimeStartDefersStaleRecoveryUntilHandoffReplayCatchesUp(t *testing.T
 		t.Fatalf("failed startup finish released deferred recovery: pending=%t open=%t", rt.startupRecoveryPending(), rt.startupRecoveryIsOpen())
 	}
 	close(allowFirstFinishFailure)
-	testutil.Eventually(t, 5*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		finishMu.Lock()
 		calls := finishCalls
 		finishMu.Unlock()
@@ -717,7 +717,7 @@ func TestRuntimeStartDefersStaleRecoveryUntilHandoffReplayCatchesUp(t *testing.T
 
 	deferredAttemptID := fmt.Sprintf("run_terminal_handoff:implementation:%d", providerlimits.StartupReplayMaxItems+1)
 	deferredInvocationID := fmt.Sprintf("pinv_terminal_handoff_%03d", providerlimits.StartupReplayMaxItems+1)
-	testutil.Eventually(t, 5*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		attempt, found, err := h.store.GetAttempt(context.Background(), deferredAttemptID)
 		if err != nil {
 			return err
@@ -1075,7 +1075,7 @@ func TestRuntimeStartContinuesWithRetryablePendingOutbox(t *testing.T) {
 	default:
 		t.Fatal("startup did not reach pre-dispatch recovery with a retryable outbox")
 	}
-	testutil.Eventually(t, 10*time.Second, 10*time.Millisecond, func() error { return assertRetryablePending(ctx) })
+	testutil.Eventually(t, 10*time.Millisecond, func() error { return assertRetryablePending(ctx) })
 	if info, err := os.Stat(retryRoot); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("startup changed the unrepaired blocker: info=%v err=%v", info, err)
 	}
@@ -1600,7 +1600,7 @@ func TestRuntimeDispatchLoopProgressesSimpleRunLifecycle(t *testing.T) {
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_dispatch", 12*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_dispatch", 25*time.Millisecond, func(status string) error {
 		if status == "failed" {
 			var failedNode string
 			var failedNodeStatus string
@@ -2248,7 +2248,7 @@ func TestManualReplayRecoversQuarantinedExecutionTargetBeforeDispatch(t *testing
 			if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: runID, RunStatus: "running", PlanState: "approved", PublishMode: PublishModeDirect}, nodeDefinition{NodeID: nodeID, RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, attempt, quarantinedAt.Add(time.Minute).Format(time.RFC3339Nano)); err != nil {
 				t.Fatalf("dispatch manually recovered target: %v", err)
 			}
-			testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+			testutil.Eventually(t, 10*time.Millisecond, func() error {
 				if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 					return fmt.Errorf("drain manual recovery completion: %w", err)
 				}
@@ -2555,7 +2555,7 @@ func TestRuntimeDispatchLoopCoversCanonicalRoleFamilies(t *testing.T) {
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_role_coverage", 4*time.Second, 30*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_role_coverage", 30*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			var nodeID, nodeStatus, lastError string
 			_ = db.QueryRow(`SELECT node_id, node_status FROM node_runs WHERE run_id = 'run_role_coverage' AND node_status NOT IN ('succeeded', 'cancelled') ORDER BY node_id LIMIT 1`).Scan(&nodeID, &nodeStatus)
@@ -3191,7 +3191,7 @@ func TestRuntimeDispatchLoopPublishesArtifactsToProjectRoot(t *testing.T) {
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_dispatch", 6*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_dispatch", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			return fmt.Errorf("run_dispatch status=%s", status)
 		}
@@ -4698,7 +4698,7 @@ func TestCommitRuntimeOwnedCompletionPersistsDurableHandoffAfterDispatchContextC
 		t.Fatalf("commit runtime-owned completion: %v", err)
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var attemptState, leaseOwner string
 		var leaseExpiresAt sql.NullString
 		var leaseVersion int64
@@ -8618,7 +8618,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeIgnoresWorkspaceSeedSetup(t *t
 		t.Fatalf("drain completion outbox: %v", err)
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'work_intake' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus); err != nil {
 			return fmt.Errorf("query work_intake status: %w", err)
@@ -8653,7 +8653,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeIgnoresWorkspaceSeedSetup(t *t
 		t.Fatalf("expected runtime-owned work_intake to avoid instruction_dispatched messages, got %d", instructionCount)
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var responseCount int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM mailbox_messages WHERE run_id = 'run_dispatch' AND json_extract(payload_json, '$.communication_type') = 'response_received' AND json_extract(payload_json, '$.node_id') = 'work_intake'`).Scan(&responseCount); err != nil {
 			return fmt.Errorf("count work_intake response messages: %w", err)
@@ -8693,7 +8693,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSkipsProviderExecutionAndSessi
 		t.Fatalf("expected work_intake to avoid provider execution, got %d adapter calls", adapter.callsCount())
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'work_intake' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus); err != nil {
 			return fmt.Errorf("query work_intake node status: %w", err)
@@ -8704,7 +8704,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSkipsProviderExecutionAndSessi
 		return nil
 	})
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var attemptState string
 		var sessionRef string
 		var executionMode string
@@ -8811,7 +8811,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSucceedsWithoutWorkspaceManage
 		t.Fatalf("drain completion outbox: %v", err)
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'work_intake' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus); err != nil {
 			return fmt.Errorf("query work_intake status without workspace manager: %w", err)
@@ -8867,7 +8867,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeIgnoresGitWorktreePublishMode(
 		t.Fatalf("drain completion outbox: %v", err)
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'work_intake' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus); err != nil {
 			return fmt.Errorf("query work_intake git-worktree status: %w", err)
@@ -8922,7 +8922,7 @@ func TestDispatchNodeAttemptResponseFirstPlanDraftingUsesIsolatedWorkspaceWithou
 	if err := rt.orchestrator.Tick(context.Background()); err != nil {
 		t.Fatalf("tick response-first plan_drafting: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return fmt.Errorf("drain plan_drafting completion outbox: %w", err)
 		}
@@ -8967,7 +8967,7 @@ func TestDispatchNodeAttemptResponseFirstPlanDraftingUsesIsolatedWorkspaceWithou
 	if err := rt.orchestrator.waitForMaintenance(cleanupCtx); err != nil {
 		t.Fatalf("wait for response-only workspace cleanup: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var pendingCleanup int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM attempt_executions WHERE attempt_id = 'run_dispatch:plan_drafting:1' AND response_only_workspace_cleanup_pending_at IS NOT NULL`).Scan(&pendingCleanup); err != nil {
 			return fmt.Errorf("query response-only workspace cleanup debt: %w", err)
@@ -9251,7 +9251,7 @@ func TestDispatchNodeAttemptAcceptsFileBeyondFormerWorkspaceLimit(t *testing.T) 
 	if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_initial_workspace_limit", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "implementation", RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, nodeAttempt{NodeRunID: "nr_dispatch_initial_workspace_limit_1", NodeID: "implementation", Attempt: 1, Wave: 1, NodeStatus: "ready", RequiredRole: "builder", AgentID: "agent_dispatch_initial_workspace_limit"}, now.Format(time.RFC3339)); err != nil {
 		t.Fatalf("dispatch oversized source workspace: %v", err)
 	}
-	testutil.Eventually(t, 10*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return err
 		}
@@ -9324,7 +9324,7 @@ func TestDispatchNodeAttemptDelegatedExecutionStillPreparesWorkspaceAndSnapshots
 	if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_builder", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "implementation", RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, nodeAttempt{NodeRunID: "nr_dispatch_builder_1", NodeID: "implementation", Attempt: 1, Wave: 1, RequiredRole: "builder", AgentID: "agent_dispatch_builder", NodeStatus: "ready"}, now); err != nil {
 		t.Fatalf("dispatch builder node attempt: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return fmt.Errorf("drain builder completion outbox: %w", err)
 		}
@@ -9411,7 +9411,7 @@ func TestDispatchNodeAttemptPersistsDurableStreamProgressEvents(t *testing.T) {
 	if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_builder_stream", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "implementation", RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, nodeAttempt{NodeRunID: "nr_dispatch_builder_stream_1", NodeID: "implementation", Attempt: 1, Wave: 1, RequiredRole: "builder", AgentID: "agent_dispatch_builder_stream", NodeStatus: "ready"}, now); err != nil {
 		t.Fatalf("dispatch builder stream node attempt: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return fmt.Errorf("drain builder stream completion outbox: %w", err)
 		}
@@ -9495,7 +9495,7 @@ func TestDispatchNodeAttemptDoesNotFailSuccessfulExecutionWhenDurableProgressFlu
 	if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_builder_stream_flush_fail", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "implementation", RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, nodeAttempt{NodeRunID: "nr_dispatch_builder_stream_flush_fail_1", NodeID: "implementation", Attempt: 1, Wave: 1, RequiredRole: "builder", AgentID: "agent_dispatch_builder_stream_flush_fail", NodeStatus: "ready"}, now); err != nil {
 		t.Fatalf("dispatch builder stream flush failure node attempt: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return fmt.Errorf("drain builder stream flush failure completion outbox: %w", err)
 		}
@@ -9573,7 +9573,7 @@ func TestDispatchNodeAttemptDelegatedExecutionPublishesBuilderDeliverablesFromWo
 	if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_builder_publish", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "implementation", RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, nodeAttempt{NodeRunID: "nr_dispatch_builder_publish_1", NodeID: "implementation", Attempt: 1, Wave: 1, RequiredRole: "builder", AgentID: "agent_dispatch_builder_publish", NodeStatus: "ready"}, now); err != nil {
 		t.Fatalf("dispatch builder publication node attempt: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 			return fmt.Errorf("drain builder completion outbox: %w", err)
 		}
@@ -9675,7 +9675,7 @@ func TestDispatchNodeAttemptProviderBackedLaunchEmitsAttemptStartedOnlyAfterObse
 	if err := rt.orchestrator.Tick(context.Background()); err != nil {
 		t.Fatalf("tick provider-backed launch: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var status string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'plan_drafting' ORDER BY attempt DESC LIMIT 1`).Scan(&status); err != nil {
 			return err
@@ -9712,7 +9712,7 @@ func TestDispatchNodeAttemptProviderBackedLaunchEmitsAttemptStartedOnlyAfterObse
 
 	provider.releaseLaunch()
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var startedEvents int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE attempt_id = 'run_dispatch:plan_drafting:1' AND event_type = 'attempt.started'`).Scan(&startedEvents); err != nil {
 			return err
@@ -10879,7 +10879,7 @@ func TestRuntimeDispatchLoopAdvancesPlanProjectionToAwaitingGovernanceDecision(t
 		}
 	}()
 
-	awaitRunState(t, db, "run_plan_projection", 2*time.Second, 25*time.Millisecond, func(_ string, planState string) error {
+	awaitRunState(t, db, "run_plan_projection", 25*time.Millisecond, func(_ string, planState string) error {
 		if planState != "awaiting_plan_decision" && planState != "approved" {
 			return fmt.Errorf("plan_state=%s", planState)
 		}
@@ -10917,7 +10917,7 @@ func TestRuntimeDispatchLoopDoesNotAutoApprovePlanWhenAutonomousApprovalsDisable
 		}
 	}()
 
-	awaitRunState(t, db, "run_plan_projection", 3*time.Second, 25*time.Millisecond, func(_ string, planState string) error {
+	awaitRunState(t, db, "run_plan_projection", 25*time.Millisecond, func(_ string, planState string) error {
 		if planState == "approved" {
 			return fmt.Errorf("expected plan to remain awaiting_plan_decision until operator action, got %q", planState)
 		}
@@ -11002,7 +11002,7 @@ func TestRuntimeDispatchLoopAutoCompletesGovernancePlanDecisionWithoutProviderEx
 		t.Fatalf("expected autonomous plan_decision to avoid provider execution, got %d adapter calls", adapter.callsCount())
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_auto_governance_decision' AND node_id = 'plan_decision' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus); err != nil {
 			return fmt.Errorf("query plan_decision status: %w", err)
@@ -11086,7 +11086,7 @@ func TestRuntimeDispatchLoopCompletesCompletionWhenValidationNodeMissing(t *test
 
 	// The dispatch loop is asynchronous and the repository verification runs
 	// package tests concurrently; leave scheduler and SQLite contention headroom.
-	awaitRunStatus(t, db, "run_closure_no_validation", 30*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_closure_no_validation", 25*time.Millisecond, func(status string) error {
 		if status == "failed" {
 			var closureStatus string
 			_ = db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_closure_no_validation' AND node_id = 'completion'`).Scan(&closureStatus)
@@ -11228,7 +11228,7 @@ func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(
 
 	// These periodic dispatch assertions must tolerate cross-package test load.
 	planProgressDiagnostics := ""
-	awaitRunState(t, db, "run_dispatch", 45*time.Second, 25*time.Millisecond, func(_ string, planState string) error {
+	awaitRunState(t, db, "run_dispatch", 25*time.Millisecond, func(_ string, planState string) error {
 		if planState != "awaiting_plan_decision" {
 			if planProgressDiagnostics == "" {
 				var nodeStatus, attemptState, failureCode string
@@ -11242,7 +11242,7 @@ func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(
 		return nil
 	})
 	approvePlanStateAsOperatorForRuntimeTest(t, db, "run_dispatch")
-	awaitRunStatus(t, db, "run_dispatch", 45*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_dispatch", 25*time.Millisecond, func(status string) error {
 		if status == "succeeded" {
 			return fmt.Errorf("expected run to wait for final operator approval when autonomous approvals are disabled")
 		}
@@ -11279,7 +11279,7 @@ func TestRuntimeSucceedsWhenContractArtifactsMissing(t *testing.T) {
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_missing_contract_artifact", 2*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_missing_contract_artifact", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			return fmt.Errorf("expected run to succeed when contract artifacts are missing, got %s", status)
 		}
@@ -11313,7 +11313,7 @@ func TestRuntimeFinalizesRunWithTerminallyUnreachablePendingBranch(t *testing.T)
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_terminal_unreachable_branch", 3*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_terminal_unreachable_branch", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			return fmt.Errorf("expected run to reach succeeded with unreachable pending branch, got %q", status)
 		}
@@ -11347,7 +11347,7 @@ func TestRuntimeAppliesNodeWallClockWarningAndTimeoutFailure(t *testing.T) {
 		}
 	}()
 
-	testutil.Eventually(t, 3*time.Second, 25*time.Millisecond, func() error {
+	testutil.Eventually(t, 25*time.Millisecond, func() error {
 		if queryEventCount(t, db, "run_timeout_diag", "attempt.timeout_warning") == 0 {
 			return fmt.Errorf("timeout warning has not been recorded")
 		}
@@ -11459,7 +11459,7 @@ func TestRuntimeDoesNotFailTimedOutAttemptWhileStreamProgressRemainsRecent(t *te
 		t.Fatal("timed out waiting for provider execution to start")
 	}
 
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var count int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE attempt_id = 'run_timeout_stream_live:implementation:1' AND reason_code = 'stream_event'`).Scan(&count); err != nil {
 			return err
@@ -11478,7 +11478,7 @@ func TestRuntimeDoesNotFailTimedOutAttemptWhileStreamProgressRemainsRecent(t *te
 		t.Fatalf("expected no timeout cancellation while stream progress is recent, got %d", adapter.cancelCalls())
 	}
 
-	awaitRunStatus(t, db, "run_timeout_stream_live", 3*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_timeout_stream_live", 25*time.Millisecond, func(status string) error {
 		if status != "failed" {
 			return fmt.Errorf("run_timeout_stream_live status=%s", status)
 		}
@@ -11564,7 +11564,7 @@ func TestRuntimeFailsTimedOutAttemptAfterRecentActivityGoesInactive(t *testing.T
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_timeout_diag", 3*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_timeout_diag", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			var totalGuards, unresolvedGuards int
 			var handoffPending, recoveryRequired string
@@ -11611,7 +11611,7 @@ func TestRuntimeIgnoresRuntimeObservationAsTimeoutKeepalive(t *testing.T) {
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_timeout_diag", 3*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_timeout_diag", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			return fmt.Errorf("run_timeout_diag status=%s", status)
 		}
@@ -11784,7 +11784,7 @@ func TestRuntimeEnforcesPersistedProviderTimeoutWhenPolicyLookupMissing(t *testi
 		}
 	}()
 
-	testutil.Eventually(t, 3*time.Second, 25*time.Millisecond, func() error {
+	testutil.Eventually(t, 25*time.Millisecond, func() error {
 		if queryEventCount(t, db, "run_timeout_diag", "attempt.timeout_warning") == 0 {
 			return fmt.Errorf("timeout warning has not been recorded")
 		}
@@ -11829,7 +11829,7 @@ func TestRuntimeSettlesTimedOutAttemptAtomicallyAfterCancellation(t *testing.T) 
 		}
 	}()
 
-	awaitRunStatus(t, db, "run_timeout_diag", 3*time.Second, 25*time.Millisecond, func(status string) error {
+	awaitRunStatus(t, db, "run_timeout_diag", 25*time.Millisecond, func(status string) error {
 		if status != "succeeded" {
 			return fmt.Errorf("run_timeout_diag status=%s", status)
 		}
@@ -11960,7 +11960,7 @@ func TestTimeoutCancellationRaceCommitsExactlyOneOutcome(t *testing.T) {
 	if err := rt.orchestrator.failTimedOutAttempt(context.Background(), runSnapshot{RunID: "run_timeout_diag", RunStatus: "running"}, attempt, attemptID, now, 200*time.Millisecond, 120*time.Millisecond); err != nil {
 		t.Fatalf("settle timeout during cancellation race: %v", err)
 	}
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if len(rt.orchestrator.inflightAttemptIDs()) != 0 {
 			return fmt.Errorf("provider completion remains in flight")
 		}
@@ -12060,7 +12060,7 @@ func TestRuntimeKeepsTimedOutAttemptPendingWhenAdapterCannotProveOwnership(t *te
 		}
 	}()
 
-	testutil.Eventually(t, 3*time.Second, 25*time.Millisecond, func() error {
+	testutil.Eventually(t, 25*time.Millisecond, func() error {
 		if queryEventCount(t, db, "run_timeout_diag", "attempt.timeout_warning") == 0 {
 			return fmt.Errorf("timeout warning has not been recorded")
 		}
@@ -12139,7 +12139,7 @@ func TestRuntimeDispatchLoopRenewsSessionHeartbeatWhileRunActive(t *testing.T) {
 	}()
 
 	haveLease := false
-	testutil.Eventually(t, 30*time.Second, 25*time.Millisecond, func() error {
+	testutil.Eventually(t, 25*time.Millisecond, func() error {
 		var totalLeases int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM session_leases WHERE session_id LIKE 'session_run_closure_no_validation_%'`).Scan(&totalLeases); err != nil {
 			return fmt.Errorf("query total leases: %w", err)
@@ -12904,16 +12904,16 @@ func queryRunState(t *testing.T, db *sql.DB, runID string) (string, string) {
 	return status, planState
 }
 
-func awaitRunStatus(t *testing.T, db *sql.DB, runID string, timeout, interval time.Duration, condition func(status string) error) {
+func awaitRunStatus(t *testing.T, db *sql.DB, runID string, interval time.Duration, condition func(status string) error) {
 	t.Helper()
-	testutil.Eventually(t, timeout, interval, func() error {
+	testutil.Eventually(t, interval, func() error {
 		return condition(queryRunStatus(t, db, runID))
 	})
 }
 
-func awaitRunState(t *testing.T, db *sql.DB, runID string, timeout, interval time.Duration, condition func(status, planState string) error) {
+func awaitRunState(t *testing.T, db *sql.DB, runID string, interval time.Duration, condition func(status, planState string) error) {
 	t.Helper()
-	testutil.Eventually(t, timeout, interval, func() error {
+	testutil.Eventually(t, interval, func() error {
 		status, planState := queryRunState(t, db, runID)
 		return condition(status, planState)
 	})
@@ -13491,7 +13491,7 @@ func TestRuntimeStartProvesEarlierServersStoppedAndLeavesTheRunningOneOpen(t *te
 	}
 	// A server that was still being torn down is proven on a later pass.
 	rt.orchestrator.serverAbsent = func(int, int, string, string) bool { return true }
-	testutil.Eventually(t, 10*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		if got := closureOf("svc_running"); got != "absence" {
 			return fmt.Errorf("svc_running closure %q", got)
 		}

@@ -116,7 +116,7 @@ func TestDispatchPreparationRenewsQueuedLeaseAndUsesFreshLaunchTime(t *testing.T
 	clock.Store(launchAt.UnixNano())
 	ticker := <-tickers
 	ticker.ticks <- launchAt
-	testutil.Eventually(t, time.Second, time.Millisecond, func() error {
+	testutil.Eventually(t, time.Millisecond, func() error {
 		a, _, err := rt.orchestrator.executionStore.GetAttempt(context.Background(), attemptID)
 		if err != nil {
 			return err
@@ -267,7 +267,7 @@ func TestDispatchPreparationFreedCapacityRotatesAcrossRuns(t *testing.T) {
 	}
 	waitPreparationEntered(t, entered)
 	copyPermits <- struct{}{}
-	testutil.Eventually(t, 3*time.Second, time.Millisecond, func() error {
+	testutil.Eventually(t, time.Millisecond, func() error {
 		loop.execMu.Lock()
 		preparing := len(loop.preparations)
 		loop.execMu.Unlock()

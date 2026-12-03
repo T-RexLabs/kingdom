@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"kingdom/internal/localauth"
+	"kingdom/internal/testutil"
 )
 
 func executeAuthenticatedAPICommand(t *testing.T, stdout, stderr *bytes.Buffer, args []string) int {
@@ -999,7 +1000,7 @@ func TestExecuteSummonRunsUntilContextCanceled(t *testing.T) {
 	rewriteConfigProviderSettings(t, configPath, "opencode", "/bin/sh")
 	overridePort := reserveFreePort(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 
 	// Stop as soon as Kingdom reports that it runs, however long startup took.
