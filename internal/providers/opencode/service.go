@@ -522,6 +522,8 @@ func serviceEnvironment(inherited []string, pluginDir string) ([]string, error) 
 		}
 	}
 	config["formatter"] = json.RawMessage("false")
+	// Kingdom keeps its own snapshots. OpenCode's would copy every new workspace.
+	config["snapshots"] = json.RawMessage("false")
 	if err := withPlugin(config, pluginDir); err != nil {
 		return nil, err
 	}

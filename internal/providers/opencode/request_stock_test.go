@@ -26,6 +26,8 @@ type stockHarness struct {
 	service *Service
 	model   *fakeModel
 	config  ServiceConfig
+	// requests numbers the requests of scriptedTools.
+	requests int
 }
 
 func newStockHarness(t *testing.T) *stockHarness {
@@ -39,10 +41,12 @@ func newStockHarness(t *testing.T) *stockHarness {
 		t.Fatal(err)
 	}
 	h := &stockHarness{ownerFixture: newOwnerFixture(t, root), model: newFakeModel(t)}
+	fixtureModel := map[string]any{"name": "scripted", "capabilities": map[string]any{"tools": true, "input": []string{"text"}, "output": []string{"text"}}, "limit": map[string]any{"context": 200000, "output": 4096}}
 	config, err := json.Marshal(map[string]any{"providers": map[string]any{"fixture": map[string]any{
 		"name": "Local Fixture", "package": "@opencode/ai/providers/openai-compatible",
 		"settings": map[string]any{"baseURL": h.model.URL(), "apiKey": "disposable", "encoding": "none"},
-		"models":   map[string]any{"scripted": map[string]any{"name": "scripted", "capabilities": map[string]any{"tools": true, "input": []string{"text"}, "output": []string{"text"}}, "limit": map[string]any{"context": 200000, "output": 4096}}},
+		// OpenCode offers patch instead of edit and write to models with a GPT name.
+		"models": map[string]any{"scripted": fixtureModel, "gpt-scripted": fixtureModel},
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -758,7 +762,7 @@ func TestStockCommandOutsideTheWorkspaceIsRefusedWithTheDirectoryToUse(t *testin
 	var refusals []string
 	for _, call := range h.model.Calls() {
 		for _, result := range call.ToolResults {
-			if strings.Contains(result, "must run within its workspace") {
+			if strings.Contains(result, "is outside the workspace") {
 				refusals = append(refusals, result)
 			}
 		}

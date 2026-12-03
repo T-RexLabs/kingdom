@@ -27,6 +27,8 @@ type nativeAdmission struct {
 	CallID    string                            `json:"callID"`
 	Tool      string                            `json:"tool"`
 	Input     json.RawMessage                   `json:"input"`
+	// Paths are the files and directories the input names.
+	Paths []string `json:"paths"`
 }
 
 // nativeReceipt reports how an admitted native tool ended. It is also the
@@ -130,7 +132,7 @@ func (g *gateway) admit(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err := decodeStrict(raw, &in); err != nil {
 		return nil, err
 	}
-	grant, err := g.authority.AdmitNative(ctx, providerrequest.NativeCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input})
+	grant, err := g.commands.admitFileTool(ctx, providerrequest.NativeCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input}, in.Paths)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +144,8 @@ func (g *gateway) finish(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err := decodeStrict(raw, &receipt); err != nil {
 		return nil, err
 	}
+	// The tool has ended even if its receipt cannot be recorded yet.
+	g.commands.finishFileTool(receipt.Identity, receipt.GrantID)
 	if err := g.authority.FinishNative(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
 		return nil, err
 	}

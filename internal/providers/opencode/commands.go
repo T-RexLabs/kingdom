@@ -50,6 +50,9 @@ type commandRegistration struct {
 	ownership  func(context.Context, CommandGuardianOwnership) error
 	quiescence func(context.Context, CommandGuardianQuiescence) error
 	calls      map[string]*commandCall
+	turns      workspaceTurns
+	// files holds the grants of file tools that have not reported their end.
+	files map[string]struct{}
 }
 
 type commandCall struct {
@@ -88,7 +91,7 @@ func (b *commandBridge) register(identity providerexecution.RequestIdentity, reg
 	if _, exists := b.registrations[identity]; exists {
 		return fmt.Errorf("command request is already registered")
 	}
-	registration.calls = map[string]*commandCall{}
+	registration.calls, registration.files = map[string]*commandCall{}, map[string]struct{}{}
 	b.registrations[identity] = registration
 	return nil
 }
@@ -99,28 +102,90 @@ func (b *commandBridge) unregister(identity providerexecution.RequestIdentity) {
 	delete(b.registrations, identity)
 }
 
+func (b *commandBridge) registration(identity providerexecution.RequestIdentity) *commandRegistration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.registrations[identity]
+}
+
+// admitFileTool admits a file tool whose paths are inside the workspace. Its
+// turn lasts until finishFileTool, so no command can change what was checked.
+func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.NativeCall, paths []string) (providerrequest.Grant, error) {
+	registration := b.registration(call.Identity)
+	// A request without commands has nothing to wait for.
+	if registration != nil {
+		if err := registration.turns.take(ctx, fileTools); err != nil {
+			return providerrequest.Grant{}, err
+		}
+	}
+	err := checkFileTool(call.Identity.Location, call.Tool, paths)
+	// Only a request with commands can have made links itself.
+	if err == nil && registration != nil && (call.Tool == "grep" || call.Tool == "glob") {
+		err = checkSearchIgnoreFiles(call.Identity.Location, paths)
+	}
+	var grant providerrequest.Grant
+	if err == nil {
+		grant, err = b.authority.AdmitNative(ctx, call)
+	}
+	if registration == nil {
+		return grant, err
+	}
+	if err != nil || !grant.Execute {
+		registration.turns.leave()
+		return grant, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	registration.files[grant.ID] = struct{}{}
+	return grant, nil
+}
+
+// finishFileTool ends a file tool's turn once, however often its end is reported.
+func (b *commandBridge) finishFileTool(identity providerexecution.RequestIdentity, grantID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	registration := b.registrations[identity]
+	if registration == nil {
+		return
+	}
+	if _, running := registration.files[grantID]; running {
+		delete(registration.files, grantID)
+		registration.turns.leave()
+	}
+}
+
 // invoke claims the exact tool call, then runs it once. Replays join the
 // running call or return its recorded result.
 func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandResult, error) {
 	if in.MessageID == "" || in.CallID == "" || strings.TrimSpace(in.Command) == "" || in.Timeout < 0 || in.Timeout > int64(time.Duration(1<<63-1)/time.Millisecond) {
 		return commandResult{}, fmt.Errorf("invalid managed command")
 	}
-	b.mu.Lock()
-	registration, ok := b.registrations[in.Identity]
-	if !ok {
-		b.mu.Unlock()
+	registration := b.registration(in.Identity)
+	if registration == nil {
 		return commandResult{}, fmt.Errorf("command request is not registered")
 	}
+	if err := registration.turns.take(ctx, shellCommands); err != nil {
+		return commandResult{}, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			registration.turns.leave()
+		}
+	}()
 	directory, err := resolveCommandDirectory(registration.workspace, in.Cwd)
 	if err != nil {
-		b.mu.Unlock()
 		return commandResult{}, err
 	}
 	if err := requireShellInput(in, registration.workspace, directory); err != nil {
-		b.mu.Unlock()
 		return commandResult{}, err
 	}
 	in.Cwd = directory
+	b.mu.Lock()
+	if b.registrations[in.Identity] != registration {
+		b.mu.Unlock()
+		return commandResult{}, fmt.Errorf("command request is not registered")
+	}
 	// Claiming under the lock keeps a concurrent replay from observing a claim
 	// that has no running call yet.
 	claim, err := b.authority.ClaimCommand(ctx, providerrequest.NativeCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: "shell", Input: in.ToolInput})
@@ -141,6 +206,7 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	call = &commandCall{done: make(chan struct{}), cancel: cancel}
 	registration.calls[key] = call
 	b.mu.Unlock()
+	started = true
 	go b.execute(runCtx, in, claim, registration, call)
 	return awaitCommand(ctx, call)
 }
@@ -172,22 +238,11 @@ func requireShellInput(in commandInput, workspace, directory string) error {
 }
 
 // resolveCommandDirectory permits existing directories inside the workspace,
-// including aliases that resolve there, without allowing symlinks to escape.
+// including aliases that resolve there.
 func resolveCommandDirectory(workspace, directory string) (string, error) {
-	root, err := filepath.EvalSymlinks(workspace)
+	_, resolved, err := resolveWorkspacePath(workspace, directory)
 	if err != nil {
-		return "", fmt.Errorf("resolve managed command workspace: %w", err)
-	}
-	if !filepath.IsAbs(directory) {
-		directory = filepath.Join(root, directory)
-	}
-	resolved, err := filepath.EvalSymlinks(directory)
-	if err != nil {
-		return "", fmt.Errorf("resolve managed command directory: %w", err)
-	}
-	relative, err := filepath.Rel(root, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("a managed command must run within its workspace %s", workspace)
+		return "", err
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
@@ -220,6 +275,13 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 	started := time.Now().UTC().Format(time.RFC3339Nano)
 	var handle processguardian.Handle
 	var result processguardian.Result
+	defer func() {
+		if result.Quiescent {
+			registration.turns.leave()
+		} else {
+			registration.turns.abandon()
+		}
+	}()
 	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim)
 	if err == nil {
 		defer func() { sandbox.close(result) }()
