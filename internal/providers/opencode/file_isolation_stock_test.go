@@ -214,3 +214,48 @@ func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestStockPlannerSearchesLeaveOutKingdomState(t *testing.T) {
+	h := newStockHarness(t)
+	for _, repository := range []bool{true, false} {
+		t.Run(fmt.Sprintf("repository=%t", repository), func(t *testing.T) {
+			project := realTempDir(t)
+			if repository {
+				gitInit(t, project)
+			}
+			writeFile(t, "*\n", project, ".kingdom", ".gitignore")
+			writeFile(t, "NEEDLE-SECRET\n", project, ".kingdom", "secrets", "token.yaml")
+			// More matches than a search returns, so they could hide the real one.
+			for i := range 300 {
+				writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "runtime", fmt.Sprintf("copy-%d.yaml", i))
+			}
+			writeFile(t, "NEEDLE-APP\n", project, "nested", "app.yaml")
+			files := &scriptedTools{stockHarness: h, workspace: project}
+			for name, call := range map[string]fakeToolCall{
+				"grep":              {"grep", map[string]any{"pattern": "NEEDLE"}},
+				"grep include":      {"grep", map[string]any{"pattern": "NEEDLE", "include": "*.yaml"}},
+				"grep small limit":  {"grep", map[string]any{"pattern": "NEEDLE", "include": "*.yaml", "limit": 1}},
+				"glob hidden":       {"glob", map[string]any{"pattern": "**/*.yaml", "hidden": true}},
+				"glob hidden limit": {"glob", map[string]any{"pattern": "**/*.yaml", "hidden": true, "limit": 1}},
+			} {
+				t.Run(name, func(t *testing.T) {
+					result := files.call(t, call)[0]
+					if strings.Contains(result, ".kingdom") || strings.Contains(result, "SECRET") || strings.Contains(result, "COPY") {
+						t.Fatalf("a search returned Kingdom state: %.300q", result)
+					}
+					want := filepath.Join(project, "nested", "app.yaml")
+					if call.Name == "grep" {
+						want = "Found 1 matches\n" + want + ":\n  Line 1: NEEDLE-APP\n"
+					}
+					// A search limited to one result may say that it was cut off.
+					if _, limited := call.Input["limit"]; result != want && !(limited && strings.HasPrefix(result, want)) {
+						t.Fatalf("the search must look like OpenCode's own, got %q", result)
+					}
+				})
+			}
+			if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "SECRET", "include": "token.yaml"}})[0]; !strings.Contains(result, "No matches found") {
+				t.Fatalf("a search with only hidden matches must look empty, got %q", result)
+			}
+		})
+	}
+}

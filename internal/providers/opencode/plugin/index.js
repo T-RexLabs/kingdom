@@ -19,6 +19,7 @@ const [authority, token, instanceID, outbox] = globalThis[CONFIGURATION]
 
 const NATIVE_TOOLS = ["write", "edit", "patch", "read", "glob", "grep"]
 const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+const SEARCH_LIMIT = 100
 const RECEIPT_ATTEMPTS = 3
 const RECEIPT_RETRY_MS = 40
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -85,6 +86,44 @@ function toolPaths(name, input) {
     const header = PATCH_HEADERS.find((candidate) => text.startsWith(candidate))
     return header ? [text.slice(header.length).trim()] : []
   })
+}
+
+const kingdomState = (file) => file.split(/[\\/]/).some((part) => part.toLowerCase() === ".kingdom")
+
+// Kingdom's state is not part of the project. A search is cut off before its
+// results can be filtered, so it widens until enough of the project is found.
+async function searchProject(name, location, execute, input, context) {
+  const pathOf = name === "grep" ? (match) => match.entry.path : (entry) => entry.path
+  const wanted = input.limit ?? SEARCH_LIMIT
+  for (let limit = wanted; ; limit *= 10) {
+    const result = await execute({ ...input, limit }, context)
+    const visible = result.output.filter((item) => !kingdomState(pathOf(item)))
+    if (limit === wanted && visible.length === result.output.length) return result
+    if (visible.length <= wanted && result.metadata.truncated) continue
+    const output = visible.slice(0, wanted)
+    const truncated = visible.length > wanted
+    return { output, content: searchText(name, location, output, truncated), metadata: { ...result.metadata, [name === "grep" ? "matches" : "count"]: output.length, truncated } }
+  }
+}
+
+// searchText renders results the way OpenCode's own search tools do.
+function searchText(name, location, output, truncated) {
+  const lines = name === "grep" ? [output.length ? `Found ${output.length} matches` : "No matches found"] : output.length ? [] : ["No files found"]
+  let file
+  for (const item of output) {
+    if (name === "glob") {
+      lines.push(path.resolve(location, item.path))
+      continue
+    }
+    if (item.entry.path !== file) {
+      if (file !== undefined) lines.push("")
+      file = item.entry.path
+      lines.push(path.resolve(location, file) + ":")
+    }
+    lines.push(`  Line ${item.line}: ${item.text}`)
+  }
+  if (truncated) lines.push("", `(Results are truncated: showing first ${output.length} results. Consider using a more specific path or pattern.)`)
+  return lines.join("\n")
 }
 
 const objectSchema = (properties, required) => ({ type: "object", properties, required, additionalProperties: false })
@@ -166,7 +205,8 @@ export default {
     const tools = await ctx.tool.transform((editor) => {
       for (const name of NATIVE_TOOLS) {
         editor.update(name, (tool) => {
-          const nativeExecute = tool.execute
+          const stockExecute = tool.execute
+          const nativeExecute = name === "grep" || name === "glob" ? (input, context) => searchProject(name, location, stockExecute, input, context) : stockExecute
           tool.execute = async (input, context) => {
             const identity = identityFor(context)
             // Admission waits for a running command, so only the request ends it.
