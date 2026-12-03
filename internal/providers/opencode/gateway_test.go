@@ -46,7 +46,7 @@ func (g *gateway) post(t *testing.T, route, token string, body any) (int, map[st
 }
 
 func admission(bound *boundRun, callID string) map[string]any {
-	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "tool": "write", "input": map[string]any{"path": "a.txt", "content": "x"}}
+	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "tool": "write", "input": map[string]any{"path": "a.txt", "content": "x"}, "paths": []string{"a.txt"}}
 }
 
 func TestGatewayRequiresTheServiceCredential(t *testing.T) {

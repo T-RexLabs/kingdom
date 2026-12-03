@@ -18,6 +18,7 @@ globalThis[CONFIGURATION] ??= (() => {
 const [authority, token, instanceID, outbox] = globalThis[CONFIGURATION]
 
 const NATIVE_TOOLS = ["write", "edit", "patch", "read", "glob", "grep"]
+const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
 const RECEIPT_ATTEMPTS = 3
 const RECEIPT_RETRY_MS = 40
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -73,6 +74,17 @@ async function deliverReceipt(receipt, target) {
       await sleep(RECEIPT_RETRY_MS)
     }
   }
+}
+
+// A patch names its paths in header lines. They are read with the same trimming
+// as OpenCode's parser, so Kingdom checks exactly the paths it will use.
+function toolPaths(name, input) {
+  if (name !== "patch") return [input.path ?? "."]
+  return input.patchText.split("\n").flatMap((line) => {
+    const text = line.trim()
+    const header = PATCH_HEADERS.find((candidate) => text.startsWith(candidate))
+    return header ? [text.slice(header.length).trim()] : []
+  })
 }
 
 const objectSchema = (properties, required) => ({ type: "object", properties, required, additionalProperties: false })
@@ -157,7 +169,12 @@ export default {
           const nativeExecute = tool.execute
           tool.execute = async (input, context) => {
             const identity = identityFor(context)
-            const grant = await call("/v1/native/admit", { identity, messageID: context.messageID, callID: context.id, tool: name, input })
+            // Admission waits for a running command, so only the request ends it.
+            const grant = await call(
+              "/v1/native/admit",
+              { identity, messageID: context.messageID, callID: context.id, tool: name, input, paths: toolPaths(name, input) },
+              context.signal,
+            )
             if (!grant.execute) throw new Error("Native operation was already admitted; refusing to run it again")
             let nativeStarted = false
             let outcome = "aborted"
