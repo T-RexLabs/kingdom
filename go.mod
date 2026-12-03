@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/getkin/kin-openapi v0.133.0
+	github.com/google/flatbuffers v25.9.23+incompatible
 	github.com/oapi-codegen/nethttp-middleware v1.1.2
 	github.com/oapi-codegen/runtime v1.2.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2

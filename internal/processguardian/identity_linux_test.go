@@ -8,45 +8,51 @@ import (
 	"testing"
 )
 
-func TestLinuxProcessIdentityDistinguishesSameTickGenerations(t *testing.T) {
-	statFields := []string{"S", "1", "1", "1", "0", "-1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "20", "0", "1", "0", "42"}
-	stat := []byte("123 (provider) " + strings.Join(statFields, " "))
-	first, err := linuxProcessIdentityToken("boot-id", stat, []byte(processIdentityEnvironmentName+"=generation-one\x00"))
-	if err != nil {
-		t.Fatalf("first generation token: %v", err)
+func TestLinuxProcessStartTicksIgnoresCommandName(t *testing.T) {
+	stat := "123 (a) S 9 (b) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 42 0"
+	if ticks, err := linuxProcessStartTicks([]byte(stat)); err != nil || ticks != 42 {
+		t.Fatalf("start ticks = %d, error %v", ticks, err)
 	}
-	second, err := linuxProcessIdentityToken("boot-id", stat, []byte(processIdentityEnvironmentName+"=generation-two\x00"))
-	if err != nil {
-		t.Fatalf("second generation token: %v", err)
-	}
-	if first == second {
-		t.Fatalf("same-tick process generations share identity %q", first)
+	for _, invalid := range []string{"", "123 (a) S 1", "123 (a) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0"} {
+		if ticks, err := linuxProcessStartTicks([]byte(invalid)); err == nil {
+			t.Fatalf("invalid stat %q returned start ticks %d", invalid, ticks)
+		}
 	}
 }
 
-func TestConfigureCommandIdentityReplacesCallerToken(t *testing.T) {
-	command := Command{Env: []string{"PATH=/usr/bin", processIdentityEnvironmentName + "=caller-value"}}
-	if err := configureCommandIdentity(&command); err != nil {
-		t.Fatalf("configure command identity: %v", err)
+func TestLinuxLegacyProcessIdentityComparison(t *testing.T) {
+	marker := strings.Repeat("a", 32)
+	current := "boot:42"
+	for _, suffix := range []string{":instance:" + marker, ":fd:" + marker, ":instance:" + marker + ":fd:" + marker} {
+		t.Run(suffix, func(t *testing.T) {
+			if matches, err := processIdentityTokensMatch(current, current+suffix); matches || err == nil {
+				t.Fatalf("legacy identity must remain uncertain: matches=%t, err=%v", matches, err)
+			}
+			if matches, err := processIdentityTokensMatch(current, "boot:41"+suffix); matches || err != nil {
+				t.Fatalf("different generation: matches=%t, err=%v", matches, err)
+			}
+		})
 	}
-	if token := processIdentityEnvironmentValue(command.Env); len(token) != 32 || token == "caller-value" {
-		t.Fatalf("configured process identity token=%q, want a generated 32-character token", token)
-	}
-	if len(command.Env) != 2 || command.Env[0] != "PATH=/usr/bin" {
-		t.Fatalf("command environment after identity setup=%q", command.Env)
+	if matches, err := processIdentityTokensMatch(current, current); !matches || err != nil {
+		t.Fatalf("current generation: matches=%t, err=%v", matches, err)
 	}
 }
 
-func TestLinuxCurrentProcessIdentityIncludesStableFileMarker(t *testing.T) {
-	first, err := ProcessIdentityToken(os.Getpid())
+func TestLinuxLegacyOwnershipRemainsUnprovedForLiveProcess(t *testing.T) {
+	pid := os.Getpid()
+	current, err := ProcessIdentityToken(pid)
 	if err != nil {
-		t.Fatalf("read current process identity: %v", err)
+		t.Fatal(err)
 	}
-	second, err := ProcessIdentityToken(os.Getpid())
-	if err != nil {
-		t.Fatalf("read current process identity again: %v", err)
+	legacy := current + ":instance:" + strings.Repeat("a", 32)
+	if matches, err := ProcessIdentityMatches(pid, legacy); matches || err == nil {
+		t.Fatalf("legacy process identity: matches=%t, err=%v", matches, err)
 	}
-	if first != second || !strings.Contains(first, ":fd:") {
-		t.Fatalf("current process identity changed or lacks file marker: first=%q second=%q", first, second)
+	ownership := Ownership{ChildPID: pid, TreeID: pid, ChildIdentityToken: legacy, TreeIdentityToken: legacy}
+	if absent, err := acknowledgedTreeAbsent(ownership); absent || err == nil {
+		t.Fatalf("legacy ownership: absent=%t, err=%v", absent, err)
+	}
+	if ManagedProcessAbsent(pid, pid, legacy, legacy) {
+		t.Fatal("live process was reported absent using a legacy identity")
 	}
 }

@@ -14,7 +14,7 @@ import (
 
 func newTestGateway(t *testing.T, bound *boundRun) *gateway {
 	t.Helper()
-	g, err := newGateway(bound.authority, newCommandBridge(bound.authority, nil, nil))
+	g, err := newGateway(bound.authority, newCommandBridge(bound.authority, nil, nil, commandSandboxConfig{}))
 	if err != nil {
 		t.Fatal(err)
 	}

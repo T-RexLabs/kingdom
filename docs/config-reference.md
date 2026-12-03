@@ -2,7 +2,7 @@
 
 Kingdom reads its local settings from `.kingdom/config.yaml` when `kd summon` starts. `kd init` creates this file with values that work for a local setup. Most operators can leave it as it is.
 
-Edit the file when you want to change where runs publish their work, whether Kingdom pauses for approval, or how it finds OpenCode. A setting in this file is a default for the local runtime. Changing it does not rewrite choices already saved on a run.
+Edit the file when you want to change where runs publish their work, whether Kingdom pauses for approval, which host toolchains a shell can read, or how Kingdom finds OpenCode. A setting in this file is a default for the local runtime. Changing it does not rewrite choices already saved on a run.
 
 Unknown fields are rejected. Keep the field names and nesting shown below.
 
@@ -67,17 +67,45 @@ github:
 
 `provider.binary_path` is optional. Set it when the `opencode` binary is not available on your `PATH`.
 
-Kingdom requires OpenCode V2 (2.x). It runs one local OpenCode server on loopback and uses it to list models and to run every planning and execution request. Configure provider sign-ins, API keys, and custom model endpoints in OpenCode. Kingdom does not copy or refresh those credentials, and it writes no OpenCode agent profiles or configuration into your project. The model selector supports custom provider and model IDs; a listed model can still fail if its provider is unavailable or access has changed. Refreshing the model list reads the catalog without restarting active OpenCode locations.
+Kingdom requires OpenCode V2 (2.x). It runs one local OpenCode server on loopback and uses it to list models and to run every planning and execution request. Configure provider sign-ins, API keys, custom model endpoints, and plugins in your user-level OpenCode configuration. Kingdom disables workspace OpenCode configuration and plugin discovery. Move any project-level provider definitions you want Kingdom to use into your user configuration. Kingdom leaves account credentials in OpenCode and writes its managed profiles through the server. A listed model can fail if its provider is unavailable or access has changed. Refreshing the model list reads the catalog without restarting active OpenCode locations.
 
 Kingdom gives each request its own temporary agent profile and installs a small plugin in its own state directory so it can admit and record the file and shell tools a request uses. Shell commands run under Kingdom's process supervision. Requests that call other tools are refused.
 
 Kingdom disables automatic formatting in the server. If administrator configuration overrides this setting, Kingdom reports a configuration error and does not start work. It also reports an error when the Kingdom plugin does not load or when the server's event stream is interrupted, because it can no longer prove what a request did. Interrupted work fails once nothing it started can still run. Until then the run stays blocked; see [Paused and blocked steps](how-runs-work.md#paused-and-blocked-steps). Explicit formatter commands remain separate from automatic formatting.
 
-#### Unsupported OpenCode Changes
+### Shell Sandbox
+
+Every managed shell command requires native isolation. A failed capability check blocks shell-capable work and reports the prerequisite that failed. Read-only planning and model discovery can still run through the shared OpenCode server.
+
+| Platform | Prerequisites |
+| --- | --- |
+| Linux | On AMD64 or ARM64, install Bubblewrap 0.12.0 or later in a system executable directory. The kernel must allow user, PID, and network namespaces and support PID file descriptors. |
+| macOS | The OS must provide Seatbelt through `/usr/bin/sandbox-exec`. Kingdom checks that the profile can constrain descendants to its process group. The shipped macOS policy runs shells offline. Explicit HTTPS grants require Seatbelt to enforce an exact IPv4 loopback endpoint and a reachable non-loopback local IPv4 address to test that restriction. macOS 15.7.4 rejects the exact endpoint, so use offline shell steps on that release. Programs that start child processes with `posix_spawn` fail in the shell. This includes official Node.js builds, so `npm run` does not work, and GNU Make. |
+| Windows | Use a serviced Windows 11 build with native ProcessContainer support. Approved HTTPS access requires Kingdom's Windows package identity and its broker firewall authorization. See [Windows Shell Sandbox](windows-sandbox.md). |
+
+Shells can read and write their prepared project files and private scratch space. Host credentials, Kingdom runtime state, and Git metadata are excluded. Commands that depend on repository metadata, such as `git status`, fail inside the shell.
+
+On macOS and Windows, shell preparation rejects multiply linked workspace files. If a dependency install produced hard links, reinstall dependencies in a fresh workspace using a package-manager copy mode. With pnpm, set `packageImportMethod: copy` in `pnpm-workspace.yaml` before creating `node_modules`. Lifecycle scripts can create their own links, so check that the resulting workspace files have a single link before retrying.
+
+On Linux, keep configured Kingdom and OpenCode state outside the writable workspace. Bubblewrap masks existing reserved entries and sets `GOFLAGS=-buildvcs=false` so Go builds can run with the Git metadata masked. If a configured protected path inside the workspace is absent and cannot be covered by an existing mask, Kingdom refuses the launch. Commands can create ordinary project files with previously unused reserved names, and Kingdom keeps project-local OpenCode discovery disabled. WSL 2 configurations with nested host mounts under the system runtime paths can fail the Bubblewrap capability check.
+
+Set `provider.sandbox.toolchain_roots` to a list of absolute directories to make additional toolchains available read-only. Kingdom adds each directory and its `bin` subdirectory to the shell's `PATH`. The daemon accepts the same setting through the repeatable `--shell-toolchain-root` flag.
+
+```yaml
+provider:
+  engine: opencode
+  sandbox:
+    toolchain_roots:
+      - /opt/toolchains/go
+```
+
+Edit `.kingdom/policies/network_policy.yaml` to allow TLS connections by workflow role and node class. The effective allowlist combines the role's `default_allowed_domains`, the step's `node_class_overrides`, and its `platform_node_class_overrides` entry. For offline execution, leave all applicable grants empty. Restart Kingdom to apply the policy. The broker requires an approved hostname in the CONNECT request and the initial TLS ClientHello, then opens a tunnel to a policy-checked address on port 443. End-to-end TLS keeps the HTTP request and its authority encrypted from the broker. An approved shared frontend can serve additional origins, so grant only frontends whose routing you trust. The native policy blocks direct remote connections. A redirect that opens a tunnel to a different hostname requires its own grant.
+
+### Unsupported OpenCode Changes
 
 Kingdom runs its own OpenCode server beside any OpenCode you use yourself, but both use your OpenCode data directory and database. Sessions Kingdom creates appear there. Do not edit, delete, or continue those sessions, and do not change Kingdom's temporary agent profiles, from OpenCode's own interface or API: Kingdom proves what each request did from the events of its own session, and an outside change makes that proof impossible. Your own OpenCode plugins and configuration load in Kingdom's server too. A plugin that changes tool behavior, or a configuration that enables automatic formatting, is unsupported.
 
-#### Restarts
+### Restarts
 
 Restarting Kingdom stops its OpenCode server and every step that was running. [When Kingdom restarts](how-runs-work.md#when-kingdom-restarts) explains what happens to those runs and how to continue them.
 

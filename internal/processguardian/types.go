@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"time"
 )
 
@@ -26,6 +27,7 @@ func (e *LaunchError) Unwrap() error { return e.Cause }
 const (
 	HiddenGuardianMode = "--kingdom-process-guardian"
 	HiddenGateMode     = "--kingdom-process-gate"
+	HiddenSandboxMode  = "--kingdom-process-sandbox"
 
 	maxWireBytes = 4 << 20
 )
@@ -34,10 +36,32 @@ const (
 // pipes. Prompt/input payload belongs on Handle.Stdin, never in Args or the
 // bounded guardian wire specification.
 type Command struct {
-	Path string
-	Args []string
-	Dir  string
-	Env  []string
+	Path    string
+	Args    []string
+	Dir     string
+	Env     []string
+	Sandbox *SandboxSpec `json:",omitempty"`
+}
+
+// SandboxSpec comes from the trusted command bridge. All filesystem paths
+// are absolute host paths. An empty ProxyURL requests network isolation.
+type SandboxSpec struct {
+	Workspace      string
+	ProtectedPaths []string
+	// ReservedNames are discovered by the Linux guardian under its pinned workspace.
+	ReservedNames []string `json:",omitempty"`
+	// ConfiguredProtectedPaths identify host state whose absence must not
+	// cause its protection to be skipped inside a writable projection.
+	ConfiguredProtectedPaths []string `json:",omitempty"`
+	ToolchainRoots           []string
+	ScratchDir               string
+	// TrackScratch records the application-owned scratch path before release.
+	TrackScratch bool `json:"-"`
+	ProxyURL     string
+	ProxySocket  string
+	// BrokerReservation is shared with the native guardian and kept away
+	// from the shell. The caller owns its copy.
+	BrokerReservation *os.File `json:"-"`
 }
 
 // Ownership identifies the process group acknowledged before the caller lets

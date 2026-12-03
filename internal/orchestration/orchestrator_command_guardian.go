@@ -96,6 +96,9 @@ func (o *orchestrationLoop) ingestPendingProviderCommandGuardiansPass(ctx contex
 					if _, quarantineErr := o.executionStore.QuarantineProviderCommandGuardianEvidence(ctx, guard.GuardID, o.now().UTC().Format(time.RFC3339Nano)); quarantineErr != nil {
 						return pass, quarantineErr
 					}
+					// Scratch deletion needs proof of absence. Quarantine keeps
+					// the missing settlement evidence discoverable separately.
+					o.cleanupProviderCommandScratch(ctx, guard.GuardID)
 				} else if blockOnLiveGuard {
 					return providerCommandGuardianPassResult{NextCursor: pass.NextCursor, Visited: pass.Visited, Blocked: true}, nil
 				}
@@ -150,9 +153,20 @@ func (o *orchestrationLoop) markProviderCommandGuardianEvidenceCleaned(ctx conte
 	if o == nil || o.executionStore == nil {
 		return
 	}
+	if !o.cleanupProviderCommandScratch(ctx, guardID) {
+		return
+	}
 	if err := o.executionStore.MarkProviderCommandGuardianEvidenceCleaned(ctx, guardID, o.now().UTC().Format(time.RFC3339Nano)); err != nil {
 		slog.Warn("provider command guardian evidence cleanup marker deferred", "guard_id", guardID, "error", err)
 	}
+}
+
+func (o *orchestrationLoop) cleanupProviderCommandScratch(ctx context.Context, guardID string) bool {
+	if err := processguardian.RemoveCommandScratch(ctx, o.guardianRuntimeRoot, guardID); err != nil {
+		slog.Warn("provider command scratch cleanup deferred", "guard_id", guardID, "error", err)
+		return false
+	}
+	return true
 }
 
 func (o *orchestrationLoop) pendingProviderCommandGuardianAbsent(guard executionstore.ProviderCommandGuardian) bool {

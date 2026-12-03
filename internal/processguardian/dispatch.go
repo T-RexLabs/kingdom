@@ -22,6 +22,8 @@ func DispatchHiddenMode(args []string) (int, bool) {
 			return 1, true
 		}
 		return 0, true
+	case HiddenSandboxMode:
+		return dispatchSandboxHelper(args[2:]), true
 	case HiddenGateMode:
 		if err := runGate(os.Stdin, os.NewFile(3, "gate-release"), os.NewFile(5, "provider-stdin")); err != nil {
 			fmt.Fprintln(os.Stderr, "process gate:", err)

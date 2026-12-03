@@ -20,6 +20,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"kingdom/internal/api"
+	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	githubexternal "kingdom/internal/external/github"
@@ -77,6 +78,7 @@ func run() (exitCode int) {
 		credentialFile       string
 		githubSharedSlug     string
 		githubSharedClientID string
+		shellToolchainRoots  []string
 	)
 
 	flag.StringVar(&dbPath, "db-path", "./.kingdom/kingdom.db", "sqlite database path")
@@ -86,6 +88,13 @@ func run() (exitCode int) {
 	flag.StringVar(&governanceMode, "governance-mode", envOrDefault("KINGDOM_GOVERNANCE_MODE", "autonomous"), "governance mode (MVP): autonomous")
 	flag.BoolVar(&autonomousApprovals, "autonomous-approvals", envBoolOrDefault("KINGDOM_AUTONOMOUS_APPROVALS", true), "autonomous governance approvals for plan and final closure")
 	flag.StringVar(&providerBinary, "provider-binary", envOrDefault("KINGDOM_PROVIDER_BINARY", "opencode"), "opencode binary path")
+	flag.Func("shell-toolchain-root", "absolute directory to expose read-only to managed shell commands (repeatable)", func(root string) error {
+		if !filepath.IsAbs(root) {
+			return fmt.Errorf("shell toolchain directory must be absolute")
+		}
+		shellToolchainRoots = append(shellToolchainRoots, root)
+		return nil
+	})
 	flag.StringVar(&credentialFile, "credential-file", "./.kingdom/secrets/operator-token", "local operator credential file")
 	flag.StringVar(&githubSharedSlug, "github-shared-app-slug", envOrDefaultAllowEmpty("KINGDOM_GITHUB_SHARED_APP_SLUG", githubexternal.OfficialSharedAppSlug), "public shared GitHub App slug (paired with client id)")
 	flag.StringVar(&githubSharedClientID, "github-shared-app-client-id", envOrDefaultAllowEmpty("KINGDOM_GITHUB_SHARED_APP_CLIENT_ID", githubexternal.OfficialSharedAppClientID), "public shared GitHub App client id (paired with slug)")
@@ -142,12 +151,19 @@ func run() (exitCode int) {
 	}
 
 	bootstrapPaths := kingdom.DefaultBootstrapPaths(repoRoot)
+	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
+	if err != nil {
+		log.Printf("load shell network policy: %v", err)
+		return exitFatalStartup
+	}
 	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(filepath.Dir(dbPath), "runtime"))
 	providerService, err := opencode.NewService(opencode.ServiceConfig{
-		BinaryPath:  providerBinary,
-		WorkDir:     repoRoot,
-		RuntimeRoot: providerServiceRoot,
-		Requests:    providerrequest.NewAuthority(db, nil),
+		BinaryPath:          providerBinary,
+		WorkDir:             repoRoot,
+		RuntimeRoot:         providerServiceRoot,
+		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
+		ShellToolchainRoots: shellToolchainRoots,
+		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(filepath.Join(repoRoot, ".kingdom"), dbPath, "", credentialFile),
 	})
 	if err != nil {
 		log.Printf("configure OpenCode service: %v", err)
@@ -166,6 +182,7 @@ func run() (exitCode int) {
 	runtime, err := kingdom.NewRuntime(kingdom.Config{
 		DB:                  db,
 		Paths:               bootstrapPaths,
+		PolicyGuard:         shellPolicy,
 		ProviderEngine:      providerEngine,
 		GovernanceMode:      governanceMode,
 		AutonomousApprovals: &autonomousApprovals,

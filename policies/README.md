@@ -3,7 +3,7 @@
 These files define Kingdom's canonical runtime policy. Execution starts with no permissions, and policies grant only the capabilities required by the runtime contract.
 
 - `role_policy.yaml`: tool, command, and path limits by role.
-- `network_policy.yaml`: outbound domain allow lists by role and node class.
+- `network_policy.yaml`: approved CONNECT hostnames and initial TLS server names for sandboxed shell commands by role and node class.
 - `retry_policy.yaml`: retry classes, error code mapping, backoff, and escalation.
 - `opencode_provider_policy.yaml`: OpenCode provider timeouts, agent mapping, and retry boundaries. Model selection stays per run.
 - Agent instructions and mailbox templates live in the embedded catalog under `internal/prompts/catalog/`.
@@ -47,19 +47,23 @@ Do not add the same capability to advisory or governance roles unless the accept
 
 ### Allow Network Access for One Node Class
 
-If dependency installation needs one additional registry, add it to the exact role and node class override in `network_policy.yaml` rather than widening the default domain list:
+If a Build command needs another registry, add its exact hostname to the `builder` role's `delegated_execution` override in `network_policy.yaml`.
 
 ```yaml
 roles:
   builder:
     node_class_overrides:
-      dependency_install:
+      delegated_execution:
         - proxy.golang.org
         - sum.golang.org
         - registry.npmjs.org
 ```
 
-Keep `global_denies` intact unless the accepted security baseline changes.
+Role defaults, the current node class override, and its `platform_node_class_overrides` entry are combined. Global denials take precedence. The shipped registry grants apply on Linux and Windows. Restart Kingdom to load changes.
+
+Replace the old `build` and `dependency_install` keys with the canonical class for the intended step, such as `delegated_execution` for Build or `validation_gates` for validators. Kingdom reports an error for an unknown class at startup, including in an existing operator-edited policy.
+
+The public Go module proxy can redirect archives to a shared Cloud Storage hostname. For cold-cache Go builds, configure an HTTPS module mirror that serves the required archives, add the mirror hostname to the appropriate builder or validator grants, and set `GOPROXY` to the mirror URL in the build command. Verify a download with an empty module cache before relying on the mirror for managed steps.
 
 ### Adjust Retry Behavior
 

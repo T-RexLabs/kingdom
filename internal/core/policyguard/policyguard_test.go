@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"kingdom/internal/core/workflow"
 )
 
 func TestInferCommandClass(t *testing.T) {
@@ -80,7 +82,7 @@ func TestGuardEvaluateInfersCommandClassWhenNotProvided(t *testing.T) {
 	guard := newTestGuard(t, &memoryDecisionLogger{})
 	err := guard.Evaluate(context.Background(), Action{
 		RoleID:      "builder",
-		NodeClass:   "build",
+		NodeClass:   workflow.NodeClassDelegatedExecution,
 		ActionType:  "container_start",
 		ToolClasses: []string{"workspace_write"},
 		Command:     "go test ./...",
@@ -98,7 +100,7 @@ func TestGuardEvaluateReturnsLoggerError(t *testing.T) {
 	guard := newTestGuard(t, failingDecisionLogger{err: errors.New("logger down")})
 	err := guard.Evaluate(context.Background(), Action{
 		RoleID:      "builder",
-		NodeClass:   "build",
+		NodeClass:   workflow.NodeClassDelegatedExecution,
 		ActionType:  "container_start",
 		ToolClasses: []string{"workspace_write"},
 		Command:     "go test ./...",
@@ -121,7 +123,7 @@ func TestGuardRoleAllowDenyMatrix(t *testing.T) {
 
 	err := guard.Evaluate(context.Background(), Action{
 		RoleID:         "builder",
-		NodeClass:      "build",
+		NodeClass:      workflow.NodeClassDelegatedExecution,
 		ActionType:     "container_start",
 		ToolClasses:    []string{"workspace_write", "build"},
 		Command:        "go test ./...",
@@ -180,7 +182,7 @@ func TestGuardBlocksForbiddenCommandClasses(t *testing.T) {
 			guard := newTestGuard(t, &memoryDecisionLogger{})
 			err := guard.Evaluate(context.Background(), Action{
 				RoleID:         "builder",
-				NodeClass:      "build",
+				NodeClass:      workflow.NodeClassDelegatedExecution,
 				ActionType:     "container_start",
 				ToolClasses:    []string{"workspace_write"},
 				Command:        tc.command,
@@ -209,7 +211,7 @@ func TestGuardBlocksOutOfScopeWriteAndUnallowlistedNetwork(t *testing.T) {
 
 	err := guard.Evaluate(context.Background(), Action{
 		RoleID:         "builder",
-		NodeClass:      "build",
+		NodeClass:      workflow.NodeClassDelegatedExecution,
 		ActionType:     "container_start",
 		ToolClasses:    []string{"workspace_write"},
 		Command:        "go test ./...",
@@ -222,7 +224,7 @@ func TestGuardBlocksOutOfScopeWriteAndUnallowlistedNetwork(t *testing.T) {
 
 	err = guard.Evaluate(context.Background(), Action{
 		RoleID:         "builder",
-		NodeClass:      "build",
+		NodeClass:      workflow.NodeClassDelegatedExecution,
 		ActionType:     "container_start",
 		ToolClasses:    []string{"workspace_write"},
 		Command:        "go test ./...",
@@ -251,7 +253,7 @@ func TestGuardLogsAuthorityAndReasonOnAllowAndDeny(t *testing.T) {
 
 	err := guard.Evaluate(context.Background(), Action{
 		RoleID:         "builder",
-		NodeClass:      "build",
+		NodeClass:      workflow.NodeClassDelegatedExecution,
 		ActionType:     "container_start",
 		ToolClasses:    []string{"workspace_write"},
 		Command:        "go test ./...",
@@ -265,7 +267,7 @@ func TestGuardLogsAuthorityAndReasonOnAllowAndDeny(t *testing.T) {
 
 	err = guard.Evaluate(context.Background(), Action{
 		RoleID:         "builder",
-		NodeClass:      "build",
+		NodeClass:      workflow.NodeClassDelegatedExecution,
 		ActionType:     "container_start",
 		ToolClasses:    []string{"workspace_write"},
 		Command:        "git reset --hard",
@@ -305,6 +307,7 @@ func newTestGuard(t *testing.T, logger DecisionLogger) *Guard {
 	if err != nil {
 		t.Fatalf("load policy guard: %v", err)
 	}
+	guard.networkPlatform = "linux"
 	return guard
 }
 
