@@ -14,6 +14,7 @@ import (
 
 	"kingdom/internal/bootstrapassets"
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
 )
@@ -21,8 +22,7 @@ import (
 func TestMigrationBaselineSchema(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 
 	if !tableExists(t, db, "workflow_runs") {
 		t.Fatal("expected workflow_runs table to exist after up migration")
@@ -183,8 +183,7 @@ func TestMigrationBaselineSchema(t *testing.T) {
 func TestMigrationBaselineOmitsObsoleteRunDetailProjectionTables(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 
 	for _, tableName := range []string{"run_detail_stats", "run_agent_memberships", "run_agent_projection"} {
 		if tableExists(t, db, tableName) {
@@ -195,12 +194,12 @@ func TestMigrationBaselineOmitsObsoleteRunDetailProjectionTables(t *testing.T) {
 
 func TestMigrationBaselineContainsRecoveryLeaseAndResponseWorkspaceCleanupFields(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	raw, err := dbmigrations.Read("0001_initial_schema.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySQLMigrations(context.Background(), db, []SQLMigration{{Name: "0001_initial_schema.up.sql", SQL: raw}}, time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)); err != nil {
+	if err := dbmigrations.Apply(context.Background(), db, []dbmigrations.Migration{{Name: "0001_initial_schema.up.sql", SQL: raw}}, time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	for _, tableColumn := range [][2]string{
@@ -219,8 +218,7 @@ func TestMigrationBaselineContainsRecoveryLeaseAndResponseWorkspaceCleanupFields
 func TestMigrationRunSearchProjectionMaintainedByTriggers(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_search', 'Older Historical Run', 'text', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_search', 'work-order-v1', 'v1', '{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[]}', '2026-03-01T12:00:00Z')`)
@@ -276,8 +274,7 @@ func TestMigrationRunSearchProjectionMaintainedByTriggers(t *testing.T) {
 func TestMigrationConstraints(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	t.Run("foreign_key_enforced", func(t *testing.T) {
@@ -718,8 +715,7 @@ func TestMigrationConstraints(t *testing.T) {
 func TestMigrationStatusQueryIndexes(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	mustExec(t, db, `UPDATE agents SET status = 'busy' WHERE agent_id = 'agent_governance'`)
@@ -875,20 +871,20 @@ func TestBootstrapMigrationScaffoldMatchesCanonicalMigrations(t *testing.T) {
 func TestFreshDatabaseGetsFinalExternalSchema(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	names, err := dbmigrations.List()
 	if err != nil {
 		t.Fatalf("list migrations: %v", err)
 	}
-	migrations := make([]SQLMigration, 0, len(names))
+	migrations := make([]dbmigrations.Migration, 0, len(names))
 	for _, name := range names {
 		raw, err := dbmigrations.Read(name)
 		if err != nil {
 			t.Fatalf("read migration %s: %v", name, err)
 		}
-		migrations = append(migrations, SQLMigration{Name: name, SQL: raw})
+		migrations = append(migrations, dbmigrations.Migration{Name: name, SQL: raw})
 	}
-	if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)); err != nil {
+	if err := dbmigrations.Apply(context.Background(), db, migrations, time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("apply consolidated migrations: %v", err)
 	}
 
@@ -987,20 +983,20 @@ func TestFreshDatabaseGetsFinalExternalSchema(t *testing.T) {
 func TestFreshDatabaseGetsFencedResumableManagedWorktreeCleanupSchema(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
+	db := testdb.Empty(t)
 	names, err := dbmigrations.List()
 	if err != nil {
 		t.Fatalf("list migrations: %v", err)
 	}
-	migrations := make([]SQLMigration, 0, len(names))
+	migrations := make([]dbmigrations.Migration, 0, len(names))
 	for _, name := range names {
 		raw, err := dbmigrations.Read(name)
 		if err != nil {
 			t.Fatalf("read migration %s: %v", name, err)
 		}
-		migrations = append(migrations, SQLMigration{Name: name, SQL: raw})
+		migrations = append(migrations, dbmigrations.Migration{Name: name, SQL: raw})
 	}
-	if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)); err != nil {
+	if err := dbmigrations.Apply(context.Background(), db, migrations, time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("apply canonical migrations: %v", err)
 	}
 
@@ -1034,22 +1030,22 @@ func TestFreshDatabaseGetsFencedResumableManagedWorktreeCleanupSchema(t *testing
 func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	t.Parallel()
 
-	load := func(t *testing.T, names ...string) []SQLMigration {
+	load := func(t *testing.T, names ...string) []dbmigrations.Migration {
 		t.Helper()
-		migrations := make([]SQLMigration, 0, len(names))
+		migrations := make([]dbmigrations.Migration, 0, len(names))
 		for _, name := range names {
 			raw, err := dbmigrations.Read(name)
 			if err != nil {
 				t.Fatalf("read migration %s: %v", name, err)
 			}
-			migrations = append(migrations, SQLMigration{Name: name, SQL: raw})
+			migrations = append(migrations, dbmigrations.Migration{Name: name, SQL: raw})
 		}
 		return migrations
 	}
 
 	t.Run("fresh_database_applies_single_baseline", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(context.Background(), db, load(t,
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(context.Background(), db, load(t,
 			"0001_initial_schema.up.sql",
 		), time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply migrations: %v", err)
@@ -1084,14 +1080,14 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	})
 
 	t.Run("existing_database_does_not_duplicate_baseline", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(context.Background(), db, load(t,
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(context.Background(), db, load(t,
 			"0001_initial_schema.up.sql",
 		), time.Date(2026, 4, 21, 12, 4, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply baseline migration: %v", err)
 		}
 
-		if err := ApplySQLMigrations(context.Background(), db, load(t,
+		if err := dbmigrations.Apply(context.Background(), db, load(t,
 			"0001_initial_schema.up.sql",
 		), time.Date(2026, 4, 21, 12, 5, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply migrations to existing db: %v", err)
@@ -1111,17 +1107,17 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	})
 
 	t.Run("existing_database_applies_later_forward_migration", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(context.Background(), db, load(t,
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(context.Background(), db, load(t,
 			"0001_initial_schema.up.sql",
 		), time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply baseline migration: %v", err)
 		}
 
 		migrations := append(load(t, "0001_initial_schema.up.sql"),
-			SQLMigration{Name: "0002_future_feature.up.sql", SQL: []byte(`CREATE TABLE future_feature_flags (feature_id TEXT PRIMARY KEY)`)},
+			dbmigrations.Migration{Name: "0002_future_feature.up.sql", SQL: []byte(`CREATE TABLE future_feature_flags (feature_id TEXT PRIMARY KEY)`)},
 		)
-		if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)); err != nil {
+		if err := dbmigrations.Apply(context.Background(), db, migrations, time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply forward migration set: %v", err)
 		}
 
@@ -1151,8 +1147,8 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	})
 
 	t.Run("baseline_contains_final_runtime_execution_schema", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(context.Background(), db, load(t,
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(context.Background(), db, load(t,
 			"0001_initial_schema.up.sql",
 		), time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply baseline migration: %v", err)
@@ -1219,14 +1215,14 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	})
 
 	t.Run("rolls back migration with broken deferred references", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(context.Background(), db, load(t, "0001_initial_schema.up.sql"), time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC)); err != nil {
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(context.Background(), db, load(t, "0001_initial_schema.up.sql"), time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply baseline migration: %v", err)
 		}
 		seedMinimumGraph(t, db)
 		mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at) VALUES ('run_1:work_intake:1', 'run_1', 'nr_1', 'running', 'provider_backed', 'server_response', '', NULL, 0, '', '2026-03-01T12:00:00Z', NULL, NULL, '', '', '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
 
-		migrations := append(load(t, "0001_initial_schema.up.sql"), SQLMigration{
+		migrations := append(load(t, "0001_initial_schema.up.sql"), dbmigrations.Migration{
 			Name: "0002_broken_fk_reference.up.sql",
 			SQL: []byte(`CREATE TABLE fk_bad_child (
 				id TEXT PRIMARY KEY,
@@ -1235,7 +1231,7 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 			INSERT INTO fk_bad_child VALUES ('invalid-child', 'missing-node');`),
 		})
 
-		err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 4, 21, 12, 7, 0, 0, time.UTC))
+		err := dbmigrations.Apply(context.Background(), db, migrations, time.Date(2026, 4, 21, 12, 7, 0, 0, time.UTC))
 		if err == nil {
 			t.Fatal("expected broken deferred foreign-key migration to fail")
 		}
@@ -1256,14 +1252,14 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	})
 
 	t.Run("ignores_non_up_migrations", func(t *testing.T) {
-		db := openTestDB(t)
+		db := testdb.Empty(t)
 		migrations := append(load(t, "0001_initial_schema.up.sql"),
-			SQLMigration{Name: "0002_placeholder.down.sql", SQL: []byte(`CREATE TABLE should_not_exist_down (id INTEGER PRIMARY KEY)`)},
-			SQLMigration{Name: "notes.sql", SQL: []byte(`CREATE TABLE should_not_exist_notes (id INTEGER PRIMARY KEY)`)},
-			SQLMigration{Name: "   ", SQL: []byte(`CREATE TABLE should_not_exist_blank (id INTEGER PRIMARY KEY)`)},
+			dbmigrations.Migration{Name: "0002_placeholder.down.sql", SQL: []byte(`CREATE TABLE should_not_exist_down (id INTEGER PRIMARY KEY)`)},
+			dbmigrations.Migration{Name: "notes.sql", SQL: []byte(`CREATE TABLE should_not_exist_notes (id INTEGER PRIMARY KEY)`)},
+			dbmigrations.Migration{Name: "   ", SQL: []byte(`CREATE TABLE should_not_exist_blank (id INTEGER PRIMARY KEY)`)},
 		)
 
-		if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 4, 21, 12, 6, 0, 0, time.UTC)); err != nil {
+		if err := dbmigrations.Apply(context.Background(), db, migrations, time.Date(2026, 4, 21, 12, 6, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("apply forward-only migrations: %v", err)
 		}
 
@@ -1301,12 +1297,12 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
-	first := SQLMigration{Name: "0001_example.up.sql", SQL: []byte(`CREATE TABLE example (id TEXT PRIMARY KEY)`)}
-	second := SQLMigration{Name: "0002_followup.up.sql", SQL: []byte(`CREATE TABLE followup (id TEXT PRIMARY KEY)`)}
+	first := dbmigrations.Migration{Name: "0001_example.up.sql", SQL: []byte(`CREATE TABLE example (id TEXT PRIMARY KEY)`)}
+	second := dbmigrations.Migration{Name: "0002_followup.up.sql", SQL: []byte(`CREATE TABLE followup (id TEXT PRIMARY KEY)`)}
 
 	t.Run("records exact SQL identity", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(ctx, db, []SQLMigration{first}, now); err != nil {
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first}, now); err != nil {
 			t.Fatal(err)
 		}
 		var checksum string
@@ -1319,12 +1315,12 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	})
 
 	t.Run("rejects reused filename with different SQL", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(ctx, db, []SQLMigration{first}, now); err != nil {
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first}, now); err != nil {
 			t.Fatal(err)
 		}
-		changed := SQLMigration{Name: first.Name, SQL: []byte(`CREATE TABLE replacement (id TEXT PRIMARY KEY)`)}
-		err := ApplySQLMigrations(ctx, db, []SQLMigration{changed, second}, now)
+		changed := dbmigrations.Migration{Name: first.Name, SQL: []byte(`CREATE TABLE replacement (id TEXT PRIMARY KEY)`)}
+		err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{changed, second}, now)
 		if err == nil || !strings.Contains(err.Error(), "checksum") {
 			t.Fatalf("expected checksum rejection, got %v", err)
 		}
@@ -1334,10 +1330,10 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	})
 
 	t.Run("rejects history without SQL identity", func(t *testing.T) {
-		db := openTestDB(t)
+		db := testdb.Empty(t)
 		mustExec(t, db, `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`)
 		mustExec(t, db, `INSERT INTO schema_migrations VALUES ('0001_example.up.sql', '2026-09-29T12:00:00Z')`)
-		err := ApplySQLMigrations(ctx, db, []SQLMigration{first, second}, now)
+		err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first, second}, now)
 		if err == nil || !strings.Contains(err.Error(), "checksum") || !strings.Contains(err.Error(), "kd init") {
 			t.Fatalf("expected reset guidance for unverifiable history, got %v", err)
 		}
@@ -1347,12 +1343,12 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	})
 
 	t.Run("rejects unknown applied migration", func(t *testing.T) {
-		db := openTestDB(t)
-		unknown := SQLMigration{Name: "0000_retired.up.sql", SQL: []byte(`CREATE TABLE retired (id TEXT PRIMARY KEY)`)}
-		if err := ApplySQLMigrations(ctx, db, []SQLMigration{unknown}, now); err != nil {
+		db := testdb.Empty(t)
+		unknown := dbmigrations.Migration{Name: "0000_retired.up.sql", SQL: []byte(`CREATE TABLE retired (id TEXT PRIMARY KEY)`)}
+		if err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{unknown}, now); err != nil {
 			t.Fatal(err)
 		}
-		err := ApplySQLMigrations(ctx, db, []SQLMigration{first, second}, now)
+		err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first, second}, now)
 		if err == nil || !strings.Contains(err.Error(), unknown.Name) {
 			t.Fatalf("expected unknown migration rejection, got %v", err)
 		}
@@ -1362,11 +1358,11 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	})
 
 	t.Run("rejects gap in applied history", func(t *testing.T) {
-		db := openTestDB(t)
-		if err := ApplySQLMigrations(ctx, db, []SQLMigration{second}, now); err != nil {
+		db := testdb.Empty(t)
+		if err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{second}, now); err != nil {
 			t.Fatal(err)
 		}
-		err := ApplySQLMigrations(ctx, db, []SQLMigration{first, second}, now)
+		err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first, second}, now)
 		if err == nil || !strings.Contains(err.Error(), "prefix") {
 			t.Fatalf("expected history gap rejection, got %v", err)
 		}
@@ -1376,10 +1372,10 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	})
 
 	t.Run("rejects schema without migration history", func(t *testing.T) {
-		db := openTestDB(t)
+		db := testdb.Empty(t)
 		mustExec(t, db, `CREATE TABLE existing_data (value TEXT)`)
 		mustExec(t, db, `INSERT INTO existing_data VALUES ('preserve me')`)
-		err := ApplySQLMigrations(ctx, db, []SQLMigration{first}, now)
+		err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first}, now)
 		if err == nil || !strings.Contains(err.Error(), "history") {
 			t.Fatalf("expected untracked database rejection, got %v", err)
 		}
@@ -1389,8 +1385,8 @@ func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	})
 
 	t.Run("rejects duplicate filenames before initialization", func(t *testing.T) {
-		db := openTestDB(t)
-		err := ApplySQLMigrations(ctx, db, []SQLMigration{first, first}, now)
+		db := testdb.Empty(t)
+		err := dbmigrations.Apply(ctx, db, []dbmigrations.Migration{first, first}, now)
 		if err == nil || !strings.Contains(err.Error(), "duplicate") {
 			t.Fatalf("expected duplicate migration rejection, got %v", err)
 		}
@@ -1463,60 +1459,12 @@ func seedMinimumGraph(t *testing.T, db *sql.DB) {
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_1', 'run_1', 1, 'nr_1', 'att_1', 'v1', 'attempt.started', 1, '{}', 'actor_1', 'governance', 'system', 'internal_error', 'seed', 'corr_1', 'caus_1', '%s', '%s', '2026-03-01T12:00:00Z')`, prevHash, entryHash))
 }
 
-// applyMigration applies the named migration and every later canonical
-// migration in sorted order.
-func applyMigration(t *testing.T, db *sql.DB, fileName string) {
-	t.Helper()
-
-	entries, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, n := range entries {
-		if !strings.HasSuffix(n, ".up.sql") {
-			continue
-		}
-		if n < fileName {
-			continue
-		}
-		names = append(names, n)
-	}
-	sort.Strings(names)
-
-	migrations := make([]SQLMigration, 0, len(names))
-	for _, name := range names {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		migrations = append(migrations, SQLMigration{Name: name, SQL: raw})
-	}
-	if err := ApplySQLMigrations(context.Background(), db, migrations, time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("apply migrations from %s: %v", fileName, err)
-	}
-}
-
 func bindTestPlanningContext(t *testing.T, db *sql.DB, sessionID string) string {
 	t.Helper()
 	snapshotID := "context_" + sessionID
 	mustExecArgs(t, db, `INSERT OR IGNORE INTO planning_context_snapshots (planning_context_snapshot_id,planning_session_id,summary_markdown,included_files_json,excluded_files_json,created_at) VALUES (?,?,'test context','[]','[]','2026-04-21T16:00:00Z')`, snapshotID, sessionID)
 	mustExecArgs(t, db, `UPDATE planning_sessions SET context_snapshot_id=? WHERE planning_session_id=?`, snapshotID, sessionID)
 	return snapshotID
-}
-
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-
-	mustExec(t, db, "PRAGMA foreign_keys = ON")
-	return db
 }
 
 func tableExists(t *testing.T, db *sql.DB, tableName string) bool {

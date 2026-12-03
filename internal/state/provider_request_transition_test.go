@@ -10,12 +10,12 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
+	"kingdom/internal/testutil/testdb"
 )
 
 func boundTransitionRequestFixture(t *testing.T) (*sql.DB, liveNodeAttempt, providerrequest.Binding, string) {
 	t.Helper()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	ctx := context.Background()
 	now := time.Now().UTC()

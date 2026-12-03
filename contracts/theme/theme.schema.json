@@ -62,210 +62,19 @@
         "version"
       ]
     },
-    "palette": {
+    "times": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Colors for each time of day. Kingdom follows the clock (dusk 5 to 7 and 18 to 21, night 21 to 5, day otherwise) unless the person pins a time. A complete theme gives day; a time it leaves out looks the same as its day. A theme built on a base inherits each time it leaves out from the base.",
       "properties": {
-        "accent": {
-          "$ref": "#/definitions/color"
+        "day": {
+          "$ref": "#/definitions/timeColors"
         },
-        "canvas": {
-          "$ref": "#/definitions/color"
+        "dusk": {
+          "$ref": "#/definitions/timeColors"
         },
-        "surface": {
-          "$ref": "#/definitions/color"
-        },
-        "text": {
-          "$ref": "#/definitions/color"
-        }
-      }
-    },
-    "tokens": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "canvas": {
-          "$ref": "#/definitions/color"
-        },
-        "surface.base": {
-          "$ref": "#/definitions/color"
-        },
-        "surface.inset": {
-          "$ref": "#/definitions/color"
-        },
-        "surface.elevated": {
-          "$ref": "#/definitions/color"
-        },
-        "surface.overlay": {
-          "$ref": "#/definitions/color"
-        },
-        "text.primary": {
-          "$ref": "#/definitions/color"
-        },
-        "text.secondary": {
-          "$ref": "#/definitions/color"
-        },
-        "text.subtle": {
-          "$ref": "#/definitions/color"
-        },
-        "text.inverse": {
-          "$ref": "#/definitions/color"
-        },
-        "border.default": {
-          "$ref": "#/definitions/color"
-        },
-        "border.strong": {
-          "$ref": "#/definitions/color"
-        },
-        "accent.base": {
-          "$ref": "#/definitions/color"
-        },
-        "accent.hover": {
-          "$ref": "#/definitions/color"
-        },
-        "accent.pressed": {
-          "$ref": "#/definitions/color"
-        },
-        "accent.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "accent.subtle": {
-          "$ref": "#/definitions/color"
-        },
-        "focus.ring": {
-          "$ref": "#/definitions/color"
-        },
-        "focus.offset": {
-          "$ref": "#/definitions/color"
-        },
-        "selection.background": {
-          "$ref": "#/definitions/color"
-        },
-        "selection.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "control.disabledBackground": {
-          "$ref": "#/definitions/color"
-        },
-        "control.disabledForeground": {
-          "$ref": "#/definitions/color"
-        },
-        "code.background": {
-          "$ref": "#/definitions/color"
-        },
-        "code.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "tool.background": {
-          "$ref": "#/definitions/color"
-        },
-        "tool.border": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.axis": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.grid": {
-          "$ref": "#/definitions/color"
-        },
-        "dag.edge": {
-          "$ref": "#/definitions/color"
-        },
-        "dag.edgeCompleted": {
-          "$ref": "#/definitions/color"
-        },
-        "dag.edgeActive": {
-          "$ref": "#/definitions/color"
-        },
-        "dag.nodeActiveBackground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.neutral.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.neutral.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.neutral.border": {
-          "$ref": "#/definitions/color"
-        },
-        "status.running.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.running.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.running.border": {
-          "$ref": "#/definitions/color"
-        },
-        "status.attention.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.attention.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.attention.border": {
-          "$ref": "#/definitions/color"
-        },
-        "status.succeeded.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.succeeded.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.succeeded.border": {
-          "$ref": "#/definitions/color"
-        },
-        "status.failed.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.failed.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.failed.border": {
-          "$ref": "#/definitions/color"
-        },
-        "status.cancelled.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.cancelled.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.cancelled.border": {
-          "$ref": "#/definitions/color"
-        },
-        "status.rework.foreground": {
-          "$ref": "#/definitions/color"
-        },
-        "status.rework.background": {
-          "$ref": "#/definitions/color"
-        },
-        "status.rework.border": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category1": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category2": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category3": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category4": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category5": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category6": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category7": {
-          "$ref": "#/definitions/color"
-        },
-        "chart.category8": {
-          "$ref": "#/definitions/color"
+        "night": {
+          "$ref": "#/definitions/timeColors"
         }
       }
     },
@@ -320,12 +129,30 @@
             "ludicrous"
           ]
         },
+        "ornamentSet": {
+          "enum": [
+            "cord",
+            "gilt",
+            "stars",
+            "circuit",
+            "window"
+          ],
+          "description": "The card corners and page-tab rule Ludicrous draws, from the family Kingdom provides, in the theme's own colors."
+        },
         "chrome": {
           "enum": [
             "flat",
             "classic"
           ],
           "description": "Application-owned structural styling. Omission uses flat chrome."
+        },
+        "buttonShape": {
+          "enum": [
+            "square",
+            "rounded",
+            "pill"
+          ],
+          "description": "Application-owned button outline: square corners, rounded corners that follow surfaces.radius, or fully rounded pills. Omission uses rounded buttons."
         },
         "iconRendering": {
           "enum": [
@@ -543,13 +370,44 @@
       "additionalProperties": false,
       "properties": {
         "overview": {
-          "$ref": "#/definitions/assetReference"
+          "$ref": "#/definitions/assetReference",
+          "description": "A picture shown whole below the Overview title; it is never cropped."
         },
         "planningEmpty": {
-          "$ref": "#/definitions/assetReference"
+          "$ref": "#/definitions/assetReference",
+          "description": "A whole picture with an empty middle, never cropped. On wide screens Kingdom writes the planning welcome inside it; on narrow ones, below it."
         },
         "agentBackdrop": {
-          "$ref": "#/definitions/assetReference"
+          "$ref": "#/definitions/assetReference",
+          "description": "A banner at the top of each agent card."
+        },
+        "paper": {
+          "$ref": "#/definitions/assetReference",
+          "description": "Tileable texture laid over the canvas, cards, and panels."
+        },
+        "washSplash": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A small, round splash of paint with droplets, laid behind the eyebrow of some page titles."
+        },
+        "washCloud": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A broad cloud of paint, laid behind the whole title of some pages."
+        },
+        "washStreak": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A short, thin streak of paint, laid behind the eyebrow of some page titles."
+        },
+        "washStroke": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A long brush stroke of paint, laid behind the title and description of some pages."
+        },
+        "empty": {
+          "$ref": "#/definitions/assetReference",
+          "description": "Picture shown in empty states."
+        },
+        "divider": {
+          "$ref": "#/definitions/assetReference",
+          "description": "A line drawing between sections, drawn to fit a wide 324 by 28 frame. Kingdom uses only its shape and colors it with the accent."
         }
       }
     },
@@ -563,13 +421,6 @@
         "$ref": "#/definitions/asset"
       },
       "maxProperties": 64
-    },
-    "colorScheme": {
-      "enum": [
-        "light",
-        "dark"
-      ],
-      "description": "Inherited from base when omitted; required for a complete resolved package."
     }
   },
   "required": [
@@ -590,161 +441,32 @@
     },
     {
       "required": [
-        "palette",
-        "tokens",
+        "times",
         "typography",
         "surfaces",
         "icons",
         "identities",
         "copy",
         "artwork",
-        "assets",
-        "colorScheme"
+        "assets"
       ],
       "properties": {
-        "palette": {
+        "times": {
           "type": "object",
-          "properties": {
-            "accent": {},
-            "canvas": {},
-            "surface": {},
-            "text": {}
-          },
           "required": [
-            "accent",
-            "canvas",
-            "surface",
-            "text"
-          ]
-        },
-        "tokens": {
-          "type": "object",
+            "day"
+          ],
           "properties": {
-            "canvas": {},
-            "surface.base": {},
-            "surface.inset": {},
-            "surface.elevated": {},
-            "surface.overlay": {},
-            "text.primary": {},
-            "text.secondary": {},
-            "text.subtle": {},
-            "text.inverse": {},
-            "border.default": {},
-            "border.strong": {},
-            "accent.base": {},
-            "accent.hover": {},
-            "accent.pressed": {},
-            "accent.foreground": {},
-            "accent.subtle": {},
-            "focus.ring": {},
-            "focus.offset": {},
-            "selection.background": {},
-            "selection.foreground": {},
-            "control.disabledBackground": {},
-            "control.disabledForeground": {},
-            "code.background": {},
-            "code.foreground": {},
-            "tool.background": {},
-            "tool.border": {},
-            "chart.axis": {},
-            "chart.grid": {},
-            "dag.edge": {},
-            "dag.edgeCompleted": {},
-            "dag.edgeActive": {},
-            "dag.nodeActiveBackground": {},
-            "status.neutral.foreground": {},
-            "status.neutral.background": {},
-            "status.neutral.border": {},
-            "status.running.foreground": {},
-            "status.running.background": {},
-            "status.running.border": {},
-            "status.attention.foreground": {},
-            "status.attention.background": {},
-            "status.attention.border": {},
-            "status.succeeded.foreground": {},
-            "status.succeeded.background": {},
-            "status.succeeded.border": {},
-            "status.failed.foreground": {},
-            "status.failed.background": {},
-            "status.failed.border": {},
-            "status.cancelled.foreground": {},
-            "status.cancelled.background": {},
-            "status.cancelled.border": {},
-            "status.rework.foreground": {},
-            "status.rework.background": {},
-            "status.rework.border": {},
-            "chart.category1": {},
-            "chart.category2": {},
-            "chart.category3": {},
-            "chart.category4": {},
-            "chart.category5": {},
-            "chart.category6": {},
-            "chart.category7": {},
-            "chart.category8": {}
-          },
-          "required": [
-            "canvas",
-            "surface.base",
-            "surface.inset",
-            "surface.elevated",
-            "surface.overlay",
-            "text.primary",
-            "text.secondary",
-            "text.subtle",
-            "text.inverse",
-            "border.default",
-            "border.strong",
-            "accent.base",
-            "accent.hover",
-            "accent.pressed",
-            "accent.foreground",
-            "accent.subtle",
-            "focus.ring",
-            "focus.offset",
-            "selection.background",
-            "selection.foreground",
-            "control.disabledBackground",
-            "control.disabledForeground",
-            "code.background",
-            "code.foreground",
-            "tool.background",
-            "tool.border",
-            "chart.axis",
-            "chart.grid",
-            "dag.edge",
-            "dag.edgeCompleted",
-            "dag.edgeActive",
-            "dag.nodeActiveBackground",
-            "status.neutral.foreground",
-            "status.neutral.background",
-            "status.neutral.border",
-            "status.running.foreground",
-            "status.running.background",
-            "status.running.border",
-            "status.attention.foreground",
-            "status.attention.background",
-            "status.attention.border",
-            "status.succeeded.foreground",
-            "status.succeeded.background",
-            "status.succeeded.border",
-            "status.failed.foreground",
-            "status.failed.background",
-            "status.failed.border",
-            "status.cancelled.foreground",
-            "status.cancelled.background",
-            "status.cancelled.border",
-            "status.rework.foreground",
-            "status.rework.background",
-            "status.rework.border",
-            "chart.category1",
-            "chart.category2",
-            "chart.category3",
-            "chart.category4",
-            "chart.category5",
-            "chart.category6",
-            "chart.category7",
-            "chart.category8"
-          ]
+            "day": {
+              "$ref": "#/definitions/completeTimeColors"
+            },
+            "dusk": {
+              "$ref": "#/definitions/completeTimeColors"
+            },
+            "night": {
+              "$ref": "#/definitions/completeTimeColors"
+            }
+          }
         },
         "typography": {
           "type": "object",
@@ -769,13 +491,15 @@
             "radius": {},
             "borderWidth": {},
             "elevation": {},
-            "ornamentation": {}
+            "ornamentation": {},
+            "ornamentSet": {}
           },
           "required": [
             "radius",
             "borderWidth",
             "elevation",
-            "ornamentation"
+            "ornamentation",
+            "ornamentSet"
           ]
         },
         "icons": {
@@ -863,8 +587,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "governance": {
@@ -874,8 +597,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "coordinator": {
@@ -885,8 +607,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "plan-author": {
@@ -896,8 +617,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "architecture-advisor": {
@@ -907,8 +627,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "risk-advisor": {
@@ -918,8 +637,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "systems-advisor": {
@@ -929,8 +647,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "usability-advisor": {
@@ -940,8 +657,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "builder": {
@@ -951,8 +667,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "reviewer": {
@@ -962,8 +677,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "qa-validator": {
@@ -973,8 +687,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "security-validator": {
@@ -984,8 +697,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "resilience-validator": {
@@ -995,8 +707,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             },
             "planning-assistant": {
@@ -1006,8 +717,7 @@
                 "description": {}
               },
               "required": [
-                "name",
-                "description"
+                "name"
               ]
             }
           },
@@ -1052,8 +762,7 @@
           ]
         },
         "artwork": {},
-        "assets": {},
-        "colorScheme": {}
+        "assets": {}
       }
     }
   ],
@@ -1100,11 +809,6 @@
           "minLength": 1,
           "maxLength": 80
         },
-        "description": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400
-        },
         "lore": {
           "type": "string",
           "minLength": 1,
@@ -1143,6 +847,416 @@
         "path",
         "mediaType"
       ]
+    },
+    "timeColors": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The colors of one time of day: a palette, the semantic tokens derived from it, and the scheme of browser-drawn controls.",
+      "properties": {
+        "colorScheme": {
+          "enum": [
+            "light",
+            "dark"
+          ],
+          "description": "Browser-drawn controls, such as checkboxes and date pickers, follow this scheme."
+        },
+        "palette": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accent": {
+              "$ref": "#/definitions/color"
+            },
+            "canvas": {
+              "$ref": "#/definitions/color"
+            },
+            "surface": {
+              "$ref": "#/definitions/color"
+            },
+            "text": {
+              "$ref": "#/definitions/color"
+            },
+            "action": {
+              "$ref": "#/definitions/color",
+              "description": "Optional. The main button's color; without it the main button is the accent."
+            },
+            "ornament": {
+              "$ref": "#/definitions/color",
+              "description": "Optional. Rings, rules and selection marks, and the tint of raised and selected fills; without it they follow the accent and text."
+            }
+          }
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "canvas": {
+              "$ref": "#/definitions/color"
+            },
+            "surface.base": {
+              "$ref": "#/definitions/color"
+            },
+            "surface.inset": {
+              "$ref": "#/definitions/color"
+            },
+            "surface.elevated": {
+              "$ref": "#/definitions/color"
+            },
+            "surface.overlay": {
+              "$ref": "#/definitions/color"
+            },
+            "text.primary": {
+              "$ref": "#/definitions/color"
+            },
+            "text.secondary": {
+              "$ref": "#/definitions/color"
+            },
+            "text.subtle": {
+              "$ref": "#/definitions/color"
+            },
+            "text.inverse": {
+              "$ref": "#/definitions/color"
+            },
+            "border.default": {
+              "$ref": "#/definitions/color"
+            },
+            "border.strong": {
+              "$ref": "#/definitions/color"
+            },
+            "accent.base": {
+              "$ref": "#/definitions/color"
+            },
+            "accent.hover": {
+              "$ref": "#/definitions/color"
+            },
+            "accent.pressed": {
+              "$ref": "#/definitions/color"
+            },
+            "accent.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "accent.subtle": {
+              "$ref": "#/definitions/color"
+            },
+            "action.background": {
+              "$ref": "#/definitions/color"
+            },
+            "action.hover": {
+              "$ref": "#/definitions/color"
+            },
+            "action.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "action.border": {
+              "$ref": "#/definitions/color"
+            },
+            "ornament": {
+              "$ref": "#/definitions/color"
+            },
+            "focus.ring": {
+              "$ref": "#/definitions/color"
+            },
+            "focus.offset": {
+              "$ref": "#/definitions/color"
+            },
+            "selection.background": {
+              "$ref": "#/definitions/color"
+            },
+            "selection.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "control.disabledBackground": {
+              "$ref": "#/definitions/color"
+            },
+            "control.disabledForeground": {
+              "$ref": "#/definitions/color"
+            },
+            "code.background": {
+              "$ref": "#/definitions/color"
+            },
+            "code.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "tool.background": {
+              "$ref": "#/definitions/color"
+            },
+            "tool.border": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.axis": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.grid": {
+              "$ref": "#/definitions/color"
+            },
+            "dag.edge": {
+              "$ref": "#/definitions/color"
+            },
+            "dag.edgeCompleted": {
+              "$ref": "#/definitions/color"
+            },
+            "dag.edgeActive": {
+              "$ref": "#/definitions/color"
+            },
+            "dag.nodeActiveBackground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.neutral.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.neutral.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.neutral.border": {
+              "$ref": "#/definitions/color"
+            },
+            "status.running.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.running.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.running.border": {
+              "$ref": "#/definitions/color"
+            },
+            "status.attention.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.attention.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.attention.border": {
+              "$ref": "#/definitions/color"
+            },
+            "status.succeeded.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.succeeded.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.succeeded.border": {
+              "$ref": "#/definitions/color"
+            },
+            "status.failed.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.failed.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.failed.border": {
+              "$ref": "#/definitions/color"
+            },
+            "status.cancelled.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.cancelled.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.cancelled.border": {
+              "$ref": "#/definitions/color"
+            },
+            "status.rework.foreground": {
+              "$ref": "#/definitions/color"
+            },
+            "status.rework.background": {
+              "$ref": "#/definitions/color"
+            },
+            "status.rework.border": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category1": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category2": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category3": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category4": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category5": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category6": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category7": {
+              "$ref": "#/definitions/color"
+            },
+            "chart.category8": {
+              "$ref": "#/definitions/color"
+            }
+          }
+        }
+      }
+    },
+    "completeTimeColors": {
+      "description": "In a complete theme, each time it gives is complete.",
+      "type": "object",
+      "required": [
+        "colorScheme",
+        "palette",
+        "tokens"
+      ],
+      "properties": {
+        "colorScheme": {},
+        "palette": {
+          "type": "object",
+          "properties": {
+            "accent": {},
+            "canvas": {},
+            "surface": {},
+            "text": {}
+          },
+          "required": [
+            "accent",
+            "canvas",
+            "surface",
+            "text"
+          ]
+        },
+        "tokens": {
+          "type": "object",
+          "properties": {
+            "canvas": {},
+            "surface.base": {},
+            "surface.inset": {},
+            "surface.elevated": {},
+            "surface.overlay": {},
+            "text.primary": {},
+            "text.secondary": {},
+            "text.subtle": {},
+            "text.inverse": {},
+            "border.default": {},
+            "border.strong": {},
+            "accent.base": {},
+            "accent.hover": {},
+            "accent.pressed": {},
+            "accent.foreground": {},
+            "accent.subtle": {},
+            "action.background": {},
+            "action.hover": {},
+            "action.foreground": {},
+            "action.border": {},
+            "ornament": {},
+            "focus.ring": {},
+            "focus.offset": {},
+            "selection.background": {},
+            "selection.foreground": {},
+            "control.disabledBackground": {},
+            "control.disabledForeground": {},
+            "code.background": {},
+            "code.foreground": {},
+            "tool.background": {},
+            "tool.border": {},
+            "chart.axis": {},
+            "chart.grid": {},
+            "dag.edge": {},
+            "dag.edgeCompleted": {},
+            "dag.edgeActive": {},
+            "dag.nodeActiveBackground": {},
+            "status.neutral.foreground": {},
+            "status.neutral.background": {},
+            "status.neutral.border": {},
+            "status.running.foreground": {},
+            "status.running.background": {},
+            "status.running.border": {},
+            "status.attention.foreground": {},
+            "status.attention.background": {},
+            "status.attention.border": {},
+            "status.succeeded.foreground": {},
+            "status.succeeded.background": {},
+            "status.succeeded.border": {},
+            "status.failed.foreground": {},
+            "status.failed.background": {},
+            "status.failed.border": {},
+            "status.cancelled.foreground": {},
+            "status.cancelled.background": {},
+            "status.cancelled.border": {},
+            "status.rework.foreground": {},
+            "status.rework.background": {},
+            "status.rework.border": {},
+            "chart.category1": {},
+            "chart.category2": {},
+            "chart.category3": {},
+            "chart.category4": {},
+            "chart.category5": {},
+            "chart.category6": {},
+            "chart.category7": {},
+            "chart.category8": {}
+          },
+          "required": [
+            "canvas",
+            "surface.base",
+            "surface.inset",
+            "surface.elevated",
+            "surface.overlay",
+            "text.primary",
+            "text.secondary",
+            "text.subtle",
+            "text.inverse",
+            "border.default",
+            "border.strong",
+            "accent.base",
+            "accent.hover",
+            "accent.pressed",
+            "accent.foreground",
+            "accent.subtle",
+            "action.background",
+            "action.hover",
+            "action.foreground",
+            "action.border",
+            "ornament",
+            "focus.ring",
+            "focus.offset",
+            "selection.background",
+            "selection.foreground",
+            "control.disabledBackground",
+            "control.disabledForeground",
+            "code.background",
+            "code.foreground",
+            "tool.background",
+            "tool.border",
+            "chart.axis",
+            "chart.grid",
+            "dag.edge",
+            "dag.edgeCompleted",
+            "dag.edgeActive",
+            "dag.nodeActiveBackground",
+            "status.neutral.foreground",
+            "status.neutral.background",
+            "status.neutral.border",
+            "status.running.foreground",
+            "status.running.background",
+            "status.running.border",
+            "status.attention.foreground",
+            "status.attention.background",
+            "status.attention.border",
+            "status.succeeded.foreground",
+            "status.succeeded.background",
+            "status.succeeded.border",
+            "status.failed.foreground",
+            "status.failed.background",
+            "status.failed.border",
+            "status.cancelled.foreground",
+            "status.cancelled.background",
+            "status.cancelled.border",
+            "status.rework.foreground",
+            "status.rework.background",
+            "status.rework.border",
+            "chart.category1",
+            "chart.category2",
+            "chart.category3",
+            "chart.category4",
+            "chart.category5",
+            "chart.category6",
+            "chart.category7",
+            "chart.category8"
+          ]
+        }
+      }
     }
   }
 }

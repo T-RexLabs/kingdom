@@ -4,24 +4,24 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"kingdom/internal/testutil/testdb"
 )
 
-func applyAgentRegistrySchema(t *testing.T, db *sql.DB) {
+func openAgentRegistryDB(t *testing.T) *sql.DB {
 	t.Helper()
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	return db
 }
 
 func TestAgentRegistrySpawnPersistsLineageAndDepth(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	registry := NewAgentRegistry(db)
 	err := registry.SpawnAgent(context.Background(), SpawnAgentRequest{
@@ -49,8 +49,7 @@ func TestAgentRegistrySpawnPersistsLineageAndDepth(t *testing.T) {
 func TestAgentRegistrySpawnRejectsDepthCap(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	registry := NewAgentRegistry(db)
 	err := registry.SpawnAgent(context.Background(), SpawnAgentRequest{
@@ -79,8 +78,7 @@ func TestAgentRegistrySpawnRejectsDepthCap(t *testing.T) {
 func TestAgentRegistryReassignRecomputesDepthAndPreventsCycles(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_coordinator', 'governance', 'idle', 'agent_governance', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_council', 'governance', 'idle', 'agent_coordinator', 2, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
@@ -132,8 +130,7 @@ func TestAgentRegistryReassignRecomputesDepthAndPreventsCycles(t *testing.T) {
 func TestAgentRegistryReassignRejectsDepthCapOverflow(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_coordinator', 'governance', 'idle', 'agent_governance', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_council', 'governance', 'idle', 'agent_coordinator', 2, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
@@ -158,15 +155,14 @@ func TestAgentRegistryReassignRejectsDepthCapOverflow(t *testing.T) {
 }
 
 func TestAgentRegistryReassignRetriesSQLiteWriterContention(t *testing.T) {
-	dbPath := filepath.ToSlash(filepath.Join(t.TempDir(), "agent-reassign.sqlite"))
-	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?_pragma=busy_timeout(1)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", dbPath))
+	db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=busy_timeout(1)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		t.Fatalf("open file-backed sqlite: %v", err)
 	}
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	t.Cleanup(func() { _ = db.Close() })
-	applyAgentRegistrySchema(t, db)
+	seedMinimumGraph(t, db)
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES
 		('agent_parent_contention', 'governance', 'idle', 'agent_governance', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z'),
 		('agent_child_contention', 'governance', 'idle', 'agent_governance', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
@@ -206,9 +202,7 @@ func TestAgentRegistryReassignRetriesSQLiteWriterContention(t *testing.T) {
 func TestAgentRegistryStatusTransitions(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	registry := NewAgentRegistry(db)
 	if err := registry.UpdateAgentStatus(context.Background(), UpdateAgentStatusRequest{
@@ -243,9 +237,7 @@ func TestAgentRegistryStatusTransitions(t *testing.T) {
 func TestAgentRegistryCreateNodeAttemptRequiresResponsibleAgent(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	registry := NewAgentRegistry(db)
 	err := registry.CreateNodeAttempt(context.Background(), CreateNodeAttemptRequest{
@@ -290,9 +282,7 @@ func TestAgentRegistryCreateNodeAttemptRequiresResponsibleAgent(t *testing.T) {
 func TestAgentRegistryListRunAgentsReturnsOnlyRunParticipantsOrdered(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents', 'Agents', 'list participants', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -337,8 +327,7 @@ func TestAgentRegistryListRunAgentsReturnsOnlyRunParticipantsOrdered(t *testing.
 func TestAgentRegistryCountRunAgentsCountsProjectedParticipants(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents_count', 'Agents Count', 'count participants', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents_count', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -365,9 +354,7 @@ func TestAgentRegistryCountRunAgentsCountsProjectedParticipants(t *testing.T) {
 func TestAgentRegistryListRunAgentsUsesRunScopedFirstSeenAt(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents_first_seen', 'Agents First Seen', 'run chronology', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents_first_seen', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -392,9 +379,7 @@ func TestAgentRegistryListRunAgentsUsesRunScopedFirstSeenAt(t *testing.T) {
 func TestAgentRegistryListRunAgentsExcludesOperator(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('operator', 'Operator', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, display_name, status, spawn_depth, created_at, updated_at) VALUES ('agent_operator', 'operator', 'Operator', 'idle', 0, '2026-03-01T12:02:00Z', '2026-03-01T12:02:00Z')`)
@@ -417,8 +402,7 @@ func TestAgentRegistryListRunAgentsExcludesOperator(t *testing.T) {
 func TestAgentRegistryListRunAgentsPreservesHistoricalExclusionWhenLeavingOperator(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('operator', 'Operator', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('plan-author', 'Plan Author', 1, '2026-03-01T12:00:00Z')`)
@@ -461,8 +445,7 @@ func TestAgentRegistryListRunAgentsPreservesHistoricalExclusionWhenLeavingOperat
 func TestAgentRegistryListRunAgentsPreservesHistoricalMembershipWhenEnteringOperator(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyAgentRegistrySchema(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('operator', 'Operator', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('plan-author', 'Plan Author', 1, '2026-03-01T12:00:00Z')`)
@@ -505,9 +488,7 @@ func TestAgentRegistryListRunAgentsPreservesHistoricalMembershipWhenEnteringOper
 func TestAgentRegistryListRunAgentsDerivesBusyStatusFromRunningNodes(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents_status', 'Agents Status', 'status derivation', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents_status', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -540,9 +521,7 @@ func TestAgentRegistryListRunAgentsDerivesBusyStatusFromRunningNodes(t *testing.
 func TestAgentRegistryListRunAgentsPreservesCanonicalOfflineAndFailedStatuses(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents_unavailable', 'Agents Unavailable', 'status derivation', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents_unavailable', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -578,9 +557,7 @@ func TestAgentRegistryListRunAgentsPreservesCanonicalOfflineAndFailedStatuses(t 
 func TestAgentRegistryListRunAgentsDoesNotLeakGlobalBusyAcrossRuns(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents_busy_scope', 'Agents Busy Scope', 'status derivation', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents_busy_scope', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -606,9 +583,7 @@ func TestAgentRegistryListRunAgentsDoesNotLeakGlobalBusyAcrossRuns(t *testing.T)
 func TestAgentRegistryListRunAgentsDerivesFailedStatusFromFailedNodes(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_agents_failed_node', 'Agents Failed Node', 'status derivation', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_agents_failed_node', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)
@@ -635,9 +610,7 @@ func TestAgentRegistryListRunAgentsDerivesFailedStatusFromFailedNodes(t *testing
 func TestAgentRegistryListAllAgentsReturnsEveryAgent(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	// seedMinimumGraph already creates role 'governance' and agent 'agent_governance'.
 	// Add a second role and a couple more agents.
@@ -684,9 +657,7 @@ func TestAgentRegistryListAllAgentsReturnsEveryAgent(t *testing.T) {
 func TestAgentRegistryListAllAgentsExcludesOperator(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('operator', 'Operator', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, display_name, status, spawn_depth, created_at, updated_at) VALUES ('agent_operator', 'operator', 'Operator', 'idle', 0, '2026-03-01T12:01:00Z', '2026-03-01T12:01:00Z')`)
@@ -708,8 +679,7 @@ func TestAgentRegistryListAllAgentsExcludesOperator(t *testing.T) {
 func TestAgentRegistryListAllAgentsReturnsEmptySliceWhenNone(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 
 	// Insert a role but no agents.
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('governance', 'Governance', 1, '2026-03-01T12:00:00Z')`)
@@ -781,9 +751,7 @@ func queryNodeAgentID(t *testing.T, db *sql.DB, nodeRunID string) string {
 func TestAgentRegistrySyncOperationalStatusReconcilesStaleBusyToIdle(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
-	seedMinimumGraph(t, db)
+	db := openAgentRegistryDB(t)
 
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_sync', 'Sync', 'sync', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wf_sync', 'work-order-v1', 'v1', '{}', '2026-03-01T12:00:00Z')`)

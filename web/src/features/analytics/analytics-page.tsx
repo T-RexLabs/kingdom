@@ -171,6 +171,8 @@ export function AnalyticsPage() {
   return (
     <WorkspacePage
       section="Analytics"
+      eyebrow="How It's Going"
+      wash="splash"
       title="Analytics"
       description="Understand outcomes, resource use, and where work gets stuck."
       actions={
@@ -190,7 +192,7 @@ export function AnalyticsPage() {
             key={key}
             type="button"
             aria-pressed={view === key}
-            className={`border-b-2 px-1 pb-3 text-sm transition-colors ${view === key ? "border-accent text-accent" : "border-transparent text-foreground-muted hover:text-foreground"}`}
+            className={`border-b-2 px-1 pb-3 text-sm transition-colors ${view === key ? "border-ornament text-accent" : "border-transparent text-foreground-muted hover:text-foreground"}`}
             onClick={() =>
               navigate({
                 search: (previous) => ({ ...previous, view: key }),
@@ -604,7 +606,7 @@ function RunAnalyticsSection({
                     </div>
                     <div className="ml-3 flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                       {isActionRequired ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-accent-subtle px-1.5 py-0.5 text-[10px] font-medium text-accent">
                           <Shield className="h-2.5 w-2.5" />
                           Action Required
                         </span>
@@ -1020,7 +1022,7 @@ function ExecutionDetailErrorState({
   onRetry: () => void;
 }) {
   return (
-    <Card className="border-status-failed/40 bg-status-failed/5">
+    <Card className="border-status-failed/40 bg-status-failed-background">
       <CardContent className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <p className="text-sm font-semibold text-foreground">
@@ -1059,7 +1061,7 @@ function SnapshotErrorState({
   onRetry: () => void;
 }) {
   return (
-    <Card className="border-status-failed/40 bg-status-failed/5">
+    <Card className="border-status-failed/40 bg-status-failed-background">
       <CardContent className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <p className="text-sm font-semibold text-foreground">{title}</p>

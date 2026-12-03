@@ -118,7 +118,7 @@ export function NotFoundPage() {
   return (
     <div className="flex h-full items-center justify-center">
       <div className="mx-4 max-w-lg text-center">
-        <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full border-2 border-accent/30 bg-accent/10">
+        <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full border-2 border-accent/30 bg-accent-subtle">
           <AlertCircle className="h-10 w-10 text-accent" aria-hidden="true" />
         </div>
         <h1 className="mb-2 font-display text-2xl font-bold text-foreground">

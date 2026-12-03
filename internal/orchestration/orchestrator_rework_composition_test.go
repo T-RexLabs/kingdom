@@ -11,6 +11,7 @@ import (
 
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 type scriptedExecutionStep struct {
@@ -55,8 +56,7 @@ func (a *scriptedExecutionAdapter) Execute(ctx context.Context, req opencode.Exe
 }
 
 func TestRuntimeDispatchLoopValidationReworkWaitsForWaveSettlementAndSucceeds(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedValidationReworkFlowRun(t, db)
 
 	releaseNightValidator := make(chan struct{})
@@ -193,16 +193,6 @@ func runtimeRunDiagnostic(rt *Runtime, runID string) string {
 	return strings.Join(parts, " ")
 }
 
-func queryLatestNodeAttemptStatus(t *testing.T, db *sql.DB, runID, nodeID string) (int, string) {
-	t.Helper()
-
-	attempt, status, err := lookupLatestNodeAttemptStatus(db, runID, nodeID)
-	if err != nil {
-		t.Fatalf("query latest node attempt status run=%s node=%s: %v", runID, nodeID, err)
-	}
-	return attempt, status
-}
-
 func lookupLatestNodeAttemptStatus(db *sql.DB, runID, nodeID string) (int, string, error) {
 	var attempt int
 	var status string
@@ -210,16 +200,6 @@ func lookupLatestNodeAttemptStatus(db *sql.DB, runID, nodeID string) (int, strin
 		return 0, "", err
 	}
 	return attempt, status, nil
-}
-
-func queryNodeAttemptStatus(t *testing.T, db *sql.DB, nodeRunID string) string {
-	t.Helper()
-
-	status, err := lookupNodeAttemptStatus(db, nodeRunID)
-	if err != nil {
-		t.Fatalf("query node status %s: %v", nodeRunID, err)
-	}
-	return status
 }
 
 func lookupNodeAttemptStatus(db *sql.DB, nodeRunID string) (string, error) {

@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { PageTitle } from "@/components/page-title";
 import { API_BASE, ApiError, apiFetch, currentAuthBinding, currentAuthGeneration } from "@/api/client";
 import type { components } from "@/api/schema";
 import {
@@ -796,7 +797,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 
   return (
     <div className="space-y-8">
-      <header><h1 className="font-display text-4xl">New {workName}</h1><p className="mt-3 max-w-2xl text-sm leading-relaxed text-foreground-muted">Give the team a clear brief, choose how it should run, and follow the work from start to finish.</p></header>
+      <header><PageTitle eyebrow="Start Something New" wash="stroke" title={`New ${workName}`} description="Give the team a clear brief, choose how it should run, and follow the work from start to finish." /></header>
         <div>
           <form onSubmit={(event) => { void issueAndRun(event).catch((error: unknown) => setDispatchError(error instanceof Error ? error.message : "The dispatch request could not be saved.")); }} className="space-y-7">
             <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-start">
@@ -1101,14 +1102,14 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	                )}
 
 	                {skipReviewsAndValidations && (
-	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                    <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                    <span>Review and validation are skipped. Builder output proceeds directly to completion for this run.</span>
 	                  </div>
 	                )}
 
 	                {runUntilAllApprove && !skipReviewsAndValidations && (
-	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                    <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                    <span>Uses more tokens: review and validation keep running until they pass.</span>
                   </div>
@@ -1118,7 +1119,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
               </details>
             </section>
 	            {isRecoveringWorkOrder ? (
-	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                <span>
 	                  {workOrderRecoveryMode === "pending"
@@ -1130,7 +1131,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	              </div>
 	            ) : null}
 	            {isRecoveringRun && dispatchSession?.workOrderId ? (
-	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent">
+	              <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
 	                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 	                <span>
 	                  {runRecoveryMode === "pending"

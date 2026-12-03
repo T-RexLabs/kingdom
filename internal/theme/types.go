@@ -11,7 +11,6 @@ import (
 const (
 	SchemaVersion    = 1
 	ResolverVersion  = 1
-	DefaultID        = "obsidian-court"
 	MaxManifestBytes = 256 << 10
 	MaxAssetBytes    = 8 << 20
 	MaxPackageBytes  = 32 << 20
@@ -42,15 +41,29 @@ type Surfaces struct {
 	BorderWidth   *float64 `json:"borderWidth,omitempty"`
 	Elevation     string   `json:"elevation,omitempty"`
 	Ornamentation string   `json:"ornamentation,omitempty"`
+	OrnamentSet   string   `json:"ornamentSet,omitempty"`
 	Chrome        string   `json:"chrome,omitempty"`
 	IconRendering string   `json:"iconRendering,omitempty"`
+	ButtonShape   string   `json:"buttonShape,omitempty"`
 }
 type Identity struct {
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
-	Lore        string `json:"lore,omitempty"`
-	Portrait    string `json:"portrait,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Lore     string `json:"lore,omitempty"`
+	Portrait string `json:"portrait,omitempty"`
 }
+
+// Times are the times of day a theme colors, in the order the day passes.
+// A resolved theme has all three; one its author left out is a copy of day.
+var Times = []string{"day", "dusk", "night"}
+
+// Colors are one time of day's colors: a palette, the semantic tokens derived
+// from it, and the scheme of browser-drawn controls.
+type Colors struct {
+	ColorScheme string            `json:"colorScheme,omitempty"`
+	Palette     map[string]string `json:"palette,omitempty"`
+	Tokens      map[string]string `json:"tokens,omitempty"`
+}
+
 type Asset struct {
 	Path      string `json:"path"`
 	MediaType string `json:"mediaType"`
@@ -66,9 +79,7 @@ type Manifest struct {
 	Description     string              `json:"description,omitempty"`
 	AgentVoice      string              `json:"agentVoice,omitempty"`
 	Base            *Reference          `json:"base,omitempty"`
-	ColorScheme     string              `json:"colorScheme,omitempty"`
-	Palette         map[string]string   `json:"palette,omitempty"`
-	Tokens          map[string]string   `json:"tokens,omitempty"`
+	Times           map[string]Colors   `json:"times,omitempty"`
 	Typography      Typography          `json:"typography"`
 	Surfaces        Surfaces            `json:"surfaces"`
 	Icons           map[string]string   `json:"icons,omitempty"`

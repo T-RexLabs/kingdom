@@ -15,7 +15,7 @@ func TestWorkstationThemePresentation(t *testing.T) {
 		if p.Manifest.ID != "workstation-98" {
 			continue
 		}
-		if p.Manifest.Name != "Workstation 98" || p.Manifest.ColorScheme != "light" {
+		if p.Manifest.Name != "Workstation 98" || p.Manifest.Times["day"].ColorScheme != "light" {
 			t.Fatal("classic workstation identity is incomplete")
 		}
 		if p.Manifest.Typography.Body != "bundled:classic-sans" || p.Manifest.Typography.Display != "bundled:classic-sans" {
@@ -24,12 +24,12 @@ func TestWorkstationThemePresentation(t *testing.T) {
 		if p.Manifest.Surfaces.Chrome != "classic" || p.Manifest.Surfaces.IconRendering != "original" || p.Manifest.Surfaces.Radius == nil || *p.Manifest.Surfaces.Radius != 0 {
 			t.Fatal("classic structural presentation is missing")
 		}
-		if p.Manifest.Tokens["surface.inset"] != "#fffaf0" {
+		if p.Manifest.Times["day"].Tokens["surface.inset"] != "#fffaf0" {
 			t.Fatal("classic cream fields are missing")
 		}
 		for key, color := range map[string]string{"canvas": "#e9e1d2", "surface": "#d8cbb5", "text": "#332c24", "accent": "#5a3e2b"} {
-			if p.Manifest.Palette[key] != color {
-				t.Fatalf("full sepia %s=%s, want %s", key, p.Manifest.Palette[key], color)
+			if got := p.Manifest.Times["day"].Palette[key]; got != color {
+				t.Fatalf("full sepia %s=%s, want %s", key, got, color)
 			}
 		}
 		for role, name := range map[string]string{
@@ -38,8 +38,8 @@ func TestWorkstationThemePresentation(t *testing.T) {
 			"builder": "Software Engineer", "reviewer": "Code Reviewer", "qa-validator": "Quality Assurance", "security-validator": "Security Analyst",
 			"resilience-validator": "Reliability Engineer", "planning-assistant": "Planning Consultant",
 		} {
-			if p.Manifest.Identities[role].Name != name || p.Manifest.Identities[role].Description != r.builtins["software-lab"].Manifest.Identities[role].Description {
-				t.Fatalf("corporate identity or canonical responsibility changed for %s", role)
+			if p.Manifest.Identities[role].Name != name {
+				t.Fatalf("corporate identity changed for %s", role)
 			}
 		}
 		for slot, reference := range p.Manifest.Icons {
@@ -61,14 +61,14 @@ func TestWorkstationThemePresentation(t *testing.T) {
 
 func TestBuiltinThemeRevisionDigests(t *testing.T) {
 	want := map[string]string{
-		"astral-council": "847a058fa380856124a1f903a8eacc30feb26a971dab78d173f2cd2b871251d1",
-		"nautilus":       "be98e68c4213f234735e796afed39ab114131931ecc73d25422b8d3756eba5fe",
-		"obsidian-court": "e6cbf420833435bb56451a9c7aec44b896a5c0662d522b5f6bb55a352ca2fa19",
-		"software-lab":   "7058d319649896731b28f56c5a6c548ec2481041018ebc97fd7f755ca79f9ccc",
-		"workstation-98": "1df4437cdcfbe2fd77ada6cb2d2a21b0519f002efea2ffb1644630f61277d9c2",
+		"astral-council": "950df84940a49ddbb5facc4949cc5a5a5317027ec6969ca7fe1fb907f7c14137",
+		"nautilus":       "377b3a8cd7501afd190e7e8e7e9ef7bc37d9a08b3cdb86f3737e36ec875b8e76",
+		"obsidian-court": "bb84fc435d5d55bb68c96a10669a8733dff55b07680c73e41a37f75ec48f2be3",
+		"software-lab":   "556e063799d0e096008fc61e40149c365e3a3079ddf5597e203cc2ae7d8c7d7a",
+		"workstation-98": "c484534d2f0d26e7bbe36f322c7eb8fc6b2d898d50b760b18c8d49cd619b0730",
 	}
 	for _, p := range resolverForTest(t).Builtins() {
-		if digest := want[p.Manifest.ID]; p.Manifest.Version != "1.1.0" || p.ResolvedDigest != digest {
+		if digest := want[p.Manifest.ID]; p.Manifest.Version != builtinVersion || p.ResolvedDigest != digest {
 			t.Errorf("%s revision changed: %s", p.Manifest.ID, p.ResolvedDigest)
 		}
 	}
@@ -76,7 +76,7 @@ func TestBuiltinThemeRevisionDigests(t *testing.T) {
 
 func workstationDraft() map[string]any {
 	m := draftForTest()
-	m["base"] = map[string]string{"id": "workstation-98", "version": "1.1.0"}
+	m["base"] = map[string]string{"id": "workstation-98", "version": builtinVersion}
 	return m
 }
 
@@ -91,7 +91,20 @@ func TestClassicSurfacesRemainFiniteAndInheritable(t *testing.T) {
 	if p.Manifest.Surfaces.Chrome != "flat" || p.Manifest.Surfaces.IconRendering != "mask" {
 		t.Fatal("explicit presentation override was not inherited")
 	}
-	for _, field := range []string{"chrome", "iconRendering"} {
+	pill := draftOnBase("nautilus")
+	inherited, err := r.Resolve(rawForTest(t, pill), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pill["surfaces"] = map[string]string{"buttonShape": "square"}
+	square, err := r.Resolve(rawForTest(t, pill), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.Manifest.Surfaces.ButtonShape != "pill" || square.Manifest.Surfaces.ButtonShape != "square" {
+		t.Fatalf("button shape inherited %q and overridden %q, want pill and square", inherited.Manifest.Surfaces.ButtonShape, square.Manifest.Surfaces.ButtonShape)
+	}
+	for _, field := range []string{"chrome", "iconRendering", "buttonShape"} {
 		m["surfaces"] = map[string]string{field: "url(https://example.invalid/style)"}
 		if _, err := r.Resolve(rawForTest(t, m), nil); err == nil {
 			t.Fatalf("arbitrary %s accepted", field)

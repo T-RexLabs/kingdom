@@ -7,14 +7,13 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestTokenUsageInsertAndSumForRun(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -83,8 +82,7 @@ func TestTokenUsageInsertAndSumForRun(t *testing.T) {
 func TestTokenUsageSummaryByTimeWindow(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -157,8 +155,7 @@ func TestTokenUsageSummaryByTimeWindow(t *testing.T) {
 func TestTokenUsageByRole(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -214,8 +211,7 @@ func TestTokenUsageByRole(t *testing.T) {
 func TestTokenUsageByRoleForRun(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -273,8 +269,7 @@ func TestTokenUsageByRoleForRun(t *testing.T) {
 func TestTokenUsageByRoleIncludesExactModelBreakdown(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -363,8 +358,7 @@ func TestTokenUsageByRoleIncludesExactModelBreakdown(t *testing.T) {
 func TestTokenUsageByRoleOrdersByDerivedTotals(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -424,8 +418,7 @@ func TestTokenUsageByRoleOrdersByDerivedTotals(t *testing.T) {
 func TestTokenUsageTopRunsByTokens(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -478,8 +471,7 @@ func TestTokenUsageTopRunsByTokens(t *testing.T) {
 func TestTokenUsageInsertIsIdempotentPerAttempt(t *testing.T) {
 	t.Parallel()
 
-	db := openTokenUsageTestDB(t)
-	applyTokenUsageMigration(t, db)
+	db := testdb.Open(t)
 	seedTokenUsagePrereqs(t, db)
 
 	store := NewTokenUsageStore(db)
@@ -531,34 +523,6 @@ func TestTokenUsageInsertIsIdempotentPerAttempt(t *testing.T) {
 }
 
 // --- test helpers ---
-
-func openTokenUsageTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
-	return db
-}
-
-func applyTokenUsageMigration(t *testing.T, db *sql.DB) {
-	t.Helper()
-
-	raw, err := dbmigrations.Read("0001_initial_schema.up.sql")
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := db.Exec(string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
-}
 
 func seedTokenUsagePrereqs(t *testing.T, db *sql.DB) {
 	t.Helper()

@@ -94,9 +94,11 @@ vi.mock("@/api/client", async () => {
 
 vi.mock("@/theme", async () => {
   const { roleTitle } = await import("@/lib/utils");
-  const theme = {};
+  const { themeContext } = await import("@/test/theme-context");
+  const context = themeContext();
   return {
-    useTheme: () => ({ theme }),
+    useTheme: () => context,
+    TitleWash: () => null,
     roleIdentity: (_theme: unknown, role: string) => ({
       name: roleTitle(role),
     }),

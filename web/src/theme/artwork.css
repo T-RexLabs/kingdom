@@ -1,0 +1,118 @@
+/* Theme artwork the app places itself. The theme supplies only images;
+   placement, blending, and sizes are application rules. applyPresentation()
+   sets --theme-art-* to `none` when a theme has no such art or is minimal,
+   and marks a root with paper as [data-paper]. */
+
+.theme-role-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--role-avatar-size);
+  height: var(--role-avatar-size);
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--theme-accent-base) 10%, transparent);
+  color: var(--theme-accent-base);
+}
+.theme-role-avatar[data-portrait] {
+  background: var(--theme-surface-base);
+  /* 1.5px like the homepage's small cameos, 2px like its large ones. */
+  box-shadow: 0 0 0 clamp(1.5px, calc(var(--role-avatar-size) / 48), 2px) var(--theme-ornament);
+}
+.theme-role-avatar[data-portrait] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Small portraits zoom toward the head so a face still reads; anchored high
+   so hats and heads stay in and only the lower edge is trimmed. */
+.theme-role-avatar[data-portrait="close"] img {
+  scale: 1.25;
+  transform-origin: 50% 20%;
+}
+
+/* Paper: a mid-grey grain tile, soft-light blended with the element's own
+   background color, so it adds texture without changing any theme color. Only
+   opaque surfaces opt in (`ui-paper`): a soft-light layer over a translucent
+   background shows the raw grey tile, and translucent panels already show the
+   page's paper through them. Nested theme roots (previews) own their own paper.
+   At dusk and night applyTimeOfDay() gives a fainter copy of the tile, so the
+   grain stays as quiet on dark paper as by day. */
+@scope ([data-paper]) to ([data-ornamentation]) {
+  :scope:not(html), .ui-app-shell, .ui-sidebar, .ui-paper, .theme-surface {
+    background-image: var(--theme-art-paper);
+    background-blend-mode: soft-light;
+  }
+}
+
+/* Words inside a whole picture (ThemeScene). The picture is never cropped. Its clear middle is the same share of
+   every scene: Kingdom's contract asks scene artwork to leave the middle empty. Below 30rem the words move under it. */
+.theme-scene { container-type: inline-size; display: grid; gap: 1rem; }
+/* The picture's edges fade into the paper, as on the homepage's page heads. */
+.theme-scene-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent),
+        linear-gradient(to bottom, transparent, #000 9%, #000 91%, transparent);
+  mask-composite: intersect;
+}
+/* Positioned, so the words paint above the masked picture (a mask makes the picture a layer of its own). */
+.theme-scene-words { position: relative; display: grid; gap: 1rem; justify-items: center; text-align: center; }
+@container (min-width: 30rem) {
+  .theme-scene { gap: 0; }
+  .theme-scene > * { grid-area: 1 / 1; }
+  .theme-scene-words {
+    align-self: center;
+    justify-self: center;
+    width: 62%;
+    margin-block: 18% 20%;
+    align-content: center;
+  }
+  .theme-scene-words :is(h1, h2) { font-size: clamp(1.75rem, 7cqi, 3rem); }
+  .theme-scene-words p { font-size: clamp(.8rem, 2.4cqi, 1rem); line-height: 1.55; }
+}
+
+/* Between sections (SectionDivider): the theme's line drawing in the accent, or a plain rule. */
+.ui-section-rule { margin: 0; border: 0; border-top: 1px solid var(--theme-border-default); }
+.ui-section-divider { display: flex; justify-content: center; padding-block: .5rem; }
+.ui-section-divider span {
+  display: block;
+  width: min(324px, 100%);
+  aspect-ratio: 324 / 28;
+  background: var(--theme-accent-base);
+  mask: no-repeat center / contain;
+}
+
+/* Page titles (PageTitle): an eyebrow in small capitals over the display-face title, as on the homepage. */
+/* The title is not its own layer: its wash sits at z-index -1 in the layer of the page around it, under the content
+   after the title. Pages (PageContent) and theme roots (the app and every preview) are that layer. */
+[data-theme] { isolation: isolate; }
+.ui-page-title { position: relative; display: grid; gap: .75rem; }
+.ui-eyebrow {
+  margin: 0;
+  font: 500 .75rem/1 var(--theme-font-body);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--theme-text-secondary);
+}
+
+/* The wash behind a title. Each shape keeps the homepage's own width, offset from the eyebrow's corner and strength
+   (homepage Section.astro), scaled to Kingdom's smaller titles. */
+.ui-title-wash { position: absolute; z-index: -1; pointer-events: none; --wash-scale: .8; }
+/* A wash reaches no further left than the page's own margin, so the scroll area never cuts it off. */
+.ui-title-wash[data-wash] { left: max(var(--wash-left), calc(-1 * var(--spacing-page, 1rem))); }
+.ui-title-wash img { display: block; width: 100%; height: auto; }
+.ui-title-wash[data-wash="cloud"] { --wash-left: calc(-60px * var(--wash-scale)); width: calc(520px * var(--wash-scale)); top: calc(-40px * var(--wash-scale)); opacity: .3; }
+.ui-title-wash[data-wash="stroke"] { --wash-left: calc(-40px * var(--wash-scale)); width: calc(620px * var(--wash-scale)); top: calc(34px * var(--wash-scale)); opacity: .4; }
+.ui-title-wash[data-wash="splash"] { --wash-left: calc(-70px * var(--wash-scale)); width: calc(200px * var(--wash-scale)); top: calc(-50px * var(--wash-scale)); opacity: .55; }
+.ui-title-wash[data-wash="streak"] { --wash-left: calc(-36px * var(--wash-scale)); width: calc(300px * var(--wash-scale)); top: calc(-26px * var(--wash-scale)); opacity: .3; }
+@media (max-width: 640px) { .ui-title-wash { --wash-scale: .65; } }
+
+@media (forced-colors: active) {
+  @scope ([data-paper]) to ([data-ornamentation]) {
+    :scope:not(html), .ui-app-shell, .ui-sidebar, .ui-paper, .theme-surface { background-image: none; }
+  }
+  .ui-title-wash { display: none; }
+  .theme-role-avatar[data-portrait] { box-shadow: 0 0 0 1px CanvasText; }
+}

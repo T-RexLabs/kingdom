@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"kingdom/internal/securefs"
+	"kingdom/internal/testutil/testdb"
 
 	"golang.org/x/sys/windows"
 )
@@ -19,7 +20,7 @@ func TestWindowsProviderTerminalHandoffCreatesParentsAndReplaysExactly(t *testin
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new runtime filesystem store: %v", err)
 	}
@@ -69,7 +70,7 @@ func TestWindowsProviderTerminalHandoffWireBound(t *testing.T) {
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new runtime filesystem store: %v", err)
 	}
@@ -107,7 +108,7 @@ func TestWindowsProviderTerminalHandoffCleanupDoesNotFollowLeafReparsePoint(t *t
 	t.Parallel()
 
 	rootPath := t.TempDir()
-	store, err := NewStore(openRuntimeFSTestDB(t), rootPath)
+	store, err := NewStore(testdb.Empty(t), rootPath)
 	if err != nil {
 		t.Fatalf("new runtime filesystem store: %v", err)
 	}

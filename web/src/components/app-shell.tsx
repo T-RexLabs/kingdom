@@ -1,4 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { selectedFill, unselectedHover } from "@/components/ui/selection";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { useWorkspaceCapabilities } from "@/api/hooks";
@@ -73,7 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         {isPreviewing && (
           <div
-            className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-accent/30 bg-accent/10 px-page py-2 text-sm"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-accent/30 bg-accent-subtle px-page py-2 text-sm"
             role="status"
           >
             <span>
@@ -167,8 +168,8 @@ function SidebarContent({ collapsed = false, onToggle }: { collapsed?: boolean; 
             "ui-nav-item flex min-h-10 items-center rounded-lg py-2.5 text-sm transition-colors",
             collapsed ? "justify-center px-2" : "gap-3 px-3",
             active
-              ? "bg-accent/10 text-accent"
-              : "text-foreground-muted hover:bg-surface-raised hover:text-foreground",
+              ? selectedFill
+              : `text-foreground-muted ${unselectedHover}`,
           )}
         >
           <ThemeIcon slot={item.icon} className="ui-nav-icon h-[18px] w-[18px] shrink-0" />

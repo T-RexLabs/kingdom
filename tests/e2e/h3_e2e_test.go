@@ -21,7 +21,6 @@ import (
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/bootstrapassets"
 	"kingdom/internal/core/schemas"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/external"
 	"kingdom/internal/idempotency"
@@ -29,6 +28,7 @@ import (
 	"kingdom/internal/planning"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
 )
@@ -346,31 +346,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 func newE2EEnvWithExternalAdapter(t *testing.T, externalAdapter external.Adapter) *e2eEnv {
 	t.Helper()
 
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		t.Fatalf("enable foreign keys pragma: %v", err)
-	}
-
-	migrationNames, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	for _, name := range migrationNames {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		if _, err := db.Exec(string(raw)); err != nil {
-			t.Fatalf("apply migration %s: %v", name, err)
-		}
-	}
-
+	db := testdb.Open(t)
 	seedRoles(t, db)
 	projectRoot := t.TempDir()
 	if err := bootstrapassets.WriteScaffold(filepath.Join(projectRoot, ".kingdom"), false); err != nil {

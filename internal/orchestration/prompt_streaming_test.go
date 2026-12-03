@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -22,6 +21,7 @@ import (
 	"kingdom/internal/planning"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestPromptDocumentPreservesSectionAndStrippingSemantics(t *testing.T) {
@@ -200,15 +200,12 @@ func (a *verifiedPromptAdapter) Execute(ctx context.Context, req opencode.Execut
 func TestChunkedAPIWorkOrderDispatchAndAdvisoryPlanKeepCompleteContent(t *testing.T) {
 	const size = int64(17<<20) + 1
 	root := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(root, "stream.db"))
+	db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=cache_size(-1024)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	mustExec(t, db, "PRAGMA foreign_keys=ON")
-	mustExec(t, db, "PRAGMA cache_size=-1024")
-	applyMigration(t, db)
 	seedSimpleDispatchRun(t, db)
 	mustExec(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('wn_advice','wfdef_dispatch','advisory_synthesis','coordinator','advisory_synthesis','2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `UPDATE workflow_edges SET to_node_id='advisory_synthesis' WHERE workflow_edge_id='edge_dispatch_1'`)
@@ -332,8 +329,7 @@ func TestChunkedAPIWorkOrderDispatchAndAdvisoryPlanKeepCompleteContent(t *testin
 
 func TestAdvisorDispatchDoesNotReintroduceDefaultGuidanceAsUpstreamContext(t *testing.T) {
 	ctx := context.Background()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('usability-advisor', 'Usability Advisor', 0, '2026-03-01T12:00:00Z')`)
 
 	const guidance = "Analyze only the requested interface with the supplied rubric."
@@ -376,8 +372,7 @@ func TestAdvisorDispatchDoesNotReintroduceDefaultGuidanceAsUpstreamContext(t *te
 
 func TestPlanDispatchUsesPinnedContractWithoutFabricatedUpstreamGuidance(t *testing.T) {
 	ctx := context.Background()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('plan-author', 'Plan Author', 0, '2026-03-01T12:00:00Z')`)
 
 	const guidance = "Use the agreed planning rubric."

@@ -12,6 +12,7 @@ import (
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 )
 
 // Exercise the snapshot-delta -> canonical artifact -> publication pipeline,
@@ -203,8 +204,7 @@ func (f artifactShapeFixture) publish(project bool) error {
 
 func newArtifactShapeFixture(t *testing.T) artifactShapeFixture {
 	t.Helper()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	seedBuilderAttemptForRunOne(t, db)
 	ctx := context.Background()

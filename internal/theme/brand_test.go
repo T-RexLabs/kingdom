@@ -14,17 +14,11 @@ func TestBuiltinTechnologyRexBrandIsValidatedAndPortable(t *testing.T) {
 			if p.Manifest.Icons["brand"] != "asset:brand" {
 				t.Fatalf("builtin brand = %q, want the shared Technology Rex asset", p.Manifest.Icons["brand"])
 			}
-			if p.Manifest.Version != "1.1.0" {
-				t.Fatalf("new branding reused an existing package version: %s", p.Manifest.Version)
-			}
-			color := "black"
-			if p.Manifest.ColorScheme == "dark" {
-				color = "white"
-			}
+			// One shape for every theme: Kingdom draws the brand in the theme's accent at every time of day.
 			asset := p.Manifest.Assets["brand"]
-			wantPath := "assets/brand/technology-rex-" + color + ".svg"
+			wantPath := "assets/brand/technology-rex.svg"
 			if asset.Path != wantPath || asset.MediaType != "image/svg+xml" {
-				t.Fatalf("brand does not use the contrast-appropriate shared SVG: %+v", asset)
+				t.Fatalf("brand does not use the shared SVG: %+v", asset)
 			}
 			raw, err := themecontract.Files.ReadFile("builtin/" + wantPath)
 			if err != nil {

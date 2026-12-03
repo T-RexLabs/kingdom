@@ -15,6 +15,7 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestProviderContentHandoffImportIsAtomicVerifiedAndLeaseFenced(t *testing.T) {
@@ -237,8 +238,7 @@ func TestProviderStreamContentBaselinePreservesSettledBytes(t *testing.T) {
 func TestStoreActivateProviderInvocationOpensAndLinksAttempt(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -319,8 +319,7 @@ func TestStoreActivateProviderInvocationOpensAndLinksAttempt(t *testing.T) {
 
 func TestStoreActivateProviderInvocationRejectsAttemptLineageMismatch(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version) VALUES ('nr_2', 'run_1', 'completion', 1, 1, 'running', 'governance', 'agent_governance', 1)`)
 	s := New(db)
@@ -349,8 +348,7 @@ func TestStoreActivateProviderInvocationRejectsAttemptLineageMismatch(t *testing
 
 func TestStoreSettleProviderCompletionAndTerminalCommitsOneCanonicalBoundary(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	clockNow := time.Date(2026, 3, 1, 12, 0, 4, 0, time.UTC)
@@ -829,13 +827,10 @@ func TestStoreMarksTerminalHandoffPendingBeforePublishingFile(t *testing.T) {
 }
 
 func TestStoreMarkHandoffPendingConfirmsDurableCommitError(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
 	s, db, settlementReq := phase2ProviderSettlementFixtureWithDB(t, db)
 	mark := MarkProviderTerminalHandoffPendingRequest{
 		ProviderInvocationID: settlementReq.Settlement.ProviderInvocationID,
@@ -911,13 +906,10 @@ func TestStoreMarksConfirmedTerminalRecoverySeparatelyFromPendingHandoff(t *test
 }
 
 func TestStoreMarkRecoveryRequiredConfirmsDurableCommitError(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
 	s, db, settlementReq := phase2ProviderSettlementFixtureWithDB(t, db)
 	mark := MarkProviderTerminalRecoveryRequiredRequest{
 		ProviderInvocationID: settlementReq.Settlement.ProviderInvocationID,
@@ -1064,8 +1056,7 @@ func TestStorePersistProviderTerminalHandoffIsExactlyIdempotent(t *testing.T) {
 
 func TestStoreListPendingProviderTerminalHandoffsUsesInvocationKeyset(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	s.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 4, 0, time.UTC) }
@@ -1434,7 +1425,7 @@ func requireLostTerminalRace(t *testing.T, err error) {
 
 func atomicProviderSettlementFixture(t *testing.T) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
 	t.Helper()
-	db := openTestDB(t)
+	db := testdb.Open(t)
 	return atomicProviderSettlementFixtureWithDB(t, db)
 }
 
@@ -1449,7 +1440,6 @@ func atomicProviderSettlementFixtureWithDB(t *testing.T, db *sql.DB) (*Store, *s
 // leaves it open, so a test can admit commands before the server finishes it.
 func unfinishedAtomicProviderSettlementFixtureWithDB(t *testing.T, db *sql.DB) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
 	t.Helper()
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	seedMinimumGraph(t, db)
 	s := New(db)
 	s.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 4, 0, time.UTC) }
@@ -1491,7 +1481,7 @@ type phase2ProviderSettlementState struct {
 
 func phase2ProviderSettlementFixture(t *testing.T) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
 	t.Helper()
-	return phase2ProviderSettlementFixtureWithDB(t, openTestDB(t))
+	return phase2ProviderSettlementFixtureWithDB(t, testdb.Open(t))
 }
 
 func phase2ProviderSettlementFixtureWithDB(t *testing.T, db *sql.DB) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
@@ -1505,12 +1495,11 @@ func phase2ProviderSettlementFixtureWithDB(t *testing.T, db *sql.DB) (*Store, *s
 // open, so a test can shape what the server finishes it with.
 func unfinishedPhase2ProviderSettlementFixture(t *testing.T) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
 	t.Helper()
-	return unfinishedPhase2ProviderSettlementFixtureWithDB(t, openTestDB(t))
+	return unfinishedPhase2ProviderSettlementFixtureWithDB(t, testdb.Open(t))
 }
 
 func unfinishedPhase2ProviderSettlementFixtureWithDB(t *testing.T, db *sql.DB) (*Store, *sql.DB, SettleProviderCompletionAndTerminalRequest) {
 	t.Helper()
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	seedMinimumGraph(t, db)
 	s := New(db)
 	s.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 4, 0, time.UTC) }
@@ -1746,8 +1735,7 @@ func countPhase2Rows(t *testing.T, db *sql.DB, table, column, value string) int 
 func TestStoreProviderInvocationCompletionModeContract(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1807,8 +1795,7 @@ func TestStoreProviderInvocationCompletionModeContract(t *testing.T) {
 func TestStoreActivateProviderInvocationRejectsRuntimeOwnedAttempt(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1850,8 +1837,7 @@ func TestStoreActivateProviderInvocationRejectsRuntimeOwnedAttempt(t *testing.T)
 func TestStoreEnsureTerminalProviderCompletionEvidenceRejectsChangedReplay(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1930,8 +1916,7 @@ func TestStoreEnsureTerminalProviderCompletionEvidenceRejectsChangedReplay(t *te
 func TestStoreEnsureTerminalProviderCompletionEvidenceRejectsUnknownEvidenceSource(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -1979,14 +1964,10 @@ func TestStoreEnsureTerminalProviderCompletionEvidenceRejectsUnknownEvidenceSour
 }
 
 func TestStoreActivateProviderInvocationConfirmsDurableCommitError(t *testing.T) {
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	seedMinimumGraph(t, db)
 
 	s := New(db)
@@ -2048,9 +2029,7 @@ func TestStoreActivateProviderInvocationConfirmsDurableCommitError(t *testing.T)
 func TestStoreActivateProviderInvocationFencesConcurrentLeaseGenerations(t *testing.T) {
 	t.Parallel()
 
-	db := openTestDB(t)
-	db.SetMaxOpenConns(1)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	s.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 30, 0, time.UTC) }

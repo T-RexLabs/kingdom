@@ -8,11 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -58,8 +59,7 @@ func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
 }
 
 func TestCancelledCapturePublishesNoSnapshotAndRemovesSpool(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestCancelledCapturePublishesNoSnapshotAndRemovesSpool(t *testing.T) {
 }
 
 func TestResponseOnlyCleanupCompletesBeyondFormerEntryCap(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
+	db := testdb.Empty(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -126,8 +126,7 @@ func TestResponseOnlyCleanupCompletesBeyondFormerEntryCap(t *testing.T) {
 }
 
 func TestRestoreCorruptStreamDoesNotReplaceDestination(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -173,8 +172,7 @@ func TestRestoreCorruptStreamDoesNotReplaceDestination(t *testing.T) {
 }
 
 func TestRestoreCorruptStreamPreservesAncestorWithoutRepair(t *testing.T) {
-	db := openRuntimeFSTestDB(t)
-	applyRuntimeFSMigrations(t, db)
+	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "run_ancestor")
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {

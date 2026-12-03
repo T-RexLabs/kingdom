@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"kingdom/internal/core/providerexecution"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
 )
@@ -25,29 +25,6 @@ type ownerFixture struct {
 	now       time.Time
 }
 
-func migratedDatabase(t *testing.T, root string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(string(raw)); err != nil {
-			t.Fatalf("migration %s: %v", name, err)
-		}
-	}
-	return db
-}
 func (h *ownerFixture) exec(query string, args ...any) {
 	h.t.Helper()
 	if _, err := h.db.Exec(query, args...); err != nil {
@@ -147,7 +124,7 @@ func newOwnerFixture(t *testing.T, root string) *ownerFixture {
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &ownerFixture{t: t, db: migratedDatabase(t, root), workspace: workspace, now: time.Now().UTC()}
+	return &ownerFixture{t: t, db: testdb.Open(t), workspace: workspace, now: time.Now().UTC()}
 }
 
 // guardianRecorder stands in for the orchestration callbacks that persist the

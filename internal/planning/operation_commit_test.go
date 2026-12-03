@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,10 +12,10 @@ import (
 	"time"
 
 	"kingdom/internal/acp"
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/providerledger"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestServiceReconcilesDurableCommitOutcomeForEveryOperationBundle(t *testing.T) {
@@ -209,30 +208,10 @@ func (a *commitOutcomeBlockingPlanningAgent) GenerateTitle(ctx context.Context, 
 
 func planningCommitOutcomeTestDB(t *testing.T) (*testutil.SQLiteCommitFaultConnector, *sql.DB) {
 	t.Helper()
-	connector := testutil.NewSQLiteCommitFaultConnector(":memory:")
+	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	t.Cleanup(providerledger.Register(db))
-	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		t.Fatalf("enable foreign keys: %v", err)
-	}
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatalf("list migrations: %v", err)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		if !strings.HasSuffix(name, ".up.sql") {
-			continue
-		}
-		migration, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", name, err)
-		}
-		if _, err := db.Exec(string(migration)); err != nil {
-			t.Fatalf("apply migration %s: %v", name, err)
-		}
-	}
 	return connector, db
 }

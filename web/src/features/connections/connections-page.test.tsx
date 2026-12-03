@@ -3,6 +3,7 @@ import { act, render as renderBare, screen, waitFor, within } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TestThemeProvider } from "@/test/theme-provider";
 import { ConnectionsPage } from "./connections-page";
 import { IssuePicker } from "./issue-picker";
 
@@ -22,7 +23,7 @@ afterEach(() => { route.search = {}; });
 // the next test's query and hide a request that should have been made.
 function render(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderBare(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  return renderBare(<QueryClientProvider client={queryClient}><TestThemeProvider>{ui}</TestThemeProvider></QueryClientProvider>);
 }
 
 async function startSharedUI(user: ReturnType<typeof userEvent.setup>) {
@@ -1184,7 +1185,7 @@ describe("ConnectionsPage", () => {
 
     // The reported bug: navigating back to Connections re-opened the modal
     // because unfinished flow state survives on the server for an hour.
-    const status = await screen.findByRole("status");
+    const status = (await screen.findByText("Finish creating the private App on GitHub.", { exact: false })).closest("[role=status]");
     expect(status).toHaveTextContent("Finish creating the private App on GitHub.");
     expect(screen.queryByRole("dialog", { name: "Create a Private GitHub App" })).not.toBeInTheDocument();
     expect(currentFlowRequests).toBe(1);

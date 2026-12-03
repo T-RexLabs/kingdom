@@ -1,0 +1,63 @@
+/* The homepage's small motion, at the High ornament level and above (Ludicrous is High plus everything else).
+   Each preview owns its level, like ornamentation.css. As on the homepage, fades aren't motion and stay with
+   reduced motion; anything that moves sits under no-preference. The time-of-day fade
+   belongs to every level and lives outside the scope, below. */
+@scope ([data-ornamentation]) to ([data-ornamentation]) {
+  /* A picture still loading fades in once it arrives (theme/primitives.tsx); one already held shows at once. */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) img[data-arrival="waiting"] { opacity: 0; }
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) img[data-arrival="arrived"] { transition: opacity .5s ease-out; }
+
+  /* A page fades in as it opens; the sidebar and the page's header stay put. */
+  :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .ui-page-content {
+    animation: page-arrive 270ms ease-out both;
+  }
+
+  /* With reduced motion, index.css stops every animation and transition; these two only fade, so they keep their
+     timing. */
+  @media (prefers-reduced-motion: reduce) {
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) img[data-arrival="arrived"] { transition-duration: .5s !important; }
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .ui-page-content { animation-duration: 270ms !important; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    /* A button sinks as it's pressed (its transition, in buttonVariants, eases the translate). Classic chrome
+       presses with its own bevel. */
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]):not([data-chrome="classic"]) .ui-button:active:not(:disabled) {
+      translate: 0 1px;
+    }
+
+    /* Rexie steps in place while the brand is hovered, as in the homepage's header; only where a pointer really
+       hovers, so a tap doesn't leave him stepping. */
+    @media (hover: hover) {
+      :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .kingdom-brand:hover .kingdom-brand-icon {
+        animation: kingdom-brand-step 360ms ease-in-out infinite;
+      }
+    }
+
+    /* The crew at work: the portrait of the role working now rocks like the ship on the swell, in place of the
+       step's pulse. A step showing an icon (no portrait, or one that didn't load) keeps its pulse, and the edge into
+       the step keeps glowing at every level: both are status, not ornament. */
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .ui-dag-node[data-active]:has(> .theme-role-avatar > img) {
+      animation: none;
+    }
+    :scope:is([data-ornamentation="high"], [data-ornamentation="ludicrous"]) .ui-dag-node[data-active] > .theme-role-avatar:has(> img) {
+      animation: crew-at-work 2.4s ease-in-out infinite;
+    }
+  }
+}
+
+/* The time of day fades across the whole page (theme/time-fade.ts) on the homepage's paper curve, at every level. The
+   page stays clickable through the fade, so the switch can be pressed again straight away. */
+::view-transition { pointer-events: none; }
+:root[data-time-fade]::view-transition-old(root),
+:root[data-time-fade]::view-transition-new(root) {
+  animation-duration: 1s;
+  animation-timing-function: cubic-bezier(.8, 0, .2, 1);
+}
+
+@keyframes page-arrive { from { opacity: 0; } }
+@keyframes crew-at-work {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  25% { transform: translateY(-1.5px) rotate(-2deg); }
+  75% { transform: translateY(.5px) rotate(2deg); }
+}

@@ -4,6 +4,7 @@ import {
   type ThemeManifest,
   type TokenSlot,
 } from "@/theme";
+import type { Time } from "@/theme/time-of-day";
 import schemaText from "../../../../contracts/theme/theme.schema.json?raw";
 import { objectValue, optionalStringAt, setDraftField } from "./editor-values";
 
@@ -31,26 +32,30 @@ function displayName(value: string) {
 // live here; new schema tokens automatically receive a control and reset.
 const tokenGroups = new Map<string, TokenSlot[]>();
 for (const token of Object.keys(
-  JSON.parse(schemaText).properties.tokens.properties,
+  JSON.parse(schemaText).definitions.timeColors.properties.tokens.properties,
 ) as TokenSlot[]) {
   const group = token.split(".")[0];
   tokenGroups.set(group, [...(tokenGroups.get(group) ?? []), token]);
 }
 
+/** One time of day's semantic colors. */
 export function AdvancedColors({
   manifest,
   resolved,
+  time,
   change,
 }: {
   manifest: ThemeManifest;
   resolved: ResolvedThemeManifest;
+  time: Time;
   change: (manifest: ThemeManifest) => void;
 }) {
-  const overrides = objectValue(manifest.tokens);
+  const overrides = objectValue(objectValue(objectValue(manifest.times)[time]).tokens);
+  const inherited = resolved.times[time].tokens;
   function reset(token: TokenSlot) {
     // A complete baseless file has no inherited slots. Preserve its authored
     // palette and every other explicit value when enabling a per-slot reset.
-    const next = setDraftField(manifest, ["tokens", token], undefined);
+    const next = setDraftField(manifest, ["times", time, "tokens", token], undefined);
     next.base ??= {
       id: defaultTheme.id as NonNullable<ThemeManifest["base"]>["id"],
       version: defaultTheme.version,
@@ -78,8 +83,8 @@ export function AdvancedColors({
                 const label = displayName(token);
                 const explicit = Object.hasOwn(overrides, token);
                 const value =
-                  optionalStringAt(manifest, "tokens", token) ??
-                  resolved.tokens[token];
+                  optionalStringAt(manifest, "times", time, "tokens", token) ??
+                  inherited[token];
                 return (
                   <div key={token} className="min-w-0 space-y-2">
                     <label
@@ -95,13 +100,13 @@ export function AdvancedColors({
                         value={
                           /^#[a-f0-9]{6}$/i.test(value)
                             ? value
-                            : resolved.tokens[token]
+                            : inherited[token]
                         }
                         onChange={(event) =>
                           change(
                             setDraftField(
                               manifest,
-                              ["tokens", token],
+                              ["times", time, "tokens", token],
                               event.target.value,
                             ),
                           )
@@ -116,7 +121,7 @@ export function AdvancedColors({
                           change(
                             setDraftField(
                               manifest,
-                              ["tokens", token],
+                              ["times", time, "tokens", token],
                               event.target.value,
                             ),
                           )

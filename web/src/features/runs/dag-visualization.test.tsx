@@ -12,6 +12,7 @@ vi.mock("@/theme", async () => {
     useRoleIdentity: (role: string) =>
       actual.roleIdentity(actual.builtInThemes[3], role),
     ThemeIcon: () => <span aria-hidden="true" />,
+    RoleAvatar: ({ role }: { role: string }) => <span aria-hidden="true" data-role-avatar={role} />,
   };
 });
 
@@ -233,6 +234,38 @@ describe("workflow DAG", () => {
       <DAGVisualization graph={graph} nodes={[running]} connected={false} />,
     );
     expect(container.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+  });
+  it("draws edges in the theme's diagram colors: into the working step, after a finished one, and waiting", () => {
+    const edge = (container: HTMLElement) => container.querySelector("path[marker-end]")!;
+    const working = render(<DAGVisualization graph={graph} nodes={[running]} connected />);
+    expect(edge(working.container)).toHaveAttribute("stroke", "var(--theme-dag-edge-active)");
+    working.unmount();
+    const finished = render(<DAGVisualization graph={graph} nodes={[]} />);
+    expect(edge(finished.container)).toHaveAttribute("stroke", "var(--theme-dag-edge-completed)");
+    finished.unmount();
+    const waiting = { ...graph, nodes: graph.nodes.map((node) => ({ ...node, state: "pending" as const })) };
+    const { container } = render(<DAGVisualization graph={waiting} nodes={[]} />);
+    expect(edge(container)).toHaveAttribute("stroke", "var(--theme-dag-edge)");
+  });
+  it("leaves a branch the work didn't take in the waiting color", () => {
+    const branched: RunGraphResponse = {
+      ...graph,
+      nodes: [
+        { ...graph.nodes[0], state: "succeeded" },
+        { ...graph.nodes[1], state: "succeeded" },
+        { ...graph.nodes[1], node_id: "rework", state: "pending" },
+      ],
+      edges: [
+        { from: "work_intake", to: "implementation", on: "success" },
+        { from: "work_intake", to: "rework", on: "rework" },
+      ],
+    };
+    const { container } = render(<DAGVisualization graph={branched} nodes={[]} />);
+    const strokes = [...container.querySelectorAll("path[marker-end]")].map((path) => [path.querySelector("title")?.textContent, path.getAttribute("stroke")]);
+    expect(strokes).toEqual(expect.arrayContaining([
+      [expect.stringContaining("Implementation"), "var(--theme-dag-edge-completed)"],
+      [expect.stringContaining("Rework"), "var(--theme-dag-edge)"],
+    ]));
   });
   it("supports keyboard zoom, pan, reset and visible zoom controls", () => {
     render(<DAGVisualization graph={graph} nodes={[]} />);

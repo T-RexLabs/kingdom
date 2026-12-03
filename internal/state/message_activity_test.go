@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/testutil/testdb"
 	"strings"
 	"testing"
 )
@@ -49,8 +50,7 @@ func TestMessageActivityPersistsCompleteScopedContentAndHistory(t *testing.T) {
 }
 
 func TestObservedRunMessageCannotSettleAttempt(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	req := baseAttemptEventIngestionRequest()
 	req.AttemptID = "message-pending"

@@ -6,15 +6,15 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 // The first source read is after the prompt transaction's authority reads and
@@ -37,13 +37,12 @@ func (r *gatedPromptSource) Read(p []byte) (int, error) {
 func TestPersistExecutionPromptRetriesConcurrentWALWriterWithExactSource(t *testing.T) {
 	for _, scenario := range []string{"parallel_prompt", "lease_replaced"} {
 		t.Run(scenario, func(t *testing.T) {
-			db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", filepath.Join(t.TempDir(), "prompts.db")))
+			db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { db.Close() })
 			db.SetMaxOpenConns(4)
-			applyMigration(t, db, "0001_initial_schema.up.sql")
 			seedMinimumGraph(t, db)
 			mustExec(t, db, `INSERT INTO node_runs(node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) VALUES ('nr_prompt_2','run_1','work_intake',2,1,'ready','governance','agent_governance',1)`)
 			const now = "2026-03-01T12:00:00Z"

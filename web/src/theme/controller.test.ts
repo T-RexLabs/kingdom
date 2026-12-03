@@ -3,8 +3,10 @@ import { builtInThemes, defaultTheme, themePackage, type ThemeCatalog, type Them
 import { ThemeController, type ThemeClient } from "./controller";
 import { preferenceKey } from "./preferences";
 
+// Package 0 is always the default theme, so ref(0) is what an unselected workspace shows.
+const ordered = [defaultTheme, ...builtInThemes.filter((theme) => theme.id !== defaultTheme.id)];
 function pkg(index: number): ThemePackage {
-  return themePackage({ manifest: structuredClone(builtInThemes[index]), sourceDigest: "a".repeat(64), resolvedDigest: String(index + 1).repeat(64) });
+  return themePackage({ manifest: structuredClone(ordered[index]), sourceDigest: "a".repeat(64), resolvedDigest: String(index + 1).repeat(64) });
 }
 const packages = [0, 1, 2, 3].map(pkg);
 function ref(index: number): ThemeReference { return { id: packages[index].manifest.id, resolvedDigest: packages[index].resolvedDigest }; }
@@ -37,7 +39,7 @@ describe("personal theme selection", () => {
     response.resolve(packages[1]);
     await loading;
     expect(controller.getSnapshot().loading).toBe(false);
-    expect(controller.getSnapshot().theme.id).toBe("nautilus");
+    expect(controller.getSnapshot().theme.id).toBe(packages[1].manifest.id);
   });
   it("isolates preferences by workspace and stores only a revision reference", async () => {
     localStorage.setItem(preferenceKey("another-workspace"), JSON.stringify(ref(3)));
@@ -85,7 +87,7 @@ describe("personal theme selection", () => {
     expect(await newer).toBe(true);
     first.resolve(packages[1]);
     expect(await older).toBe(false);
-    expect(controller.getSnapshot().theme.id).toBe("software-lab");
+    expect(controller.getSnapshot().theme.id).toBe(packages[3].manifest.id);
     expect(JSON.parse(localStorage.getItem(preferenceKey("workspace-one"))!)).toEqual(ref(3));
   });
   it("rejects a mismatched response without losing the current selection", async () => {
@@ -105,12 +107,12 @@ describe("private preview", () => {
     await controller.initialize();
     await controller.selectTheme(ref(1));
     controller.previewTheme(packages[3]);
-    expect(controller.getSnapshot().theme.colorScheme).toBe("light");
+    expect(controller.getSnapshot().theme.id).toBe(packages[3].manifest.id);
     expect(controller.getSnapshot().isPreviewing).toBe(true);
     expect(controller.getSnapshot().selected).toEqual(ref(1));
     expect(JSON.parse(localStorage.getItem(preferenceKey("workspace-one"))!)).toEqual(ref(1));
     controller.cancelPreview();
-    expect(controller.getSnapshot().theme.id).toBe("nautilus");
+    expect(controller.getSnapshot().theme.id).toBe(packages[1].manifest.id);
     expect(controller.getSnapshot().isPreviewing).toBe(false);
   });
   it("invalidates an earlier asynchronous selection when preview starts", async () => {
@@ -123,7 +125,7 @@ describe("private preview", () => {
     controller.previewTheme(packages[3]);
     response.resolve(packages[1]);
     expect(await selection).toBe(false);
-    expect(controller.getSnapshot().theme.id).toBe("software-lab");
+    expect(controller.getSnapshot().theme.id).toBe(packages[3].manifest.id);
     controller.cancelPreview();
     expect(controller.getSnapshot().selected).toEqual(ref(0));
   });
@@ -132,14 +134,14 @@ describe("private preview", () => {
     await controller.initialize();
     const editable = structuredClone(packages[3]);
     controller.previewTheme(editable);
-    editable.manifest.tokens.canvas = "url(https://bad.invalid)";
-    expect(controller.getSnapshot().theme.tokens.canvas).toMatch(/^#[0-9a-f]{6}$/);
+    editable.manifest.times.day.tokens.canvas = "url(https://bad.invalid)";
+    expect(controller.getSnapshot().theme.times.day.tokens.canvas).toMatch(/^#[0-9a-f]{6}$/);
   });
   it("does not install an invalid response as CSS", async () => {
     const controller = new ThemeController(client());
     await controller.initialize();
     const invalid = structuredClone(packages[3]);
-    invalid.manifest.tokens.canvas = "red; background-image:url(https://bad.invalid)";
+    invalid.manifest.times.night.tokens.canvas = "red; background-image:url(https://bad.invalid)";
     expect(() => controller.previewTheme(invalid)).toThrow("not a complete");
     expect(controller.getSnapshot().theme.id).toBe(defaultTheme.id);
   });

@@ -1,4 +1,4 @@
-package state
+package dbmigrations
 
 import (
 	"context"
@@ -10,27 +10,45 @@ import (
 	"time"
 )
 
-type SQLMigration struct {
+// Migration is one forward-only migration: its file name and SQL.
+type Migration struct {
 	Name string
 	SQL  []byte
 }
 
-// ApplySQLMigrations is intentionally forward-only. Runtime bootstrap executes
-// source-controlled *.up.sql files in sorted order and ignores any other asset
-// names until explicit rollback tooling exists. Callers supply the complete
-// canonical sequence; applied migrations must be an unchanged prefix of it.
-func ApplySQLMigrations(ctx context.Context, db *sql.DB, migrations []SQLMigration, now time.Time) error {
+// ApplyAll brings db up to the canonical schema: every embedded migration not yet applied.
+func ApplyAll(ctx context.Context, db *sql.DB, now time.Time) error {
+	names, err := List()
+	if err != nil {
+		return err
+	}
+	migrations := make([]Migration, 0, len(names))
+	for _, name := range names {
+		raw, err := Read(name)
+		if err != nil {
+			return err
+		}
+		migrations = append(migrations, Migration{Name: name, SQL: raw})
+	}
+	return Apply(ctx, db, migrations, now)
+}
+
+// Apply is intentionally forward-only. It executes *.up.sql migrations in
+// sorted order and ignores any other asset names until explicit rollback
+// tooling exists. Callers supply the complete sequence; applied migrations
+// must be an unchanged prefix of it.
+func Apply(ctx context.Context, db *sql.DB, migrations []Migration, now time.Time) error {
 	if db == nil {
 		return fmt.Errorf("database handle is required")
 	}
 
-	ordered := make([]SQLMigration, 0, len(migrations))
+	ordered := make([]Migration, 0, len(migrations))
 	for _, migration := range migrations {
 		name := strings.TrimSpace(migration.Name)
 		if name == "" || !strings.HasSuffix(name, ".up.sql") {
 			continue
 		}
-		ordered = append(ordered, SQLMigration{Name: name, SQL: migration.SQL})
+		ordered = append(ordered, Migration{Name: name, SQL: migration.SQL})
 	}
 	sort.Slice(ordered, func(i, j int) bool {
 		return ordered[i].Name < ordered[j].Name
@@ -67,7 +85,7 @@ func ApplySQLMigrations(ctx context.Context, db *sql.DB, migrations []SQLMigrati
 	return nil
 }
 
-func applyMigrationTx(ctx context.Context, db *sql.DB, migration SQLMigration, now time.Time) error {
+func applyMigrationTx(ctx context.Context, db *sql.DB, migration Migration, now time.Time) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin migration %s: %w", migration.Name, err)
@@ -234,7 +252,7 @@ func incompatibleMigrationHistory(format string, args ...any) error {
 // loadAppliedMigrations validates the entire history before bootstrap can write
 // anything. A previously applied migration must retain its exact SQL identity,
 // and the applied set must be a prefix of the supplied canonical sequence.
-func loadAppliedMigrations(ctx context.Context, db *sql.DB, ordered []SQLMigration) (map[string]bool, error) {
+func loadAppliedMigrations(ctx context.Context, db *sql.DB, ordered []Migration) (map[string]bool, error) {
 	var historyExists bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_migrations')`).Scan(&historyExists); err != nil {
 		return nil, fmt.Errorf("inspect migration history: %w", err)

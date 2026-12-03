@@ -10,6 +10,7 @@ import (
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestExecutionSpecForNodeUsesApprovedCompletionModes(t *testing.T) {
@@ -67,8 +68,7 @@ func TestCommitProviderExecutionCompletionRejectsNonterminalServerResponse(t *te
 		invocationOpenedAt = "2026-03-01T12:00:02Z"
 	)
 
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	seedReadyDispatchNodeRun(t, db, readyDispatchNodeRunSeed{
 		RunID:        runID,
 		WorkOrderID:  workOrderID,

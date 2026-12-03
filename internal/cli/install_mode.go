@@ -38,7 +38,6 @@ import (
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/securefs"
 	"kingdom/internal/shutdown"
-	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	"kingdom/internal/workspace"
 	webui "kingdom/web"
@@ -2292,20 +2291,7 @@ func ensureDatabaseSchemaWithContext(ctx context.Context, dbPath string) error {
 	}
 	defer db.Close()
 
-	migrationNames, err := dbmigrations.List()
-	if err != nil {
-		return fmt.Errorf("list canonical migrations: %w", err)
-	}
-	migrations := make([]state.SQLMigration, 0, len(migrationNames))
-	for _, name := range migrationNames {
-		rawMigration, err := dbmigrations.Read(name)
-		if err != nil {
-			return fmt.Errorf("read canonical migration %s: %w", name, err)
-		}
-		migrations = append(migrations, state.SQLMigration{Name: name, SQL: rawMigration})
-	}
-
-	if err := state.ApplySQLMigrations(ctx, db, migrations, time.Now().UTC()); err != nil {
+	if err := dbmigrations.ApplyAll(ctx, db, time.Now().UTC()); err != nil {
 		return fmt.Errorf("apply embedded migrations: %w", err)
 	}
 

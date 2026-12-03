@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   analyticsRangeParams,
   analyticsTimeRangeIdentity,
@@ -28,13 +28,18 @@ export const analyticsExecutionDetailQueryKey = (range: AnalyticsTimeRange, runI
     ? ["analytics", "execution-detail", "run", runId] as const
     : ["analytics", "execution-detail", "window", analyticsTimeRangeIdentity(range)] as const;
 
+/** The dashboard's snapshot, for the Overview's live view and for a one-off read (`queryClient.fetchQuery`). */
+export const dashboardSnapshotQuery = queryOptions({
+  queryKey: dashboardSnapshotQueryKey,
+  queryFn: () => apiFetch<DashboardSnapshot>("/dashboard/snapshot"),
+  staleTime: DASHBOARD_SNAPSHOT_REFETCH_INTERVAL_MS,
+});
+
 export function useDashboardSnapshot() {
   return useQuery({
-    queryKey: dashboardSnapshotQueryKey,
-    queryFn: () => apiFetch<DashboardSnapshot>("/dashboard/snapshot"),
+    ...dashboardSnapshotQuery,
     ...pollingRefetchQueryOptions,
     refetchInterval: DASHBOARD_SNAPSHOT_REFETCH_INTERVAL_MS,
-    staleTime: DASHBOARD_SNAPSHOT_REFETCH_INTERVAL_MS,
   });
 }
 

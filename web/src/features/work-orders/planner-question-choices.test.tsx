@@ -40,7 +40,7 @@ describe("planner question choices", () => {
 
     await user.click(screen.getByRole("button", { name: "Web" }));
     await user.click(screen.getByRole("button", { name: "Docs" }));
-    await user.click(screen.getByRole("button", { name: "Submit selection" }));
+    await user.click(screen.getByRole("button", { name: "Submit Selection" }));
 
     expect(onSubmit).toHaveBeenCalledWith([
       { label: "Web", value: "web" },

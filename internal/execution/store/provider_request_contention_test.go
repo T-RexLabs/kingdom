@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"modernc.org/sqlite"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 type cancellationContentionConnector struct {
@@ -38,7 +39,7 @@ func (c *cancellationContentionConn) ExecContext(ctx context.Context, q string, 
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, args)
 }
 func TestQueueAttemptCancelRetriesConcurrentWALWriter(t *testing.T) {
-	dsn := filepath.Join(t.TempDir(), "cancel.db")
+	dsn := testdb.DSN(t)
 	connector := &cancellationContentionConnector{dsn: dsn}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)

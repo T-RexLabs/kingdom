@@ -3,11 +3,12 @@ package state
 import (
 	"fmt"
 	"testing"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestHistoryStoreKeysetsCrossTimestampTiesAndOldLimits(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedDelegationPolicyFixture(t, db)
 	ctx := t.Context()
 	sessions := NewPlanningStore(db)

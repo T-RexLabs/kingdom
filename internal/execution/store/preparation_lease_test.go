@@ -4,11 +4,12 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestQueuedPreparationLeaseRenewsWithoutAdvancingLifecycle(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -31,8 +32,7 @@ func TestQueuedPreparationLeaseRenewsWithoutAdvancingLifecycle(t *testing.T) {
 }
 
 func TestReleasePreparationLeasePreservesForeignGenerationAndActiveExecution(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()
@@ -79,8 +79,7 @@ func TestReleasePreparationLeasePreservesForeignGenerationAndActiveExecution(t *
 }
 
 func TestUnlaunchedInvocationRollbackRetainsOnlyItsPreparationLease(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	s.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 1, 0, time.UTC) }
@@ -120,8 +119,7 @@ func TestUnlaunchedInvocationRollbackRetainsOnlyItsPreparationLease(t *testing.T
 }
 
 func TestStartupExpiresOnlyTheLiveLeasesOfStartedProviderAttempts(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	s := New(db)
 	ctx := context.Background()

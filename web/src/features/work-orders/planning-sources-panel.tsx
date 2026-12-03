@@ -223,7 +223,7 @@ export function PlanningSourcesPanel({
               {failedCount} Unreadable
             </span>
           ) : updateCount > 0 ? (
-            <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] text-accent">
+            <span className="rounded-full border border-accent/30 bg-accent-subtle px-2 py-0.5 text-[10px] text-accent">
               {updateCount} Update{updateCount === 1 ? "" : "s"}
             </span>
           ) : null}

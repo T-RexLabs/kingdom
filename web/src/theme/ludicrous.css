@@ -1,0 +1,42 @@
+/* Ludicrous: High's motion (motion.css) and ornament set (ornament-sets.css), plus the sidebar's bobbing icons and the
+   main action's splash (placed by ludicrous/splash.ts); the sea strip has its own styles (ludicrous/sea/strip.css). Each
+   preview owns its level, like ornamentation.css. Anything that moves sits under no-preference, and forced colours show
+   none of it. */
+@scope ([data-ornamentation]) to ([data-ornamentation]) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    /* Sidebar icons bob like a buoy on hover. */
+    :scope[data-ornamentation="ludicrous"] .ui-nav-item:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) > .ui-nav-icon {
+      animation: nav-bob 900ms ease-in-out both;
+    }
+  }
+}
+
+/* The main action's splash (ludicrous/splash.ts places it, only at Ludicrous with motion welcome): a fixed layer over
+   the page, masked round the action, holding the crown and the ring. */
+.ui-splash { position: fixed; z-index: 2147483000; pointer-events: none; mask-mode: luminance; }
+.ui-splash > img { position: absolute; opacity: 0; }
+.ui-splash-crown { transform-origin: 50% 100%; animation: splash-crown 1.1s linear both; }
+.ui-splash-ring { animation: splash-ring 1.5s linear .3s both; }
+
+/* The homepage's tapped splash (scene.interact.splash): the crown up in .26s, hanging .12s, gone by 1.1s; then, once
+   the crown stands at its height, the ring of foam spreading at the foot from .45 to 1.5 times its size and thinning
+   away, all over by 1.8s (splash.ts's `life`). */
+@keyframes splash-crown {
+  0% { opacity: 0; transform: scale(.55, .12); animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
+  5% { opacity: 1; }
+  28% { opacity: 1; transform: scale(1, 1); }
+  39% { opacity: 1; transform: scale(1, 1); animation-timing-function: ease-in; }
+  70% { opacity: .65; transform: translateY(6%) scale(1.06, .72); }
+  100% { opacity: 0; transform: translateY(12%) scale(1.12, .4); }
+}
+@keyframes splash-ring {
+  0% { opacity: 0; transform: scale(.45); }
+  8% { opacity: 1; transform: scale(.72); }
+  36% { opacity: .55; transform: scale(1.22); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+@keyframes nav-bob {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-3px); }
+  70% { transform: translateY(1px); }
+}

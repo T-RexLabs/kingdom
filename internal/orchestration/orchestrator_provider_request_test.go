@@ -14,6 +14,7 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
 )
 
 // requestObserver wraps a provider and records what the canonical records show
@@ -163,8 +164,7 @@ func (d *requestDispatch) countRows(t *testing.T, table string) int {
 
 func TestDispatchPreparesRequestBeforeActivatingAndBindsItsIdentityAndLease(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"Plan drafted."}})
 
 	dispatch.dispatchAndDrain(t)
@@ -212,8 +212,7 @@ func TestDispatchPreparesRequestBeforeActivatingAndBindsItsIdentityAndLease(t *t
 
 func TestFailedActivationDiscardsPreparedRequestAndFailsNodeSetup(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"must not execute"}})
 	mustExec(t, db, `CREATE TRIGGER fail_request_binding BEFORE INSERT ON provider_requests BEGIN SELECT RAISE(FAIL, 'request binding unavailable'); END`)
 
@@ -234,8 +233,7 @@ func TestFailedActivationDiscardsPreparedRequestAndFailsNodeSetup(t *testing.T) 
 
 func TestPrepareFailureFailsNodeSetupWithoutCreatingInvocation(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"must not execute"}})
 	observer.prepareErr = errors.New("provider server is unavailable")
 
@@ -260,8 +258,7 @@ func TestPrepareFailureFailsNodeSetupWithoutCreatingInvocation(t *testing.T) {
 
 func TestSandboxPreflightFailureExplainsSetupFailureOnRunStep(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"must not execute"}})
 	const operatorMessage = "Seatbelt could not verify that shell descendants stay in the guarded process group."
 	const nativeDiagnostic = "raw sandbox probe diagnostic"
@@ -286,8 +283,7 @@ func TestSandboxPreflightFailureExplainsSetupFailureOnRunStep(t *testing.T) {
 
 func TestLostLeaseBetweenPrepareAndLaunchDiscardsPreparedRequest(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"must not execute"}})
 	mustExec(t, db, `CREATE TRIGGER lose_lease_after_start_state AFTER UPDATE OF node_status ON node_runs
 		WHEN NEW.node_status = 'starting'
@@ -350,8 +346,7 @@ func (r *cancellableResponder) Cancel(context.Context, string) error {
 
 func TestAttemptCancellationInterruptsProviderRequestAndSettlesInterrupted(t *testing.T) {
 	t.Parallel()
-	db := openTestDB(t)
-	applyMigration(t, db)
+	db := testdb.Open(t)
 	responder := newCancellableResponder()
 	dispatch, observer := newRequestDispatch(t, db, responder)
 	loop := dispatch.rt.orchestrator

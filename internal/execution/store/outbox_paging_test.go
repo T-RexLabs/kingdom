@@ -9,18 +9,21 @@ import (
 	"testing"
 
 	"modernc.org/sqlite"
+
+	"kingdom/internal/testutil/testdb"
 )
 
 // Capture the actual production query so the plan assertion cannot silently
 // drift onto a simplified SQL copy that the store no longer executes.
 type outboxQueryConnector struct {
+	dsn   string
 	query string
 	args  []any
 }
 
 func (c *outboxQueryConnector) Driver() driver.Driver { return &sqlite.Driver{} }
 func (c *outboxQueryConnector) Connect(context.Context) (driver.Conn, error) {
-	conn, err := c.Driver().Open(":memory:")
+	conn, err := c.Driver().Open(c.dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -44,11 +47,10 @@ func (c *outboxQueryConn) QueryContext(ctx context.Context, query string, args [
 }
 
 func TestPendingOutboxPagesUseBoundedIndexSeeks(t *testing.T) {
-	capture := &outboxQueryConnector{}
+	capture := &outboxQueryConnector{dsn: testdb.DSN(t)}
 	db := sql.OpenDB(capture)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	applyMigration(t, db, "0001_initial_schema.up.sql")
 	store := New(db)
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -98,8 +100,7 @@ func TestPendingOutboxPagesUseBoundedIndexSeeks(t *testing.T) {
 }
 
 func TestPendingOutboxPagesPreserveEqualTimestampBounds(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	store := New(db)
 	ctx := context.Background()

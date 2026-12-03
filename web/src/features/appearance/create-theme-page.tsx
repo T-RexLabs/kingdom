@@ -83,6 +83,8 @@ export function CreateThemePage() {
     search.source && !search.revision ? "file" : "colors",
   );
   const [role, setRole] = useState<RoleID>("builder");
+  // The colors being edited start at the time of day on screen.
+  const [editingTime, setEditingTime] = useState(appearance.time);
   const [approvedTarget, setApprovedTarget] = useState<{
     target: string;
     generation: number;
@@ -369,6 +371,8 @@ export function CreateThemePage() {
     <WorkspacePage
       contentClassName="appearance-editor-viewport"
       section="Appearance / Create Theme"
+      eyebrow="Appearance"
+      wash="stroke"
       title={draft.sourceID ? "Edit Theme" : "Create a Theme"}
       description="Start with a world you love, then make it your own. The visual controls and theme.json edit one draft. Preview the real app before sharing a revision."
       actions={
@@ -640,6 +644,8 @@ export function CreateThemePage() {
                   manifest={manifest}
                   resolved={validated?.manifest}
                   disabled={locked}
+                  time={editingTime}
+                  setTime={setEditingTime}
                   change={change}
                 />
               )}
@@ -747,6 +753,7 @@ export function CreateThemePage() {
               manifest={visual}
               role={role}
               context={effectiveTab === "identity" ? "agent" : "controls"}
+              time={editingTime}
               pkg={previewQuery.data?.pkg}
               files={previewQuery.data?.assets}
             />

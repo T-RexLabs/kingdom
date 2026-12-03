@@ -1,5 +1,9 @@
 import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
+import { selectedFill } from "@/components/ui/selection";
+import { cn } from "@/lib/utils";
+import { timeNames, times, type Time } from "@/theme/time-of-day";
 import { AdvancedColors } from "./advanced-colors";
 import {
   builtInThemes,
@@ -21,10 +25,17 @@ const fontLabels: Record<string, string> = {
   "bundled:jetbrains-mono": "JetBrains Mono",
 };
 const ornamentationOptions = [
-  { value: "minimal", label: "Minimal", description: "Plain surfaces without decorative accents." },
-  { value: "balanced", label: "Balanced", description: "Small accent lines on page headers and previews." },
-  { value: "high", label: "High", description: "Stronger header accents and decorative panel corners." },
-  { value: "ludicrous", label: "Ludicrous Mode", description: "Rexie's mountain kingdom, extravagant frames, claw-mark buttons, and stomping navigation icons. Motion rests when reduced motion is on." },
+  { value: "minimal", label: "Minimal", description: "Plain surfaces, without artwork or decorative accents." },
+  { value: "balanced", label: "Balanced", description: "The theme's full look: its paper, artwork, portraits and accent lines, standing still." },
+  { value: "high", label: "High", description: "The full look with the theme's ornament set on its cards and under the page label, and gentle motion: pictures and pages fade in, buttons press and Rexie steps. Motion rests when reduced motion is on." },
+  { value: "ludicrous", label: "Ludicrous Mode", description: "Everything in High, plus Kingdom's sea strip under every page header, with Rexie Ahoy a click away, a splash off the main buttons and bobbing sidebar icons. Motion rests when reduced motion is on." },
+];
+const ornamentSetOptions = [
+  { value: "cord", label: "Ship's Cord" },
+  { value: "gilt", label: "Gilt" },
+  { value: "stars", label: "Stars" },
+  { value: "circuit", label: "Circuit" },
+  { value: "window", label: "Window" },
 ];
 const roles = Object.keys(defaultTheme.identities) as RoleID[];
 import {
@@ -72,11 +83,16 @@ export function EditorColors({
   manifest,
   resolved,
   disabled,
+  time,
+  setTime,
   change,
 }: {
   manifest: ThemeManifest;
   resolved?: ResolvedThemeManifest;
   disabled: boolean;
+  /** The time of day whose colors are being edited; the preview shows it too. */
+  time: Time;
+  setTime: (time: Time) => void;
   change: (next: ThemeManifest) => void;
 }) {
   const base =
@@ -85,45 +101,52 @@ export function EditorColors({
     ) ?? defaultTheme;
   const view = resolved ?? base;
   const ornamentation = optionalStringAt(manifest, "surfaces", "ornamentation") ?? view.surfaces.ornamentation;
-  const explicitTokens = Object.keys(objectValue(manifest.tokens)).length > 0;
+  const colors = view.times[time];
+  const explicitTokens = Object.keys(objectValue(objectValue(objectValue(manifest.times)[time]).tokens)).length > 0;
   const update = (path: string[], value: unknown) =>
     change(setDraftField(manifest, path, value));
   return (
     <fieldset disabled={disabled} className="space-y-7">
       <section>
-        <h3 className="mb-4 text-sm font-medium">Palette</h3>
-        <div className="grid grid-cols-2 gap-4">
-          {(["accent", "canvas", "surface", "text"] as const).map((key) => (
-            <Field key={key} label={key[0].toUpperCase() + key.slice(1)}>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  aria-label={`${key} color picker`}
-                  value={
-                    /^#[a-f0-9]{6}$/i.test(stringAt(manifest, "palette", key))
-                      ? stringAt(manifest, "palette", key)
-                      : view.palette[key]
-                  }
-                  onChange={(event) =>
-                    update(["palette", key], event.target.value)
-                  }
-                  className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
-                />
-                <input
-                  className="appearance-input font-mono text-xs"
-                  value={
-                    optionalStringAt(manifest, "palette", key) ??
-                    view.palette[key]
-                  }
-                  onChange={(event) =>
-                    update(["palette", key], event.target.value)
-                  }
-                  aria-label={`${key[0].toUpperCase() + key.slice(1)} Color`}
-                />
-              </div>
-            </Field>
+        <h3 id="theme-time-label" className="mb-2 text-sm font-medium">Time of Day</h3>
+        <div role="group" aria-labelledby="theme-time-label" className="inline-flex gap-0.5 rounded-md border border-border bg-background p-1">
+          {times.map((option) => (
+            <Button key={option} type="button" variant="ghost" size="sm" aria-pressed={time === option} onClick={() => setTime(option)} className={cn(time === option && selectedFill)}>
+              {timeNames[option]}
+            </Button>
           ))}
         </div>
+        <p className="appearance-help mt-2">Each time of day has its own colors. A time you don't change keeps the colors of the theme it's built on.</p>
+      </section>
+      <section>
+        <h3 className="mb-4 text-sm font-medium">{timeNames[time]} Palette</h3>
+        <div className="grid grid-cols-2 gap-4">
+          {(["accent", "canvas", "surface", "text", "action", "ornament"] as const).map((key) => {
+            const label = key[0].toUpperCase() + key.slice(1);
+            // Action and Ornament are optional; until set, they show the color derived from the accent.
+            const shown = optionalStringAt(manifest, "times", time, "palette", key) ?? colors.palette[key] ?? colors.tokens[key === "action" ? "action.background" : "ornament"];
+            return (
+              <Field key={key} label={label}>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={`${key} palette color picker`}
+                    value={/^#[a-f0-9]{6}$/i.test(shown) ? shown : "#000000"}
+                    onChange={(event) => update(["times", time, "palette", key], event.target.value)}
+                    className="ui-color-field h-10 w-11 shrink-0 rounded border border-border bg-background p-1"
+                  />
+                  <input
+                    className="appearance-input font-mono text-xs"
+                    value={shown}
+                    onChange={(event) => update(["times", time, "palette", key], event.target.value)}
+                    aria-label={`${label} Palette Color`}
+                  />
+                </div>
+              </Field>
+            );
+          })}
+        </div>
+        <p className="appearance-help mt-3">Action colors the main button and Ornament colors rings, rules, and selection marks. Without them, both follow the accent.</p>
         {(explicitTokens || !manifest.base) && (
           <div className="mt-4 rounded-lg border border-border p-4 text-xs text-foreground-muted">
             <p>
@@ -142,7 +165,7 @@ export function EditorColors({
                   >["id"],
                   version: defaultTheme.version,
                 };
-                delete next.tokens;
+                delete next.times?.[time]?.tokens;
                 change(next);
               }}
             >
@@ -151,7 +174,7 @@ export function EditorColors({
           </div>
         )}
       </section>
-      <AdvancedColors manifest={manifest} resolved={view} change={change} />
+      <AdvancedColors manifest={manifest} resolved={view} time={time} change={change} />
       <section className="appearance-form-section">
         <h3>Typography</h3>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -202,7 +225,11 @@ export function EditorColors({
             value={optionalStringAt(manifest, "surfaces", "iconRendering") ?? view.surfaces.iconRendering ?? "mask"}
             onChange={(next) => update(["surfaces", "iconRendering"], next)}
             options={[{ value: "mask", label: "Match Text" }, { value: "original", label: "Original Artwork" }]} />
-          <NumericSetting label="Corner Radius" min={0} help="Pixels. Use 0 for square corners; decimal values are welcome."
+          <SelectField id="theme-button-shape" label="Button Shape" disabled={disabled}
+            value={optionalStringAt(manifest, "surfaces", "buttonShape") ?? view.surfaces.buttonShape ?? "rounded"}
+            onChange={(next) => update(["surfaces", "buttonShape"], next)}
+            options={[{ value: "square", label: "Square" }, { value: "rounded", label: "Rounded" }, { value: "pill", label: "Pill" }]} />
+          <NumericSetting label="Corner Radius" min={0} help="Pixels, for cards, panels, fields, and Rounded buttons. Use 0 for square corners; decimal values are welcome."
             value={numberAt(manifest, "surfaces", "radius", view.surfaces.radius)}
             change={(next) => update(["surfaces", "radius"], next)} />
           <NumericSetting label="Border Width" min={0} help="Pixels. Use 0 for no border; decimal values are welcome."
@@ -224,15 +251,23 @@ export function EditorColors({
               onChange={(next) => update(["surfaces", "ornamentation"], next)}
               options={ornamentationOptions}
             />
-            <p className="appearance-help">{ornamentationOptions.find((option) => option.value === ornamentation)?.description} All levels use solid backgrounds.</p>
+            <p className="appearance-help">{ornamentationOptions.find((option) => option.value === ornamentation)?.description}</p>
             {ornamentation === "ludicrous" && <p className="appearance-help">Tiny arms. Absolutely no restraint.</p>}
+          </div>
+          <div className="space-y-2">
+            <SelectField id="theme-ornament-set" label="Ornament Set" disabled={disabled}
+              value={optionalStringAt(manifest, "surfaces", "ornamentSet") ?? view.surfaces.ornamentSet}
+              onChange={(next) => update(["surfaces", "ornamentSet"], next)}
+              options={ornamentSetOptions}
+            />
+            <p className="appearance-help">Drawn on cards and under the page label at High and in Ludicrous Mode, in the theme's own colors.</p>
           </div>
           <div className="space-y-2 sm:col-span-2">
           <SelectField id="theme-color-scheme" label="Native Control Scheme" disabled={disabled}
               value={
-                optionalStringAt(manifest, "colorScheme") ?? view.colorScheme
+                optionalStringAt(manifest, "times", time, "colorScheme") ?? colors.colorScheme
               }
-              onChange={(next) => update(["colorScheme"], next)}
+              onChange={(next) => update(["times", time, "colorScheme"], next)}
               options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]}
           />
           <p className="appearance-help">Changes browser-drawn controls, such as checkboxes and date pickers. The palette stays the same.</p>
@@ -290,18 +325,6 @@ export function EditorIdentity({
           }
           onChange={(event) =>
             update(["identities", role, "name"], event.target.value)
-          }
-        />
-      </Field>
-      <Field label="Description">
-        <textarea
-          className="appearance-input min-h-24"
-          value={
-            optionalStringAt(manifest, "identities", role, "description") ??
-            identity.description
-          }
-          onChange={(event) =>
-            update(["identities", role, "description"], event.target.value)
           }
         />
       </Field>
@@ -384,9 +407,9 @@ export function EditorIdentity({
       </details>
       <details className="appearance-form-section">
         <summary className="text-sm">Artwork</summary>
-        <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears.</p>
+        <p className="appearance-help mt-3">Optional illustrations for specific areas of the app. Upload an image under Local Assets, then choose where it appears. Artwork and portraits are hidden at Minimal ornamentation.</p>
         <div className="mt-4 space-y-4">
-          {["overview", "planningEmpty", "agentBackdrop"].map((key) => (
+          {["overview", "planningEmpty", "agentBackdrop", "paper", "washSplash", "washCloud", "washStreak", "washStroke", "empty", "divider"].map((key) => (
             <ThemeImagePicker
               key={key}
               id={`theme-artwork-${key}`}
@@ -394,7 +417,7 @@ export function EditorIdentity({
               label={key
                 .replace(/([A-Z])/g, " $1")
                 .replace(/\b\w/g, (char) => char.toUpperCase())}
-              help={{ overview: "An illustration below the Overview welcome header.", planningEmpty: "An illustration above the welcome message in a new planning session.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image." }[key]}
+              help={{ overview: "A picture below the Overview title, always shown whole.", planningEmpty: "A whole picture with an empty middle. The planning welcome is written inside it on wide screens.", agentBackdrop: "A banner above each role card on the Agents page. Text stays outside the image.", paper: "A seamless texture around mid grey, blended softly over pages, cards, and panels. It is drawn at half its pixel size.", washSplash: "A small round splash of paint, behind the eyebrow of some page titles. Leave the background transparent.", washCloud: "A broad cloud of paint, behind the whole title of some pages.", washStreak: "A short thin streak of paint, behind the eyebrow of some page titles.", washStroke: "A long brush stroke, behind the title and description of some pages.", empty: "A small picture shown in empty lists and pages.", divider: "A line drawing between sections, about 324 by 28. Only its shape is used, in the accent color." }[key]}
               disabled={disabled}
                 value={stringAt(manifest, "artwork", key)}
                 inheritedValue={stringAt(base, "artwork", key)}

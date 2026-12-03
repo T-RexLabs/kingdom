@@ -1,3 +1,4 @@
+import { selectedEdge } from "@/components/ui/selection";
 import {
   useCallback,
   useId,
@@ -10,7 +11,7 @@ import * as d3 from "d3";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import type { RunGraphResponse, RunNodeExecution } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
-import { ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
+import { RoleAvatar, ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
 import { cn, nodeLabel } from "@/lib/utils";
 import { statusLabel } from "@/lib/status-system";
 import { layoutRunGraph, observedProviderRunning } from "./run-graph-model";
@@ -49,6 +50,13 @@ export function DAGVisualization({
       )
       .map((node) => node.node_id),
   );
+  const states = new Map(graph.nodes.map((node) => [node.node_id, node.state]));
+  // The theme's diagram colors: an edge into the step working now, an edge the work has passed along (its step
+  // finished and the next one was reached, so a branch not taken stays waiting), and an edge still waiting.
+  const edgeColor = (edge: { from: string; to: string }) =>
+    activeNodes.has(edge.to) ? "var(--theme-dag-edge-active)"
+      : states.get(edge.from) === "succeeded" && states.get(edge.to) !== "pending" ? "var(--theme-dag-edge-completed)"
+        : "var(--theme-dag-edge)";
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -295,11 +303,7 @@ export function DAGVisualization({
                   fill="none"
                   markerEnd={`url(#${markerId})`}
                   strokeWidth={activeNodes.has(edge.to) ? 2 : 1.2}
-                  stroke={
-                    activeNodes.has(edge.to)
-                      ? "var(--color-status-running)"
-                      : "var(--color-border)"
-                  }
+                  stroke={edgeColor(edge)}
                   strokeDasharray={edge.backward ? "4 4" : undefined}
                   data-active={activeNodes.has(edge.to) || undefined}
                   className={
@@ -311,7 +315,7 @@ export function DAGVisualization({
                     activeNodes.has(edge.to)
                       ? {
                           filter:
-                            "drop-shadow(0 0 4px var(--color-status-running))",
+                            "drop-shadow(0 0 4px var(--theme-dag-edge-active))",
                         }
                       : undefined
                   }
@@ -323,9 +327,6 @@ export function DAGVisualization({
                 const runtime = node.execution_ownership === "runtime_owned";
                 const identity = roleIdentity(theme, node.required_role);
                 const label = runtime ? nodeLabel(node.node_id) : identity.name;
-                const icon = runtime
-                  ? (`node.${node.node_id.replaceAll("_", "-")}` as IconSlot)
-                  : (`role.${node.required_role}` as const);
                 const active = activeNodes.has(node.node_id);
                 return (
                   <foreignObject
@@ -350,28 +351,22 @@ export function DAGVisualization({
                           ? "bg-surface text-foreground-muted"
                           : "bg-surface-raised text-foreground",
                         selectedNodeId === node.node_id
-                          ? "border-accent ring-1 ring-accent/25"
-                          : active
-                            ? "border-status-running/70"
-                            : "border-border",
+                          ? `${selectedEdge} ring-1 ring-ornament/40`
+                          : "border-border",
                         active && "motion-safe:animate-pulse",
                       )}
-                      style={
-                        active
-                          ? {
-                              boxShadow:
-                                "var(--ui-dag-active-shadow, 0 0 16px color-mix(in srgb, var(--color-status-running) 16%, transparent))",
-                            }
-                          : undefined
-                      }
                     >
-                      <ThemeIcon
-                        slot={icon}
-                        size={runtime ? 12 : 18}
-                        className={
-                          active ? "text-status-running" : "text-accent/80"
-                        }
-                      />
+                      {runtime ? (
+                        <ThemeIcon
+                          slot={`node.${node.node_id.replaceAll("_", "-")}` as IconSlot}
+                          size={12}
+                          className={
+                            active ? "text-(--theme-dag-edge-active)" : "text-accent/80"
+                          }
+                        />
+                      ) : (
+                        <RoleAvatar role={node.required_role} size={24} />
+                      )}
                       <span className="min-w-0 flex-1">
                         <span
                           className={cn(

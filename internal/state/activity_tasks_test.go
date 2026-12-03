@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/testutil/testdb"
 )
 
 func TestLatestActivityTaskListReadsNewestSnapshotAcrossHistory(t *testing.T) {
-	db := openTestDB(t)
-	applyMigration(t, db, "0001_initial_schema.up.sql")
+	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	base := baseAttemptEventIngestionRequest()
 	base.AttemptID = "task-list-attempt"

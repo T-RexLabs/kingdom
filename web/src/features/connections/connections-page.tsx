@@ -1,4 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { selectedFill, unselectedHover } from "@/components/ui/selection";
+import { EmptyState } from "@/components/empty-state";
 import { ApiError, apiFetch } from "@/api/client";
 import { CopyButton } from "@/components/ui/copy-button";
 import { fieldClass } from "@/components/ui/field-styles";
@@ -1411,6 +1413,8 @@ export function ConnectionsPage() {
   return (
     <WorkspacePage
       section="Connections"
+      eyebrow="Tools and Trackers"
+      wash="splash"
       title={selectedConnection?.display_name ?? "Connections"}
       description={
         selectedConnection
@@ -1544,18 +1548,19 @@ export function ConnectionsPage() {
             </p>
           </div>
         ) : items.length === 0 && !connections.error ? (
-          <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
-            <h2 className="font-display text-2xl">Connect Your First Tool</h2>
-            <p className="mb-6 mt-2 text-sm text-foreground-muted">
-              Bring GitHub issues into planning and new work.
-            </p>
-            <Button
-              disabled={!!operation || sharedFlowLive || manifestFlowLive}
-              onClick={() => setAddOpen(true)}
-            >
-              Connect GitHub
-            </Button>
-          </div>
+          <EmptyState
+            title="Connect Your First Tool"
+            action={
+              <Button
+                disabled={!!operation || sharedFlowLive || manifestFlowLive}
+                onClick={() => setAddOpen(true)}
+              >
+                Connect GitHub
+              </Button>
+            }
+          >
+            Bring GitHub issues into planning and new work.
+          </EmptyState>
         ) : !selectedConnection ? (
           <ConnectionList items={items} onManage={setSelectedConnectionID} />
         ) : (
@@ -2318,7 +2323,7 @@ export function ConnectionsPage() {
                   <button
                     key={owner}
                     type="button"
-                    className={`rounded-md px-3 py-2 text-xs font-medium capitalize ${ownerType === owner ? "bg-accent text-primary-foreground" : "text-foreground-muted"}`}
+                    className={`rounded-md px-3 py-2 text-xs font-medium capitalize ${ownerType === owner ? selectedFill : `text-foreground-muted ${unselectedHover}`}`}
                     onClick={() => setOwnerType(owner)}
                   >
                     {owner}

@@ -1,4 +1,6 @@
 import { useParams, useSearch, useNavigate } from "@tanstack/react-router";
+import { useThemeCopy } from "@/theme";
+import { PageTitle } from "@/components/page-title";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useRun,
@@ -67,7 +69,7 @@ import {
   runDisplayBadgeStatus,
   runDisplayStateLabel,
 } from "./run-display-state";
-import { PageHeader } from "@/components/page-layout";
+import { PageContent, PageHeader } from "@/components/page-layout";
 import { TimelinePanel } from "./timeline-panel";
 import type {
   RunDetailTab,
@@ -100,6 +102,7 @@ const tabs: { id: RunDetailTab; label: string }[] = [
 ];
 export function RunDetailPage() {
   const { runId } = useParams({ from: "/runs/$runId" });
+  const workName = useThemeCopy("workOrder.singular");
   const search = useSearch({ from: "/runs/$runId" });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -866,17 +869,12 @@ export function RunDetailPage() {
           <span className="truncate font-mono">{run.run_id}</span>
         </span>
       </PageHeader>
-      <div
-        ref={setScrollViewport}
-        className="min-h-0 flex-1 overflow-y-auto px-page py-7"
-      >
+      <PageContent ref={setScrollViewport} className="py-7">
         <div className="mx-auto w-full max-w-5xl space-y-5">
           <header className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
-                <h1 className="text-wrap-anywhere font-display text-3xl leading-tight sm:text-4xl">
-                  {run.work_order_title}
-                </h1>
+                <PageTitle eyebrow={workName} wash="splash" title={run.work_order_title} />
                 <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                   <div className="flex items-center gap-2">
                     <dt className="text-foreground-muted">Started</dt>
@@ -1083,7 +1081,7 @@ export function RunDetailPage() {
                     className={cn(
                       "flex min-h-12 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-medium",
                       activeTab === tab.id
-                        ? "border-accent text-accent"
+                        ? "border-ornament text-accent"
                         : "border-transparent text-foreground-muted hover:text-foreground",
                     )}
                   >
@@ -1192,7 +1190,7 @@ export function RunDetailPage() {
             </div>
           </section>
         </div>
-      </div>
+      </PageContent>
       {panel && (
         <Modal
           open
@@ -1222,7 +1220,7 @@ export function RunDetailPage() {
                   key={id}
                   type="button"
                   aria-pressed={detailSection === id}
-                  className={`min-h-11 border-b-2 px-1 pb-3 text-sm transition-colors ${detailSection === id ? "border-accent text-accent" : "border-transparent text-foreground-muted hover:text-foreground"}`}
+                  className={`min-h-11 border-b-2 px-1 pb-3 text-sm transition-colors ${detailSection === id ? "border-ornament text-accent" : "border-transparent text-foreground-muted hover:text-foreground"}`}
                   onClick={() => openPanel("details", id)}
                 >
                   {label}

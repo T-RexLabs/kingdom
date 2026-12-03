@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { useAutosizeTextarea } from "./use-autosize-textarea";
 
 export function PlannerMessageEditor({
@@ -75,7 +76,7 @@ export function PlannerMessageEditor({
           type="button"
           onClick={handleSubmit}
           disabled={!text.trim()}
-          className="ui-button ui-button--default rounded-md bg-accent/15 px-2.5 py-1 text-xs text-accent transition-colors hover:bg-accent/25 disabled:opacity-40"
+          className={buttonVariants({ size: "sm" })}
         >
           Save & Send
         </button>
