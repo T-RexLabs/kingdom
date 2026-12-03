@@ -970,6 +970,21 @@ func TestExecuteSummonStatusStopped(t *testing.T) {
 	}
 }
 
+// summonOutput records what summon prints and calls onReady once it has printed
+// the address it serves.
+type summonOutput struct {
+	bytes.Buffer
+	onReady func()
+}
+
+func (o *summonOutput) Write(p []byte) (int, error) {
+	n, err := o.Buffer.Write(p)
+	if strings.Contains(o.String(), "ui: http://") {
+		o.onReady()
+	}
+	return n, err
+}
+
 func TestExecuteSummonRunsUntilContextCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -984,12 +999,13 @@ func TestExecuteSummonRunsUntilContextCanceled(t *testing.T) {
 	rewriteConfigProviderSettings(t, configPath, "opencode", "/bin/sh")
 	overridePort := reserveFreePort(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 1600*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	stdout := &bytes.Buffer{}
+	// Stop as soon as Kingdom reports that it runs, however long startup took.
+	stdout := &summonOutput{onReady: cancel}
 	stderr := &bytes.Buffer{}
-	exitCode := Execute(ctx, stdout, stderr, []string{"summon", "--config", configPath, "--port", overridePort, "--ready-timeout", "10s"})
+	exitCode := Execute(ctx, stdout, stderr, []string{"summon", "--config", configPath, "--port", overridePort, "--ready-timeout", "30s"})
 	if exitCode != ExitSuccess {
 		t.Fatalf("expected summon success, got %d stderr=%q", exitCode, stderr.String())
 	}
