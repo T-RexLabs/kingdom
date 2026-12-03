@@ -453,3 +453,58 @@ func TestRepairFailedRunAfterRecoveredExecutionQueuesSettledValidationReworkWave
 		}
 	}
 }
+
+// A plan step can finish after the tick read the plan state and before it
+// closes the run. The steps behind the decision must then keep the run open.
+func TestRunClosureWaitsForOpenPlanDecision(t *testing.T) {
+	t.Parallel()
+
+	nodes := []nodeDefinition{
+		{NodeID: "plan_drafting", NodeClass: "plan_drafting"},
+		{NodeID: "completion", NodeClass: "completion"},
+	}
+	pending := nodeAttempt{NodeID: "completion", NodeStatus: "pending"}
+	cancelled := nodeAttempt{
+		NodeID:               "completion",
+		NodeStatus:           "cancelled",
+		TransitionReasonCode: "run_terminalized",
+		TransitionAuthority:  runTerminalizedTransitionAuthoritySource,
+	}
+	for _, tc := range []struct {
+		name      string
+		on        string
+		planState string
+		next      nodeAttempt
+		open      bool
+	}{
+		{name: "approval of a draft", on: "approved", planState: "draft", next: pending, open: true},
+		{name: "approval of a plan in review", on: "approved", planState: "in_plan_review", next: pending, open: true},
+		{name: "approval while the decision is awaited", on: "approved", planState: "awaiting_plan_decision", next: pending, open: true},
+		{name: "approval of a plan in rework", on: "approved", planState: "needs_rework", next: pending, open: true},
+		{name: "approval recorded", on: "approved", planState: "approved", next: pending, open: true},
+		{name: "approval for a cancelled step", on: "approved", planState: "in_plan_review", next: cancelled, open: true},
+		{name: "rework while the decision is awaited", on: "needs_rework", planState: "awaiting_plan_decision", next: pending, open: true},
+		{name: "rework of an approved plan", on: "needs_rework", planState: "approved", next: pending, open: false},
+		{name: "failure branch of a successful step", on: "failed", planState: "in_plan_review", next: pending, open: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			summary := summarizeRunClosure(
+				runSnapshot{RunStatus: "running", PlanState: tc.planState},
+				nodes,
+				[]edgeDefinition{{FromNodeID: "plan_drafting", ToNodeID: "completion", On: tc.on}},
+				map[string]nodeAttempt{
+					"plan_drafting": {NodeID: "plan_drafting", NodeStatus: "succeeded"},
+					"completion":    tc.next,
+				},
+			)
+			if summary.HasFailed {
+				t.Fatalf("run counted as failed: %+v", summary)
+			}
+			if open := summary.HasInFlight || len(summary.ReplayNodeIDs) > 0; open != tc.open {
+				t.Fatalf("expected run open=%t, got %+v", tc.open, summary)
+			}
+		})
+	}
+}
