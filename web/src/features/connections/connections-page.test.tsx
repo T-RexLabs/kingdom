@@ -749,7 +749,7 @@ describe("ConnectionsPage", () => {
 
     await startSharedUI(user);
     expect(screen.getByText("Preparing GitHub...")).toBeInTheDocument();
-    expect(await screen.findByText("GitHub authorization is already being started", {}, { timeout: 2500 })).toBeInTheDocument();
+    expect(await screen.findByText("GitHub authorization is already being started")).toBeInTheDocument();
     expect(currentReads).toBe(1 + 5);
     expect(screen.queryByText("Preparing GitHub...")).not.toBeInTheDocument();
     expect(screen.getByText("No active GitHub setup is available.")).toBeInTheDocument();

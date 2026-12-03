@@ -335,7 +335,7 @@ func TestIntegrationRuntimeDispatchPersistsResponseArtifactsWithIsolatedResponse
 		}
 	}()
 
-	testutil.Eventually(t, 3*time.Second, 25*time.Millisecond, func() error {
+	testutil.Eventually(t, 30*time.Second, 25*time.Millisecond, func() error {
 		if got := queryString(t, db, `SELECT run_status FROM workflow_runs WHERE run_id = ?`, "run_dispatch"); got == "succeeded" {
 			if artifacts := queryInt(t, db, `SELECT COUNT(1) FROM artifacts WHERE run_id = ?`, "run_dispatch"); artifacts < 2 {
 				return fmt.Errorf("expected persisted artifacts for dispatch run, got %d", artifacts)

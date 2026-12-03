@@ -53,5 +53,7 @@ export default defineConfig({
     // jsdom plus the storage Node 26 would otherwise mask; see the module doc.
     environment: "./src/test/jsdom-storage-env.ts",
     setupFiles: "./src/test/setup.ts",
+    // Only there to stop a test that hangs. A busy machine must not fail one.
+    testTimeout: 20_000,
   },
 });

@@ -95,8 +95,6 @@ func serviceFixture(t *testing.T, handler http.HandlerFunc) (*Service, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.startLimit = time.Second
-	service.stopLimit = 5 * time.Second
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
