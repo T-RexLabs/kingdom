@@ -66,7 +66,7 @@ kd summon
 ```
 
 > [!WARNING]
-> Managed shell commands require a native sandbox. OpenCode's file tools use application permissions, and Kingdom approves the plan and finished work by default. See [Shell Sandbox Setup](docs/config-reference.md#shell-sandbox).
+> Managed shell commands require a native sandbox. OpenCode's file tools are limited to the agent's project folder, and Kingdom approves the plan and finished work by default. See [Shell Sandbox Setup](docs/config-reference.md#shell-sandbox).
 
 Open the local URL printed by Kingdom. In Planning, work through the task and shape a plan, then issue a Work Order. Or create a Work Order directly if you already know what needs doing. Choose a model before each run, even if OpenCode already has a default model set.
 

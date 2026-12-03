@@ -60,7 +60,9 @@ Canonical request content stays immutable while referenced. Planning sessions ow
 
 Kingdom currently runs on one host, with state stored in SQLite. The installed server listens on loopback, and Kingdom does not provide scheduling across hosts or enterprise identity management.
 
-The shared OpenCode server and its file tools run on the host. The managed shell bridge is the OS sandbox boundary. The bridge derives the filesystem scope from the prepared workspace and the network scope from the claimed invocation's canonical workflow role and node class. Each native launcher applies those scopes before releasing the shell. The guardian retains durable ownership and keeps the attempt blocked when it lacks proof that the command tree stopped.
+The shared OpenCode server and its file tools run on the host. Before Kingdom admits a file tool call, it resolves every path the call names, links included, and refuses a path outside the prepared workspace or inside `.kingdom`. File tools cannot change `.git`, and searches leave out `.kingdom`. A request's file tools and shell commands never run at the same time, so a command cannot replace a path that was just checked.
+
+The managed shell bridge is the OS sandbox boundary. The bridge derives the filesystem scope from the prepared workspace and the network scope from the claimed invocation's canonical workflow role and node class. Each native launcher applies those scopes before releasing the shell. The guardian retains durable ownership and keeps the attempt blocked when it lacks proof that the command tree stopped.
 
 Sandboxed shells receive private home and scratch directories and a minimal environment. The platform policy limits remote connections to the command-scoped broker. The broker checks the CONNECT hostname and initial TLS server name, then tunnels to a checked address. The encrypted HTTP request, including its authority, stays between the shell and the TLS frontend. The OpenCode server and its configured plugins remain trusted host processes.
 
