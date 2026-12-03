@@ -112,6 +112,13 @@ export function PopoverListbox({
     activeIndexRef.current = nextActiveIndex;
     setActiveIndex(nextActiveIndex);
   }, []);
+  const moveToOption = useCallback((index: number, moveFocus: boolean) => {
+    setActiveItemIndex(index);
+    if (!moveFocus) return;
+    const option = listRef.current[index];
+    option?.focus();
+    option?.scrollIntoView?.({ block: "nearest" });
+  }, [setActiveItemIndex]);
   const clearActiveIndex = useCallback(() => setActiveItemIndex(null), [setActiveItemIndex]);
   const { open, setOpen: resetOpen, handleOpenChange: setOpen } = usePopoverOpenState(onOpenChange, clearActiveIndex);
   // Reset during render so a disabled owner cannot commit an interactive
@@ -147,7 +154,8 @@ export function PopoverListbox({
     listRef: { current: items.map((item) => item.label) },
     activeIndex,
     selectedIndex,
-    onMatch: setActiveItemIndex,
+    // Before the list takes focus, letters go to the trigger and only move the active option.
+    onMatch: (index) => moveToOption(index, listRef.current.some((option) => option !== null && option === document.activeElement)),
     enabled: open && !search,
   });
 
@@ -206,15 +214,10 @@ export function PopoverListbox({
         return;
     }
     if (nextActiveIndex === null) return;
-    setActiveItemIndex(nextActiveIndex);
-    if (moveFocus) {
-      const nextOption = listRef.current[nextActiveIndex];
-      nextOption?.focus();
-      nextOption?.scrollIntoView?.({ block: "nearest" });
-    }
+    moveToOption(nextActiveIndex, moveFocus);
     event.preventDefault();
     event.stopPropagation();
-  }, [handleKeyboardSelect, items, open, selectedIndex, setActiveItemIndex]);
+  }, [handleKeyboardSelect, items, moveToOption, open, selectedIndex]);
 
   // Focus arrives a frame after opening, once the panel is positioned. A key
   // pressed before then still goes to the trigger and moves the active option,

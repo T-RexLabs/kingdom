@@ -166,6 +166,32 @@ describe("popover listbox", () => {
 		expect(onSelect).toHaveBeenCalledExactlyOnceWith(focused.toLowerCase());
 	});
 
+	it("moves focus to the option matching a typed letter", async () => {
+		const user = userEvent.setup();
+		const onSelect = vi.fn();
+		render(
+			<PopoverListbox
+				triggerId="step-selector"
+				triggerRole="button"
+				triggerContent="Select a step"
+				items={[
+					{ id: "plan", label: "Plan" },
+					{ id: "build", label: "Build" },
+				]}
+				selectedId="plan"
+				onSelect={onSelect}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Select a step" }));
+		await waitFor(() => expect(screen.getByRole("option", { name: "Plan" })).toHaveFocus());
+		await user.keyboard("b");
+		expect(screen.getByRole("option", { name: "Build" })).toHaveFocus();
+		await user.keyboard("{Enter}");
+
+		expect(onSelect).toHaveBeenCalledExactlyOnceWith("build");
+	});
+
 	it("starts combobox arrow navigation after its selected option", async () => {
 		const user = userEvent.setup();
 		const onSelect = vi.fn();
