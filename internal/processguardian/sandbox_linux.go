@@ -398,7 +398,11 @@ func nativeUnixTreeAbsent(ownership Ownership) (bool, bool, error) {
 	if processIdentityNotFound(err) {
 		return true, true, nil
 	}
-	return err == nil && current != token, true, err
+	if err != nil {
+		return false, true, err
+	}
+	matches, err := processIdentityTokensMatch(current, token)
+	return err == nil && !matches, true, err
 }
 
 func terminateNativeUnixTree(ownership Ownership, _ time.Duration, force time.Duration) (bool, error) {

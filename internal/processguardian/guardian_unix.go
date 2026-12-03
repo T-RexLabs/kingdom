@@ -362,7 +362,8 @@ func acknowledgedTreeAbsent(ownership Ownership) (bool, error) {
 	}
 	current, err := processIdentityToken(ownership.TreeID)
 	if err == nil {
-		return current != ownership.TreeIdentityToken, nil
+		matches, identityErr := processIdentityTokensMatch(current, ownership.TreeIdentityToken)
+		return identityErr == nil && !matches, identityErr
 	}
 	if !processIdentityNotFound(err) {
 		if groupAbsent(ownership.TreeID) {

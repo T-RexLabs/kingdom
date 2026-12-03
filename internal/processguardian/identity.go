@@ -2,6 +2,7 @@ package processguardian
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 )
 
@@ -29,5 +30,23 @@ func ProcessIdentityMatches(pid int, expected string) (bool, error) {
 		}
 		return false, err
 	}
-	return actual == expected, nil
+	return processIdentityTokensMatch(actual, expected)
+}
+
+// Linux previously appended a launch or descriptor marker to its kernel
+// identity. A matching kernel generation with a legacy marker is uncertain:
+// the new implementation cannot prove the old marker, but it also cannot
+// prove the recorded process has stopped.
+func processIdentityTokensMatch(actual, expected string) (bool, error) {
+	if actual == expected {
+		return true, nil
+	}
+	if runtime.GOOS == "linux" {
+		if marker, ok := strings.CutPrefix(expected, actual+":"); ok {
+			if strings.HasPrefix(marker, "instance:") || strings.HasPrefix(marker, "fd:") {
+				return false, fmt.Errorf("cannot verify a legacy Linux process identity while its recorded kernel generation exists")
+			}
+		}
+	}
+	return false, nil
 }
