@@ -47,20 +47,6 @@ In the browser, open **Planning**, select any model you have access to, and star
 
 The fresh directory keeps this check separate from the repository and from your other projects. When you are done, stop Kingdom in that directory with `kd summon stop`. Do not use `kd clean` unless you intend to remove that directory’s entire `.kingdom/` state.
 
-## Check the Linux sandbox from macOS
-
-Run the Linux sandbox tests on a real kernel in a [Lima](https://lima-vm.io/) VM. Fedora 44 packages a supported Bubblewrap version. From the repository root:
-
-```bash
-limactl start --tty=false --name=kingdom-linux --mount-none template:fedora-44
-limactl shell --workdir /tmp kingdom-linux sudo dnf install -y bubblewrap golang make
-limactl shell --workdir /tmp kingdom-linux mkdir /var/tmp/kingdom
-git archive HEAD | limactl shell --workdir /tmp kingdom-linux tar xf - -C /var/tmp/kingdom
-limactl shell --workdir /var/tmp/kingdom kingdom-linux env GOTOOLCHAIN=auto make test-sandbox
-```
-
-This tests the committed code. Remove the VM with `limactl delete --force kingdom-linux`.
-
 ## Run the web app while developing
 
 `make dev-web` starts Vite at `http://localhost:5173` with live reload. It sends API requests to the Kingdom on the default port, 8080, so start one with `kd summon` first. This is for working on the web app. To check a change the way users will see it, use a sandbox on its own port as described above.
