@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -971,19 +972,28 @@ func TestExecuteSummonStatusStopped(t *testing.T) {
 	}
 }
 
-// summonOutput records what summon prints and calls onReady once it has printed
-// the address it serves.
+// summonOutput records what summon prints, also from several goroutines at once,
+// and calls onReady, if set, once it has printed the address it serves.
 type summonOutput struct {
-	bytes.Buffer
+	mu      sync.Mutex
+	buffer  bytes.Buffer
 	onReady func()
 }
 
 func (o *summonOutput) Write(p []byte) (int, error) {
-	n, err := o.Buffer.Write(p)
-	if strings.Contains(o.String(), "ui: http://") {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n, err := o.buffer.Write(p)
+	if o.onReady != nil && strings.Contains(o.buffer.String(), "ui: http://") {
 		o.onReady()
 	}
 	return n, err
+}
+
+func (o *summonOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buffer.String()
 }
 
 func TestExecuteSummonRunsUntilContextCanceled(t *testing.T) {
@@ -1005,7 +1015,7 @@ func TestExecuteSummonRunsUntilContextCanceled(t *testing.T) {
 
 	// Stop as soon as Kingdom reports that it runs, however long startup took.
 	stdout := &summonOutput{onReady: cancel}
-	stderr := &bytes.Buffer{}
+	stderr := &summonOutput{}
 	exitCode := Execute(ctx, stdout, stderr, []string{"summon", "--config", configPath, "--port", overridePort, "--ready-timeout", "30s"})
 	if exitCode != ExitSuccess {
 		t.Fatalf("expected summon success, got %d stderr=%q", exitCode, stderr.String())
