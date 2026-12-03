@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
@@ -160,6 +161,96 @@ func TestStockFileToolsDoNotFollowALinkMadeByTheSandboxedShell(t *testing.T) {
 	}
 }
 
+// OpenCode adds every AGENTS.md between a file it reads and the workspace root
+// to the conversation, and follows links to find them.
+func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
+	h := newStockHarness(t)
+	workspace, outside := realTempDir(t), realTempDir(t)
+	gitInit(t, workspace)
+	private := writeFile(t, "NEEDLE-OUTSIDE\n", outside, "private.txt")
+	state := writeFile(t, "NEEDLE-STATE\n", workspace, ".kingdom", "secrets", "token")
+	shared := writeFile(t, "SHARED-INSTRUCTIONS\n", workspace, "docs", "shared.md")
+	for directory, target := range map[string]string{"outside": private, "state": state, "inside": shared} {
+		writeFile(t, "content\n", workspace, directory, "deep", "file.txt")
+		if err := os.Symlink(target, filepath.Join(workspace, directory, "AGENTS.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := &scriptedTools{stockHarness: h, workspace: workspace}
+	for _, directory := range []string{"outside", "state", "inside"} {
+		result := files.call(t, fakeToolCall{"read", map[string]any{"path": directory + "/deep/file.txt"}})[0]
+		if allowed := strings.Contains(result, "1: content"); allowed != (directory == "inside") {
+			t.Fatalf("read below a link to %s: %q", directory, result)
+		}
+	}
+	calls := h.model.Calls()
+	if text := calls[len(calls)-1].Text; !strings.Contains(text, "SHARED-INSTRUCTIONS") {
+		t.Fatal("instructions from inside the workspace were lost")
+	}
+	for _, call := range calls {
+		if strings.Contains(call.Text, "NEEDLE") {
+			t.Fatalf("a linked AGENTS.md reached the model: %q", call.Text)
+		}
+	}
+}
+
+// Kingdom keeps its own snapshots. OpenCode's would copy every new workspace.
+func TestStockRequestMakesNoOpenCodeSnapshot(t *testing.T) {
+	h := newStockHarness(t)
+	workspace := realTempDir(t)
+	gitInit(t, workspace)
+	writeFile(t, "content\n", workspace, "file.txt")
+	files := &scriptedTools{stockHarness: h, workspace: workspace}
+	files.call(t, fakeToolCall{"write", map[string]any{"path": "new.txt", "content": "x"}})
+	if stores, err := filepath.Glob(filepath.Join(filepath.Dir(h.workspace), "xdg-data", "opencode", "snapshot", "*")); err != nil || len(stores) != 0 {
+		t.Fatalf("OpenCode stored a snapshot of the workspace: %v %v", stores, err)
+	}
+}
+
+// A file tool may wait for as long as a command runs, here longer than the
+// plugin gives its other calls.
+func TestStockFileToolWaitsForALongCommand(t *testing.T) {
+	h := newStockHarness(t)
+	writeFile(t, "content\n", h.workspace, "file.txt")
+	h.runOwner("attempt-wait", "inv-wait")
+	req := h.builderRequest("inv-wait", "attempt-wait", "SLEEP:2 "+fakeToolScript(fakeToolCall{"read", map[string]any{"path": "file.txt"}}))
+	h.guardianRecorder(&req, "attempt-wait", "inv-wait")
+	prepared, err := h.service.Prepare(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bindRun(prepared, "attempt-wait", "inv-wait")
+	finished := make(chan error, 1)
+	go func() {
+		_, err := h.service.Execute(context.Background(), req)
+		finished <- err
+	}()
+	// The model answers after two seconds, so the command's turn comes first.
+	var registration *commandRegistration
+	for deadline := time.Now().Add(time.Second); registration == nil && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		registration = h.service.requests.commands.registration(prepared.Identity)
+	}
+	if registration == nil {
+		t.Fatal("the request was never registered")
+	}
+	if err := registration.turns.take(context.Background(), shellCommands); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-finished:
+		t.Fatalf("the request did not wait for the command: %v", err)
+	case <-time.After(24 * time.Second):
+	}
+	registration.turns.leave()
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	calls := h.model.Calls()
+	if results := calls[len(calls)-1].ToolResults; len(results) != 1 || !strings.Contains(results[0], "1: content") {
+		t.Fatalf("the waiting read was lost: %q", results)
+	}
+}
+
 func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 	h := newStockHarness(t)
 	workspace, outside := realTempDir(t), realTempDir(t)
@@ -215,6 +306,33 @@ func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 	}
 }
 
+// Kingdom's files lie at the top and the project's far below, so a search finds
+// more of Kingdom's than it returns before it reaches the project's.
+func TestStockPlannerSearchFindsTheProjectBehindKingdomState(t *testing.T) {
+	h := newStockHarness(t)
+	project := realTempDir(t)
+	for i := range 300 {
+		writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "runtime", fmt.Sprintf("copy-%d.yaml", i))
+	}
+	deep := filepath.Join(project, strings.Repeat("deep/", 60))
+	for i := range 5 {
+		writeFile(t, "NEEDLE-APP\n", deep, fmt.Sprintf("app-%d.yaml", i))
+	}
+	files := &scriptedTools{stockHarness: h, workspace: project}
+	for _, call := range []fakeToolCall{
+		{"grep", map[string]any{"pattern": "NEEDLE", "include": "*.yaml"}},
+		{"glob", map[string]any{"pattern": "**/*.yaml", "hidden": true}},
+	} {
+		if result := files.call(t, call)[0]; strings.Count(result, deep) != 5 || strings.Contains(result, ".kingdom") || strings.Contains(result, "truncated") {
+			t.Errorf("%s lost project files: %.400q", call.Name, result)
+		}
+		call.Input["limit"] = 2
+		if result := files.call(t, call)[0]; strings.Count(result, deep) != 2 || strings.Contains(result, ".kingdom") || !strings.Contains(result, "truncated: showing first 2 results") {
+			t.Errorf("%s with a limit: %.400q", call.Name, result)
+		}
+	}
+}
+
 func TestStockPlannerSearchesLeaveOutKingdomState(t *testing.T) {
 	h := newStockHarness(t)
 	for _, repository := range []bool{true, false} {
@@ -225,10 +343,8 @@ func TestStockPlannerSearchesLeaveOutKingdomState(t *testing.T) {
 			}
 			writeFile(t, "*\n", project, ".kingdom", ".gitignore")
 			writeFile(t, "NEEDLE-SECRET\n", project, ".kingdom", "secrets", "token.yaml")
-			// More matches than a search returns, so they could hide the real one.
-			for i := range 300 {
-				writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "runtime", fmt.Sprintf("copy-%d.yaml", i))
-			}
+			writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "runtime", "copy.yaml")
+			writeFile(t, "NEEDLE-COPY\n", project, "nested", ".KINGDOM", "copy.yaml")
 			writeFile(t, "NEEDLE-APP\n", project, "nested", "app.yaml")
 			files := &scriptedTools{stockHarness: h, workspace: project}
 			for name, call := range map[string]fakeToolCall{

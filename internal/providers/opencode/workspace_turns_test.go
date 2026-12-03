@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/processguardian"
 )
 
 func fileCall(bound *boundRun, callID string) providerrequest.NativeCall {
@@ -139,6 +140,85 @@ func TestFileToolsStayClosedAfterACommandThatMayStillRun(t *testing.T) {
 	turns.abandon()
 	if err := turns.take(context.Background(), fileTools); err == nil {
 		t.Fatal("file tools opened again without proof that the command stopped")
+	}
+}
+
+// unprovedGuardian reports that its command may still be running.
+type unprovedGuardian struct{}
+
+func (unprovedGuardian) Start(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
+	return nil, &processguardian.LaunchError{OwnershipPersisted: true, Cause: errors.New("guardian lost")}
+}
+
+func TestCommandWithoutProofOfItsStopClosesFileTools(t *testing.T) {
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	bridge.runner = unprovedGuardian{}
+	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-shell", "true")); err == nil {
+		t.Fatal("an unproved command succeeded")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := bridge.admitFileTool(ctx, fileCall(bound, "call-read"), []string{"."}); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a file tool must be refused at once: %v", err)
+	}
+}
+
+func TestRefusedCommandGivesUpItsTurn(t *testing.T) {
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	call := shellCall(bound, "call-shell", "true")
+	call.Cwd = filepath.Join(bound.workspace, "missing")
+	if _, err := bridge.invoke(context.Background(), call); err == nil {
+		t.Fatal("a command in a missing directory was accepted")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := bridge.admitFileTool(ctx, fileCall(bound, "call-read"), []string{"."}); err != nil {
+		t.Fatalf("the refused command kept its turn: %v", err)
+	}
+}
+
+func TestFileToolGivesUpItsTurnWhenItsReceiptCannotBeRecorded(t *testing.T) {
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	g := &gateway{authority: bound.authority, commands: bridge}
+	grant, err := bridge.admitFileTool(context.Background(), fileCall(bound, "call-read"), []string{"."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := true
+	if _, err := g.finish(context.Background(), mustJSON(t, nativeReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: "wrong", Outcome: "completed", NativeStarted: &started})); err == nil {
+		t.Fatal("a wrong receipt was recorded")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := bridge.invoke(ctx, shellCall(bound, "call-shell", "true")); err != nil {
+		t.Fatalf("the ended file tool kept its turn: %v", err)
+	}
+}
+
+func TestCommandDoesNotStartAfterItsRequestEndedWhileWaiting(t *testing.T) {
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	registration := bridge.registration(bound.identity)
+	if err := registration.turns.take(context.Background(), fileTools); err != nil {
+		t.Fatal(err)
+	}
+	command := make(chan error, 1)
+	go func() {
+		_, err := bridge.invoke(context.Background(), shellCall(bound, "call-shell", "touch ran"))
+		command <- err
+	}()
+	select {
+	case err := <-command:
+		t.Fatalf("the command did not wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	bridge.unregister(bound.identity)
+	registration.turns.leave()
+	if err := <-command; err == nil {
+		t.Fatal("a command started without a request that could stop it")
 	}
 }
 

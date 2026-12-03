@@ -209,11 +209,12 @@ export default {
           const nativeExecute = name === "grep" || name === "glob" ? (input, context) => searchProject(name, location, stockExecute, input, context) : stockExecute
           tool.execute = async (input, context) => {
             const identity = identityFor(context)
-            // Admission waits for a running command, so only the request ends it.
+            // Admission waits for a running command. It is never abandoned, because
+            // a grant without a receipt would keep the request from settling.
             const grant = await call(
               "/v1/native/admit",
               { identity, messageID: context.messageID, callID: context.id, tool: name, input, paths: toolPaths(name, input) },
-              context.signal,
+              null,
             )
             if (!grant.execute) throw new Error("Native operation was already admitted; refusing to run it again")
             let nativeStarted = false

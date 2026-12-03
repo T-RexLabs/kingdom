@@ -61,25 +61,48 @@ func checkFileTool(workspace, tool string, paths []string) error {
 		if path == "~" || strings.HasPrefix(path, "~/") || (path != "" && !filepath.IsAbs(path) && !filepath.IsLocal(path)) {
 			return fmt.Errorf("%s is not a path inside the workspace; use a path inside %s", path, workspace)
 		}
-		root, resolved, err := resolveWorkspacePath(workspace, path)
+		root, resolved, err := checkFileToolPath(workspace, tool, path)
 		if err != nil {
 			return err
 		}
-		relative, err := filepath.Rel(root, resolved)
-		if err != nil {
-			return err
+		if tool != "read" {
+			continue
 		}
-		parts := strings.Split(relative, string(filepath.Separator))
-		// Names are compared without case, as filesystems may.
-		names := func(name string) bool {
-			return slices.ContainsFunc(parts, func(part string) bool { return strings.EqualFold(part, name) })
-		}
-		if names(".kingdom") {
-			return fmt.Errorf("%s belongs to Kingdom and is not available", path)
-		}
-		if names(".git") && slices.Contains([]string{"write", "edit", "patch"}, tool) {
-			return fmt.Errorf("%s is Git metadata and cannot be changed", path)
+		// With a read, OpenCode also loads every AGENTS.md up to the workspace.
+		for directory := resolved; ; directory = filepath.Dir(directory) {
+			instructions := filepath.Join(directory, "AGENTS.md")
+			if _, err := os.Stat(instructions); err == nil {
+				if _, _, err := checkFileToolPath(workspace, tool, instructions); err != nil {
+					return fmt.Errorf("%s cannot be read because its instructions are loaded with it: %w", path, err)
+				}
+			}
+			if directory == root {
+				break
+			}
 		}
 	}
 	return nil
+}
+
+func checkFileToolPath(workspace, tool, path string) (root, resolved string, err error) {
+	root, resolved, err = resolveWorkspacePath(workspace, path)
+	if err != nil {
+		return "", "", err
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return "", "", err
+	}
+	parts := strings.Split(relative, string(filepath.Separator))
+	// Names are compared without case, as filesystems may.
+	names := func(name string) bool {
+		return slices.ContainsFunc(parts, func(part string) bool { return strings.EqualFold(part, name) })
+	}
+	if names(".kingdom") {
+		return "", "", fmt.Errorf("%s belongs to Kingdom and is not available", path)
+	}
+	if names(".git") && slices.Contains([]string{"write", "edit", "patch"}, tool) {
+		return "", "", fmt.Errorf("%s is Git metadata and cannot be changed", path)
+	}
+	return root, resolved, nil
 }

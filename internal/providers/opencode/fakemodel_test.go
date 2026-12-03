@@ -28,7 +28,9 @@ type fakeModelCall struct {
 	LastUser string
 	// ToolResults holds the content of every tool result the model was shown.
 	ToolResults []string
-	Messages    int
+	// Text is everything the model was shown, whatever its role.
+	Text     string
+	Messages int
 }
 
 var (
@@ -109,6 +111,7 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	toolResults := map[string]bool{}
 	for _, message := range body.Messages {
+		call.Text += fakeMessageText(message) + "\n"
 		switch message["role"] {
 		case "system":
 			call.System = append(call.System, fakeMessageText(message))
