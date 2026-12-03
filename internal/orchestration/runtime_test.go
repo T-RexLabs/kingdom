@@ -3146,18 +3146,18 @@ func TestOrchestratorTickDoesNotBlockOnSingleLongExecution(t *testing.T) {
 		if err != nil {
 			t.Fatalf("tick failed: %v", err)
 		}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("expected tick to return without waiting for blocked execution")
 	}
 
 	select {
 	case <-adapter.secondExecuteStarted:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("expected second execution to start while first execution is blocked")
 	}
 
 	adapter.releaseFirstExecution()
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 2*time.Second)
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancelDrain()
 	if err := rt.orchestrator.waitForAsyncDrain(drainCtx); err != nil {
 		t.Fatalf("wait for async drain: %v", err)
@@ -4276,7 +4276,7 @@ func TestRuntimeDrainExecutionOutboxUntilDrainedWaitsForRetryablePendingRow(t *t
 	}()
 
 	rt := &Runtime{orchestrator: &loop, completionEvery: 10 * time.Millisecond}
-	drainCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	drainCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := rt.drainExecutionOutboxUntilDrained(drainCtx); err != nil {
 		t.Fatalf("strict drain execution outbox: %v", err)
@@ -11455,7 +11455,7 @@ func TestRuntimeDoesNotFailTimedOutAttemptWhileStreamProgressRemainsRecent(t *te
 
 	select {
 	case <-adapter.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("timed out waiting for provider execution to start")
 	}
 
@@ -11953,7 +11953,7 @@ func TestTimeoutCancellationRaceCommitsExactlyOneOutcome(t *testing.T) {
 	const attemptID = "run_timeout_diag:work_intake:1"
 	select {
 	case <-adapter.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("timed out waiting for race provider execution")
 	}
 	now := time.Now().UTC().Format(time.RFC3339)

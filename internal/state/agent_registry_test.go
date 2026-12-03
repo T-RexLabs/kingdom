@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -191,7 +192,7 @@ func TestAgentRegistryReassignRetriesSQLiteWriterContention(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reassign agent after transient SQLite contention: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("reassign agent did not finish after the SQLite writer lock was released")
 	}
 	if got := queryAgentParentID(t, db, "agent_child_contention"); got != "agent_parent_contention" {

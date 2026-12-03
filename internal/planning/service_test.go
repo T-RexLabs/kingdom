@@ -520,7 +520,7 @@ func awaitParallelAutoTitleReplyStarted(t *testing.T, planner *parallelAutoTitle
 	t.Helper()
 	select {
 	case <-planner.secondReplyStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("second reply never started")
 	}
 }
@@ -529,7 +529,7 @@ func awaitParallelAutoTitleStarted(t *testing.T, planner *parallelAutoTitlePlann
 	t.Helper()
 	select {
 	case <-planner.titleStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("auto title never started")
 	}
 }
@@ -886,7 +886,7 @@ func TestServiceFormalizeUsesPersistedProviderSession(t *testing.T) {
 	var formalizeInput AgentContext
 	select {
 	case formalizeInput = <-agent.agentContexts:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("formalize agent did not receive its AgentContext")
 	}
 	if formalizeInput.ForceNewSession {
@@ -1949,7 +1949,7 @@ func TestRecoveredFormalizeUsesOperationBoundContextSnapshot(t *testing.T) {
 		if got != "context A" {
 			t.Fatalf("recovered formalize context=%q, want context A", got)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("formalize agent did not receive context")
 	}
 }
@@ -3220,7 +3220,7 @@ func awaitSlowTitleStarted(t *testing.T, p *slowTitlePlanner) {
 	t.Helper()
 	select {
 	case <-p.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("slow planner never reached GenerateTitle")
 	}
 }
@@ -3344,7 +3344,7 @@ func awaitPlannerStarted(t *testing.T, p *blockingPlanner) {
 	t.Helper()
 	select {
 	case <-p.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("blocking planner never reached ContinueTurnStream")
 	}
 }

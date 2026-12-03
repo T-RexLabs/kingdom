@@ -11,6 +11,7 @@ import (
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/providerledger"
 	"kingdom/internal/testutil/testdb"
 )
@@ -42,7 +43,7 @@ func TestRunTerminalizationCancelsBlockedPreparationThroughDurableHandoff(t *tes
 			}
 			select {
 			case <-preparationCtx.Done():
-			case <-time.After(time.Second):
+			case <-time.After(testutil.HangTimeout):
 				t.Fatal("durable cancellation did not signal the blocked preparer")
 			}
 			if err := loop.db.QueryRow(`SELECT COUNT(*) FROM attempt_cancel_outbox WHERE attempt_id=? AND status='pending'`, attemptID).Scan(&pending); err != nil || pending != 1 {

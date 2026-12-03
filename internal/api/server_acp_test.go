@@ -627,7 +627,7 @@ func awaitLifecyclePlannerCompletion(t *testing.T, completed <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-completed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("lifecycle planner did not complete its provider turn")
 	}
 }

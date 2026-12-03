@@ -397,7 +397,7 @@ func waitPreparationEntered(t *testing.T, entered <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("preparation did not reach workspace copy")
 	}
 }

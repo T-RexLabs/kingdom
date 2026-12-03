@@ -11,6 +11,7 @@ import (
 
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -112,7 +113,7 @@ func TestProviderLeaseOwnershipLossCancelsAdapterAndCannotSettle(t *testing.T) {
 	mustExec(t, db, `UPDATE attempt_executions SET lease_owner = 'replacement-worker', lease_version = lease_version + 1 WHERE attempt_id = 'run_1:work_intake:1'`)
 	ticker.ticks <- base.Add(10 * time.Second)
 	<-adapter.cancelled
-	waitCtx, cancelWait := context.WithTimeout(context.Background(), time.Second)
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancelWait()
 	if err := loop.waitForAsyncDrain(waitCtx); err != nil {
 		t.Fatalf("wait for ownership-loss execution drain: %v", err)

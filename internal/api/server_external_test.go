@@ -23,6 +23,7 @@ import (
 	"kingdom/internal/external"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 // validatedInstallations echoes back the connection's own installations with an
@@ -924,7 +925,7 @@ func TestDeleteSharedConnectionSerializesRefreshBeforeTombstone(t *testing.T) {
 	}()
 	select {
 	case <-refreshStarted:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("GitHub adapter did not begin the shared-token refresh")
 	}
 	if got := <-refreshTokensUsed; got != initial.RefreshToken {
@@ -940,7 +941,7 @@ func TestDeleteSharedConnectionSerializesRefreshBeforeTombstone(t *testing.T) {
 	}()
 	select {
 	case <-deleteLockEntered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("delete did not enter the shared-token lifecycle lock")
 	}
 	releaseRefresh()
@@ -953,7 +954,7 @@ func TestDeleteSharedConnectionSerializesRefreshBeforeTombstone(t *testing.T) {
 	var removed *httptest.ResponseRecorder
 	select {
 	case removed = <-deleteDone:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("delete did not finish after refresh released the token lifecycle lock")
 	}
 	if removed.Code != http.StatusNoContent {
