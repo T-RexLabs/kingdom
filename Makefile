@@ -80,8 +80,8 @@ test-github-smoke: ## Run the opt-in live GitHub App smoke test
 test-opencode-security-smoke: ## Run the opt-in live adversarial planner containment test
 	KINGDOM_LIVE_OPENCODE_SECURITY_TEST=1 $(GO) test ./internal/planning -run '^TestLiveAdversarialExternalPlannerContainment$$' -count=1 -v
 
-test-sandbox: ## Run the shell sandbox tests and require native isolation on Linux
-	KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode
+test-sandbox: ## Run the shell sandbox tests and require native isolation on Linux and Windows
+	KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode
 
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...

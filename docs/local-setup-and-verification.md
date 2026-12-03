@@ -15,6 +15,8 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 
 Corepack uses the pinned pnpm version to install and build the web app. The command also installs `kd`. It does not change your shell settings, so add the Go bin folder to your PATH again in a new terminal if needed.
 
+On Linux, stop any running Kingdom instance with its installed version before replacing the binary. An existing process recorded with the previous identity format can remain unverified until it stops.
+
 ## Check your changes
 
 `make help` lists the supported targets. The main checks are:
@@ -25,7 +27,7 @@ Corepack uses the pinned pnpm version to install and build the web app. The comm
 | `make test-web` | Web app unit tests. |
 | `make lint-web` | Web app lint rules. |
 | `make contracts-check` | Generated API types and theme contracts. |
-| `make test-sandbox` | Shell sandbox tests for this operating system. On Linux, it fails if native isolation is unavailable. |
+| `make test-sandbox` | Shell sandbox tests for this operating system. On Linux and Windows, it fails if native isolation is unavailable. The [Windows sandbox guide](windows-sandbox.md) covers signed package and live broker checks. |
 
 These commands can take time and may use local dependencies. Choose a check that matches the change, or run `make verify` before sharing a larger change.
 
