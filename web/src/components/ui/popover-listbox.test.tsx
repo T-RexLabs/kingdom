@@ -166,7 +166,7 @@ describe("popover listbox", () => {
 		expect(onSelect).toHaveBeenCalledExactlyOnceWith(focused.toLowerCase());
 	});
 
-	it("moves focus to the option matching a typed letter", async () => {
+	it("moves focus to the enabled option matching a typed letter", async () => {
 		const user = userEvent.setup();
 		const onSelect = vi.fn();
 		render(
@@ -176,6 +176,7 @@ describe("popover listbox", () => {
 				triggerContent="Select a step"
 				items={[
 					{ id: "plan", label: "Plan" },
+					{ id: "brief", label: "Brief", disabled: true },
 					{ id: "build", label: "Build" },
 				]}
 				selectedId="plan"

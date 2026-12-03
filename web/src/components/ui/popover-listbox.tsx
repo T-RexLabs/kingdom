@@ -151,7 +151,7 @@ export function PopoverListbox({
   // Typeahead is only useful when there is no search field; otherwise the
   // search input handles "type to filter" itself.
   const typeahead = useTypeahead(floatingContext, {
-    listRef: { current: items.map((item) => item.label) },
+    listRef: { current: items.map((item) => (item.disabled ? null : item.label)) },
     activeIndex,
     selectedIndex,
     // Before the list takes focus, letters go to the trigger and only move the active option.
