@@ -465,6 +465,10 @@ func (o *orchestrationLoop) writeProjectedArtifact(ctx context.Context, workspac
 		return "", err
 	}
 	defer root.Close()
+	// Deletions leave empty folders behind, which must not block a new file.
+	if err := root.RemoveEmptyDirTree(ctx, destination); err != nil {
+		return "", err
+	}
 	hash := sha256.New()
 	err = root.ReplaceRegularFrom(ctx, destination, func(dst io.Writer) error {
 		dst = io.MultiWriter(dst, hash)
@@ -590,7 +594,9 @@ func removeProjectedArtifact(targetRoot, path string) error {
 }
 
 // Missing paths have neither a digest nor a mode. An empty regular file still
-// has its SHA-256 and a present mode (including valid 0000 permissions).
+// has its SHA-256 and a present mode (including valid 0000 permissions). A mode
+// without a digest is something other than a regular file, which never equals
+// what Kingdom published or wants to publish.
 type publicationFileState struct {
 	SHA256   string
 	ModeBits *int64
@@ -617,10 +623,24 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 		return publicationFileState{}, err
 	}
 	defer root.Close()
-	identity, info, err := root.CopyRegular(ctx, path, io.Discard)
+	entry, err := root.ReadEntry(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return publicationFileState{}, nil
 	}
+	if err != nil {
+		return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+	}
+	if entry.Type != securefs.EntryTypeRegular {
+		empty, err := root.IsEmptyDirTree(ctx, path)
+		if err != nil {
+			return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+		}
+		if empty {
+			return publicationFileState{}, nil
+		}
+		return publicationFileState{ModeBits: new(int64)}, nil
+	}
+	identity, info, err := root.CopyRegular(ctx, path, io.Discard)
 	if err != nil {
 		return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
 	}
