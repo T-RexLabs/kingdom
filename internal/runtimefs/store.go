@@ -709,6 +709,24 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		return fmt.Errorf("open restore root: %w", err)
 	}
 	defer secureRoot.Close()
+	// Everything the snapshot does not contain goes first. Where case is ignored,
+	// such an entry can be a saved file under another spelling.
+	if err := trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(entry trackedfs.TrackedEntry) error {
+		path := entry.RelativePath
+		expected, required, err := index.get(ctx, 0, path)
+		if err != nil {
+			return err
+		}
+		if required && expected.EntryType == "file" {
+			return nil
+		}
+		if err := secureRoot.RemoveEntryIfIdentity(path, entry.Type, entry.Identity); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove leftover %q: %w", path, err)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	verifier, err := s.newBlobVerifier()
 	if err != nil {
 		return err
@@ -746,24 +764,6 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		modifiedAt := time.Unix(0, entry.ModifiedNS)
 		if err := secureRoot.ReplaceRegularFromInBatch(ctx, path, func(w io.Writer) error { return s.copySnapshotBlob(ctx, entry, w) }, os.FileMode(entry.ModeBits), 0o755, modifiedAt); err != nil {
 			return fmt.Errorf("write restored file %q: %w", path, err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	// Deleted files need no pass of their own: every tracked entry the snapshot
-	// does not contain is removed here.
-	if err := trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(entry trackedfs.TrackedEntry) error {
-		path := entry.RelativePath
-		expected, required, err := index.get(ctx, 0, path)
-		if err != nil {
-			return err
-		}
-		if required && expected.EntryType == "file" {
-			return nil
-		}
-		if err := secureRoot.RemoveEntryIfIdentity(path, entry.Type, entry.Identity); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove restored file %q: %w", path, err)
 		}
 		return nil
 	}); err != nil {
