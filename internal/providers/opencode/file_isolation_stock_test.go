@@ -231,11 +231,11 @@ func TestStockSearchDoesNotReadLinkedIgnoreFilesFromOutside(t *testing.T) {
 		{"grep", map[string]any{"pattern": "x", "path": "outside/deep"}},
 		{"glob", map[string]any{"pattern": "**/47*"}},
 	} {
-		if result := files.call(t, call)[0]; strings.Contains(result, "4712") {
+		if result := files.call(t, call)[0]; strings.Contains(result, "deep/4712") {
 			t.Errorf("%v used an ignore file from outside: %q", call, result)
 		}
 	}
-	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "x", "path": "inside"}})[0]; !strings.Contains(result, "4711") || strings.Contains(result, "4712") {
+	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "x", "path": "inside"}})[0]; !strings.Contains(result, "deep/4711") || strings.Contains(result, "deep/4712") {
 		t.Errorf("an ignore file from inside the workspace must still work: %q", result)
 	}
 }
