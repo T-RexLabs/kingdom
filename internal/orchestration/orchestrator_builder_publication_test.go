@@ -114,6 +114,34 @@ func TestFolderWithOtherFilesIsAConflict(t *testing.T) {
 	}
 }
 
+// Snapshots leave links out, so the builder cannot see that the folder it
+// creates a file in is a link in the project.
+func TestLinkInsteadOfParentFolderIsAConflict(t *testing.T) {
+	project := filepath.Join(t.TempDir(), "project")
+	writeFixtureFiles(t, project, map[string]string{"real/a.txt": "a"})
+	if err := os.Symlink("real", filepath.Join(project, "notes")); err != nil {
+		t.Skipf("links are unavailable: %v", err)
+	}
+	f := newBuilderResultFixture(t, project, func(workspace string) {
+		writeFixtureFiles(t, workspace, map[string]string{"notes/new.txt": "new", "other.txt": "other"})
+	})
+	for range 2 {
+		if err := f.publish(true); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := readTrackedFiles(t, project), map[string]string{"real/a.txt": "a", "other.txt": "other"}; !maps.Equal(got, want) {
+			t.Fatalf("project files = %v, want %v", got, want)
+		}
+		if target, err := os.Readlink(filepath.Join(project, "notes")); err != nil || target != "real" {
+			t.Fatalf("link was changed: %q %v", target, err)
+		}
+		var status string
+		if err := f.loop.db.QueryRow(`SELECT status FROM run_publication_entries WHERE path='notes/new.txt'`).Scan(&status); err != nil || status != "conflicted" {
+			t.Fatalf("publication entry: status=%q err=%v", status, err)
+		}
+	}
+}
+
 func TestArtifactKindFollowsTheStep(t *testing.T) {
 	for _, test := range []struct {
 		node nodeDefinition

@@ -99,8 +99,8 @@ func TestCanonicalArtifactPublicationShapeParentConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := f.publish(true); err == nil {
-			t.Fatal("child write unexpectedly traversed the conflicting regular parent")
+		if err := f.publish(true); err != nil {
+			t.Fatalf("conflict stopped the publication: %v", err)
 		}
 		if body, err := os.ReadFile(parent); err != nil || string(body) != "operator changed parent" {
 			t.Fatalf("conflicting parent was replaced: body=%q err=%v", body, err)
@@ -109,9 +109,8 @@ func TestCanonicalArtifactPublicationShapeParentConflict(t *testing.T) {
 		if err := f.loop.db.QueryRow(`SELECT status,reason_code FROM run_publication_entries WHERE path='module'`).Scan(&status, &reason); err != nil || status != "conflicted" || reason != "delete_blocked_by_external_change" {
 			t.Fatalf("deletion conflict audit: status=%q reason=%q err=%v", status, reason, err)
 		}
-		var children int
-		if err := f.loop.db.QueryRow(`SELECT count(*) FROM run_publication_entries WHERE path='module/new.go' AND status='published'`).Scan(&children); err != nil || children != 0 {
-			t.Fatalf("child published through conflict: count=%d err=%v", children, err)
+		if err := f.loop.db.QueryRow(`SELECT status,reason_code FROM run_publication_entries WHERE path='module/new.go'`).Scan(&status, &reason); err != nil || status != "conflicted" || reason != "changed_outside_kingdom" {
+			t.Fatalf("child conflict audit: status=%q reason=%q err=%v", status, reason, err)
 		}
 	}
 }

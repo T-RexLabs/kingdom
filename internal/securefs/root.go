@@ -198,7 +198,8 @@ func (r *Root) IsEmptyDirTree(ctx context.Context, path string) (bool, error) {
 }
 
 // RemoveEmptyDirTree removes path when IsEmptyDirTree holds and otherwise
-// leaves it alone. An entry that appears meanwhile is never removed.
+// leaves it alone. Directories go one at a time, so one that is filled meanwhile
+// stays.
 func (r *Root) RemoveEmptyDirTree(ctx context.Context, path string) error {
 	directories, err := r.emptyDirTree(ctx, path)
 	if err != nil {

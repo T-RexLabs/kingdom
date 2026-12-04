@@ -595,8 +595,8 @@ func removeProjectedArtifact(targetRoot, path string) error {
 
 // Missing paths have neither a digest nor a mode. An empty regular file still
 // has its SHA-256 and a present mode (including valid 0000 permissions). A mode
-// without a digest is something other than a regular file, which never equals
-// what Kingdom published or wants to publish.
+// without a digest is something other than a regular file in the way, which
+// never equals what Kingdom published or wants to publish.
 type publicationFileState struct {
 	SHA256   string
 	ModeBits *int64
@@ -623,12 +623,21 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 		return publicationFileState{}, err
 	}
 	defer root.Close()
-	entry, err := root.ReadEntry(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return publicationFileState{}, nil
-	}
-	if err != nil {
-		return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+	blocked := publicationFileState{ModeBits: new(int64)}
+	var entry securefs.Entry
+	components := strings.Split(filepath.ToSlash(path), "/")
+	for i := range components {
+		entry, err = root.ReadEntry(filepath.Join(components[:i+1]...))
+		if errors.Is(err, os.ErrNotExist) {
+			return publicationFileState{}, nil
+		}
+		if err != nil {
+			return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+		}
+		if i < len(components)-1 && entry.Type != securefs.EntryTypeDirectory {
+			// Not missing: a write would replace what is in the folder's place.
+			return blocked, nil
+		}
 	}
 	if entry.Type != securefs.EntryTypeRegular {
 		empty, err := root.IsEmptyDirTree(ctx, path)
@@ -638,9 +647,12 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 		if empty {
 			return publicationFileState{}, nil
 		}
-		return publicationFileState{ModeBits: new(int64)}, nil
+		return blocked, nil
 	}
 	identity, info, err := root.CopyRegular(ctx, path, io.Discard)
+	if errors.Is(err, os.ErrNotExist) {
+		return publicationFileState{}, nil
+	}
 	if err != nil {
 		return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
 	}
