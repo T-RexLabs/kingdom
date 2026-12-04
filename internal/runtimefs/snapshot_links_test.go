@@ -187,3 +187,22 @@ func TestRecoverMissingSnapshotBlobsReadsLinks(t *testing.T) {
 	}
 	assertTestLinks(t, restored, map[string]string{"entry": "target"})
 }
+
+// Resume relies on a folder having no changes right after it was saved.
+func TestNoChangesAfterSavingAFileReplacedByALinkThatIsLeftOut(t *testing.T) {
+	store, base := captureRestoreSecurityFixture(t, "run_left_out", "snap_base", "AGENTS.md")
+	ctx := context.Background()
+	root := t.TempDir()
+	writeTestLink(t, root, "AGENTS.md", filepath.Join(t.TempDir(), "AGENTS.md"))
+	saved, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: "snap_saved", ParentSnapshotID: base, RunID: "run_left_out", SnapshotKind: "attempt_result", RootPath: root, CreatedAt: "2026-03-01T12:01:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, root, saved.SnapshotID); err != nil || changes != 0 {
+		t.Fatalf("%d changes right after saving, err=%v", changes, err)
+	}
+	if err := store.RestoreSnapshot(ctx, saved.SnapshotID, root); err != nil {
+		t.Fatal(err)
+	}
+	assertTestFile(t, root, "AGENTS.md", "canonicalcanonical")
+}

@@ -676,7 +676,7 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
 		entryType, err := trackedfs.RecordedType(secureRoot, path, tracked.Type)
-		if err != nil || entryType == "" {
+		if err != nil {
 			return err
 		}
 		base, ok, err := index.get(ctx, 0, path)
@@ -687,6 +687,9 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 			if err := index.remove(ctx, 0, path); err != nil {
 				return err
 			}
+		}
+		if entryType == "" {
+			return nil // CaptureSnapshot sees no change here either.
 		}
 		blobID, metadata, err := digestTracked(ctx, secureRoot, path, entryType)
 		if err != nil {
