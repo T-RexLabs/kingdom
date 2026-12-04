@@ -15,7 +15,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -31,25 +30,45 @@ const seatbeltBaseProfile = `(version 1)
 (allow signal (target same-sandbox))
 (allow process-info* (target same-sandbox))
 (allow syscall-unix)
-(deny syscall-unix (with no-report)
-  (syscall-number SYS_setsid SYS_setpgid SYS_ptrace))
-(deny syscall-unix (with no-report) (with errno ENOSYS) (syscall-number SYS_posix_spawn))
+(deny syscall-unix (with no-report) (syscall-number SYS_ptrace))
+; Identifies the command's processes. No service has this name.
+(allow mach-lookup (global-name (param "COMMAND_NAME")))
 (allow sysctl-read
   (sysctl-name-prefix "hw.")
   (sysctl-name "kern.osrelease" "kern.ostype" "kern.osversion"
                "kern.osproductversion" "kern.version" "kern.argmax" "kern.hostname" "kern.maxfilesperproc"))
 ; dyld reads the root directory during shared-cache lookup.
 (allow file-read-data (literal "/"))
-(allow file-read* file-map-executable process-exec
+(allow file-read* file-map-executable
   (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
   (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/System/Library"))
+; System daemons are not started. macOS lets no one stop some of them, which
+; would leave a command that can never be proven stopped.
+(allow process-exec
+  (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
+  (subpath "/System/Library/Frameworks"))
+(deny process-exec (literal "/sbin/launchd"))
+(allow file-read* (subpath "/usr/share") (subpath "/private/var/db/timezone"))
 (allow file-read*
-  (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime"
+  (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime" "/private/etc/hosts"
            "/private/etc/ssl/cert.pem" "/private/etc/ssl/openssl.cnf" "/private/var/select/sh"))
+; Apple's make, git, cc and python3 are small programs that start the real ones
+; from the active developer tools.
+(allow file-read* (literal "/private/var/select/developer_dir" "/private/var/db/xcode_select_link"))
+(allow file-read* file-map-executable process-exec
+  (subpath "/Library/Developer/CommandLineTools") (subpath "/Applications/Xcode.app"))
+(allow file-read-metadata
+  (path-ancestors "/Library/Developer/CommandLineTools") (path-ancestors "/Applications/Xcode.app")
+  (literal "/var" "/etc" "/dev" "/dev/stdin" "/dev/stdout" "/dev/stderr"))
+; A path in /dev/fd names a file the process has already opened.
+(allow file-read* file-write-data (subpath "/dev/fd"))
+; Python's multiprocessing synchronizes its workers with these. Python chooses
+; the names, so commands share them with each other and the host.
+(allow ipc-posix-sem (ipc-posix-name-regex #"^/mp-"))
 (allow file-write-data (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
 `
 
-func seatbeltArguments(executable string, spec SandboxSpec, helperArgs ...string) ([]string, error) {
+func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperArgs ...string) ([]string, error) {
 	workspace, err := filepath.EvalSymlinks(spec.Workspace)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Seatbelt workspace: %w", err)
@@ -69,7 +88,7 @@ func seatbeltArguments(executable string, spec SandboxSpec, helperArgs ...string
 	}
 	profile := strings.Builder{}
 	profile.WriteString(seatbeltBaseProfile)
-	var parameters []string
+	parameters := []string{"-D", "COMMAND_NAME=" + commandName}
 	addPathRule := func(operation, filter, path string) {
 		key := "PATH_" + strconv.Itoa(len(parameters)/2)
 		parameters = append(parameters, "-D", key+"="+path)
@@ -154,7 +173,8 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if err != nil {
 		return err
 	}
-	argv, err := seatbeltArguments(executable, *spec.Command.Sandbox)
+	commandName := seatbeltCommandName(spec.GuardID)
+	argv, err := seatbeltArguments(executable, commandName, *spec.Command.Sandbox)
 	if err != nil {
 		return err
 	}
@@ -190,7 +210,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if err := prepareSeatbeltExecDescriptors(execStatus.Fd()); err != nil {
 		return err
 	}
-	argv = append(argv, "launch", spec.Command.Path)
+	argv = append(argv, "launch", commandName, spec.Command.Path)
 	argv = append(argv, spec.Command.Args...)
 	return syscall.Exec(seatbeltExecutable, argv, env)
 }
@@ -235,11 +255,8 @@ func runSeatbeltHelper(args []string) error {
 	}
 	switch args[0] {
 	case "launch":
-		if len(args) < 2 {
-			return fmt.Errorf("missing shell executable")
-		}
-		if unix.Getpgrp() != os.Getpid() {
-			return fmt.Errorf("shell gate does not own its process group")
+		if len(args) < 3 {
+			return fmt.Errorf("missing command name or shell executable")
 		}
 		status := os.NewFile(4, "seatbelt-exec-status")
 		defer status.Close()
@@ -248,13 +265,13 @@ func runSeatbeltHelper(args []string) error {
 		if _, err := unix.FcntlInt(status.Fd(), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
 			return fmt.Errorf("close Seatbelt readiness pipe on shell exec: %w", err)
 		}
-		if err := verifySeatbeltGroupRestriction(); err != nil {
+		if err := verifySeatbeltMembership(args[1]); err != nil {
 			return err
 		}
 		if _, err := status.Write([]byte{'S'}); err != nil {
 			return err
 		}
-		if err := syscall.Exec(args[1], args[1:], os.Environ()); err != nil {
+		if err := syscall.Exec(args[2], args[2:], os.Environ()); err != nil {
 			_, _ = status.Write([]byte{'F'})
 			return err
 		}
@@ -268,62 +285,97 @@ func runSeatbeltHelper(args []string) error {
 			return fmt.Errorf("incomplete Seatbelt network probe")
 		}
 		return verifySeatbeltNetwork(args[1], args[2:])
-	case "probe-descendant":
-		return verifySeatbeltDescendantRestriction()
+	case "probe-processes":
+		return runSeatbeltProcessProbe()
 	default:
 		return fmt.Errorf("unknown helper operation")
 	}
 	return nil
 }
 
-func verifySeatbeltGroupRestriction() error {
-	if err := verifySeatbeltSpawnDenied(); err != nil {
+// verifySeatbeltMembership confirms from inside that this process carries its
+// command's name, and so will everything it starts.
+func verifySeatbeltMembership(name string) error {
+	query, err := newSeatbeltProcessQuery(name)
+	if err == nil && !query.member(os.Getpid()) {
+		err = fmt.Errorf("the command's sandbox name is missing")
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSeatbeltProcessTracking, err)
+	}
+	return nil
+}
+
+var errSeatbeltProcessTracking = errors.New("process tracking was not verified")
+
+// runSeatbeltProcessProbe leaves its process group through a child, reports that
+// child, and waits to be stopped. Both also end when Kingdom closes their input.
+func runSeatbeltProcessProbe() error {
+	detached := exec.Command("/bin/cat")
+	detached.Stdin = os.Stdin
+	detached.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := detached.Start(); err != nil {
 		return err
 	}
-	// setsid would return EPERM in the group leader even without Seatbelt. A
-	// normal fork/exec child is not the leader, so this checks real enforcement.
-	child := exec.Command(os.Args[0], HiddenSandboxMode, "probe-descendant")
-	if output, err := child.CombinedOutput(); err != nil {
-		return fmt.Errorf("Seatbelt descendant probe: %w %s", err, strings.TrimSpace(string(output)))
-	}
-	return nil
+	fmt.Println(detached.Process.Pid)
+	return detached.Wait()
 }
 
-func verifySeatbeltDescendantRestriction() error {
-	if unix.Getpgrp() == os.Getpid() {
-		return fmt.Errorf("descendant probe is already a process-group leader")
-	}
-	if err := unix.Setpgid(0, unix.Getpgrp()); !seatbeltDenied(err) {
-		return fmt.Errorf("setpgid denial was not verified: %v", err)
-	}
-	if _, err := unix.Setsid(); !seatbeltDenied(err) {
-		return fmt.Errorf("setsid denial was not verified: %v", err)
-	}
-	return nil
-}
-
-func verifySeatbeltSpawnDenied() error {
-	// XNU's posix_spawn can change a child's process group atomically, so it
-	// must be denied independently of setpgid and setsid. Use a valid no-op
-	// executable to distinguish denial from an invalid native request. ENOSYS
-	// selects the fork/exec fallback in runtimes that have one. libuv built with
-	// assertions, as in official Node.js releases, aborts instead.
-	path, err := unix.BytePtrFromString("/usr/bin/true")
+// probeSeatbeltProcesses checks from outside what stopping a command relies on:
+// its processes are found, also after they detach, and are gone once stopped.
+func probeSeatbeltProcesses(ctx context.Context, executable string, spec SandboxSpec, env []string) error {
+	guardID, err := newRandomHex(16)
 	if err != nil {
 		return err
 	}
-	argv := [...]*byte{path, nil}
-	env := [...]*byte{nil}
-	var pid int32
-	_, _, errno := syscall.Syscall6(unix.SYS_POSIX_SPAWN, uintptr(unsafe.Pointer(&pid)), uintptr(unsafe.Pointer(path)), 0,
-		uintptr(unsafe.Pointer(&argv[0])), uintptr(unsafe.Pointer(&env[0])), 0)
-	if errno == 0 && pid > 0 {
-		_, _ = unix.Wait4(int(pid), nil, 0, nil)
+	argv, err := seatbeltArguments(executable, seatbeltCommandName(guardID), spec, "probe-processes")
+	if err != nil {
+		return err
 	}
-	if errno != unix.ENOSYS {
-		return fmt.Errorf("posix_spawn denial was not verified: %v", errno)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir, cmd.Env = spec.Workspace, env
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var detached int
+	_, err = fmt.Fscan(output, &detached)
+	if err == nil {
+		err = verifySeatbeltProcesses(guardID, cmd, detached)
+	} else {
+		go cmd.Wait()
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSeatbeltProcessTracking, err)
 	}
 	return nil
+}
+
+func verifySeatbeltProcesses(guardID string, cmd *exec.Cmd, detached int) error {
+	first := cmd.Process.Pid
+	identity, identityErr := processIdentityToken(first)
+	go cmd.Wait()
+	query, err := newSeatbeltProcessQuery(seatbeltCommandName(guardID))
+	if err := errors.Join(identityErr, err); err != nil {
+		return err
+	}
+	scan, err := query.scan(0)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(scan.members, first) || !slices.Contains(scan.members, detached) || slices.Contains(scan.members, os.Getpid()) {
+		return fmt.Errorf("the command's processes were not told apart from others")
+	}
+	ownership := Ownership{ChildPID: first, ChildIdentityToken: identity, TreeID: first, TreeIdentityToken: macOSSandboxToken + guardID}
+	return terminateAcknowledgedTree(ownership, time.Second, time.Second)
 }
 
 func seatbeltDenied(err error) bool {
@@ -391,18 +443,21 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 		probeArgs[4] = allowed.Addr().String()
 		probeArgs = append(probeArgs, alternate.Addr().String())
 	}
-	argv, err := seatbeltArguments(executable, spec, probeArgs...)
+	argv, err := seatbeltArguments(executable, seatbeltCommandName("probe"), spec, probeArgs...)
+	if err != nil {
+		return err
+	}
+	env, err := seatbeltEnvironment(nil, nil, scratch)
 	if err != nil {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = workspace
-	cmd.Env, err = seatbeltEnvironment(nil, nil, scratch)
-	if err != nil {
-		return err
-	}
+	cmd.Dir, cmd.Env = workspace, env
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("macOS Seatbelt capability probe failed: %w %s", err, strings.TrimSpace(string(output)))
+	}
+	if err := probeSeatbeltProcesses(ctx, executable, spec, env); err != nil {
+		return fmt.Errorf("macOS Seatbelt capability probe failed: %w", err)
 	}
 	return nil
 }
@@ -460,9 +515,6 @@ func seatbeltNonloopbackProbe(ctx context.Context, port int) (*net.TCPListener, 
 }
 
 func verifySeatbeltProbe(args []string) error {
-	if err := verifySeatbeltGroupRestriction(); err != nil {
-		return err
-	}
 	if err := os.WriteFile(filepath.Join(args[0], "write-test"), nil, 0o600); err != nil {
 		return fmt.Errorf("workspace write: %w", err)
 	}

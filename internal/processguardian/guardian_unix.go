@@ -15,6 +15,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// macOSSandboxToken marks a command tree that is identified by its sandbox. The
+// guard ID that follows names the sandbox.
+const macOSSandboxToken = "macos-sandbox/"
+
 func platformSupported() bool { return true }
 
 func configureGuardianProcess(cmd *exec.Cmd) error {
@@ -76,7 +80,11 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		_ = gate.Wait()
 		return fmt.Errorf("identify gated provider process: %w", err)
 	}
-	ownership := Ownership{GuardID: spec.GuardID, GuardianPID: os.Getpid(), GuardianIdentityToken: guardianIdentity, ChildPID: gate.Process.Pid, ChildIdentityToken: childIdentity, TreeID: gate.Process.Pid, TreeIdentityToken: childIdentity, Platform: "unix_process_group", QuiescenceCapability: spec.Capability}
+	treeIdentity := childIdentity
+	if spec.Command.Sandbox != nil {
+		treeIdentity = macOSSandboxToken + spec.GuardID
+	}
+	ownership := Ownership{GuardID: spec.GuardID, GuardianPID: os.Getpid(), GuardianIdentityToken: guardianIdentity, ChildPID: gate.Process.Pid, ChildIdentityToken: childIdentity, TreeID: gate.Process.Pid, TreeIdentityToken: treeIdentity, Platform: "unix_process_group", QuiescenceCapability: spec.Capability}
 	if reservation != nil {
 		// The caller can revoke all proxy traffic immediately. Keep the listening
 		// socket owned until the native command group is proven absent, so its
@@ -93,7 +101,7 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		}()
 	}
 	if err := writeFrame(status, wireStatus{Type: "ownership", Ownership: ownership}); err != nil {
-		_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
+		_ = stopGuardedTree(ownership, spec)
 		_ = gate.Wait()
 		return fmt.Errorf("write ownership acknowledgement: %w", err)
 	}
@@ -147,7 +155,7 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	}
 	_ = execStatusRead.Close()
 	if err := writeFrame(status, wireStatus{Type: "started"}); err != nil {
-		_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
+		_ = stopGuardedTree(ownership, spec)
 		_ = gate.Wait()
 		return err
 	}
@@ -161,26 +169,31 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	forced := false
 	failureCode := ""
 	failureText := ""
+	stopped := false
 	select {
 	case waitErr = <-waitDone:
-		if !groupAbsent(ownership.TreeID) {
+		if stopped, _ = acknowledgedTreeAbsent(ownership); !stopped {
 			forced = true
 			failureCode = FailureDescendantLeak
-			failureText = "provider leader exited while its process group remained alive"
-			_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
+			failureText = "provider leader exited while its process tree remained alive"
+			stopped = stopGuardedTree(ownership, spec) == nil
 		}
 	case <-controlDone:
 		forced = true
 		failureCode = FailureCancelled
 		failureText = "guardian owner requested cancellation"
-		_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
+		stopped = stopGuardedTree(ownership, spec) == nil
 		waitErr = <-waitDone
 	}
 	result := resultFromWait(ownership, waitErr, forced, failureCode, failureText)
-	result.Quiescent = groupAbsent(ownership.TreeID)
+	if !stopped {
+		// The last processes may have ended just after the limit.
+		stopped, _ = acknowledgedTreeAbsent(ownership)
+	}
+	result.Quiescent = stopped
 	if !result.Quiescent {
 		result.FailureCode = "process_tree_unproven"
-		result.FailureText = "provider process group did not become absent"
+		result.FailureText = "provider process tree did not become absent"
 	}
 	if evidenceSHA256, evidenceJSON, err := publishEvidence(spec, result); err != nil {
 		result.Quiescent = false
@@ -306,7 +319,12 @@ func ManagedProcessAbsent(pid, treeID int, identityToken, treeIdentityToken stri
 	}
 	return absent
 }
-func terminateGroup(ownership Ownership, graceMS, forceMS int64) error {
+
+func stopGuardedTree(ownership Ownership, spec wireSpec) error {
+	return terminateAcknowledgedTree(ownership, time.Duration(spec.CancelGraceMS)*time.Millisecond, time.Duration(spec.CancelForceMS)*time.Millisecond)
+}
+
+func terminateGroup(ownership Ownership, grace, force time.Duration) error {
 	absent, err := acknowledgedTreeAbsent(ownership)
 	if err != nil {
 		return err
@@ -317,7 +335,7 @@ func terminateGroup(ownership Ownership, graceMS, forceMS int64) error {
 	if err := syscall.Kill(-ownership.TreeID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
-	absent, err = waitAcknowledgedTreeAbsent(ownership, time.Duration(graceMS)*time.Millisecond)
+	absent, err = waitAcknowledgedTreeAbsent(ownership, grace)
 	if err != nil {
 		return err
 	}
@@ -336,7 +354,7 @@ func terminateGroup(ownership Ownership, graceMS, forceMS int64) error {
 	if err := syscall.Kill(-ownership.TreeID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
-	absent, err = waitAcknowledgedTreeAbsent(ownership, time.Duration(forceMS)*time.Millisecond)
+	absent, err = waitAcknowledgedTreeAbsent(ownership, force)
 	if err != nil {
 		return err
 	}
@@ -350,7 +368,7 @@ func terminateAcknowledgedTree(ownership Ownership, grace, force time.Duration) 
 	if handled, err := terminateNativeUnixTree(ownership, grace, force); handled {
 		return err
 	}
-	return terminateGroup(ownership, grace.Milliseconds(), force.Milliseconds())
+	return terminateGroup(ownership, grace, force)
 }
 
 func acknowledgedTreeAbsent(ownership Ownership) (bool, error) {
@@ -420,7 +438,7 @@ func waitAndQuiesce(gate *exec.Cmd, ownership Ownership, spec wireSpec, forced b
 	// An unreleased gate exits on release-pipe EOF. Reap it before probing its
 	// process group, otherwise a zombie leader can falsely keep the group alive.
 	waitErr := gate.Wait()
-	_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
+	_ = stopGuardedTree(ownership, spec)
 	returnResult := resultFromWait(ownership, waitErr, forced, code, text)
 	returnResult.Quiescent, _ = acknowledgedTreeAbsent(ownership)
 	return returnResult

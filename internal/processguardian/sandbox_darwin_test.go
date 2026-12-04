@@ -86,7 +86,7 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 		ProtectedPaths: []string{protected},
 		ProxyURL:       "http://user:command-secret@127.0.0.1:42371",
 	}
-	args, err := seatbeltArguments("/usr/local/bin/kd", spec, "launch", "/bin/sh")
+	args, err := seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec, "launch", "/bin/sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 		}
 	}
 	for _, rule := range []string{
-		"(deny default)", "SYS_setsid SYS_setpgid", "(with errno ENOSYS) (syscall-number SYS_posix_spawn)",
+		"(deny default)", "(syscall-number SYS_ptrace)", `(deny process-exec (literal "/sbin/launchd"))`,
 		`(allow file-read-data (literal "/"))`, "(deny file-link)", `(remote tcp4 "127.0.0.1:42371")`,
 	} {
 		if !strings.Contains(profile, rule) {
@@ -115,7 +115,7 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	}
 	for _, invalid := range []string{"http://localhost:123", "http://127.0.0.1:0", "http://127.0.0.1:123/path"} {
 		spec.ProxyURL = invalid
-		if _, err := seatbeltArguments("/usr/local/bin/kd", spec); err == nil {
+		if _, err := seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec); err == nil {
 			t.Errorf("accepted invalid broker endpoint %q", invalid)
 		}
 	}
@@ -184,8 +184,6 @@ func TestSeatbeltNativeLaunch(t *testing.T) {
 }
 
 func TestSeatbeltRunsSystemTools(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -200,12 +198,28 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(workspace, "main.c"), []byte("#include <stdio.h>\nint main(void) { return puts(\"built\") < 0; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "Makefile"), []byte("all:\n\tcc main.c -o main && ./main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name, script string
 		exit         int
 	}{
 		{name: "shell starts without diagnostics", script: "/bin/sh -c :"},
 		{name: "kernel version is readable", script: "/usr/bin/uname -v >/dev/null"},
+		{name: "programs start other programs", script: "echo text | /usr/bin/xargs /bin/echo >/dev/null"},
+		{name: "make and the C compiler work", script: "/usr/bin/make -s >/dev/null"},
+		{name: "git starts", script: "/usr/bin/git --version >/dev/null"},
+		{name: "Python runs child processes and pools", script: `/usr/bin/python3 -c 'import multiprocessing, subprocess
+subprocess.check_call(["/usr/bin/true"])
+multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
+		{name: "localhost resolves", script: `/usr/bin/python3 -c 'import socket; socket.getaddrinfo("localhost", 80)'`},
+		{name: "standard streams open by path", script: `/bin/bash -c '/bin/cat <(echo text) >/dev/null' && echo text | /usr/bin/tee /dev/stdout >/dev/null && echo text | /bin/cat /dev/stdin >/dev/null`},
+		{name: "shared system data is readable", script: "/usr/bin/file main.c >/dev/null && /usr/bin/perl -e 1"},
+		{name: "time zones work", script: `test "$(TZ=Asia/Tokyo /bin/date -r 0 +%H)" = 09`},
 		{name: "curl starts and stays offline", script: "/usr/bin/curl -s --max-time 5 https://kingdom.invalid", exit: 6},
 		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
 		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
@@ -214,7 +228,7 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 		{name: "protected paths stay hidden", script: "/usr/bin/stat .git 2>/dev/null", exit: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			handle, err := runner.Start(ctx, Command{
+			handle, err := runner.Start(t.Context(), Command{
 				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
 				Sandbox: &SandboxSpec{
 					Workspace: workspace, ScratchDir: t.TempDir(),
@@ -229,11 +243,45 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := handle.Wait(ctx)
-			if err != nil || result.ExitCode != test.exit || !result.Quiescent || len(stderr) != 0 {
-				t.Fatalf("exit %d, want %d, quiescent %t, stderr %q, error %v", result.ExitCode, test.exit, result.Quiescent, stderr, err)
+			result := waitSeatbeltCommand(t, handle)
+			if result.ExitCode != test.exit || !result.Quiescent || len(stderr) != 0 {
+				t.Fatalf("exit %d, want %d, quiescent %t, stderr %q", result.ExitCode, test.exit, result.Quiescent, stderr)
 			}
 		})
+	}
+}
+
+func TestSeatbeltRunsNPMScripts(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	toolchain, err := filepath.EvalSymlinks(filepath.Dir(filepath.Dir(node)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := seatbeltTestDirectory(t)
+	if err := os.WriteFile(filepath.Join(workspace, "package.json"), []byte(`{"scripts":{"greet":"echo from-npm"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := runner.Start(t.Context(), Command{
+		Path: "/bin/sh", Args: []string{"-c", "npm run --silent greet 2>&1"}, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ToolchainRoots: []string{toolchain}},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	output, err := io.ReadAll(handle.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := waitSeatbeltCommand(t, handle); result.ExitCode != 0 || result.Forced || string(output) != "from-npm\n" {
+		t.Fatalf("result %+v, output %q", result, output)
 	}
 }
 

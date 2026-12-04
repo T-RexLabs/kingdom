@@ -82,7 +82,7 @@ func TestAcknowledgedTreeTracksDescendantsOfUnreapedLeader(t *testing.T) {
 	if err := leader.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	if err := terminateGroup(ownership, 100, 1000); err != nil {
+	if err := terminateGroup(ownership, 100*time.Millisecond, time.Second); err != nil {
 		t.Fatalf("terminate remaining descendant: %v", err)
 	}
 	if absent, err := acknowledgedTreeAbsent(ownership); err != nil || !absent {

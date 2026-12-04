@@ -24,7 +24,7 @@ const linuxSandboxHome = "/run/kingdom-sandbox/home"
 
 var linuxRuntimeDirectories = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"}
 var linuxRuntimeFiles = []string{
-	"/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf", "/etc/localtime", "/etc/os-release", "/etc/ssl/certs",
+	"/etc/alternatives", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf", "/etc/localtime", "/etc/os-release", "/etc/ssl/certs",
 	"/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
 }
 

@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -125,15 +124,7 @@ func validateSeatbeltReservation(reservation *os.File, proxyURL string) error {
 	return nil
 }
 
-// The Darwin backend uses the shared, gated Unix process group.
+// The Darwin backend uses the shared, gated launch.
 func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File) (bool, error) {
 	return false, nil
-}
-
-func terminateNativeUnixTree(Ownership, time.Duration, time.Duration) (bool, error) {
-	return false, nil
-}
-
-func nativeUnixTreeAbsent(Ownership) (bool, bool, error) {
-	return false, false, nil
 }
