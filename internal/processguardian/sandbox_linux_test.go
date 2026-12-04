@@ -308,6 +308,45 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 	}
 }
 
+// Debian and Fedora reach common programs such as awk, cc, ld, and go through
+// links in /etc/alternatives.
+func TestLinuxBubblewrapRunsAlternatives(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, ctx, runner)
+	links, err := filepath.Glob("/usr/bin/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := slices.IndexFunc(links, func(link string) bool {
+		target, err := os.Readlink(link)
+		if err != nil || filepath.Dir(target) != "/etc/alternatives" {
+			return false
+		}
+		resolved, err := filepath.EvalSymlinks(link)
+		return err == nil && withinLinuxRoot("/usr", resolved)
+	})
+	if program < 0 {
+		t.Skip("this distribution has no alternatives")
+	}
+	workspace := t.TempDir()
+	handle, err := runner.Start(ctx, Command{
+		Path: "/bin/sh", Args: []string{"-c", `test -x "$1" && ! touch /etc/alternatives/new 2>/dev/null`, "sh", links[program]}, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	if result, err := handle.Wait(ctx); err != nil || result.ExitCode != 0 {
+		t.Fatalf("%s is unavailable or its link is writable: %+v, error %v", links[program], result, err)
+	}
+}
+
 func TestLinuxBubblewrapCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
