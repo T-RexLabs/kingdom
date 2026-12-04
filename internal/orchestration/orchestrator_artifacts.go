@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -658,7 +657,11 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 			return blocked, nil
 		}
 	}
-	switch trackedfs.RecordedType(path, entry.Type) {
+	entryType, err := trackedfs.RecordedType(root, path, entry.Type)
+	if err != nil {
+		return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+	}
+	switch entryType {
 	case trackedfs.TypeLink:
 		target, err := root.ReadLink(path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -756,7 +759,7 @@ func (o *orchestrationLoop) builderEvidenceManifestForRun(ctx context.Context, r
 			b.WriteString("  - ...\n")
 		}
 		if hasLinks {
-			b.WriteString("File search leaves out symbolic links, and reading one shows its target's content. This list is the evidence for where they point.\n")
+			b.WriteString("Kingdom made this list from the saved files. File search leaves out symbolic links, and reading one shows its target's content, so check links here.\n")
 		}
 	} else {
 		b.WriteString("Deliverable Files (up to 10):\n")
@@ -801,9 +804,6 @@ func (o *orchestrationLoop) canonicalBuilderArtifactPreview(ctx context.Context,
 		return nil, 0, executionstore.RunExecutionOutputRecord{}, false, nil
 	}
 
-	sort.SliceStable(outputs, func(i, j int) bool {
-		return executionOutputSortKey(outputs[i]) > executionOutputSortKey(outputs[j])
-	})
 	file, err := os.CreateTemp("", "kingdom-artifact-paths-*.sqlite")
 	if err != nil {
 		return nil, 0, latestRecord, false, err
@@ -833,43 +833,43 @@ func (o *orchestrationLoop) canonicalBuilderArtifactPreview(ctx context.Context,
 	defer insert.Close()
 	preview := make([]builderFilePreview, 0, 10)
 	count := 0
-	visit := func(attemptID string) error {
-		rows, err := o.db.QueryContext(ctx, `SELECT a.path,a.artifact_action,`+state.ArtifactLinkTargetSQL+` FROM artifacts a WHERE a.run_id=? AND a.attempt_id=? AND a.artifact_kind='deliverable' ORDER BY a.created_at DESC,a.artifact_id`, trimmedRunID, attemptID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var file builderFilePreview
-			if err := rows.Scan(&file.path, &file.action, &file.linkTarget); err != nil {
-				return err
-			}
-			file.path = strings.TrimSpace(file.path)
-			if file.path == "" || isNoisyManifestPath(file.path) {
-				continue
-			}
-			result, err := insert.ExecContext(ctx, file.path)
-			if err != nil {
-				return err
-			}
-			n, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				continue
-			}
-			count++
-			if len(preview) < 10 {
-				preview = append(preview, file)
-			}
-		}
-		return rows.Err()
+	// Every build attempt continues from the one before it, so the files under
+	// review hold the changes of all of them.
+	rows, err := o.db.QueryContext(ctx, `SELECT a.path,a.artifact_action,`+state.ArtifactLinkTargetSQL+`
+FROM artifacts a JOIN attempt_executions e ON e.attempt_id=a.attempt_id
+WHERE a.run_id=? AND a.artifact_kind='deliverable' AND e.state='committed_success'
+ORDER BY a.created_at DESC,a.artifact_id`, trimmedRunID)
+	if err != nil {
+		return nil, 0, latestRecord, false, err
 	}
-	for _, output := range outputs {
-		if err := visit(strings.TrimSpace(output.AttemptID)); err != nil {
+	defer rows.Close()
+	for rows.Next() {
+		var file builderFilePreview
+		if err := rows.Scan(&file.path, &file.action, &file.linkTarget); err != nil {
 			return nil, 0, latestRecord, false, err
 		}
+		file.path = strings.TrimSpace(file.path)
+		if file.path == "" || isNoisyManifestPath(file.path) {
+			continue
+		}
+		result, err := insert.ExecContext(ctx, file.path)
+		if err != nil {
+			return nil, 0, latestRecord, false, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return nil, 0, latestRecord, false, err
+		}
+		if n == 0 {
+			continue
+		}
+		count++
+		if len(preview) < 10 {
+			preview = append(preview, file)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, latestRecord, false, err
 	}
 	return preview, count, latestRecord, true, nil
 }

@@ -273,6 +273,41 @@ func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
 	}
 }
 
+// A project's own AGENTS.md or ignore file can link to a shared one elsewhere.
+// Kingdom refuses calls that would follow it, so agents get a folder without it.
+func TestStockToolsWorkInAProjectWithSharedInstructions(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
+	project, workspace, shared := realTempDir(t), realTempDir(t), realTempDir(t)
+	gitInit(t, workspace)
+	writeFile(t, "NEEDLE-OWN\n", project, "app", "main.txt")
+	for _, name := range []string{"AGENTS.md", ".gitignore"} {
+		if err := os.Symlink(writeFile(t, "SHARED\n", shared, name), filepath.Join(project, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.runOwner("attempt-project", "inv-project")
+	store, err := runtimefs.NewStore(h.db, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: "project", RunID: "run", SnapshotKind: "baseline", RootPath: project, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RestoreSnapshot(context.Background(), "project", workspace); err != nil {
+		t.Fatal(err)
+	}
+	files := &scriptedTools{stockHarness: h, workspace: workspace}
+	for _, call := range []fakeToolCall{
+		{"read", map[string]any{"path": "app/main.txt"}},
+		{"grep", map[string]any{"pattern": "NEEDLE", "path": "."}},
+	} {
+		if result := files.call(t, call)[0]; !strings.Contains(result, "NEEDLE-OWN") {
+			t.Errorf("%s does not work: %q", call.Name, result)
+		}
+	}
+}
+
 // Kingdom keeps its own snapshots. OpenCode's would copy every new workspace.
 func TestStockRequestMakesNoOpenCodeSnapshot(t *testing.T) {
 	h := newStockHarness(t)

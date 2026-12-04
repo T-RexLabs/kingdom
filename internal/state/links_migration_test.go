@@ -9,7 +9,7 @@ import (
 	"kingdom/internal/testutil/testdb"
 )
 
-func TestLinksMigrationKeepsSnapshotsAndUnfinishedPublication(t *testing.T) {
+func TestLinksMigrationKeepsSnapshotsAndPublicationRecords(t *testing.T) {
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)

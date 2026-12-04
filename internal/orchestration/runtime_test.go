@@ -5441,7 +5441,8 @@ func TestBuilderEvidenceManifestForRunCapsKeyFilesAtTenWithEllipsis(t *testing.T
 	}
 }
 
-func TestBuilderEvidenceManifestForRunUsesLatestSuccessfulBuilderAttemptOnly(t *testing.T) {
+// The second attempt continued from the files of the first one.
+func TestBuilderEvidenceManifestForRunCoversAllSuccessfulBuilderAttempts(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -5466,17 +5467,11 @@ func TestBuilderEvidenceManifestForRunUsesLatestSuccessfulBuilderAttemptOnly(t *
 	if !strings.Contains(manifest, "Latest Builder Attempt: run_manifest_latest:implementation:2") {
 		t.Fatalf("expected manifest to identify latest successful builder attempt, got:\n%s", manifest)
 	}
-	if !strings.Contains(manifest, "Deliverable Artifact Count: 1") {
-		t.Fatalf("expected manifest to count only latest successful builder deliverables, got:\n%s", manifest)
+	if !strings.Contains(manifest, "Deliverable Artifact Count: 2") {
+		t.Fatalf("expected manifest to count the deliverables of both attempts, got:\n%s", manifest)
 	}
-	if !strings.Contains(manifest, "  - bar.txt") {
-		t.Fatalf("expected manifest to include latest canonical artifact path, got:\n%s", manifest)
-	}
-	if strings.Contains(manifest, "foo.txt") {
-		t.Fatalf("expected manifest to exclude stale builder artifacts, got:\n%s", manifest)
-	}
-	if strings.Contains(manifest, "hydrated/") {
-		t.Fatalf("expected manifest to omit hydrated prefixes, got:\n%s", manifest)
+	if !strings.Contains(manifest, "  - bar.txt\n  - foo.txt") {
+		t.Fatalf("expected manifest to list both files, newest first, got:\n%s", manifest)
 	}
 }
 

@@ -314,10 +314,11 @@ func collectTrackedFiles(path string) ([]TrackedFile, error) {
 func collectTrackedFilesRoot(root *securefs.Root) ([]TrackedFile, error) {
 	var files []TrackedFile
 	err := VisitTrackedEntriesRoot(context.Background(), root, func(entry TrackedEntry) error {
-		if RecordedType(entry.RelativePath, entry.Type) != "" {
+		recorded, err := RecordedType(root, entry.RelativePath, entry.Type)
+		if recorded != "" {
 			files = append(files, TrackedFile{RelativePath: entry.RelativePath})
 		}
-		return nil
+		return err
 	})
 	sort.Slice(files, func(i, j int) bool { return files[i].RelativePath < files[j].RelativePath })
 	return files, err

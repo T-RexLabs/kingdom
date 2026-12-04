@@ -532,9 +532,9 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 	defer verifier.root.Close()
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
-		entryType := trackedfs.RecordedType(path, tracked.Type)
-		if entryType == "" {
-			return nil
+		entryType, err := trackedfs.RecordedType(secureRoot, path, tracked.Type)
+		if err != nil || entryType == "" {
+			return err
 		}
 		base, hasBase, err := index.get(ctx, 0, path)
 		if err != nil {
@@ -667,9 +667,9 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 	count := 0
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
-		entryType := trackedfs.RecordedType(path, tracked.Type)
-		if entryType == "" {
-			return nil
+		entryType, err := trackedfs.RecordedType(secureRoot, path, tracked.Type)
+		if err != nil || entryType == "" {
+			return err
 		}
 		base, ok, err := index.get(ctx, 0, path)
 		if err != nil {

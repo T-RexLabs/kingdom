@@ -110,6 +110,39 @@ func TestBuilderLinkChangesReachTheProject(t *testing.T) {
 	}
 }
 
+// A folder that holds only links must not be taken for a file that was deleted,
+// and a deleted path can come back as a link in the next attempt.
+func TestLinkPublicationAcrossAttempts(t *testing.T) {
+	f := newBuilderPublicationFixture(t, PublishModeGitWorktree, map[string]string{"was-a-file": "a"}, map[string]string{"was-a-file/link": linkTo("../x")})
+	for range 2 {
+		if err := f.publish(true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f = newBuilderPublicationFixture(t, PublishModeDirect, map[string]string{"entry": "a"}, map[string]string{"other": "b"})
+	if err := f.publish(true); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	writeFixtureFiles(t, f.workspace, map[string]string{"entry": linkTo("other")})
+	if _, err := f.loop.fsStore.CaptureSnapshot(ctx, runtimefs.CaptureSnapshotRequest{SnapshotID: "next", ParentSnapshotID: "shape-result", RunID: "run_1", SnapshotKind: "attempt_result", RootPath: f.workspace, CreatedAt: "2026-09-30T01:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, f.loop.db, `INSERT INTO node_runs (node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) SELECT 'nr_next',run_id,node_id,2,wave,node_status,required_role,agent_id,1 FROM node_runs WHERE node_run_id='nr_builder_1'`)
+	mustExec(t, f.loop.db, `INSERT INTO attempt_executions (attempt_id,run_id,node_run_id,state,completion_mode,base_snapshot_id,result_snapshot_id,created_at,updated_at) VALUES ('next-attempt','run_1','nr_next','committed_success','server_response','shape-result','next','2026-09-30T01:00:00Z','2026-09-30T01:00:00Z')`)
+	if err := f.loop.persistExecutionArtifact(ctx, runSnapshot{RunID: "run_1", PublishMode: PublishModeDirect}, f.node, nodeAttempt{NodeID: f.node.NodeID, NodeRunID: "nr_next", Attempt: 2}, "next-attempt", f.workspace, "2026-09-30T01:00:00Z", "completed", true); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readTrackedFiles(t, f.project), map[string]string{"entry": linkTo("other"), "other": "b"}; !maps.Equal(got, want) {
+		t.Fatalf("project files = %v, want %v", got, want)
+	}
+	var mime string
+	if err := f.loop.db.QueryRow(`SELECT mime FROM artifacts WHERE attempt_id='next-attempt'`).Scan(&mime); err != nil || mime != "text/plain" {
+		t.Fatalf("a link's content has type %q, err=%v", mime, err)
+	}
+}
+
 func TestLinkChangedOutsideKingdomIsAConflict(t *testing.T) {
 	before := map[string]string{"changed": linkTo("a"), "deleted": linkTo("a"), "now-a-file": linkTo("a"), "other.txt": "old"}
 	after := map[string]string{"changed": linkTo("b"), "now-a-file": linkTo("b"), "other.txt": "new"}
@@ -138,8 +171,14 @@ func TestReviewersAreToldWhereLinksPoint(t *testing.T) {
 	if err := f.publish(true); err != nil {
 		t.Fatal(err)
 	}
-	manifest := f.loop.builderEvidenceManifestForRun(context.Background(), "run_1")
-	if !strings.Contains(manifest, "  - file.txt (symbolic link to \"../shared/file.txt\")\n") || !strings.Contains(manifest, "File search leaves out symbolic links") {
-		t.Fatalf("reviewers are not told about the link:\n%s", manifest)
+	for _, attempt := range []string{"first", "rework without changes"} {
+		if attempt != "first" {
+			mustExec(t, f.loop.db, `INSERT INTO node_runs (node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) SELECT 'nr_rework',run_id,node_id,2,wave,node_status,required_role,agent_id,1 FROM node_runs WHERE node_run_id='nr_builder_1'`)
+			mustExec(t, f.loop.db, `INSERT INTO attempt_executions (attempt_id,run_id,node_run_id,state,completion_mode,created_at,updated_at) VALUES ('rework','run_1','nr_rework','committed_success','server_response','2026-09-30T01:00:00Z','2026-09-30T01:00:00Z')`)
+		}
+		manifest := f.loop.builderEvidenceManifestForRun(context.Background(), "run_1")
+		if !strings.Contains(manifest, "  - file.txt (symbolic link to \"../shared/file.txt\")\n") || !strings.Contains(manifest, "check links here") {
+			t.Fatalf("%s: reviewers are not told about the link:\n%s", attempt, manifest)
+		}
 	}
 }

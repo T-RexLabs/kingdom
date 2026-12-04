@@ -100,6 +100,12 @@ func TestSnapshotKeepsLinksWithoutFollowingThem(t *testing.T) {
 			t.Fatalf("restored workspace has %d changes, err=%v", changes, err)
 		}
 	}
+	if err := os.Remove(filepath.Join(fresh, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, fresh, again.SnapshotID); err != nil || changes != 1 {
+		t.Fatalf("a deleted link counts as %d changes, err=%v", changes, err)
+	}
 	assertTestFile(t, outside, "guard.txt", "outside")
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
 		t.Fatalf("a link target changed: %v %v", entries, err)

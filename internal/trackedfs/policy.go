@@ -111,18 +111,47 @@ func ShouldSkipDirectory(path string) bool {
 	return false
 }
 
+// OpenCode follows these names on its own when an agent reads or searches any
+// file near them. One that leads out of the project would make Kingdom refuse
+// all those calls.
+var autoloadedNames = map[string]struct{}{
+	"agents.md":  {},
+	".gitignore": {},
+	".ignore":    {},
+	".rgignore":  {},
+}
+
 // RecordedType returns how an entry is recorded, or "" when it is not project
 // content. A link named like an excluded directory stands for that directory.
 // Windows may refuse to create links, so Kingdom does not record them there.
-func RecordedType(path string, entryType securefs.EntryType) string {
-	switch {
-	case entryType == securefs.EntryTypeRegular:
-		return TypeFile
-	case entryType == securefs.EntryTypeSymlink && runtime.GOOS != "windows" && !ShouldSkipDirectory(path):
-		return TypeLink
-	default:
-		return ""
+func RecordedType(root *securefs.Root, path string, entryType securefs.EntryType) (string, error) {
+	if entryType == securefs.EntryTypeRegular {
+		return TypeFile, nil
 	}
+	if entryType != securefs.EntryTypeSymlink || runtime.GOOS == "windows" || ShouldSkipDirectory(path) {
+		return "", nil
+	}
+	if _, autoloaded := autoloadedNames[strings.ToLower(filepath.Base(path))]; autoloaded {
+		target, err := root.ReadLink(path)
+		if err != nil {
+			return "", err
+		}
+		if leadsOutOfProject(path, target) {
+			return "", nil
+		}
+	}
+	return TypeLink, nil
+}
+
+// leadsOutOfProject reports whether a link's text points outside the project. A
+// file in a folder that contains the project does not count: OpenCode leaves the
+// instructions there alone.
+func leadsOutOfProject(path, target string) bool {
+	if filepath.IsAbs(target) {
+		return true
+	}
+	joined := filepath.Join(filepath.Dir(path), target)
+	return !filepath.IsLocal(joined) && strings.Trim(filepath.ToSlash(filepath.Dir(joined)), "./") != ""
 }
 
 func MetadataFromInfo(info fs.FileInfo) Metadata {
