@@ -497,7 +497,7 @@ func (r *Runner) hasDurableQuiescenceEvidence(ownership Ownership, result Result
 }
 
 func (r *Runner) localQuiescenceResult(ownership Ownership, durable bool, cleanupErr error) (Result, error) {
-	result := Result{Ownership: ownership, Forced: true, Quiescent: cleanupErr == nil, FailureCode: "provider_cancelled", FailureText: "guardian launch was cancelled"}
+	result := Result{Ownership: ownership, Forced: true, Quiescent: cleanupErr == nil, FailureCode: FailureCancelled, FailureText: "guardian launch was cancelled"}
 	if cleanupErr != nil {
 		result.FailureCode = "process_tree_unproven"
 		result.FailureText = cleanupErr.Error()

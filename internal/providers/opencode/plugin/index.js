@@ -274,7 +274,7 @@ export default {
             return {
               // OpenCode V2 releases use both exit and exitCode in their shell schemas.
               output: { output: result.output, exit: result.exit, exitCode, truncated: result.truncated, wallTimeSeconds: (performance.now() - started) / 1000 },
-              content: result.output ? [{ type: "text", text: result.output }] : [],
+              content: [result.output, result.notice].filter(Boolean).map((text) => ({ type: "text", text })),
               metadata: { guardID: result.guardID, status: "completed", exit: result.exit, quiescent: result.quiescent, truncated: result.truncated },
             }
           } finally {

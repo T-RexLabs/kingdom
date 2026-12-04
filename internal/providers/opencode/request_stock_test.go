@@ -860,3 +860,25 @@ func TestStockAgentThatIsNotAKingdomProfileCannotRunTools(t *testing.T) {
 		t.Fatalf("the write was not refused by Kingdom: %#v", h.model.Calls())
 	}
 }
+
+func TestStockAgentIsToldHowItsCommandEnded(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
+	shell := &scriptedTools{stockHarness: h, workspace: h.workspace}
+	for _, tc := range []struct {
+		name, command string
+		timeout       int
+		want          string
+	}{
+		{name: "success", command: "echo started", timeout: 20000, want: "started\n"},
+		{name: "exit code without output", command: "exit 3", timeout: 20000, want: "Exited with code 3."},
+		{name: "timeout", command: "echo started; sleep 60", timeout: 3000, want: "started\n\nTimed out after 3 s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time."},
+		{name: "leftover process", command: "echo started; sleep 60 &", timeout: 20000, want: "started\n\nExited with code 0. Processes it left running were stopped."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shell.call(t, fakeToolCall{"shell", map[string]any{"command": tc.command, "timeout": tc.timeout}})[0]; got != tc.want {
+				t.Fatalf("the model was shown %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -47,8 +47,12 @@ func (g testCommandGuardian) Start(ctx context.Context, command processguardian.
 }
 
 func shellCall(bound *boundRun, callID, command string) commandInput {
-	input, _ := json.Marshal(map[string]any{"command": command, "timeout": 20000})
-	return commandInput{Identity: bound.identity, MessageID: "msg_assistant", CallID: callID, Command: command, Cwd: bound.workspace, Timeout: 20000, ToolInput: input}
+	return shellCallWithTimeout(bound, callID, command, 20000)
+}
+
+func shellCallWithTimeout(bound *boundRun, callID, command string, timeout int64) commandInput {
+	input, _ := json.Marshal(map[string]any{"command": command, "timeout": timeout})
+	return commandInput{Identity: bound.identity, MessageID: "msg_assistant", CallID: callID, Command: command, Cwd: bound.workspace, Timeout: timeout, ToolInput: input}
 }
 
 func TestCommandRunsGuardedAndIsClaimedOnce(t *testing.T) {
@@ -153,6 +157,54 @@ func TestCommandKeepsExitStatusAndBoundsOutput(t *testing.T) {
 	result, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "head -c 200000 /dev/zero | tr '\\000' x; exit 3"))
 	if err != nil || result.Exit != 3 || !result.Truncated || len(result.Output) != commandOutputLimit {
 		t.Fatalf("exit=%d truncated=%v output=%d error=%v", result.Exit, result.Truncated, len(result.Output), err)
+	}
+}
+
+func TestCommandTellsTheAgentHowItEnded(t *testing.T) {
+	cut := "The output was too long and was cut off."
+	for _, tc := range []struct {
+		name, command string
+		timeout       int64
+		notice        string
+	}{
+		{name: "success", command: "echo started", timeout: 20000},
+		{name: "exit code", command: "echo started; exit 3", timeout: 20000, notice: "Exited with code 3."},
+		{name: "signal", command: "echo started; kill -9 $$", timeout: 20000, notice: "Killed by signal 9."},
+		{name: "timeout", command: "echo started; sleep 60", timeout: 1500, notice: "Timed out after 1.5 s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time."},
+		{name: "leftover process", command: "echo started; sleep 60 &", timeout: 20000, notice: "Exited with code 0. Processes it left running were stopped."},
+		{name: "leftover process after a failure", command: "echo started; sleep 60 & exit 3", timeout: 20000, notice: "Exited with code 3. Processes it left running were stopped."},
+		{name: "long output", command: "echo started; head -c 200000 /dev/zero", timeout: 20000, notice: cut},
+		{name: "long output of a failure", command: "echo started; head -c 200000 /dev/zero; exit 3", timeout: 20000, notice: "Exited with code 3. " + cut},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bound := newBoundRun(t)
+			bridge, _ := newTestBridge(t, bound)
+			result, err := bridge.invoke(context.Background(), shellCallWithTimeout(bound, "call-1", tc.command, tc.timeout))
+			if err != nil || !result.Quiescent || !strings.HasPrefix(result.Output, "started\n") {
+				t.Fatalf("result %#v error %v", result, err)
+			}
+			if result.Notice != tc.notice {
+				t.Fatalf("notice %q, want %q", result.Notice, tc.notice)
+			}
+			next, err := bridge.invoke(context.Background(), shellCall(bound, "call-2", "echo next"))
+			if err != nil || next.Output != "next\n" || next.Notice != "" {
+				t.Fatalf("the next command: %#v error %v", next, err)
+			}
+		})
+	}
+}
+
+// The time limit can run out while a cancellation or a normal end is already
+// decided, so only the guardian's own report makes it a timeout.
+func TestCommandNoticeFollowsTheGuardiansReport(t *testing.T) {
+	finished := processguardian.Result{Quiescent: true}
+	if notice := commandNotice(finished, true, time.Second, false); notice != "" {
+		t.Fatalf("a finished command was reported as %q", notice)
+	}
+	lost := processguardian.Result{Quiescent: true, Forced: true, FailureCode: "sandbox_completion_unproved", FailureText: "the sandbox ended early"}
+	if notice := commandNotice(lost, false, time.Second, false); notice != "Stopped before it finished: the sandbox ended early" {
+		t.Fatalf("a lost command was reported as %q", notice)
 	}
 }
 

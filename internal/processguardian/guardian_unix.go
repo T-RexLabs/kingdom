@@ -127,7 +127,7 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		case <-controlDone:
 			_ = execStatusRead.Close()
 			_ = gate.Process.Kill()
-			result := waitAndQuiesce(gate, ownership, spec, true, "provider_cancelled", "guardian owner requested cancellation")
+			result := waitAndQuiesce(gate, ownership, spec, true, FailureCancelled, "guardian owner requested cancellation")
 			result.EvidenceSHA256, result.EvidenceJSON, _ = publishEvidence(spec, result)
 			return writeFrame(status, wireStatus{Type: "result", Result: result})
 		case execErr = <-execDone:
@@ -165,13 +165,13 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	case waitErr = <-waitDone:
 		if !groupAbsent(ownership.TreeID) {
 			forced = true
-			failureCode = "provider_descendant_leak"
+			failureCode = FailureDescendantLeak
 			failureText = "provider leader exited while its process group remained alive"
 			_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
 		}
 	case <-controlDone:
 		forced = true
-		failureCode = "provider_cancelled"
+		failureCode = FailureCancelled
 		failureText = "guardian owner requested cancellation"
 		_ = terminateGroup(ownership, spec.CancelGraceMS, spec.CancelForceMS)
 		waitErr = <-waitDone
