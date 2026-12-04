@@ -146,7 +146,7 @@ func (p *FixtureProvider) Execute(ctx context.Context, req ExecuteRequest) (Exec
 	observation.StagedTerminalContent, observation.TerminalTextOpener = nil, nil
 	observation.StagedDiagnosticContent = staged.diagnostics
 	observation.DiagnosticContent = staged.diagnosticRefs()
-	observation.ToolCalls = nil
+	observation.ToolCalls = terminal.ToolCalls()
 	if terminal.Text != nil {
 		observation.StagedTerminalContent, observation.TerminalTextOpener = &staged.text, staged.text.Open
 	}
@@ -216,6 +216,9 @@ func fixtureTerminal(req ExecuteRequest, response ExecuteResponse, responseErr e
 	}
 	content.diagnostics = []providerexecution.StagedContent{events, messages}
 	terminal := providerexecution.RequestTerminal{Outcome: outcome, Events: events.Reference, Messages: messages.Reference}
+	if observation.Request != nil {
+		terminal.Tools = observation.Request.Terminal.Tools
+	}
 	if text != "" {
 		if content.text, err = stage("kingdom-fixture-text-*", text); err != nil {
 			release()

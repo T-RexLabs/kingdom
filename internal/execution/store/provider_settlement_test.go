@@ -121,7 +121,7 @@ func TestSettlementChecksEveryDurableContinuationGuardBeyondThree(t *testing.T) 
 }
 
 func TestSettlementRejectsEarlierGuardLeaseProofAndOrdinalConflicts(t *testing.T) {
-	for _, mutation := range []string{"lease_version=lease_version+1", "failure_code='process_tree_unproven', failure_text='process tree unproven'", "command_ordinal=8"} {
+	for _, mutation := range []string{"lease_version=lease_version+1", "command_ordinal=8"} {
 		t.Run(mutation, func(t *testing.T) {
 			s, db, req := providerCommandGuardianFixture(t)
 			for ordinal := int64(1); ordinal <= 7; ordinal++ {
@@ -584,94 +584,70 @@ func TestStoreSettleProviderCompletionAndTerminalRejectsInvalidLeaseWithoutParti
 	}
 }
 
-// A command's own exit status is tool output the agent can react to; a
-// recovered failed command must not keep a successful request from settling.
-func TestStoreSettleProviderCompletionAcceptsQuiescentGuardWithNonzeroExit(t *testing.T) {
-	t.Parallel()
-	s, db, req := unfinishedPhase2ProviderSettlementFixture(t)
-	acknowledgeQuiescentProviderCommandGuardian(t, s, req.Settlement.ProviderInvocationID, req.Settlement.AttemptID, req.Settlement.RunID, req.Settlement.NodeRunID, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion)
-	if _, err := db.Exec(`UPDATE provider_process_guards SET exit_code = 1 WHERE provider_invocation_id = ?`, req.Settlement.ProviderInvocationID); err != nil {
-		t.Fatalf("fail fixture guard: %v", err)
-	}
-	finishBoundRequest(t, s, &req)
-	attachTerminalHandoffToSettlement(t, s, &req)
-	if _, err := s.SettleProviderCompletionAndTerminal(context.Background(), req); err != nil {
-		t.Fatalf("recovered failed command blocked success settlement: %v", err)
-	}
-	if count := countPhase2Table(t, db, "provider_completion_settlements"); count != 1 {
-		t.Fatalf("expected one settlement, got %d", count)
-	}
-}
-
-func TestStoreSettleProviderCompletionAndTerminalRequiresQuiescentCleanGuards(t *testing.T) {
-	acknowledge := func(t *testing.T, s *Store, req *SettleProviderCompletionAndTerminalRequest) {
-		acknowledgeProviderCommandGuardian(t, s, req.Settlement.ProviderInvocationID, req.Settlement.AttemptID, req.Settlement.RunID, req.Settlement.NodeRunID, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion)
-	}
-	acknowledgeQuiescent := func(t *testing.T, s *Store, req *SettleProviderCompletionAndTerminalRequest) {
-		acknowledgeQuiescentProviderCommandGuardian(t, s, req.Settlement.ProviderInvocationID, req.Settlement.AttemptID, req.Settlement.RunID, req.Settlement.NodeRunID, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion)
-	}
-	tests := []struct {
-		name    string
-		outcome ProviderCompletionOutcome
-		prepare func(t *testing.T, s *Store, db *sql.DB, req *SettleProviderCompletionAndTerminalRequest)
-		reason  string
+// The agent is told how its command ended, so a command that is proven stopped
+// never keeps the agent's answer from settling.
+func TestStoreSettlesSuccessWhenEveryCommandIsProvenStopped(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		proof IngestProviderCommandGuardianQuiescenceRequest
+		// unlaunched is the number of earlier commands that never ran.
+		unlaunched int64
 	}{
-		{
-			name: "success nonquiescent guard",
-			prepare: func(t *testing.T, s *Store, _ *sql.DB, req *SettleProviderCompletionAndTerminalRequest) {
-				acknowledge(t, s, req)
-			},
-		},
-		{
-			name:    "failure nonquiescent launched guard",
-			outcome: ProviderCompletionOutcomeFailed,
-			prepare: func(t *testing.T, s *Store, _ *sql.DB, req *SettleProviderCompletionAndTerminalRequest) {
-				acknowledge(t, s, req)
-			},
-		},
-		{
-			name: "success forced guard",
-			prepare: func(t *testing.T, s *Store, db *sql.DB, req *SettleProviderCompletionAndTerminalRequest) {
-				acknowledgeQuiescent(t, s, req)
-				if _, err := db.Exec(`UPDATE provider_process_guards SET termination_forced = 1 WHERE provider_invocation_id = ?`, req.Settlement.ProviderInvocationID); err != nil {
-					t.Fatalf("force fixture guard: %v", err)
-				}
-			},
-			reason: "provider_process_guard_forced",
-		},
-		{
-			name: "success unproven guard",
-			prepare: func(t *testing.T, s *Store, db *sql.DB, req *SettleProviderCompletionAndTerminalRequest) {
-				acknowledgeQuiescent(t, s, req)
-				if _, err := db.Exec(`UPDATE provider_process_guards SET failure_code = 'process_tree_unproven', failure_text = 'process tree unproven' WHERE provider_invocation_id = ?`, req.Settlement.ProviderInvocationID); err != nil {
-					t.Fatalf("fail fixture guard: %v", err)
-				}
-			},
-			reason: "provider_process_guard_incomplete",
-		},
-	}
-	for _, tc := range tests {
+		{name: "nonzero exit", proof: IngestProviderCommandGuardianQuiescenceRequest{ExitCode: 1}},
+		{name: "timeout", proof: IngestProviderCommandGuardianQuiescenceRequest{ExitCode: -1, ExitSignal: 15, TerminationForced: true, FailureCode: "provider_cancelled", FailureText: "guardian owner requested cancellation"}},
+		{name: "leftover processes", proof: IngestProviderCommandGuardianQuiescenceRequest{TerminationForced: true, FailureCode: "provider_descendant_leak", FailureText: "provider leader exited while its process group remained alive"}},
+		{name: "sandbox setup failure", proof: IngestProviderCommandGuardianQuiescenceRequest{TerminationForced: true, FailureCode: "sandbox_setup_failed", FailureText: "native sandbox setup failed"}},
+		{name: "earlier command that never ran", unlaunched: 1},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s, db, req := unfinishedPhase2ProviderSettlementFixture(t)
-			if tc.outcome != "" {
-				req.Settlement.Outcome = tc.outcome
+			ack := providerCommandGuardianAcknowledgement(t, s, req, "guard-ended", tc.unlaunched+1)
+			for ordinal := int64(1); ordinal <= tc.unlaunched; ordinal++ {
+				abortBoundCommand(t, s, ack.ProviderInvocationID, ordinal)
+			}
+			if _, err := s.AcknowledgeProviderCommandGuardian(context.Background(), ack); err != nil {
+				t.Fatal(err)
+			}
+			proof := providerCommandGuardianQuiescenceProof(ack)
+			proof.ExitCode, proof.ExitSignal, proof.TerminationForced = tc.proof.ExitCode, tc.proof.ExitSignal, tc.proof.TerminationForced
+			proof.FailureCode, proof.FailureText = tc.proof.FailureCode, tc.proof.FailureText
+			proof.EvidenceJSON = providerCommandGuardianEvidenceJSON(proof, proof.TerminationForced)
+			proof.EvidenceSHA256 = sha256Hex(proof.EvidenceJSON)
+			if _, err := s.IngestProviderCommandGuardianQuiescence(context.Background(), proof); err != nil {
+				t.Fatal(err)
+			}
+			completeBoundCommand(t, s, ack.ProviderInvocationID, ack.GuardID, ack.CommandOrdinal)
+			finishBoundRequest(t, s, &req)
+			attachTerminalHandoffToSettlement(t, s, &req)
+			if _, err := s.SettleProviderCompletionAndTerminal(context.Background(), req); err != nil {
+				t.Fatalf("a stopped command blocked the answer: %v", err)
+			}
+			if count := countPhase2Table(t, db, "provider_completion_settlements"); count != 1 {
+				t.Fatalf("expected one settlement, got %d", count)
+			}
+		})
+	}
+}
+
+func TestStoreSettleProviderCompletionAndTerminalRequiresQuiescentGuards(t *testing.T) {
+	for _, outcome := range []ProviderCompletionOutcome{ProviderCompletionOutcomeSuccess, ProviderCompletionOutcomeFailed} {
+		t.Run(string(outcome), func(t *testing.T) {
+			t.Parallel()
+			s, db, req := unfinishedPhase2ProviderSettlementFixture(t)
+			if outcome == ProviderCompletionOutcomeFailed {
+				req.Settlement.Outcome = outcome
 				req.Settlement.FailureReasonCode = "provider_failed"
 				req.Settlement.FailureReasonText = "provider process failed"
 				req.Terminal.TerminalState = "committed_failure"
 				req.Terminal.FailureCode = "provider_failed"
 				req.Terminal.FailureText = "provider process failed"
 			}
-			tc.prepare(t, s, db, &req)
+			acknowledgeProviderCommandGuardian(t, s, req.Settlement.ProviderInvocationID, req.Settlement.AttemptID, req.Settlement.RunID, req.Settlement.NodeRunID, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion)
 			finishBoundRequest(t, s, &req)
 			attachTerminalHandoffToSettlement(t, s, &req)
-			_, err := s.SettleProviderCompletionAndTerminal(context.Background(), req)
-			if tc.reason == "" {
-				if !errors.Is(err, providerrequest.ErrResourcesOpen) {
-					t.Fatalf("unresolved command guardian did not keep resources open: %v", err)
-				}
-			} else {
-				requireProviderSettlementError(t, err, "settle_provider_completion_and_terminal", tc.reason)
+			if _, err := s.SettleProviderCompletionAndTerminal(context.Background(), req); !errors.Is(err, providerrequest.ErrResourcesOpen) {
+				t.Fatalf("unresolved command guardian did not keep resources open: %v", err)
 			}
 			if count := countPhase2Table(t, db, "provider_completion_settlements"); count != 0 {
 				t.Fatalf("guard rejection persisted %d settlement rows", count)
@@ -1579,35 +1555,6 @@ func acknowledgeProviderCommandGuardian(t *testing.T, s *Store, invocationID, at
 	}); err != nil {
 		t.Fatalf("acknowledge provider command guardian: %v", err)
 	}
-}
-
-func acknowledgeQuiescentProviderCommandGuardian(t *testing.T, s *Store, invocationID, attemptID, runID, nodeRunID, leaseOwner string, leaseVersion int64) {
-	t.Helper()
-	acknowledgeProviderCommandGuardian(t, s, invocationID, attemptID, runID, nodeRunID, leaseOwner, leaseVersion)
-	guardID := "guard_" + sanitizeProviderSettlementToken(invocationID)
-	evidence := `{"type":"result","result":{"GuardID":"` + guardID + `","ChildPID":1002,"TreeID":1002,"Platform":"unix_process_group","Quiescent":true,"ExitCode":0,"ExitSignal":0,"Forced":false,"FailureCode":"","FailureText":""}}`
-	if _, err := s.IngestProviderCommandGuardianQuiescence(context.Background(), IngestProviderCommandGuardianQuiescenceRequest{
-		GuardID:               guardID,
-		ProviderInvocationID:  invocationID,
-		AttemptID:             attemptID,
-		RunID:                 runID,
-		NodeRunID:             nodeRunID,
-		Platform:              "unix_process_group",
-		GuardianPID:           1001,
-		GuardianIdentityToken: "guardian-start-1001",
-		ChildPID:              1002,
-		ChildIdentityToken:    "child-start-1002",
-		TreeID:                "1002",
-		TreeIdentityToken:     "tree-start-1002",
-		QuiescenceCapability:  "quiescence-capability-" + invocationID,
-		ExitedAt:              "2026-03-01T12:00:03Z",
-		QuiescentAt:           "2026-03-01T12:00:03Z",
-		EvidenceSHA256:        sha256Hex(evidence),
-		EvidenceJSON:          evidence,
-	}); err != nil {
-		t.Fatalf("ingest provider command guardian quiescence: %v", err)
-	}
-	completeBoundCommand(t, s, invocationID, guardID, 1)
 }
 
 func capturePhase2ProviderSettlementState(t *testing.T, s *Store, db *sql.DB, attemptID, invocationID string) phase2ProviderSettlementState {

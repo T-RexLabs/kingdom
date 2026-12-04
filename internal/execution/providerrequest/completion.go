@@ -81,8 +81,8 @@ func SettleCompletionTx(ctx context.Context, tx *sql.Tx, owner Owner, lease Leas
 		}
 	case "failed":
 		// Kingdom may derive failure from a successful raw response, for
-		// example when exact guardian facts show forced descendant cleanup.
-		// The existing failure derivation and settlement rules still apply.
+		// example when the answer does not have the required form. The existing
+		// failure derivation and settlement rules still apply.
 		if request.Terminal.Outcome != providerexecution.RequestOutcomeSucceeded && request.Terminal.Outcome != providerexecution.RequestOutcomeFailed && request.Terminal.Outcome != providerexecution.RequestOutcomeInterrupted {
 			return fmt.Errorf("unknown provider request outcome")
 		}

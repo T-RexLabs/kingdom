@@ -1631,11 +1631,6 @@ func (s *Store) settleProviderCompletionAndTerminalOnce(ctx context.Context, req
 			useTerminalHandoff = true
 		}
 	}
-	if !existingCanonical {
-		if err := requireCleanProviderCommandGuardsTx(ctx, tx, invocation, settlementReq.Outcome, authority.State); err != nil {
-			return ProviderCompletionSettlement{}, err
-		}
-	}
 
 	observation := *req.StreamObservation
 	if ref := observation.CanonicalTerminalTextRef; ref != nil {
