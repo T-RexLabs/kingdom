@@ -132,11 +132,11 @@ func runGuardian(specFile, control, status, stdout, stderr, stdin *os.File) erro
 	select {
 	case <-finished:
 		if active, queryErr := windowsJobActive(job); queryErr != nil || active != 0 {
-			return publishWindowsResult(status, spec, ownership, job, process, true, "provider_descendant_leak", "provider leader exited while Job Object remained active")
+			return publishWindowsResult(status, spec, ownership, job, process, true, FailureDescendantLeak, "provider leader exited while Job Object remained active")
 		}
 		return publishWindowsResult(status, spec, ownership, job, process, false, "", "")
 	case <-controlEOF(control):
-		return publishWindowsResult(status, spec, ownership, job, process, true, "provider_cancelled", "guardian owner requested cancellation")
+		return publishWindowsResult(status, spec, ownership, job, process, true, FailureCancelled, "guardian owner requested cancellation")
 	}
 }
 

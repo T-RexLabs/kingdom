@@ -32,6 +32,15 @@ const (
 	maxWireBytes = 4 << 20
 )
 
+// Failure codes that callers tell apart.
+const (
+	// FailureCancelled means the owner stopped the command.
+	FailureCancelled = "provider_cancelled"
+	// FailureDescendantLeak means the command ended but left processes behind,
+	// which the guardian stopped.
+	FailureDescendantLeak = "provider_descendant_leak"
+)
+
 // Command contains the guarded executable metadata supplied over private
 // pipes. Prompt/input payload belongs on Handle.Stdin, never in Args or the
 // bounded guardian wire specification.

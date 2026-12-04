@@ -36,7 +36,9 @@ type commandInput struct {
 }
 
 type commandResult struct {
-	Output    string `json:"output"`
+	Output string `json:"output"`
+	// Notice tells the agent what the output alone does not show.
+	Notice    string `json:"notice"`
 	Exit      int    `json:"exit"`
 	GuardID   string `json:"guardID"`
 	Quiescent bool   `json:"quiescent"`
@@ -266,9 +268,10 @@ func awaitCommand(ctx context.Context, call *commandCall) (commandResult, error)
 func (b *commandBridge) execute(ctx context.Context, in commandInput, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall) {
 	defer close(call.done)
 	defer call.cancel()
-	if in.Timeout > 0 {
+	timeout := time.Duration(in.Timeout) * time.Millisecond
+	if timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(in.Timeout)*time.Millisecond)
+		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	ordinal := int(claim.Ordinal)
@@ -302,6 +305,9 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 			// leaves the sandbox payload gated.
 			result.Quiescent = true
 		}
+		if result.Quiescent && errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New(timeoutNotice(timeout))
+		}
 		if launch == nil || !launch.OwnershipPersisted {
 			// The guardian stops its tree before releasing the command whenever
 			// its ownership was not acknowledged and persisted, so the command
@@ -317,6 +323,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 		}
 	}
 	call.result.Exit, call.result.GuardID, call.result.Quiescent = result.ExitCode, result.GuardID, result.Quiescent
+	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), timeout, call.result.Truncated)
 	if result.GuardID == "" || !result.Quiescent {
 		call.err = errors.Join(err, fmt.Errorf("command quiescence is unproved"))
 		return
@@ -330,6 +337,35 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 		call.resolved = true
 	}
 	call.err = err
+}
+
+// commandNotice describes how a command ended. The agent decides what to do
+// about a timeout, a failure, or incomplete output, so it must be told. A
+// command that succeeded with its whole output needs no notice.
+func commandNotice(result processguardian.Result, deadlinePassed bool, timeout time.Duration, truncated bool) string {
+	ending := fmt.Sprintf("Exited with code %d.", result.ExitCode)
+	if result.ExitSignal != 0 {
+		ending = fmt.Sprintf("Killed by signal %d.", result.ExitSignal)
+	}
+	var notices []string
+	switch {
+	case result.FailureCode == processguardian.FailureCancelled && deadlinePassed:
+		notices = append(notices, timeoutNotice(timeout))
+	case result.FailureCode == processguardian.FailureDescendantLeak:
+		notices = append(notices, ending, "Processes it left running were stopped.")
+	case result.FailureCode != "":
+		notices = append(notices, "Stopped before it finished: "+result.FailureText)
+	case result.ExitCode != 0 || result.ExitSignal != 0:
+		notices = append(notices, ending)
+	}
+	if truncated {
+		notices = append(notices, "The output was too long and was cut off.")
+	}
+	return strings.Join(notices, " ")
+}
+
+func timeoutNotice(timeout time.Duration) string {
+	return fmt.Sprintf("Timed out after %g s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time.", timeout.Seconds())
 }
 
 // shellCommand runs the model's command line with the platform shell.

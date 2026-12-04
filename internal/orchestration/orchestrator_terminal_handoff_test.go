@@ -1415,9 +1415,15 @@ func assertProviderGuardCleanupState(t *testing.T, h terminalHandoffHarness, gua
 
 func (h terminalHandoffHarness) addPendingGuardEvidence(t *testing.T, index int) {
 	t.Helper()
-	invocation := h.addInvocation(t, index)
+	h.endCommand(t, h.addInvocation(t, index), index, processguardian.Result{})
+}
+
+// endCommand claims the invocation's first command and leaves the guardian's
+// evidence that it stopped, with the given ending.
+func (h terminalHandoffHarness) endCommand(t *testing.T, invocation executionstore.ProviderInvocation, index int, result processguardian.Result) providerrequest.CommandClaim {
+	t.Helper()
 	job := h.baseHandoffJob(invocation, index)
-	h.requests.claimCommand(t, invocation.ProviderInvocationID)
+	claim := h.requests.claimCommand(t, invocation.ProviderInvocationID)
 	guardID := fmt.Sprintf("guard_terminal_handoff_%03d", index)
 	ownership := processguardian.Ownership{
 		GuardID: guardID, GuardianPID: index + 1000, GuardianIdentityToken: fmt.Sprintf("guardian-%03d", index),
@@ -1433,10 +1439,11 @@ func (h terminalHandoffHarness) addPendingGuardEvidence(t *testing.T, index int)
 	}); err != nil {
 		t.Fatalf("acknowledge pending command guardian: %v", err)
 	}
+	result.Ownership, result.Quiescent = ownership, true
 	evidence, err := json.Marshal(struct {
 		Type   string                 `json:"type"`
 		Result processguardian.Result `json:"result"`
-	}{Type: "result", Result: processguardian.Result{Ownership: ownership, Quiescent: true}})
+	}{Type: "result", Result: result})
 	if err != nil {
 		t.Fatalf("marshal command guardian evidence: %v", err)
 	}
@@ -1454,6 +1461,7 @@ func (h terminalHandoffHarness) addPendingGuardEvidence(t *testing.T, index int)
 	if observed.GuardID != guardID || observed.ChildPID != ownership.ChildPID || observed.TreeID != ownership.TreeID || observed.Platform != ownership.Platform || !observed.Quiescent {
 		t.Fatalf("command guardian evidence decoded incorrectly: %#v", observed)
 	}
+	return claim
 }
 
 func mustProviderTerminalHandoff(t *testing.T, store *executionstore.Store, handoffID string) executionstore.ProviderTerminalHandoff {
@@ -1559,6 +1567,69 @@ func TestTerminalFinalizationFailureRetainsDurableRetryAfterStartupAuthority(t *
 	finalizePendingHandoffsThroughMaintenance(t, h)
 	if settled := countTestRows(t, h.db, `SELECT COUNT(*) FROM provider_completion_settlements`); settled != 2 {
 		t.Fatalf("finalization retry settled %d invocations", settled)
+	}
+}
+
+// The agent answers after its command timed out, and Kingdom stops before it has
+// settled the answer. The answer settles at once, also if the run was cancelled
+// in the meantime.
+func TestAnswerAfterACommandTimeoutSettlesAfterRestart(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancelled=%t", cancelled), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			h := newTerminalHandoffHarness(t)
+			invocation := h.addInvocation(t, 1)
+			job := h.runningHandoffJob(t, invocation, 1)
+			h.requests.respondWith(responderFunc(func(ctx context.Context, _ opencode.ExecuteRequest) (opencode.ExecuteResponse, error) {
+				claim := h.endCommand(t, invocation, 1, processguardian.Result{
+					ExitCode: -1, ExitSignal: 15, Forced: true, FailureCode: processguardian.FailureCancelled, FailureText: "guardian owner requested cancellation",
+				})
+				guardID, _, _ := h.persistPendingProviderGuardQuiescence(t, 1)
+				binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+				if err := h.requests.authority.CompleteCommand(ctx, binding.Identity, claim.ID, claim.Digest, guardID); err != nil {
+					return opencode.ExecuteResponse{}, err
+				}
+				input, err := providerexecution.ToolInputDigests(json.RawMessage(`{"command":"true"}`))
+				response := opencode.ExecuteResponse{OutputText: "The command timed out, so I checked the files instead."}
+				response.StreamObservation.Request = &providerexecution.RequestObservation{Terminal: providerexecution.RequestTerminal{
+					Tools: []providerexecution.RequestTool{{ID: "call_fixture_1", MessageID: "msg_fixture_command", Name: "shell", Status: "completed", Input: input}},
+				}}
+				return response, err
+			}))
+			response, err := h.requests.provider.Execute(ctx, h.requests.request(job.attemptID, job.providerInvocationID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			applyExecuteResponseToAsyncResult(&job, response, nil)
+			job.outcome = normalizeExecutionOutcome(job.outcome, nil)
+			if err := h.loop.persistProviderTerminalHandoff(ctx, &job); err != nil {
+				t.Fatal(err)
+			}
+			if cancelled {
+				mustExec(t, h.db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('governance', 'Governance', 0, '2026-03-01T12:00:00Z')`)
+				terminalizePreparationRun(t, h.loop, invocation.RunID, "cancelled")
+			}
+
+			restarted := &orchestrationLoop{db: h.db, executionStore: h.store, fsStore: h.fsStore, schemas: h.loop.schemas, now: h.loop.now, sleep: func(time.Duration) {}}
+			if visited, err := restarted.convergeProviderTerminalHandoffs(ctx); err != nil || visited != 1 {
+				t.Fatalf("settle the saved answer: visited=%d err=%v", visited, err)
+			}
+			settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
+			if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeSuccess {
+				t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
+			}
+			if pending := countTestRows(t, h.db, `SELECT COUNT(*) FROM provider_terminal_handoffs`); pending != 0 {
+				t.Fatal("a settled answer is still retried")
+			}
+			if !cancelled {
+				return
+			}
+			if processed, err := h.loop.drainAttemptCancelOutbox(ctx); err != nil || processed != 1 {
+				t.Fatalf("finish the cancellation: processed=%d err=%v", processed, err)
+			}
+			assertCancellationHandoff(t, h, invocation.AttemptID, "published", "released")
+		})
 	}
 }
 

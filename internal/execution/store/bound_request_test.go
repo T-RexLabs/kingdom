@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -88,6 +89,22 @@ func claimBoundCommands(t testing.TB, s *Store, invocationID string, upTo int64)
 // claimed command, as the orchestrator does once the guardian is quiescent.
 func completeBoundCommand(t testing.TB, s *Store, invocationID, guardID string, ordinal int64) {
 	t.Helper()
+	closeBoundCommand(t, s, invocationID, ordinal, func(ctx context.Context, tx *sql.Tx, claimID, digest string) error {
+		return providerrequest.CompleteCommandTx(ctx, tx, claimID, digest, guardID, s.currentTime())
+	})
+}
+
+// abortBoundCommand closes a claimed command whose guardian never started, as
+// the command bridge does when its launch fails.
+func abortBoundCommand(t testing.TB, s *Store, invocationID string, ordinal int64) {
+	t.Helper()
+	closeBoundCommand(t, s, invocationID, ordinal, func(ctx context.Context, tx *sql.Tx, claimID, digest string) error {
+		return providerrequest.AbortCommandTx(ctx, tx, claimID, digest, s.currentTime())
+	})
+}
+
+func closeBoundCommand(t testing.TB, s *Store, invocationID string, ordinal int64, closeClaim func(ctx context.Context, tx *sql.Tx, claimID, digest string) error) {
+	t.Helper()
 	ctx := context.Background()
 	var claimID, digest string
 	if err := s.db.QueryRowContext(ctx, `SELECT c.claim_id, c.identity_digest FROM provider_command_calls c JOIN provider_requests r ON r.binding_id = c.binding_id WHERE r.run_invocation_id = ? AND c.command_ordinal = ?`, invocationID, ordinal).Scan(&claimID, &digest); err != nil {
@@ -98,8 +115,8 @@ func completeBoundCommand(t testing.TB, s *Store, invocationID, guardID string, 
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := providerrequest.CompleteCommandTx(ctx, tx, claimID, digest, guardID, s.currentTime()); err != nil {
-		t.Fatalf("complete command %d for %s: %v", ordinal, invocationID, err)
+	if err := closeClaim(ctx, tx, claimID, digest); err != nil {
+		t.Fatalf("close command %d for %s: %v", ordinal, invocationID, err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
