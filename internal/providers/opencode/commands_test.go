@@ -195,6 +195,46 @@ func TestCommandTellsTheAgentHowItEnded(t *testing.T) {
 	}
 }
 
+// A command whose time runs out while it starts may or may not have run, so the
+// agent is told about the timeout and not about Kingdom's launch steps.
+func TestCommandTimeoutWhileStartingIsReportedAsATimeout(t *testing.T) {
+	for _, persisted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("guardian persisted=%t", persisted), func(t *testing.T) {
+			t.Parallel()
+			bound := newBoundRun(t)
+			bridge, _ := newTestBridge(t, bound)
+			registration := bridge.registrations[bound.identity]
+			record := registration.ownership
+			registration.ownership = func(ctx context.Context, ownership CommandGuardianOwnership) error {
+				if persisted {
+					if err := record(ctx, ownership); err != nil {
+						return err
+					}
+				}
+				<-ctx.Done()
+				if persisted {
+					return nil
+				}
+				return ctx.Err()
+			}
+			_, err := bridge.invoke(context.Background(), shellCallWithTimeout(bound, "call-1", "echo started", 1500))
+			if err == nil || err.Error() != timeoutNotice(1500*time.Millisecond) {
+				t.Fatalf("the agent was told %v", err)
+			}
+			registration.ownership = record
+			if next, err := bridge.invoke(context.Background(), shellCall(bound, "call-2", "echo next")); err != nil || next.Output != "next\n" {
+				t.Fatalf("the next command: %#v error %v", next, err)
+			}
+			if err := bridge.cancel(context.Background(), bound.identity); err != nil {
+				t.Fatal(err)
+			}
+			if err := providerrequest.RequireResourcesClosedTx(context.Background(), bound.db, "binding-"+bound.invoke); err != nil {
+				t.Fatalf("the stopped command stayed open: %v", err)
+			}
+		})
+	}
+}
+
 // The time limit can run out while a cancellation or a normal end is already
 // decided, so only the guardian's own report makes it a timeout.
 func TestCommandNoticeFollowsTheGuardiansReport(t *testing.T) {

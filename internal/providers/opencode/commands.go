@@ -268,9 +268,10 @@ func awaitCommand(ctx context.Context, call *commandCall) (commandResult, error)
 func (b *commandBridge) execute(ctx context.Context, in commandInput, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall) {
 	defer close(call.done)
 	defer call.cancel()
-	if in.Timeout > 0 {
+	timeout := time.Duration(in.Timeout) * time.Millisecond
+	if timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(in.Timeout)*time.Millisecond)
+		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	ordinal := int(claim.Ordinal)
@@ -304,6 +305,9 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 			// leaves the sandbox payload gated.
 			result.Quiescent = true
 		}
+		if result.Quiescent && errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New(timeoutNotice(timeout))
+		}
 		if launch == nil || !launch.OwnershipPersisted {
 			// The guardian stops its tree before releasing the command whenever
 			// its ownership was not acknowledged and persisted, so the command
@@ -319,7 +323,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 		}
 	}
 	call.result.Exit, call.result.GuardID, call.result.Quiescent = result.ExitCode, result.GuardID, result.Quiescent
-	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), time.Duration(in.Timeout)*time.Millisecond, call.result.Truncated)
+	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), timeout, call.result.Truncated)
 	if result.GuardID == "" || !result.Quiescent {
 		call.err = errors.Join(err, fmt.Errorf("command quiescence is unproved"))
 		return
@@ -346,7 +350,7 @@ func commandNotice(result processguardian.Result, deadlinePassed bool, timeout t
 	var notices []string
 	switch {
 	case result.FailureCode == processguardian.FailureCancelled && deadlinePassed:
-		notices = append(notices, fmt.Sprintf("Timed out after %g s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time.", timeout.Seconds()))
+		notices = append(notices, timeoutNotice(timeout))
 	case result.FailureCode == processguardian.FailureDescendantLeak:
 		notices = append(notices, ending, "Processes it left running were stopped.")
 	case result.FailureCode != "":
@@ -358,6 +362,10 @@ func commandNotice(result processguardian.Result, deadlinePassed bool, timeout t
 		notices = append(notices, "The output was too long and was cut off.")
 	}
 	return strings.Join(notices, " ")
+}
+
+func timeoutNotice(timeout time.Duration) string {
+	return fmt.Sprintf("Timed out after %g s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time.", timeout.Seconds())
 }
 
 // shellCommand runs the model's command line with the platform shell.
