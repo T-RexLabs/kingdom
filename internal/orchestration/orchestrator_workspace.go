@@ -152,9 +152,8 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 		if captureErr != nil {
 			return executionWorkspaceContext{}, captureErr
 		}
-		if err := o.fsStore.RestoreSnapshot(ctx, snapshot.SnapshotID, executionRoot); err != nil {
-			return executionWorkspaceContext{}, err
-		}
+		// The attempt fills the execution root once it owns it, so an interrupted
+		// fill is never trusted.
 		record, err = o.fsStore.EnsureExecutionTarget(ctx, runtimefs.EnsureExecutionTargetRequest{
 			RunID:               runID,
 			TargetMode:          targetMode,

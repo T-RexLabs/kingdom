@@ -97,6 +97,50 @@ func TestCancelledBuilderPreparationRestoresPartiallyMaterializedTarget(t *testi
 	}
 }
 
+// The first build fills a run folder that does not exist yet. Stopping halfway
+// must leave the folder owned by the attempt, and the next try must complete it.
+func TestInterruptedFirstBuilderPreparationIsNeverTrusted(t *testing.T) {
+	loop, run, source := newInspectionWorkspaceFixture(t)
+	ctx := context.Background()
+	if err := os.WriteFile(filepath.Join(source, "zz_tail.txt"), []byte("tail input"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, loop.db, `UPDATE node_runs SET node_status='ready' WHERE node_run_id='nr_builder'`)
+	mustExec(t, loop.db, `UPDATE attempt_executions SET state='queued',base_snapshot_id='',result_snapshot_id='' WHERE attempt_id='run_1:builder:1'`)
+	prepare := func(ctx context.Context) (preparedNodeWorkspace, error) {
+		return loop.prepareNodeWorkspace(ctx, run, nodeDefinition{NodeID: "builder", NodeClass: "delegated_execution"}, nodeAttempt{NodeID: "builder", NodeRunID: "nr_builder", Attempt: 1, LeaseOwner: "owner", LeaseVersion: 1}, "run_1:builder:1")
+	}
+	targetRoot := loop.fsStore.RunTargetRoot(run.RunID)
+	parent, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if _, err := prepare(cancelAfterRestoredFile{Context: parent, cancel: cancel, path: filepath.Join(targetRoot, "implementation.txt"), content: "reviewed input"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation while the run folder is filled: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(targetRoot, "zz_tail.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preparation did not stop between files: %v", err)
+	}
+	target, err := loop.fsStore.GetExecutionTarget(ctx, run.RunID)
+	if err != nil || target.State != "attempt_dirty" {
+		t.Fatalf("partly filled run folder state=%q err=%v, want attempt_dirty", target.State, err)
+	}
+	if err := os.WriteFile(filepath.Join(targetRoot, "leftover.txt"), []byte("leftover"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := prepare(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.WorkspacePath != targetRoot || prepared.BaseSnapshotID != target.TrustedSnapshotID {
+		t.Fatalf("second preparation used another workspace: %+v", prepared)
+	}
+	if changes, err := loop.fsStore.CountChangesAgainstSnapshot(ctx, targetRoot, target.TrustedSnapshotID); err != nil || changes != 0 {
+		t.Fatalf("run folder has %d changes, err=%v", changes, err)
+	}
+	if changes, err := loop.fsStore.CountChangesAgainstSnapshot(ctx, source, target.TrustedSnapshotID); err != nil || changes != 0 {
+		t.Fatalf("run folder differs from the project by %d changes, err=%v", changes, err)
+	}
+}
+
 func TestPrivateInspectionCompletionNeverCapturesOrRestoresWorkspace(t *testing.T) {
 	for _, stage := range []string{"settlement", "projection"} {
 		t.Run(stage, func(t *testing.T) {
