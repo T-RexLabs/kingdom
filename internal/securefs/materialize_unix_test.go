@@ -52,3 +52,26 @@ func TestRegularReplacementRetainsDurableSyncBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyRebuildableFilesSkipSyncs(t *testing.T) {
+	closed, err := os.Create(filepath.Join(t.TempDir(), "closed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range []durability{durable, durableAfterFlush} {
+		syncFile, syncDirectory := level.syncs()
+		if syncFile == nil || syncDirectory == nil {
+			t.Fatalf("durability %d skips a sync", level)
+		}
+		// A sync that reaches the system cannot succeed on a closed file.
+		if syncFile(closed) == nil || syncDirectory(-1) == nil {
+			t.Fatalf("durability %d has a sync that does nothing", level)
+		}
+	}
+	if syncFile, syncDirectory := rebuildable.syncs(); syncFile != nil || syncDirectory != nil {
+		t.Fatal("rebuildable files are synced")
+	}
+}

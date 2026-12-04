@@ -556,7 +556,7 @@ func createWindowsDirectoryAt(parent *os.File, name string, mode fs.FileMode, du
 }
 
 func replaceRootRegular(root *Root, path string, data []byte, mode, dirMode fs.FileMode, modified time.Time) error {
-	return replaceRootRegularFrom(context.Background(), root, path, func(w io.Writer) error { _, err := w.Write(data); return err }, mode, dirMode, modified, true)
+	return replaceRootRegularFrom(context.Background(), root, path, func(w io.Writer) error { _, err := w.Write(data); return err }, mode, dirMode, modified, durable)
 }
 func createRootRegularExact(root *Root, path string, data []byte, mode, dirMode fs.FileMode) (FileIdentity, error) {
 	components, err := windowsRelativeComponents(path)

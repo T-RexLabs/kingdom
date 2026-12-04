@@ -1,0 +1,38 @@
+//go:build darwin
+
+package securefs
+
+import (
+	"errors"
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+// SyncFileInBatch hands one of many files to the drive, ahead of anything
+// written later. A name given to the file afterwards can therefore never
+// outlive its content. The file is durable once FlushBatch has returned.
+// File.Sync would empty the drive's own cache for every file, which is slow.
+func SyncFileInBatch(file *os.File) error {
+	for {
+		_, err := unix.FcntlInt(file.Fd(), unix.F_BARRIERFSYNC, 0)
+		switch {
+		case errors.Is(err, unix.EINTR):
+		case errors.Is(err, unix.ENOTSUP):
+			// Some volumes, such as network shares, have no barrier.
+			return file.Sync()
+		default:
+			return err
+		}
+	}
+}
+
+// FlushBatch makes every file synced with SyncFileInBatch on the root's volume
+// durable, together with its directory entry.
+func (r *Root) FlushBatch() error {
+	directory, err := openDirectoryFile(r, "")
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
+}
