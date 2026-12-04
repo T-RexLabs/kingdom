@@ -120,12 +120,12 @@ func TestLinkPublicationAcrossAttempts(t *testing.T) {
 		}
 	}
 
-	f = newBuilderPublicationFixture(t, PublishModeDirect, map[string]string{"entry": "a"}, map[string]string{"other": "b"})
+	f = newBuilderPublicationFixture(t, PublishModeDirect, map[string]string{"logo.png": "a"}, map[string]string{"other": "b"})
 	if err := f.publish(true); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	writeFixtureFiles(t, f.workspace, map[string]string{"entry": linkTo("other")})
+	writeFixtureFiles(t, f.workspace, map[string]string{"logo.png": linkTo("other")})
 	if _, err := f.loop.fsStore.CaptureSnapshot(ctx, runtimefs.CaptureSnapshotRequest{SnapshotID: "next", ParentSnapshotID: "shape-result", RunID: "run_1", SnapshotKind: "attempt_result", RootPath: f.workspace, CreatedAt: "2026-09-30T01:00:00Z"}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,12 +134,31 @@ func TestLinkPublicationAcrossAttempts(t *testing.T) {
 	if err := f.loop.persistExecutionArtifact(ctx, runSnapshot{RunID: "run_1", PublishMode: PublishModeDirect}, f.node, nodeAttempt{NodeID: f.node.NodeID, NodeRunID: "nr_next", Attempt: 2}, "next-attempt", f.workspace, "2026-09-30T01:00:00Z", "completed", true); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := readTrackedFiles(t, f.project), map[string]string{"entry": linkTo("other"), "other": "b"}; !maps.Equal(got, want) {
+	if got, want := readTrackedFiles(t, f.project), map[string]string{"logo.png": linkTo("other"), "other": "b"}; !maps.Equal(got, want) {
 		t.Fatalf("project files = %v, want %v", got, want)
 	}
 	var mime string
 	if err := f.loop.db.QueryRow(`SELECT mime FROM artifacts WHERE attempt_id='next-attempt'`).Scan(&mime); err != nil || mime != "text/plain" {
 		t.Fatalf("a link's content has type %q, err=%v", mime, err)
+	}
+}
+
+// Such a link is left out, which must not look like a deleted file.
+func TestInstructionsReplacedByALinkToTheOutsideAreKept(t *testing.T) {
+	before := map[string]string{"AGENTS.md": "rules", "app/AGENTS.md": linkTo("../AGENTS.md"), "main.txt": "old"}
+	after := map[string]string{"AGENTS.md": linkTo("/etc/hosts"), "app/AGENTS.md": linkTo("/etc/hosts"), "main.txt": "new"}
+	for _, mode := range []string{PublishModeDirect, PublishModeGitWorktree} {
+		t.Run(mode, func(t *testing.T) {
+			f := newBuilderPublicationFixture(t, mode, before, after)
+			if err := f.publish(true); err != nil {
+				t.Fatal(err)
+			}
+			want := maps.Clone(before)
+			want["main.txt"] = "new"
+			if got := readTrackedFiles(t, f.publishedRoot(t)); !maps.Equal(got, want) {
+				t.Fatalf("published files = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
@@ -171,6 +190,9 @@ func TestReviewersAreToldWhereLinksPoint(t *testing.T) {
 	if err := f.publish(true); err != nil {
 		t.Fatal(err)
 	}
+	// What a failed attempt left behind is not in the files under review.
+	mustExec(t, f.loop.db, `INSERT INTO attempt_executions (attempt_id,run_id,node_run_id,state,completion_mode,created_at,updated_at) VALUES ('failed','run_1','nr_1','committed_failure','server_response','2026-09-30T00:30:00Z','2026-09-30T00:30:00Z')`)
+	mustExec(t, f.loop.db, `INSERT INTO artifacts (artifact_id,run_id,node_run_id,attempt_id,artifact_kind,name,mime,path,sha256,size_bytes,mode_bits,producer_role,created_at) VALUES ('failed_artifact','run_1','nr_1','failed','deliverable','failed.txt','text/plain','failed.txt','x',1,420,'builder','2026-09-30T00:30:00Z')`)
 	for _, attempt := range []string{"first", "rework without changes"} {
 		if attempt != "first" {
 			mustExec(t, f.loop.db, `INSERT INTO node_runs (node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) SELECT 'nr_rework',run_id,node_id,2,wave,node_status,required_role,agent_id,1 FROM node_runs WHERE node_run_id='nr_builder_1'`)
@@ -179,6 +201,9 @@ func TestReviewersAreToldWhereLinksPoint(t *testing.T) {
 		manifest := f.loop.builderEvidenceManifestForRun(context.Background(), "run_1")
 		if !strings.Contains(manifest, "  - file.txt (symbolic link to \"../shared/file.txt\")\n") || !strings.Contains(manifest, "check links here") {
 			t.Fatalf("%s: reviewers are not told about the link:\n%s", attempt, manifest)
+		}
+		if strings.Contains(manifest, "failed.txt") {
+			t.Fatalf("%s: reviewers are told about a failed attempt:\n%s", attempt, manifest)
 		}
 	}
 }

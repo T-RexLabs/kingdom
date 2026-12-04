@@ -106,6 +106,9 @@ func OpenRoot(path string) (*Root, error) {
 	return openRoot(path)
 }
 
+// Name returns the path that OpenRoot was called with.
+func (r *Root) Name() string { return r.name }
+
 // Close releases the pinned root descriptor.
 func (r *Root) Close() error {
 	return closeRoot(r)

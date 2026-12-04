@@ -273,38 +273,61 @@ func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
 	}
 }
 
-// A project's own AGENTS.md or ignore file can link to a shared one elsewhere.
-// Kingdom refuses calls that would follow it, so agents get a folder without it.
-func TestStockToolsWorkInAProjectWithSharedInstructions(t *testing.T) {
+// A project's own AGENTS.md or ignore file can link to one outside. Kingdom
+// refuses calls that would follow it, so agents get a folder without it. What a
+// snapshot keeps must therefore never be something the file tools refuse.
+func TestStockToolsWorkInAProjectWithLinkedInstructions(t *testing.T) {
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
-	project, workspace, shared := realTempDir(t), realTempDir(t), realTempDir(t)
-	gitInit(t, workspace)
-	writeFile(t, "NEEDLE-OWN\n", project, "app", "main.txt")
-	for _, name := range []string{"AGENTS.md", ".gitignore"} {
-		if err := os.Symlink(writeFile(t, "SHARED\n", shared, name), filepath.Join(project, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	h.runOwner("attempt-project", "inv-project")
+	shared := realTempDir(t)
+	for _, name := range []string{"AGENTS.md", "ignore"} {
+		writeFile(t, "SHARED\n", shared, name)
+	}
 	store, err := runtimefs.NewStore(h.db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: "project", RunID: "run", SnapshotKind: "baseline", RootPath: project, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RestoreSnapshot(context.Background(), "project", workspace); err != nil {
-		t.Fatal(err)
-	}
-	files := &scriptedTools{stockHarness: h, workspace: workspace}
-	for _, call := range []fakeToolCall{
-		{"read", map[string]any{"path": "app/main.txt"}},
-		{"grep", map[string]any{"pattern": "NEEDLE", "path": "."}},
+	for name, links := range map[string]map[string]string{
+		"direct":                {"AGENTS.md": shared + "/AGENTS.md", ".gitignore": shared + "/ignore"},
+		"through a file link":   {"AGENTS.md": "CLAUDE.md", "CLAUDE.md": shared + "/AGENTS.md"},
+		"through a folder link": {"AGENTS.md": "docs/AGENTS.md", ".gitignore": "docs/ignore", "docs": shared},
+		"folder above":          {"AGENTS.md": "../AGENTS.md", ".gitignore": "../ignore"},
 	} {
-		if result := files.call(t, call)[0]; !strings.Contains(result, "NEEDLE-OWN") {
-			t.Errorf("%s does not work: %q", call.Name, result)
-		}
+		t.Run(name, func(t *testing.T) {
+			// Both folders have the same files above them, like two Git worktrees.
+			project, workspace := filepath.Join(realTempDir(t), "app"), filepath.Join(realTempDir(t), "app")
+			for _, folder := range []string{project, workspace} {
+				writeFile(t, "ABOVE\n", folder, "..", "AGENTS.md")
+				writeFile(t, "ABOVE\n", folder, "..", "ignore")
+			}
+			writeFile(t, "NEEDLE-OWN\n", project, "src", "main.txt")
+			for link, target := range links {
+				if err := os.Symlink(target, filepath.Join(project, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Mkdir(workspace, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			gitInit(t, workspace)
+			id := "project " + name
+			if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: id, RunID: "run", SnapshotKind: "baseline", RootPath: project, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.RestoreSnapshot(context.Background(), id, workspace); err != nil {
+				t.Fatal(err)
+			}
+			files := &scriptedTools{stockHarness: h, workspace: workspace}
+			for _, call := range []fakeToolCall{
+				{"read", map[string]any{"path": "src/main.txt"}},
+				{"grep", map[string]any{"pattern": "NEEDLE", "path": "."}},
+			} {
+				if result := files.call(t, call)[0]; !strings.Contains(result, "NEEDLE-OWN") {
+					t.Errorf("%s does not work: %q", call.Name, result)
+				}
+			}
+		})
 	}
 }
 

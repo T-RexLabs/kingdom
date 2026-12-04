@@ -2,8 +2,10 @@ package trackedfs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -111,15 +113,12 @@ func ShouldSkipDirectory(path string) bool {
 	return false
 }
 
-// OpenCode follows these names on its own when an agent reads or searches any
-// file near them. One that leads out of the project would make Kingdom refuse
-// all those calls.
-var autoloadedNames = map[string]struct{}{
-	"agents.md":  {},
-	".gitignore": {},
-	".ignore":    {},
-	".rgignore":  {},
-}
+// OpenCode loads these files on its own when an agent reads or searches anything
+// near them, so Kingdom refuses all those calls when one is outside the folder.
+// A link that ends there is of no use to an agent and would stop its work.
+const instructionsName = "agents.md"
+
+var ignoreNames = map[string]struct{}{".gitignore": {}, ".ignore": {}, ".rgignore": {}}
 
 // RecordedType returns how an entry is recorded, or "" when it is not project
 // content. A link named like an excluded directory stands for that directory.
@@ -131,27 +130,47 @@ func RecordedType(root *securefs.Root, path string, entryType securefs.EntryType
 	if entryType != securefs.EntryTypeSymlink || runtime.GOOS == "windows" || ShouldSkipDirectory(path) {
 		return "", nil
 	}
-	if _, autoloaded := autoloadedNames[strings.ToLower(filepath.Base(path))]; autoloaded {
-		target, err := root.ReadLink(path)
-		if err != nil {
-			return "", err
-		}
-		if leadsOutOfProject(path, target) {
-			return "", nil
-		}
+	name := strings.ToLower(filepath.Base(path))
+	_, ignore := ignoreNames[name]
+	if name != instructionsName && !ignore {
+		return TypeLink, nil
 	}
-	return TypeLink, nil
+	inside, err := endsInside(root.Name(), path)
+	if err != nil {
+		return "", err
+	}
+	if inside || (name == instructionsName && endsAbove(root.Name(), path)) {
+		return TypeLink, nil
+	}
+	return "", nil
 }
 
-// leadsOutOfProject reports whether a link's text points outside the project. A
-// file in a folder that contains the project does not count: OpenCode leaves the
-// instructions there alone.
-func leadsOutOfProject(path, target string) bool {
-	if filepath.IsAbs(target) {
-		return true
+// endsInside follows a link to its end and reports whether it stays in the
+// folder all the way. An absolute target does not, because agents work in copies
+// of the folder. A missing target does.
+func endsInside(folder, path string) (bool, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return false, err
 	}
-	joined := filepath.Join(filepath.Dir(path), target)
-	return !filepath.IsLocal(joined) && strings.Trim(filepath.ToSlash(filepath.Dir(joined)), "./") != ""
+	defer root.Close()
+	_, err = root.Stat(path)
+	return err == nil || errors.Is(err, fs.ErrNotExist), nil
+}
+
+// endsAbove reports whether a link ends in a folder that contains this one, like
+// the shared AGENTS.md of a repository. OpenCode does not load that with a read.
+func endsAbove(folder, path string) bool {
+	target, err := filepath.EvalSymlinks(filepath.Join(folder, path))
+	if err != nil {
+		return false
+	}
+	folder, err = filepath.EvalSymlinks(folder)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(filepath.Dir(target), folder)
+	return err == nil && relative != "." && filepath.IsLocal(relative)
 }
 
 func MetadataFromInfo(info fs.FileInfo) Metadata {

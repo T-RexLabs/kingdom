@@ -533,7 +533,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
 		entryType, err := trackedfs.RecordedType(secureRoot, path, tracked.Type)
-		if err != nil || entryType == "" {
+		if err != nil {
 			return err
 		}
 		base, hasBase, err := index.get(ctx, 0, path)
@@ -544,6 +544,14 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 			if err := index.remove(ctx, 0, path); err != nil {
 				return err
 			}
+		}
+		if entryType == "" {
+			// What cannot be recorded is no deletion of what it replaced, so the
+			// saved entry stays.
+			if hasBase && compact && base.EntryType != "delete" {
+				return insertEntry(base)
+			}
+			return nil
 		}
 		blobID, metadata, err := digestTracked(ctx, secureRoot, path, entryType)
 		if err != nil {
