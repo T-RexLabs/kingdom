@@ -125,7 +125,7 @@ func (o *orchestrationLoop) persistDiscoveredArtifacts(ctx context.Context, run 
 		return nil
 	}
 	source := func(context.Context) (state.WorkerArtifactIterator, error) {
-		return &discoveredArtifactCursor{node: node, items: discoveredArtifacts}, nil
+		return &discoveredArtifactCursor{kind: artifactKindForNode(node), items: discoveredArtifacts}, nil
 	}
 	return o.persistArtifactSource(ctx, run, node, attempt, attemptID, workspacePath, now, source, artifactContentByPath, openArtifact, projectArtifacts)
 }
@@ -149,12 +149,14 @@ func buildNonBuilderResponseSnapshot(nodeID, outputText string) (executionArtifa
 	}, body
 }
 
+// Deliverables belong in the project. Every other kind is a response record.
+const artifactKindDeliverable = "deliverable"
+
 type artifactOutputRecord struct {
 	ArtifactID     string
 	ArtifactKind   string
 	ArtifactAction string
 	RelativePath   string
-	ProducerRole   string
 	NodeID         string
 	Attempt        int
 	SHA256         string
@@ -636,10 +638,7 @@ func isProtectedPublishPath(relativePath string) bool {
 }
 
 func shouldPublishToProjectRoot(artifact artifactOutputRecord) bool {
-	if !isImplementationRole(artifact.ProducerRole) {
-		return false
-	}
-	return strings.TrimSpace(artifact.ArtifactKind) == "deliverable"
+	return artifact.ArtifactKind == artifactKindDeliverable
 }
 
 func (o *orchestrationLoop) resolveRunArtifactOutputRoot(ctx context.Context, runID, targetRoot string) (string, error) {
@@ -854,19 +853,15 @@ func inferMIMEType(path string) string {
 	return "application/octet-stream"
 }
 
-func determineArtifactKind(nodeID, nodeClass, roleID, artifactPath string) string {
-	if !isImplementationRole(roleID) {
-		if resolvedNodeClass(nodeID, nodeClass) == workflow.NodeClassValidationGates {
-			return "verification"
-		}
-		return "orchestration_meta"
-	}
-	path := strings.ToLower(strings.TrimSpace(artifactPath))
-	if strings.Contains(path, "verification") || strings.Contains(path, "check") || nodeID == "completion" {
+// artifactKindForNode classifies a step's files by the step alone. Everything a
+// build step changes is a deliverable, whatever the files are called.
+func artifactKindForNode(node nodeDefinition) string {
+	switch resolvedNodeClass(node.NodeID, node.NodeClass) {
+	case workflow.NodeClassDelegatedExecution:
+		return artifactKindDeliverable
+	case workflow.NodeClassValidationGates:
 		return "verification"
-	}
-	if strings.Contains(path, "report") {
+	default:
 		return "orchestration_meta"
 	}
-	return "deliverable"
 }

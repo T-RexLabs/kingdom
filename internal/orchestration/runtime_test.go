@@ -3239,7 +3239,7 @@ func TestPublishArtifactsToProjectRootOverwritesExistingFile(t *testing.T) {
 
 	loop := orchestrationLoop{yoloRoot: projectRoot}
 	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_collision", []artifactOutputRecord{
-		{ArtifactID: "artifact-a", ArtifactKind: "deliverable", RelativePath: "deliverables/index.html", ProducerRole: "builder", NodeID: "implementation", Attempt: 1},
+		{ArtifactID: "artifact-a", ArtifactKind: "deliverable", RelativePath: "deliverables/index.html", NodeID: "implementation", Attempt: 1},
 	})
 	if err != nil {
 		t.Fatalf("publish project artifacts: %v", err)
@@ -3277,7 +3277,7 @@ func TestPublishArtifactsToProjectRootSkipsVerificationOverwrite(t *testing.T) {
 
 	loop := orchestrationLoop{yoloRoot: projectRoot}
 	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_collision", []artifactOutputRecord{
-		{ArtifactID: "artifact-a", ArtifactKind: "verification", RelativePath: "deliverables/index.html", ProducerRole: "qa-validator", NodeID: "quality_validation", Attempt: 1},
+		{ArtifactID: "artifact-a", ArtifactKind: "verification", RelativePath: "deliverables/index.html", NodeID: "quality_validation", Attempt: 1},
 	})
 	if err != nil {
 		t.Fatalf("publish project artifacts: %v", err)
@@ -3371,7 +3371,6 @@ func TestPublishArtifactsDirectWithTrackingPreservesExternalChanges(t *testing.T
 		ArtifactKind:   "deliverable",
 		ArtifactAction: "write",
 		RelativePath:   "deliverables/index.html",
-		ProducerRole:   "builder",
 		NodeID:         "implementation",
 		Attempt:        1,
 	}}
@@ -3433,7 +3432,6 @@ func TestPublishArtifactsToProjectRootRoutesNonBuilderArtifactsToKingdomArtifact
 		ArtifactID:   "artifact-plan",
 		ArtifactKind: "orchestration_meta",
 		RelativePath: "plan_drafting.md",
-		ProducerRole: "plan-author",
 		NodeID:       "plan_drafting",
 		Attempt:      1,
 	}})
@@ -3467,7 +3465,7 @@ func TestPublishArtifactsToProjectRootRejectsProtectedRoots(t *testing.T) {
 	}
 
 	loop := orchestrationLoop{yoloRoot: t.TempDir()}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: ".git/config", ProducerRole: "builder", NodeID: "implementation", Attempt: 1}})
+	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: ".git/config", NodeID: "implementation", Attempt: 1}})
 	if err == nil || !strings.Contains(err.Error(), "protected root segment") {
 		t.Fatalf("expected protected root segment error, got %v", err)
 	}
@@ -3486,7 +3484,7 @@ func TestPublishArtifactsToProjectRootRejectsNestedProtectedRoots(t *testing.T) 
 	}
 
 	loop := orchestrationLoop{yoloRoot: t.TempDir()}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected_nested", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: "ai-hub/.git/index", ProducerRole: "builder", NodeID: "implementation", Attempt: 1}})
+	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected_nested", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: "ai-hub/.git/index", NodeID: "implementation", Attempt: 1}})
 	if err == nil || !strings.Contains(err.Error(), "protected root segment") {
 		t.Fatalf("expected nested protected root segment error, got %v", err)
 	}
@@ -3505,7 +3503,7 @@ func TestPublishArtifactsToProjectRootGitWorktreeRejectsInvalidRepo(t *testing.T
 	}
 
 	loop := orchestrationLoop{yoloRoot: t.TempDir(), publishMode: PublishModeGitWorktree}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_invalid", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: "deliverables/index.html", ProducerRole: "builder", NodeID: "implementation", Attempt: 1}})
+	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_invalid", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: "deliverables/index.html", NodeID: "implementation", Attempt: 1}})
 	if err == nil {
 		t.Fatal("expected git_worktree publish to fail for invalid repo")
 	}
