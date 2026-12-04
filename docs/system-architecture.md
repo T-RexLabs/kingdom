@@ -65,6 +65,8 @@ The shared OpenCode server and its file tools run on the host. Before Kingdom ad
 
 The managed shell bridge is the OS sandbox boundary. The bridge derives the filesystem scope from the prepared workspace and the network scope from the claimed invocation's canonical workflow role and node class. Each native launcher applies those scopes before releasing the shell. The guardian retains durable ownership and keeps the attempt blocked when it lacks proof that the command tree stopped.
 
+The proof covers every process a sandboxed command started, also detached ones. Linux gives each command its own PID namespace and Windows its own Job Object. macOS has neither, so each command's Seatbelt profile grants a name that no other profile has, and the guardian asks the kernel which processes have it. A process cannot leave or change its sandbox. A command has stopped when two scans in a row find none of its processes.
+
 Sandboxed shells receive private home and scratch directories and a minimal environment. The platform policy limits remote connections to the command-scoped broker. The broker checks the CONNECT hostname and initial TLS server name, then tunnels to a checked address. The encrypted HTTP request, including its authority, stays between the shell and the TLS frontend. The OpenCode server and its configured plugins remain trusted host processes.
 
 OpenCode is the supported provider engine. GitHub Issues can be imported as project context; Kingdom does not write changes back to GitHub.

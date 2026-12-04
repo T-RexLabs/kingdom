@@ -595,7 +595,7 @@ func TestStoreSettlesSuccessWhenEveryCommandIsProvenStopped(t *testing.T) {
 	}{
 		{name: "nonzero exit", proof: IngestProviderCommandGuardianQuiescenceRequest{ExitCode: 1}},
 		{name: "timeout", proof: IngestProviderCommandGuardianQuiescenceRequest{ExitCode: -1, ExitSignal: 15, TerminationForced: true, FailureCode: "provider_cancelled", FailureText: "guardian owner requested cancellation"}},
-		{name: "leftover processes", proof: IngestProviderCommandGuardianQuiescenceRequest{TerminationForced: true, FailureCode: "provider_descendant_leak", FailureText: "provider leader exited while its process group remained alive"}},
+		{name: "leftover processes", proof: IngestProviderCommandGuardianQuiescenceRequest{TerminationForced: true, FailureCode: "provider_descendant_leak", FailureText: "provider leader exited while its process tree remained alive"}},
 		{name: "sandbox setup failure", proof: IngestProviderCommandGuardianQuiescenceRequest{TerminationForced: true, FailureCode: "sandbox_setup_failed", FailureText: "native sandbox setup failed"}},
 		{name: "earlier command that never ran", unlaunched: 1},
 	} {

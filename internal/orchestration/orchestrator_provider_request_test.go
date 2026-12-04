@@ -260,7 +260,7 @@ func TestSandboxPreflightFailureExplainsSetupFailureOnRunStep(t *testing.T) {
 	t.Parallel()
 	db := testdb.Open(t)
 	dispatch, observer := newRequestDispatch(t, db, &sequenceExecutionAdapter{outputs: []string{"must not execute"}})
-	const operatorMessage = "Seatbelt could not verify that shell descendants stay in the guarded process group."
+	const operatorMessage = "Kingdom could not verify that it can find and stop every process a shell command starts."
 	const nativeDiagnostic = "raw sandbox probe diagnostic"
 	observer.prepareErr = fmt.Errorf("provider preparation: %w", &providerrequest.SandboxPreflightError{
 		OperatorMessage: operatorMessage,
