@@ -687,6 +687,9 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 	return count + deleted, nil
 }
 
+// RestoreSnapshot makes the tracked content of a run-owned workspace match the
+// snapshot. Anything else in the place of a saved file is removed, directories
+// included, and nothing is followed.
 func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string) error {
 	index, err := s.newWorkspaceIndex(ctx)
 	if err != nil {
@@ -712,14 +715,28 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		}
 		path := entry.Path
 		blobID, metadata, digestErr := digestTrackedFile(ctx, secureRoot, path)
-		if digestErr == nil && sameSnapshotContentAndMode(entry, blobID, metadata) {
-			// Canonical bytes must be valid even when the destination matches.
+		unchanged := digestErr == nil && sameSnapshotContentAndMode(entry, blobID, metadata)
+		blocked := false
+		if digestErr != nil {
+			current, err := secureRoot.ReadEntry(path)
+			blocked = err == nil && current.Type == securefs.EntryTypeDirectory
+		}
+		if unchanged || blocked {
+			// Canonical bytes must be valid even when the destination matches, and
+			// before a directory in the file's place is given up for them.
 			if exists, err := verifier.verify(ctx, entry.BlobID, entry.SizeBytes, false); err != nil {
 				return err
 			} else if !exists {
 				return fmt.Errorf("snapshot blob %q is missing", entry.BlobID)
 			}
+		}
+		if unchanged {
 			return nil
+		}
+		if blocked {
+			if err := secureRoot.RemoveTree(ctx, path, executionTargetRemovalBatchSize); err != nil {
+				return fmt.Errorf("remove directory in place of %q: %w", path, err)
+			}
 		}
 		modifiedAt := time.Unix(0, entry.ModifiedNS)
 		if err := secureRoot.ReplaceRegularFrom(ctx, path, func(w io.Writer) error { return s.copySnapshotBlob(ctx, entry, w) }, os.FileMode(entry.ModeBits), 0o755, modifiedAt); err != nil {
@@ -729,34 +746,8 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 	}); err != nil {
 		return err
 	}
-	if err := index.visit(ctx, 0, func(entry SnapshotEntry) error {
-		if entry.EntryType != "delete" {
-			return nil
-		}
-		path := entry.Path
-		requiredParent, err := index.hasLiveDescendant(ctx, 0, path)
-		if err != nil {
-			return err
-		}
-		if requiredParent {
-			current, err := secureRoot.ReadEntry(path)
-			if err != nil {
-				return fmt.Errorf("inspect restored parent %q: %w", path, err)
-			}
-			if current.Type == securefs.EntryTypeDirectory {
-				// This tombstone deletes the old file, not the directory that
-				// now contains live files in the resolved snapshot.
-				return nil
-			}
-			return fmt.Errorf("restored parent %q is no longer a directory", path)
-		}
-		if err := secureRoot.RemoveEntry(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove snapshot deletion %q: %w", path, err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
+	// Deleted files need no pass of their own: every tracked entry the snapshot
+	// does not contain is removed here.
 	return trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(entry trackedfs.TrackedEntry) error {
 		path := entry.RelativePath
 		expected, required, err := index.get(ctx, 0, path)
