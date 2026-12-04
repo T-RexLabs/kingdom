@@ -26,11 +26,16 @@ func (e *ArtifactContentUnavailableError) Error() string {
 }
 func NewArtifactService(db *sql.DB) *ArtifactService { return &ArtifactService{db: db} }
 
-const artifactColumns = `artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, entry_type, sha256, size_bytes, mode_bits, producer_role, created_at`
+const artifactColumns = `artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, entry_type, sha256, size_bytes, mode_bits, producer_role, created_at, ` + artifactLinkTargetSQL
+
+// A link's content is its target text.
+const artifactLinkTargetSQL = `CASE a.entry_type WHEN 'link' THEN COALESCE((
+  SELECT CAST(content AS TEXT) FROM artifact_content_chunks WHERE artifact_id=a.artifact_id AND chunk_index=0
+),'') ELSE '' END`
 
 func scanArtifact(row interface{ Scan(...any) error }) (ArtifactRecord, error) {
 	var r ArtifactRecord
-	err := row.Scan(&r.ArtifactID, &r.RunID, &r.NodeRunID, &r.AttemptID, &r.ArtifactKind, &r.ArtifactAction, &r.Name, &r.MIME, &r.Path, &r.EntryType, &r.SHA256, &r.SizeBytes, &r.ModeBits, &r.ProducerRole, &r.CreatedAt)
+	err := row.Scan(&r.ArtifactID, &r.RunID, &r.NodeRunID, &r.AttemptID, &r.ArtifactKind, &r.ArtifactAction, &r.Name, &r.MIME, &r.Path, &r.EntryType, &r.SHA256, &r.SizeBytes, &r.ModeBits, &r.ProducerRole, &r.CreatedAt, &r.LinkTarget)
 	if err == nil {
 		err = ValidateArtifactMode(r.ArtifactAction, r.ModeBits)
 	}
@@ -38,7 +43,7 @@ func scanArtifact(row interface{ Scan(...any) error }) (ArtifactRecord, error) {
 }
 
 func (s *ArtifactService) GetArtifact(ctx context.Context, id string) (ArtifactRecord, error) {
-	r, err := scanArtifact(s.db.QueryRowContext(ctx, `SELECT `+artifactColumns+` FROM artifacts WHERE artifact_id = ?`, id))
+	r, err := scanArtifact(s.db.QueryRowContext(ctx, `SELECT `+artifactColumns+` FROM artifacts a WHERE artifact_id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, &ArtifactNotFoundError{ArtifactID: id}
 	}
@@ -74,7 +79,7 @@ func (s *ArtifactService) ListRunArtifacts(ctx context.Context, runID string) ([
 // The visitor must not reenter this database (single-connection pools are used).
 // Exports spool this inventory before opening any artifact content readers.
 func (s *ArtifactService) WalkRunArtifacts(ctx context.Context, runID string, visit func(ArtifactRecord) error) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+artifactColumns+` FROM artifacts WHERE run_id = ? ORDER BY artifact_id`, runID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+artifactColumns+` FROM artifacts a WHERE run_id = ? ORDER BY artifact_id`, runID)
 	if err != nil {
 		return err
 	}
@@ -100,7 +105,7 @@ func (s *ArtifactService) CopyArtifactContent(ctx context.Context, id string, ds
 		return ArtifactRecord{}, err
 	}
 	defer tx.Rollback()
-	r, err := scanArtifact(tx.QueryRowContext(ctx, `SELECT `+artifactColumns+` FROM artifacts WHERE artifact_id = ?`, id))
+	r, err := scanArtifact(tx.QueryRowContext(ctx, `SELECT `+artifactColumns+` FROM artifacts a WHERE artifact_id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, &ArtifactNotFoundError{ArtifactID: id}
 	}

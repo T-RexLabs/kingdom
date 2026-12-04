@@ -86,6 +86,8 @@ type ArtifactRecord struct {
 	ModeBits       *int64
 	ProducerRole   string
 	CreatedAt      string
+	// LinkTarget is where a link points. It is read from the stored content.
+	LinkTarget string
 }
 
 type workerOutputEnvelope struct {
