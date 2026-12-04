@@ -26,10 +26,11 @@ func (e *ArtifactContentUnavailableError) Error() string {
 }
 func NewArtifactService(db *sql.DB) *ArtifactService { return &ArtifactService{db: db} }
 
-const artifactColumns = `artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, entry_type, sha256, size_bytes, mode_bits, producer_role, created_at, ` + artifactLinkTargetSQL
+const artifactColumns = `artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, entry_type, sha256, size_bytes, mode_bits, producer_role, created_at, ` + ArtifactLinkTargetSQL
 
-// A link's content is its target text.
-const artifactLinkTargetSQL = `CASE a.entry_type WHEN 'link' THEN COALESCE((
+// ArtifactLinkTargetSQL selects where a link in `artifacts a` points, and an
+// empty text for a file. A link's content is its target text.
+const ArtifactLinkTargetSQL = `CASE a.entry_type WHEN 'link' THEN COALESCE((
   SELECT CAST(content AS TEXT) FROM artifact_content_chunks WHERE artifact_id=a.artifact_id AND chunk_index=0
 ),'') ELSE '' END`
 

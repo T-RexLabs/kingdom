@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,5 +128,18 @@ func TestLinkChangedOutsideKingdomIsAConflict(t *testing.T) {
 		if conflicts := countTestRows(t, f.loop.db, `SELECT COUNT(1) FROM run_publication_entries WHERE status = 'conflicted'`); conflicts != 3 {
 			t.Fatalf("%d conflicts, want 3", conflicts)
 		}
+	}
+}
+
+// Reviewers have no shell, and their file tools cannot show a link as one.
+func TestReviewersAreToldWhereLinksPoint(t *testing.T) {
+	f := newBuilderPublicationFixture(t, PublishModeDirect, map[string]string{"file.txt": "a"}, map[string]string{"file.txt": linkTo("../shared/file.txt")})
+	mustExec(t, f.loop.db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_builder', 'wfdef_1', 'implementation', 'builder', 'delegated_execution', '2026-03-01T12:00:00Z')`)
+	if err := f.publish(true); err != nil {
+		t.Fatal(err)
+	}
+	manifest := f.loop.builderEvidenceManifestForRun(context.Background(), "run_1")
+	if !strings.Contains(manifest, "  - file.txt (symbolic link to \"../shared/file.txt\")\n") || !strings.Contains(manifest, "File search leaves out symbolic links") {
+		t.Fatalf("reviewers are not told about the link:\n%s", manifest)
 	}
 }

@@ -87,7 +87,7 @@ func (s *ArtifactService) PageRunArtifactProvenance(ctx context.Context, runID, 
 	page := RunArtifactPage{Items: make([]RunArtifactProvenance, 0, limit), SnapshotID: hex.EncodeToString(snapshotDigest[:])}
 	query := successfulBuildersCTE + `
  SELECT a.artifact_id,a.run_id,a.node_run_id,a.attempt_id,a.artifact_kind,a.artifact_action,
-  a.name,a.mime,a.path,a.entry_type,a.sha256,a.size_bytes,a.mode_bits,a.producer_role,a.created_at,` + artifactLinkTargetSQL + `,
+  a.name,a.mime,a.path,a.entry_type,a.sha256,a.size_bytes,a.mode_bits,a.producer_role,a.created_at,` + ArtifactLinkTargetSQL + `,
   nr.node_id,nr.attempt,nr.agent_id,
   CASE WHEN sb.rank=1 AND a.artifact_kind='deliverable' AND a.producer_role=nr.required_role
    THEN 'canonical_deliverable' ELSE 'audit' END

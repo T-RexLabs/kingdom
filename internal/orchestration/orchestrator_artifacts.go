@@ -725,7 +725,7 @@ func (o *orchestrationLoop) resolveRunArtifactOutputRoot(ctx context.Context, ru
 }
 
 func (o *orchestrationLoop) builderEvidenceManifestForRun(ctx context.Context, runID string) string {
-	previewPaths, uniqueDeliverableCount, latestRecord, found, err := o.canonicalBuilderArtifactPreview(ctx, runID)
+	previewFiles, uniqueDeliverableCount, latestRecord, found, err := o.canonicalBuilderArtifactPreview(ctx, runID)
 	if err != nil {
 		return ""
 	}
@@ -745,13 +745,18 @@ func (o *orchestrationLoop) builderEvidenceManifestForRun(ctx context.Context, r
 		b.WriteString(fmt.Sprintf("Latest Builder Attempt: %s\n", trimmedAttemptID))
 	}
 	b.WriteString(fmt.Sprintf("Deliverable Artifact Count: %d\n", uniqueDeliverableCount))
-	if len(previewPaths) > 0 {
+	if len(previewFiles) > 0 {
 		b.WriteString("Deliverable Files (up to 10):\n")
-		for _, artifactPath := range previewPaths {
-			b.WriteString(fmt.Sprintf("  - %s\n", artifactPath))
+		hasLinks := false
+		for _, file := range previewFiles {
+			b.WriteString(fmt.Sprintf("  - %s\n", file))
+			hasLinks = hasLinks || file.linkTarget != ""
 		}
-		if uniqueDeliverableCount > len(previewPaths) {
+		if uniqueDeliverableCount > len(previewFiles) {
 			b.WriteString("  - ...\n")
+		}
+		if hasLinks {
+			b.WriteString("File search leaves out symbolic links, and reading one shows its target's content. This list is the evidence for where they point.\n")
 		}
 	} else {
 		b.WriteString("Deliverable Files (up to 10):\n")
@@ -761,7 +766,22 @@ func (o *orchestrationLoop) builderEvidenceManifestForRun(ctx context.Context, r
 	return strings.TrimSpace(b.String())
 }
 
-func (o *orchestrationLoop) canonicalBuilderArtifactPreview(ctx context.Context, runID string) ([]string, int, executionstore.RunExecutionOutputRecord, bool, error) {
+type builderFilePreview struct {
+	path, action, linkTarget string
+}
+
+func (f builderFilePreview) String() string {
+	switch {
+	case f.action == "delete":
+		return f.path + " (deleted)"
+	case f.linkTarget != "":
+		return fmt.Sprintf("%s (symbolic link to %q)", f.path, f.linkTarget)
+	default:
+		return f.path
+	}
+}
+
+func (o *orchestrationLoop) canonicalBuilderArtifactPreview(ctx context.Context, runID string) ([]builderFilePreview, int, executionstore.RunExecutionOutputRecord, bool, error) {
 	trimmedRunID := strings.TrimSpace(runID)
 	store := o.canonicalExecutionStore()
 	if store == nil || trimmedRunID == "" {
@@ -811,24 +831,24 @@ func (o *orchestrationLoop) canonicalBuilderArtifactPreview(ctx context.Context,
 		return nil, 0, latestRecord, false, err
 	}
 	defer insert.Close()
-	preview := make([]string, 0, 10)
+	preview := make([]builderFilePreview, 0, 10)
 	count := 0
 	visit := func(attemptID string) error {
-		rows, err := o.db.QueryContext(ctx, `SELECT path FROM artifacts WHERE run_id=? AND attempt_id=? AND artifact_kind='deliverable' ORDER BY created_at DESC,artifact_id`, trimmedRunID, attemptID)
+		rows, err := o.db.QueryContext(ctx, `SELECT a.path,a.artifact_action,`+state.ArtifactLinkTargetSQL+` FROM artifacts a WHERE a.run_id=? AND a.attempt_id=? AND a.artifact_kind='deliverable' ORDER BY a.created_at DESC,a.artifact_id`, trimmedRunID, attemptID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var path string
-			if err := rows.Scan(&path); err != nil {
+			var file builderFilePreview
+			if err := rows.Scan(&file.path, &file.action, &file.linkTarget); err != nil {
 				return err
 			}
-			path = strings.TrimSpace(path)
-			if path == "" || isNoisyManifestPath(path) {
+			file.path = strings.TrimSpace(file.path)
+			if file.path == "" || isNoisyManifestPath(file.path) {
 				continue
 			}
-			result, err := insert.ExecContext(ctx, path)
+			result, err := insert.ExecContext(ctx, file.path)
 			if err != nil {
 				return err
 			}
@@ -841,7 +861,7 @@ func (o *orchestrationLoop) canonicalBuilderArtifactPreview(ctx context.Context,
 			}
 			count++
 			if len(preview) < 10 {
-				preview = append(preview, path)
+				preview = append(preview, file)
 			}
 		}
 		return rows.Err()
