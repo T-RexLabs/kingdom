@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -63,7 +62,8 @@ const seatbeltBaseProfile = `(version 1)
   (literal "/var" "/etc" "/dev" "/dev/stdin" "/dev/stdout" "/dev/stderr"))
 ; A path in /dev/fd names a file the process has already opened.
 (allow file-read* file-write-data (subpath "/dev/fd"))
-; Python's multiprocessing synchronizes its workers with these.
+; Python's multiprocessing synchronizes its workers with these. Python chooses
+; the names, so commands share them with each other and the host.
 (allow ipc-posix-sem (ipc-posix-name-regex #"^/mp-"))
 (allow file-write-data (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
 `
@@ -309,9 +309,10 @@ func verifySeatbeltMembership(name string) error {
 var errSeatbeltProcessTracking = errors.New("process tracking was not verified")
 
 // runSeatbeltProcessProbe leaves its process group through a child, reports that
-// child, and waits to be stopped.
+// child, and waits to be stopped. Both also end when Kingdom closes their input.
 func runSeatbeltProcessProbe() error {
-	detached := exec.Command("/bin/sleep", "30")
+	detached := exec.Command("/bin/cat")
+	detached.Stdin = os.Stdin
 	detached.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := detached.Start(); err != nil {
 		return err
@@ -333,6 +334,11 @@ func probeSeatbeltProcesses(ctx context.Context, executable string, spec Sandbox
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = spec.Workspace, env
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	defer input.Close()
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -340,27 +346,25 @@ func probeSeatbeltProcesses(ctx context.Context, executable string, spec Sandbox
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	err = verifySeatbeltProcesses(guardID, cmd.Process.Pid, output, func() { _ = cmd.Wait() })
+	var detached int
+	_, err = fmt.Fscan(output, &detached)
+	if err == nil {
+		err = verifySeatbeltProcesses(guardID, cmd, detached)
+	} else {
+		go cmd.Wait()
+	}
 	if err != nil {
-		_ = cmd.Process.Kill()
 		return fmt.Errorf("%w: %w", errSeatbeltProcessTracking, err)
 	}
 	return nil
 }
 
-func verifySeatbeltProcesses(guardID string, first int, output io.Reader, reap func()) error {
-	identity, err := processIdentityToken(first)
-	if err != nil {
-		return err
-	}
-	var detached int
-	_, scanErr := fmt.Fscan(output, &detached)
-	go reap()
-	if scanErr != nil {
-		return fmt.Errorf("start detached process: %w", scanErr)
-	}
+func verifySeatbeltProcesses(guardID string, cmd *exec.Cmd, detached int) error {
+	first := cmd.Process.Pid
+	identity, identityErr := processIdentityToken(first)
+	go cmd.Wait()
 	query, err := newSeatbeltProcessQuery(seatbeltCommandName(guardID))
-	if err != nil {
+	if err := errors.Join(identityErr, err); err != nil {
 		return err
 	}
 	scan, err := query.scan(0)

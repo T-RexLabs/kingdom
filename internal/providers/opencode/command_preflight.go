@@ -36,6 +36,8 @@ func sandboxPreflightMessage(platform string, proxy bool, err error) string {
 			return "Seatbelt could not verify that the shell sandbox blocks other host network endpoints. Use a macOS host that supports the required network restrictions."
 		case strings.Contains(diagnostic, "broker connection"):
 			return "The Seatbelt shell sandbox could not reach the local HTTPS broker. Check local network restrictions on this macOS host and retry."
+		case strings.Contains(diagnostic, "processes kept exiting"), strings.Contains(diagnostic, "did not stop"):
+			return "This Mac was too busy to verify the shell sandbox. Retry the step when it has less to do."
 		case strings.Contains(diagnostic, "process tracking was not verified"):
 			return "Kingdom could not verify that it can find and stop every process a shell command starts. Shell commands stay off on this macOS version. Update Kingdom, or use a macOS version that it supports."
 		case strings.Contains(diagnostic, "file denial was not verified"), strings.Contains(diagnostic, "file write denial was not verified"), strings.Contains(diagnostic, "hardlink creation denial was not verified"), strings.Contains(diagnostic, "protected ancestor rename denial was not verified"), strings.Contains(diagnostic, "reserved file creation denial was not verified"):

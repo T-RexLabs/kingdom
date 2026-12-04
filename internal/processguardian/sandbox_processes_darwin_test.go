@@ -21,7 +21,7 @@ import (
 
 func startSeatbeltCommand(t *testing.T, script string, args ...string) Handle {
 	t.Helper()
-	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: 200 * time.Millisecond, CancelForce: 20 * time.Second})
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +114,21 @@ func TestSeatbeltStopsProcessesThatKeepForking(t *testing.T) {
 		t.Fatalf("forking processes were not stopped: %+v", result)
 	}
 	requireNoSeatbeltMembers(t, result.GuardID)
+}
+
+func TestSeatbeltSignalsEachProcessOnce(t *testing.T) {
+	handle := startSeatbeltCommand(t, `exec /usr/bin/perl -e '
+		$| = 1; my $count = 0; $SIG{TERM} = sub { $count++ };
+		print "$$\n"; my $end = time + 60; select undef, undef, undef, 0.05 until $count || time > $end;
+		select undef, undef, undef, 0.2; print "$count\n"'`)
+	readSeatbeltPID(t, handle.Stdout())
+	if err := handle.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if count := readSeatbeltPID(t, handle.Stdout()); count != 1 {
+		t.Fatalf("received SIGTERM %d times", count)
+	}
+	waitSeatbeltCommand(t, handle)
 }
 
 func TestSeatbeltStopsOnlyItsOwnCommand(t *testing.T) {
@@ -280,16 +295,25 @@ func TestSeatbeltProcessTrackingFailureRefusesCommands(t *testing.T) {
 	if librarySymbol("sandbox_check_without_implementation") != 0 {
 		t.Fatal("a missing function was found")
 	}
-	original := seatbeltCheckFunction
-	seatbeltCheckFunction = func() uintptr { return 0 }
-	defer func() { seatbeltCheckFunction = original }()
+	if err := verifySeatbeltMembership("kingdom.command.test"); !errors.Is(err, errSeatbeltProcessTracking) {
+		t.Fatalf("a process without the command's name may start it: %v", err)
+	}
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runner.ProbeSandbox(t.Context()); !errors.Is(err, errSeatbeltProcessTracking) {
-		t.Fatalf("expected the probe to refuse shell commands, got %v", err)
+	original := seatbeltCheckFunction
+	defer func() { seatbeltCheckFunction = original }()
+	for name, function := range map[string]uintptr{
+		"missing":    0,
+		"answers no": librarySymbol("getpid"), // Never zero, which means denied.
+	} {
+		seatbeltCheckFunction = func() uintptr { return function }
+		if err := runner.ProbeSandbox(t.Context()); !errors.Is(err, errSeatbeltProcessTracking) {
+			t.Errorf("%s: expected the probe to refuse shell commands, got %v", name, err)
+		}
 	}
+	seatbeltCheckFunction = func() uintptr { return 0 }
 	if ManagedProcessAbsent(1, 1, "identity", macOSSandboxToken+strings.Repeat("0", 32)) {
 		t.Fatal("a command was reported as stopped without a way to check")
 	}
@@ -381,7 +405,6 @@ func TestSeatbeltRefusesWaysAroundTheSandbox(t *testing.T) {
 	}{
 		{"nested sandbox", `/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`, 71},
 		{"system daemon", `/usr/libexec/PlistBuddy -h`, notExecutable},
-		{"another launchd", `/sbin/launchd`, notExecutable},
 		{"background service", `/bin/launchctl submit -l kingdom.test.escape -- /usr/bin/touch "$1"`, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {

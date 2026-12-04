@@ -25,6 +25,9 @@ const (
 	seatbeltUnassignedName = seatbeltCommandNamePrefix + "unassigned"
 	// seatbeltScanLimit bounds how often a busy host can postpone an answer.
 	seatbeltScanLimit = 100
+	// seatbeltStopMinimum gives a command that keeps forking enough time to be
+	// caught. Others stop at the first attempt.
+	seatbeltStopMinimum = 10 * time.Second
 )
 
 func seatbeltCommandName(guardID string) string { return seatbeltCommandNamePrefix + guardID }
@@ -189,7 +192,7 @@ func signalSeatbeltTree(ownership Ownership, guardID string, signal syscall.Sign
 	if err != nil {
 		return false, err
 	}
-	if first {
+	if first && !query.member(ownership.ChildPID) {
 		_ = syscall.Kill(ownership.ChildPID, signal)
 	}
 	absent, err := query.signal(signal)
@@ -218,7 +221,7 @@ func terminateNativeUnixTree(ownership Ownership, grace, force time.Duration) (b
 	}
 	// Scan without pausing. A process that keeps forking must be caught before
 	// it can fork again. One that refuses the signal must not protect the others.
-	for deadline := time.Now().Add(force); ; {
+	for deadline := time.Now().Add(max(force, seatbeltStopMinimum)); ; {
 		absent, err := signalSeatbeltTree(ownership, guardID, syscall.SIGKILL)
 		if absent && err == nil {
 			return true, nil

@@ -169,23 +169,28 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	forced := false
 	failureCode := ""
 	failureText := ""
+	stopped := false
 	select {
 	case waitErr = <-waitDone:
-		if absent, _ := acknowledgedTreeAbsent(ownership); !absent {
+		if stopped, _ = acknowledgedTreeAbsent(ownership); !stopped {
 			forced = true
 			failureCode = FailureDescendantLeak
 			failureText = "provider leader exited while its process tree remained alive"
-			_ = stopGuardedTree(ownership, spec)
+			stopped = stopGuardedTree(ownership, spec) == nil
 		}
 	case <-controlDone:
 		forced = true
 		failureCode = FailureCancelled
 		failureText = "guardian owner requested cancellation"
-		_ = stopGuardedTree(ownership, spec)
+		stopped = stopGuardedTree(ownership, spec) == nil
 		waitErr = <-waitDone
 	}
 	result := resultFromWait(ownership, waitErr, forced, failureCode, failureText)
-	result.Quiescent, _ = acknowledgedTreeAbsent(ownership)
+	if !stopped {
+		// The last processes may have ended just after the limit.
+		stopped, _ = acknowledgedTreeAbsent(ownership)
+	}
+	result.Quiescent = stopped
 	if !result.Quiescent {
 		result.FailureCode = "process_tree_unproven"
 		result.FailureText = "provider process tree did not become absent"

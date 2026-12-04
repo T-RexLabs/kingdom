@@ -44,6 +44,7 @@ func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *test
 func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ platform, cause, want string }{
 		{"darwin", "process tracking was not verified: private_path", "find and stop every process"},
+		{"darwin", "process tracking was not verified: processes kept exiting: private_path", "too busy"},
 		{"darwin", "host must be * or localhost: private_path", "Clear the shell HTTPS grants that apply to this step"},
 		{"darwin", "cannot verify exact Seatbelt proxy scoping without a reachable non-loopback IPv4 interface: private_path", "reachable non-loopback IPv4 interface"},
 		{"linux", "bwrap: setting up uid map: Permission denied: private_path", "permits unprivileged user namespaces"},
