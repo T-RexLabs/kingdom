@@ -103,7 +103,13 @@ func copyPinned(ctx context.Context, file *os.File, dst io.Writer, before FileId
 // staging I/O leaves destination ancestors untouched too. Ancestor repair begins
 // only after successful staging and the final pre-publication cancellation check.
 func (r *Root) ReplaceRegularFrom(ctx context.Context, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time) error {
-	return r.writeRegularFrom(ctx, path, produce, mode, dirMode, modified, true)
+	return r.writeRegularFrom(ctx, path, produce, mode, dirMode, modified, durable)
+}
+
+// ReplaceRegularFromInBatch is ReplaceRegularFrom for one of many files. It is
+// durable once FlushBatch has returned.
+func (r *Root) ReplaceRegularFromInBatch(ctx context.Context, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time) error {
+	return r.writeRegularFrom(ctx, path, produce, mode, dirMode, modified, durableAfterFlush)
 }
 
 // MaterializeRegularFrom creates an atomic, verified private working copy without
@@ -111,10 +117,10 @@ func (r *Root) ReplaceRegularFrom(ctx context.Context, path string, produce func
 // content is stored elsewhere. It retains ReplaceRegularFrom's no-follow access,
 // metadata preservation, and verification-before-replacement guarantees.
 func (r *Root) MaterializeRegularFrom(ctx context.Context, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time) error {
-	return r.writeRegularFrom(ctx, path, produce, mode, dirMode, modified, false)
+	return r.writeRegularFrom(ctx, path, produce, mode, dirMode, modified, rebuildable)
 }
 
-func (r *Root) writeRegularFrom(ctx context.Context, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time, durable bool) error {
+func (r *Root) writeRegularFrom(ctx context.Context, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time, level durability) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -123,7 +129,7 @@ func (r *Root) writeRegularFrom(ctx context.Context, path string, produce func(i
 			return err
 		}
 		return ctx.Err()
-	}, mode, dirMode, modified, durable)
+	}, mode, dirMode, modified, level)
 }
 
 // IterateDir visits a directory incrementally in filesystem order through a

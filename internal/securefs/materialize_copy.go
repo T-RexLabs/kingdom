@@ -13,16 +13,16 @@ import (
 // before staged bytes publish. It computes no content digest: use CopyRegular
 // when the caller must verify canonical content.
 func (r *Root) ReplaceRegularCopy(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode) error {
-	return r.copyRegular(ctx, path, source, sourcePath, expected, dirMode, true)
+	return r.copyRegular(ctx, path, source, sourcePath, expected, dirMode, durable)
 }
 
 // MaterializeRegularCopy is ReplaceRegularCopy without durability syncs, for an
 // independent private copy whose canonical content is stored elsewhere.
 func (r *Root) MaterializeRegularCopy(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode) error {
-	return r.copyRegular(ctx, path, source, sourcePath, expected, dirMode, false)
+	return r.copyRegular(ctx, path, source, sourcePath, expected, dirMode, rebuildable)
 }
 
-func (r *Root) copyRegular(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode, durable bool) error {
+func (r *Root) copyRegular(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode, level durability) error {
 	if expected.ContentSHA256 != "" {
 		return fmt.Errorf("source %q: a copy cannot verify a content digest", sourcePath)
 	}
@@ -50,5 +50,5 @@ func (r *Root) copyRegular(ctx context.Context, path string, source *Root, sourc
 			return fmt.Errorf("source %q: %w", sourcePath, err)
 		}
 		return nil
-	}, info.Mode().Perm(), dirMode, info.ModTime(), durable)
+	}, info.Mode().Perm(), dirMode, info.ModTime(), level)
 }

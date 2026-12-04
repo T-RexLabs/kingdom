@@ -23,13 +23,14 @@ func directoryEntry(directory *os.File, name string) (Entry, error) {
 	return readRootEntry(&Root{rootFile: directory}, name)
 }
 
-func replaceRootRegularFrom(ctx context.Context, root *Root, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time, durable bool) error {
+func replaceRootRegularFrom(ctx context.Context, root *Root, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modified time.Time, level durability) error {
+	synced := level != rebuildable
 	staging, relativePath, err := openWindowsStagingParent(root, path)
 	if err != nil {
 		return err
 	}
 	defer staging.Close()
-	temp, err := secureWindowsTempFromAtWithDurability(windows.Handle(staging.Fd()), produce, mode, durable)
+	temp, err := secureWindowsTempFromAtWithDurability(windows.Handle(staging.Fd()), produce, mode, synced)
 	if err != nil {
 		return err
 	}
@@ -44,7 +45,7 @@ func replaceRootRegularFrom(ctx context.Context, root *Root, path string, produc
 	if err := windows.SetFileTime(windows.Handle(temp.Fd()), nil, &stamp, &stamp); err != nil {
 		return err
 	}
-	if durable {
+	if synced {
 		if err := temp.Sync(); err != nil {
 			return err
 		}
@@ -57,7 +58,7 @@ func replaceRootRegularFrom(ctx context.Context, root *Root, path string, produc
 	stagingRoot := &Root{rootFile: staging}
 	dir := filepath.Dir(relativePath)
 	if dir != "." {
-		if err := ensureRootDirWithPolicy(stagingRoot, dir, dirMode, true, durable); err != nil {
+		if err := ensureRootDirWithPolicy(stagingRoot, dir, dirMode, true, synced); err != nil {
 			return err
 		}
 	}
