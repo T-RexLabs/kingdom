@@ -87,3 +87,40 @@ func TestReplaceLinkKeepsADirectory(t *testing.T) {
 		t.Fatal("read a directory as a link")
 	}
 }
+
+func TestReplaceLinkNeverLeavesAGap(t *testing.T) {
+	directory := t.TempDir()
+	root, err := OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	link := filepath.Join(directory, "link")
+	if err := os.Symlink("first", link); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for range 500 {
+			if err := root.ReplaceLink("link", "next", 0o755); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+			if _, err := os.Lstat(link); err != nil {
+				<-done
+				t.Fatalf("the link was missing while it was replaced: %v", err)
+			}
+		}
+	}
+}

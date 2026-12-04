@@ -501,7 +501,7 @@ func publishStagedAt(stagingFD int, tempName, relativePath, path string, dirMode
 		switch destination.Mode & unix.S_IFMT {
 		case unix.S_IFDIR:
 			return fmt.Errorf("secure destination %q is a directory; refusing recursive replacement", path)
-		case unix.S_IFREG:
+		case unix.S_IFREG, unix.S_IFLNK:
 		default:
 			if err := unix.Unlinkat(parentFD, leaf, 0); err != nil {
 				return fmt.Errorf("remove replaceable secure destination %q: %w", path, err)
