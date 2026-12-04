@@ -120,7 +120,7 @@ func TestSettlementChecksEveryDurableContinuationGuardBeyondThree(t *testing.T) 
 	}
 }
 
-func TestSettlementRejectsEarlierGuardLeaseProofAndOrdinalConflicts(t *testing.T) {
+func TestSettlementRejectsEarlierGuardLeaseAndOrdinalConflicts(t *testing.T) {
 	for _, mutation := range []string{"lease_version=lease_version+1", "command_ordinal=8"} {
 		t.Run(mutation, func(t *testing.T) {
 			s, db, req := providerCommandGuardianFixture(t)
