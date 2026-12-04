@@ -97,7 +97,7 @@ func TestRuntimeDispatchLoopValidationReworkWaitsForWaveSettlementAndSucceeds(t 
 	}
 	defer func() {
 		releaseNight()
-		closeCtx, cancelClose := context.WithTimeout(context.Background(), 5*time.Second)
+		closeCtx, cancelClose := context.WithTimeout(context.Background(), testutil.HangTimeout)
 		defer cancelClose()
 		if err := rt.GracefulClose(closeCtx); err != nil {
 			_ = rt.ForceClose()

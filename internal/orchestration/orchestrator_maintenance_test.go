@@ -10,6 +10,7 @@ import (
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
+	"kingdom/internal/testutil"
 )
 
 func TestMaintenanceOutboxScanAdvancesPastBusyBatch(t *testing.T) {
@@ -43,7 +44,7 @@ func TestMaintenanceOutboxScanAdvancesPastBusyBatch(t *testing.T) {
 		}
 		last = result
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if admitted, err := loop.scheduleExecutionOutbox(ctx); err != nil || admitted != 0 {
 		t.Fatalf("busy first pass: admitted=%d err=%v", admitted, err)
@@ -85,7 +86,7 @@ func TestProviderWorkerEndsAtDurableHandoffBeforeSnapshotFinalization(t *testing
 			unlock()
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if !h.loop.startAsyncExecution(ctx, job) {
 		t.Fatal("provider worker was not admitted")
@@ -137,7 +138,7 @@ func TestCancellationStopRunsInItsOwnSlotAndNeverRestoresTheWorkspace(t *testing
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	target, err := h.fsStore.GetExecutionTarget(ctx, invocation.RunID)
 	if err != nil {
@@ -213,7 +214,7 @@ func TestMaintenanceDrainReportsMalformedDurableHandoff(t *testing.T) {
 	mustExec(t, h.db, `UPDATE provider_terminal_handoffs SET payload_json='{}'`)
 	runtime := &Runtime{orchestrator: h.loop, completionEvery: time.Millisecond}
 	defer runtime.stopMaintenance()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	err := runtime.drainMaintenance(ctx)
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {

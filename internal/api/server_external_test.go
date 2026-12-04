@@ -695,7 +695,7 @@ func TestDeleteSharedConnectionRequiresUserTokenStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		closeCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 		defer cancel()
 		if err := server.Close(closeCtx); err != nil {
 			t.Errorf("close API server: %v", err)

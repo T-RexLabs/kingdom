@@ -25,6 +25,7 @@ import (
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -148,7 +149,7 @@ func TestReferencedResponseProjectionIsCompleteAndIdempotentWithOneConnection(t 
 	job.attempt.RequiredRole = "coordinator"
 	body := strings.Repeat("full canonical response\n", 450000)
 	h.configureSuccessfulHandoff(t, &job, body)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := h.loop.commitProviderExecutionCompletion(ctx, job); err != nil {
 		t.Fatal(err)
@@ -850,7 +851,7 @@ func TestProviderTerminalHandoffMalformedFileFailsClosed(t *testing.T) {
 	}
 
 	runtime := &Runtime{orchestrator: h.loop, completionEvery: time.Millisecond}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	defer runtime.stopMaintenance()
 	runtime.beginStartupRecovery()
@@ -1482,7 +1483,7 @@ func countTestRows(t *testing.T, db *sql.DB, query string, args ...any) int {
 // tests cannot accidentally settle file-only evidence ahead of lost recovery.
 func replayStartupHandoffsThroughMaintenance(t *testing.T, h terminalHandoffHarness) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	runtime := &Runtime{orchestrator: h.loop}
 	runtime.beginStartupRecovery()
@@ -1510,7 +1511,7 @@ func replayStartupHandoffsThroughMaintenance(t *testing.T, h terminalHandoffHarn
 
 func finalizePendingHandoffsThroughMaintenance(t *testing.T, h terminalHandoffHarness) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	for {
 		pending, err := h.store.ListPendingProviderTerminalHandoffs(ctx, "", 1)
@@ -1540,7 +1541,7 @@ func TestTerminalFinalizationFailureRetainsDurableRetryAfterStartupAuthority(t *
 	if deferred, err := runtime.replayStartupProviderTerminalHandoffs(context.Background()); err != nil || deferred {
 		t.Fatalf("persisted authority was blocked by deferred finalization: deferred=%t err=%v", deferred, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if _, err := h.loop.scheduleProviderTerminalFinalization(ctx); err != nil {
 		t.Fatal(err)

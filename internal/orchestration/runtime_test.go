@@ -559,7 +559,7 @@ func TestStartAsyncExecutionPreservesErrorResponseMetadataInDurableHandoff(t *te
 		response: opencode.ExecuteResponse{OutputText: "partial executor output", Tokens: opencode.TokenUsage{InputTokens: 11, OutputTokens: 7, TotalTokens: 18}},
 		err:      errors.New("provider response ended unexpectedly"),
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	h.loop.startAsyncExecution(ctx, job)
 	if err := h.loop.waitForAsyncDrain(ctx); err != nil {
@@ -785,7 +785,7 @@ func TestDeferredStartupRecoveryReplaysGuardThenHandoffThenLostStage(t *testing.
 	if caughtUp || rt.pendingStartupRecoveryStage() != startupRecoveryStageHandoffs {
 		t.Fatalf("file authority admission released its gate before worker drain: caught_up=%t stage=%d", caughtUp, rt.pendingStartupRecoveryStage())
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := h.loop.waitForMaintenance(ctx); err != nil {
 		t.Fatal(err)
@@ -946,7 +946,7 @@ func TestDeferredStartupRecoveryUsesBoundedGuardianAndLostPasses(t *testing.T) {
 				t.Fatalf("first deferred pass processed %d items, want bounded %d", got, tc.wantAfterFirstCycle)
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 			defer cancel()
 			for pass := 0; pass < items*2; pass++ {
 				if err := rt.orchestrator.waitForMaintenance(ctx); err != nil {
@@ -1049,7 +1049,7 @@ func TestRuntimeStartContinuesWithRetryablePendingOutbox(t *testing.T) {
 	// This deadline is only a deadlock guard, not a startup performance budget.
 	// The unrepaired blocker below makes it impossible to publish the outbox
 	// before Start returns, independent of filesystem or scheduler speed.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer func() {
 		cancel()
 		// If an assertion fails, unblock projection before the runtime's owned
@@ -4625,7 +4625,7 @@ func TestStartAsyncExecutionPersistsTerminalHandoffAfterDispatchContextCancellat
 	h.loop.startAsyncExecution(ctx, job)
 	<-running
 	cancel()
-	drainCtx, stopDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	drainCtx, stopDrain := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer stopDrain()
 	if err := h.loop.waitForAsyncDrain(drainCtx); err != nil {
 		t.Fatal(err)
@@ -8959,7 +8959,7 @@ func TestDispatchNodeAttemptResponseFirstPlanDraftingUsesIsolatedWorkspaceWithou
 	if snapshotCount != 0 {
 		t.Fatalf("response-first plan_drafting persisted %d filesystem snapshots before workspace ownership", snapshotCount)
 	}
-	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 5*time.Second)
+	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancelCleanup()
 	if _, err := rt.orchestrator.schedulePrivateWorkspaceCleanups(cleanupCtx); err != nil {
 		t.Fatalf("admit response-only workspace cleanup: %v", err)
@@ -9655,7 +9655,7 @@ func TestDispatchNodeAttemptProviderBackedLaunchEmitsAttemptStartedOnlyAfterObse
 	}
 	t.Cleanup(func() {
 		provider.releaseLaunch()
-		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		drainCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 		defer cancel()
 		if err := rt.orchestrator.waitForAsyncDrain(drainCtx); err != nil {
 			t.Errorf("wait for async drain: %v", err)
