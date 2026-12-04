@@ -8,18 +8,20 @@ import (
 
 const DefaultPollInterval = 10 * time.Millisecond
 
-// Eventually retries condition until it succeeds or the timeout elapses.
-func Eventually(t testing.TB, timeout, interval time.Duration, condition func() error) {
+// HangTimeout is how long a test waits for something that should happen before
+// it gives up. It only exists to stop a test that hangs, so it is the same
+// everywhere and long enough for a busy machine.
+const HangTimeout = time.Minute
+
+// Eventually retries condition until it succeeds or HangTimeout elapses.
+func Eventually(t testing.TB, interval time.Duration, condition func() error) {
 	t.Helper()
 
-	if timeout <= 0 {
-		t.Fatalf("Eventually requires timeout > 0, got %s", timeout)
-	}
 	if interval <= 0 {
 		interval = DefaultPollInterval
 	}
 
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(HangTimeout)
 	var lastErr error
 	for {
 		if err := condition(); err == nil {
@@ -32,7 +34,7 @@ func Eventually(t testing.TB, timeout, interval time.Duration, condition func() 
 			if lastErr == nil {
 				lastErr = fmt.Errorf("condition never succeeded")
 			}
-			t.Fatalf("condition not met within %s: %v", timeout, lastErr)
+			t.Fatalf("condition not met within %s: %v", HangTimeout, lastErr)
 		}
 
 		time.Sleep(interval)

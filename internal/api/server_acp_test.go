@@ -71,7 +71,7 @@ func TestServerPlannerAcpRunLifecycleAndReplayMetrics(t *testing.T) {
 		t.Fatalf("decode acp run: %v", err)
 	}
 	awaitLifecyclePlannerCompletion(t, planner.completed)
-	completed := awaitAcpRun(t, handler, run.RunId.String(), 2*time.Second)
+	completed := awaitAcpRun(t, handler, run.RunId.String())
 	if completed.Status != gen.AcpRunStatus(acp.PlannerRunStatusCompleted) {
 		t.Fatalf("expected completed acp run, got %+v", completed)
 	}
@@ -426,7 +426,7 @@ func TestAcpRunDoesNotAutomaticallyRetryAfterMeaningfulPartialText(t *testing.T)
 		t.Fatal(err)
 	}
 	<-agent.observed
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		operation, found, err := state.NewPlanningStore(db).GetOperation(context.Background(), op.Operation.OperationID)
 		if err != nil {
 			return err
@@ -585,10 +585,10 @@ func TestPlanningMessagesExposeSourceRunIDBeyondTwoHundredOperations(t *testing.
 	}
 }
 
-func awaitAcpRun(t *testing.T, handler http.Handler, runID string, timeout time.Duration) gen.AcpRun {
+func awaitAcpRun(t *testing.T, handler http.Handler, runID string) gen.AcpRun {
 	t.Helper()
 	var run gen.AcpRun
-	testutil.Eventually(t, timeout, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		res := performJSONRequest(t, handler, requestSpec{
 			method: http.MethodGet,
 			path:   "/api/v1/acp/runs/" + runID,
@@ -627,7 +627,7 @@ func awaitLifecyclePlannerCompletion(t *testing.T, completed <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-completed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("lifecycle planner did not complete its provider turn")
 	}
 }

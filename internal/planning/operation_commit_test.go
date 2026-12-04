@@ -146,7 +146,7 @@ func TestServiceReconcilesDurableCommitOutcomeForEveryOperationBundle(t *testing
 			}
 
 			releaseOnce.Do(func() { close(agent.release) })
-			testutil.Eventually(t, 5*time.Second, 10*time.Millisecond, func() error {
+			testutil.Eventually(t, 10*time.Millisecond, func() error {
 				persisted, found, err := store.GetOperation(context.Background(), operation.OperationID)
 				if err != nil {
 					return err

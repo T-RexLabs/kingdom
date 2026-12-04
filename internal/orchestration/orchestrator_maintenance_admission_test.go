@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"kingdom/internal/testutil"
 )
 
 func TestMaintenanceAdmissionBoundsWorkersAndReleasesCapacity(t *testing.T) {
@@ -268,7 +270,7 @@ func TestGracefulDrainRearmsCancelledMaintenanceGeneration(t *testing.T) {
 	loop.maintenance.runtimeCtx = previous
 	runtime := &Runtime{orchestrator: loop, closeMode: newRuntimeCloseMode(), cancelMaintenance: stopPrevious}
 	t.Cleanup(func() { runtime.stopMaintenance(); waitMaintenanceAdmissionDrain(t, loop) })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := runtime.drainMaintenance(ctx); err != nil {
 		t.Fatalf("graceful retry stranded pending work behind a cancelled context: %v", err)
@@ -295,7 +297,7 @@ func newMaintenanceAdmissionFixture(t *testing.T, limit int) (*orchestrationLoop
 
 func waitMaintenanceAdmissionDrain(t *testing.T, loop *orchestrationLoop) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := loop.waitForMaintenance(ctx); err != nil {
 		t.Fatalf("maintenance did not drain: %v", err)

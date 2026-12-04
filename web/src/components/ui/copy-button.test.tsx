@@ -19,7 +19,7 @@ describe("CopyButton", () => {
     const confirmation = await screen.findByText("Copied to Clipboard");
     expect(confirmation).toHaveAttribute("aria-live", "polite");
     expect(await navigator.clipboard.readText()).toBe("ABCD-EFGH");
-    await waitFor(() => expect(screen.queryByText("Copied to Clipboard")).not.toBeInTheDocument(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByText("Copied to Clipboard")).not.toBeInTheDocument());
   });
 
   it("reports a rejected copy instead of failing silently", async () => {

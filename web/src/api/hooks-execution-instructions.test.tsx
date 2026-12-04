@@ -72,7 +72,7 @@ it("rechecks a preparing attempt until instructions are captured, then freezes t
   })).mockResolvedValue("# System Instructions\nCaptured immutable instructions");
   const view = renderHook(() => useRunExecutionInstructions("run", "preparing", true, true), { wrapper });
   await waitFor(() => expect(view.result.current.isError).toBe(true));
-  await waitFor(() => expect(view.result.current.data).toContain("Captured immutable instructions"), { timeout: 3_000 });
+  await waitFor(() => expect(view.result.current.data).toContain("Captured immutable instructions"));
   expect(fetchPrompt).toHaveBeenCalledTimes(2);
   await act(() => new Promise((resolve) => setTimeout(resolve, 1_600)));
   expect(fetchPrompt).toHaveBeenCalledTimes(2);

@@ -246,7 +246,7 @@ func summarizeRunClosure(run runSnapshot, nodes []nodeDefinition, edges []edgeDe
 				summary.HasFailed = true
 			}
 		case "pending", "ready", "starting", "running", "blocked":
-			if effectiveStatus == "pending" && isNodeTerminallyUnreachableWithReplay(run, node.NodeID, latest, edges, replayNeeded) {
+			if effectiveStatus == "pending" && !nodeCanBecomeReachable(run, node.NodeID, latest, edges, replayNeeded) {
 				continue
 			}
 			summary.HasInFlight = true
@@ -524,6 +524,9 @@ func nodeCanBecomeReachable(run runSnapshot, nodeID string, latest map[string]no
 		if conditionMatches(edge.On, attempt.NodeStatus, run.PlanState) {
 			hasMatchedCondition = true
 		}
+		if waitsForPlanDecision(edge.On, attempt.NodeStatus, run.PlanState) {
+			hasResolvableDependency = true
+		}
 		if _, replay := replayNeeded[edge.FromNodeID]; replay {
 			hasResolvableDependency = true
 		}
@@ -535,39 +538,14 @@ func nodeCanBecomeReachable(run runSnapshot, nodeID string, latest map[string]no
 	return hasMatchedCondition || hasResolvableDependency
 }
 
-func isNodeTerminallyUnreachable(run runSnapshot, nodeID string, latest map[string]nodeAttempt, edges []edgeDefinition) bool {
-	return isNodeTerminallyUnreachableWithReplay(run, nodeID, latest, edges, nil)
-}
-
-func isNodeTerminallyUnreachableWithReplay(run runSnapshot, nodeID string, latest map[string]nodeAttempt, edges []edgeDefinition, replayNeeded map[string]struct{}) bool {
-	incoming := make([]edgeDefinition, 0)
-	for _, edge := range edges {
-		if edge.ToNodeID == nodeID {
-			incoming = append(incoming, edge)
-		}
-	}
-	if len(incoming) == 0 {
+// waitsForPlanDecision reports whether a plan decision can still satisfy the
+// edge. Until the plan is approved, every decision remains possible: rework
+// leads back to review.
+func waitsForPlanDecision(on, predecessorStatus, planState string) bool {
+	switch strings.ToLower(strings.TrimSpace(on)) {
+	case "approved", "needs_rework":
+		return predecessorStatus == "succeeded" && planState != "approved"
+	default:
 		return false
 	}
-
-	hasMatchedCondition := false
-	hasNonTerminalDependency := false
-	for _, edge := range incoming {
-		attempt, ok := latest[edge.FromNodeID]
-		if !ok {
-			return false
-		}
-		if conditionMatches(edge.On, attempt.NodeStatus, run.PlanState) {
-			hasMatchedCondition = true
-		}
-		if _, replay := replayNeeded[edge.FromNodeID]; replay {
-			hasNonTerminalDependency = true
-		}
-		switch attempt.NodeStatus {
-		case "pending", "ready", "starting", "running", "blocked":
-			hasNonTerminalDependency = true
-		}
-	}
-
-	return !hasMatchedCondition && !hasNonTerminalDependency
 }

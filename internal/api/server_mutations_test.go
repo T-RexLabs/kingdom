@@ -14,6 +14,7 @@ import (
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/workflow"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 func TestCreateWorkOrderRejectsUnknownExternalSnapshotWithoutPersisting(t *testing.T) {
@@ -1011,7 +1012,7 @@ func TestServerCreateRunReturnsWhenRequestContextIsCancelledDuringModelCatalogLo
 
 	select {
 	case <-called:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("timed out waiting for model catalog lookup to start")
 	}
 
@@ -1019,7 +1020,7 @@ func TestServerCreateRunReturnsWhenRequestContextIsCancelledDuringModelCatalogLo
 
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("handler did not return after request context cancellation")
 	}
 }

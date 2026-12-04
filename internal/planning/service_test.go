@@ -520,7 +520,7 @@ func awaitParallelAutoTitleReplyStarted(t *testing.T, planner *parallelAutoTitle
 	t.Helper()
 	select {
 	case <-planner.secondReplyStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("second reply never started")
 	}
 }
@@ -529,7 +529,7 @@ func awaitParallelAutoTitleStarted(t *testing.T, planner *parallelAutoTitlePlann
 	t.Helper()
 	select {
 	case <-planner.titleStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("auto title never started")
 	}
 }
@@ -886,7 +886,7 @@ func TestServiceFormalizeUsesPersistedProviderSession(t *testing.T) {
 	var formalizeInput AgentContext
 	select {
 	case formalizeInput = <-agent.agentContexts:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("formalize agent did not receive its AgentContext")
 	}
 	if formalizeInput.ForceNewSession {
@@ -1949,7 +1949,7 @@ func TestRecoveredFormalizeUsesOperationBoundContextSnapshot(t *testing.T) {
 		if got != "context A" {
 			t.Fatalf("recovered formalize context=%q, want context A", got)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("formalize agent did not receive context")
 	}
 }
@@ -3062,7 +3062,7 @@ func TestServiceRejectsDuplicateInteractiveOperation(t *testing.T) {
 func awaitOperationTerminal(t *testing.T, store *state.PlanningStore, operationID string) state.PlanningOperation {
 	t.Helper()
 	var terminal state.PlanningOperation
-	testutil.Eventually(t, 2*time.Second, 10*time.Millisecond, func() error {
+	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		operation, ok, err := store.GetOperation(context.Background(), operationID)
 		if err != nil {
 			return fmt.Errorf("get operation %s: %w", operationID, err)
@@ -3220,7 +3220,7 @@ func awaitSlowTitleStarted(t *testing.T, p *slowTitlePlanner) {
 	t.Helper()
 	select {
 	case <-p.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("slow planner never reached GenerateTitle")
 	}
 }
@@ -3241,41 +3241,6 @@ func containsEventPayload(events []state.PlanningOperationEvent, eventType, frag
 		}
 	}
 	return false
-}
-
-// awaitAllSessionsAdvanced verifies that every session in the DB has
-// its bootstrap operation in a non-queued state — proxy for "Start
-// was called on it". Without admission control, sessions admitted
-// during shutdown would have their bootstrap stuck in queued forever.
-func awaitAllSessionsAdvanced(t *testing.T, store *state.PlanningStore, expectedAtLeast int, timeout time.Duration) {
-	t.Helper()
-	var lastStuck []string
-	testutil.Eventually(t, timeout, 10*time.Millisecond, func() error {
-		sessions, err := store.ListSessions(context.Background(), 100)
-		if err != nil {
-			return fmt.Errorf("list sessions: %w", err)
-		}
-		if len(sessions) < expectedAtLeast {
-			return fmt.Errorf("have %d sessions, want at least %d", len(sessions), expectedAtLeast)
-		}
-		var stuck []string
-		for _, s := range sessions {
-			ops, err := store.ListSessionOperations(context.Background(), s.PlanningSessionID, 10)
-			if err != nil {
-				return fmt.Errorf("list session operations for %s: %w", s.PlanningSessionID, err)
-			}
-			for _, op := range ops {
-				if op.Status == state.PlanningOperationStatusQueued {
-					stuck = append(stuck, op.OperationID)
-				}
-			}
-		}
-		if len(stuck) == 0 {
-			return nil
-		}
-		lastStuck = stuck
-		return fmt.Errorf("still queued=%v", lastStuck)
-	})
 }
 
 func mustOperationSessionID(t *testing.T, store *state.PlanningStore, operationID string) string {
@@ -3379,7 +3344,7 @@ func awaitPlannerStarted(t *testing.T, p *blockingPlanner) {
 	t.Helper()
 	select {
 	case <-p.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("blocking planner never reached ContinueTurnStream")
 	}
 }
@@ -3389,7 +3354,7 @@ func awaitPlannerStarted(t *testing.T, p *blockingPlanner) {
 // Bounded by a deadline so a stuck test fails fast rather than hanging.
 func awaitRunnerRunning(t *testing.T, runner *operationRunner, operationID string) {
 	t.Helper()
-	testutil.Eventually(t, 2*time.Second, 5*time.Millisecond, func() error {
+	testutil.Eventually(t, 5*time.Millisecond, func() error {
 		runner.mu.Lock()
 		_, exists := runner.running[operationID]
 		runner.mu.Unlock()

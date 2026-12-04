@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"kingdom/internal/processguardian"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 	"kingdom/internal/workspace"
 )
@@ -44,7 +45,7 @@ func TestMaintenanceWorktreeClaimRecoveryIsBoundedAndCyclesPastLiveOwners(t *tes
 	abandoned := addClaim(runWorktreeCleanupBatchSize+1, "previous-process-generation")
 	store := workspace.NewRunWorktreeStore(db)
 	loop := orchestrationLoop{db: db, runWorktrees: store, now: func() time.Time { return now }}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	pass := func() {
 		t.Helper()

@@ -1,7 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 import { OVERLAY_ROOT_ID, SCENE_ROOT_ID } from "../lib/overlay-system";
+
+// How long waitFor and findBy keep looking before they give up. The default of
+// one second is too short on a busy machine for pages that debounce their input.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom does not implement IntersectionObserver, and components that load more
 // content as it scrolls into view depend on it. The stub records its target so

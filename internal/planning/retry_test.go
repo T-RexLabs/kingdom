@@ -13,6 +13,7 @@ import (
 	"kingdom/internal/core/retryengine"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 func TestCanonicalPlanningRetryCodeRejectsTextOnlyProviderFailures(t *testing.T) {
@@ -488,7 +489,7 @@ func (f *retryWakeTimerFactory) Next(t *testing.T) *retryWakeTestTimer {
 	select {
 	case timer := <-f.timers:
 		return timer
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("retry wake timer was not scheduled")
 		return nil
 	}
