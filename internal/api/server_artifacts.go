@@ -49,6 +49,7 @@ type runArtifactItem struct {
 	ModeBits        *int64 `json:"mode_bits,omitempty"`
 	SHA256          string `json:"sha256,omitempty"`
 	CreatedAt       string `json:"created_at"`
+	LinkTarget      string `json:"link_target,omitempty"`
 	DownloadURL     string `json:"download_url,omitempty"`
 }
 
@@ -137,6 +138,7 @@ func (s *Server) handleListRunArtifacts(w http.ResponseWriter, r *http.Request) 
 			ModeBits:        record.ModeBits,
 			SHA256:          record.SHA256,
 			CreatedAt:       record.CreatedAt,
+			LinkTarget:      record.LinkTarget,
 			DownloadURL:     downloadURL,
 		})
 	}
@@ -607,6 +609,9 @@ func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request) {
 		response.ModeBits = &mode
 		response.Sha256 = &sha256
 		response.DownloadUrl = &downloadURL
+	}
+	if record.LinkTarget != "" {
+		response.LinkTarget = &record.LinkTarget
 	}
 	writeJSON(w, http.StatusOK, response)
 }

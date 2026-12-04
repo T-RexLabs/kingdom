@@ -334,6 +334,42 @@ func TestServerGetRunArtifactsArchive(t *testing.T) {
 	}
 }
 
+func TestServerShowsWhereALinkPointsAndExportsItAsText(t *testing.T) {
+	t.Parallel()
+
+	handler, db := newAPIServerForTest(t)
+	runID := seedRunViaAPI(t, handler)
+	seedArtifact(t, db, runID)
+	var artifactID string
+	if err := db.QueryRow(`UPDATE artifacts SET entry_type='link', mode_bits=420 WHERE run_id=? RETURNING artifact_id`, runID).Scan(&artifactID); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/api/v1/runs/" + runID + "/artifacts", "/api/v1/artifacts/" + artifactID} {
+		res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: path})
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"link_target":"seed artifact"`) {
+			t.Fatalf("%s: %d %s", path, res.Code, res.Body.String())
+		}
+	}
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/artifacts/archive"})
+	archive, err := zip.NewReader(bytes.NewReader(res.Body.Bytes()), int64(res.Body.Len()))
+	if err != nil || len(archive.File) != 1 {
+		t.Fatalf("open zip archive: %v", err)
+	}
+	// Unpacking a real link could lead a later entry out of the chosen folder.
+	if mode := archive.File[0].Mode(); !mode.IsRegular() {
+		t.Fatalf("archive entry mode=%v, want a regular file", mode)
+	}
+	reader, err := archive.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if body, err := io.ReadAll(reader); err != nil || string(body) != "seed artifact" {
+		t.Fatalf("archive entry=%q err=%v", body, err)
+	}
+}
+
 func TestServerGetRunArtifactsArchiveDeterministicRenameOnCollision(t *testing.T) {
 	t.Parallel()
 

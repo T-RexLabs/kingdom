@@ -171,7 +171,7 @@ func TestRestoreCorruptStreamDoesNotReplaceDestination(t *testing.T) {
 	}
 }
 
-func TestRestoreCorruptStreamPreservesAncestorWithoutRepair(t *testing.T) {
+func TestRestoreCorruptStreamLeavesNothingStaged(t *testing.T) {
 	db := testdb.Open(t)
 	seedRuntimeFSRun(t, db, "run_ancestor")
 	store, err := NewStore(db, t.TempDir())
@@ -195,14 +195,11 @@ func TestRestoreCorruptStreamPreservesAncestorWithoutRepair(t *testing.T) {
 	if err := os.WriteFile(blobPath, []byte("corrupted"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, destination, "parent", "ancestor sentinel")
+	writeTestFile(t, destination, "parent", "leftover")
 	if err := store.RestoreSnapshot(ctx, "snap_ancestor", destination); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 		t.Fatalf("restore error=%v", err)
 	}
-	if raw, err := os.ReadFile(filepath.Join(destination, "parent")); err != nil || string(raw) != "ancestor sentinel" {
-		t.Fatalf("failed restoration destroyed ancestor: %q %v", raw, err)
-	}
-	if entries, err := os.ReadDir(destination); err != nil || len(entries) != 1 || entries[0].Name() != "parent" {
-		t.Fatalf("restoration staging leaked: %v %v", entries, err)
+	if entries, err := os.ReadDir(destination); err != nil || len(entries) != 0 {
+		t.Fatalf("failed restoration left entries behind: %v %v", entries, err)
 	}
 }

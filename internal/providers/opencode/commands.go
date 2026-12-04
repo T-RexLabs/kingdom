@@ -121,7 +121,7 @@ func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.
 		}
 	}
 	err := checkFileTool(call.Identity.Location, call.Tool, paths)
-	// Only a request with commands can have made links itself.
+	// Without commands, an agent only meets links the project already had.
 	if err == nil && registration != nil && (call.Tool == "grep" || call.Tool == "glob") {
 		err = checkSearchIgnoreFiles(call.Identity.Location, paths)
 	}
