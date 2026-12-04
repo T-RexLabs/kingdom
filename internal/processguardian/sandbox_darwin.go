@@ -49,9 +49,22 @@ const seatbeltBaseProfile = `(version 1)
   (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
   (subpath "/System/Library/Frameworks"))
 (deny process-exec (literal "/sbin/launchd"))
+(allow file-read* (subpath "/usr/share") (subpath "/private/var/db/timezone"))
 (allow file-read*
-  (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime"
+  (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime" "/private/etc/hosts"
            "/private/etc/ssl/cert.pem" "/private/etc/ssl/openssl.cnf" "/private/var/select/sh"))
+; Apple's make, git, cc and python3 are small programs that start the real ones
+; from the active developer tools.
+(allow file-read* (literal "/private/var/select/developer_dir" "/private/var/db/xcode_select_link"))
+(allow file-read* file-map-executable process-exec
+  (subpath "/Library/Developer/CommandLineTools") (subpath "/Applications/Xcode.app"))
+(allow file-read-metadata
+  (path-ancestors "/Library/Developer/CommandLineTools") (path-ancestors "/Applications/Xcode.app")
+  (literal "/var" "/etc" "/dev" "/dev/stdin" "/dev/stdout" "/dev/stderr"))
+; A path in /dev/fd names a file the process has already opened.
+(allow file-read* file-write-data (subpath "/dev/fd"))
+; Python's multiprocessing synchronizes its workers with these.
+(allow ipc-posix-sem (ipc-posix-name-regex #"^/mp-"))
 (allow file-write-data (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
 `
 

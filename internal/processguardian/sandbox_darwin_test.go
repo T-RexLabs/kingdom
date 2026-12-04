@@ -184,8 +184,6 @@ func TestSeatbeltNativeLaunch(t *testing.T) {
 }
 
 func TestSeatbeltRunsSystemTools(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +198,12 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(workspace, "main.c"), []byte("#include <stdio.h>\nint main(void) { return puts(\"built\") < 0; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "Makefile"), []byte("all:\n\tcc main.c -o main && ./main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name, script string
 		exit         int
@@ -207,6 +211,15 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 		{name: "shell starts without diagnostics", script: "/bin/sh -c :"},
 		{name: "kernel version is readable", script: "/usr/bin/uname -v >/dev/null"},
 		{name: "programs start other programs", script: "echo text | /usr/bin/xargs /bin/echo >/dev/null"},
+		{name: "make and the C compiler work", script: "/usr/bin/make -s >/dev/null"},
+		{name: "git starts", script: "/usr/bin/git --version >/dev/null"},
+		{name: "Python runs child processes and pools", script: `/usr/bin/python3 -c 'import multiprocessing, subprocess
+subprocess.check_call(["/usr/bin/true"])
+multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
+		{name: "localhost resolves", script: `/usr/bin/python3 -c 'import socket; socket.getaddrinfo("localhost", 80)'`},
+		{name: "standard streams open by path", script: `/bin/bash -c '/bin/cat <(echo text) >/dev/null' && echo text | /usr/bin/tee /dev/stdout >/dev/null && echo text | /bin/cat /dev/stdin >/dev/null`},
+		{name: "shared system data is readable", script: "/usr/bin/file main.c >/dev/null && /usr/bin/perl -e 1"},
+		{name: "time zones work", script: `test "$(TZ=Asia/Tokyo /bin/date -r 0 +%H)" = 09`},
 		{name: "curl starts and stays offline", script: "/usr/bin/curl -s --max-time 5 https://kingdom.invalid", exit: 6},
 		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
 		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
@@ -215,7 +228,7 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 		{name: "protected paths stay hidden", script: "/usr/bin/stat .git 2>/dev/null", exit: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			handle, err := runner.Start(ctx, Command{
+			handle, err := runner.Start(t.Context(), Command{
 				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
 				Sandbox: &SandboxSpec{
 					Workspace: workspace, ScratchDir: t.TempDir(),
@@ -230,9 +243,9 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := handle.Wait(ctx)
-			if err != nil || result.ExitCode != test.exit || !result.Quiescent || len(stderr) != 0 {
-				t.Fatalf("exit %d, want %d, quiescent %t, stderr %q, error %v", result.ExitCode, test.exit, result.Quiescent, stderr, err)
+			result := waitSeatbeltCommand(t, handle)
+			if result.ExitCode != test.exit || !result.Quiescent || len(stderr) != 0 {
+				t.Fatalf("exit %d, want %d, quiescent %t, stderr %q", result.ExitCode, test.exit, result.Quiescent, stderr)
 			}
 		})
 	}
