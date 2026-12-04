@@ -2774,7 +2774,7 @@ func TestPersistExecutionArtifactBuilderExcludesUnchangedSeededFilesDirectMode(t
 	}
 }
 
-func TestPrepareExecutionWorkspaceRestoresTrustedSnapshotAndSkipsSymlinkedEntries(t *testing.T) {
+func TestPrepareExecutionWorkspaceRestoresTrustedSnapshotWithItsLinks(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -2816,8 +2816,8 @@ func TestPrepareExecutionWorkspaceRestoresTrustedSnapshotAndSkipsSymlinkedEntrie
 	if _, err := os.Stat(filepath.Join(workspaceRoot, "README.md")); err != nil {
 		t.Fatalf("expected regular seed file copied: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(workspaceRoot, "skills")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected symlinked seed entry to be skipped, stat err=%v", err)
+	if target, err := os.Readlink(filepath.Join(workspaceRoot, "skills")); err != nil || target != sharedRoot {
+		t.Fatalf("restored link=%q err=%v, want %q", target, err, sharedRoot)
 	}
 }
 

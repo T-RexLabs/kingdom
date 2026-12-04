@@ -358,7 +358,14 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 		defer destination.Close()
 		private := workspaceCtx.WorkspaceKind == workspacePrivateSource
 		copyErr := trackedfs.VisitTrackedEntriesRoot(ctx, seedRoot, func(entry trackedfs.TrackedEntry) error {
-			if entry.Type != securefs.EntryTypeRegular {
+			switch trackedfs.RecordedType(entry.RelativePath, entry.Type) {
+			case trackedfs.TypeLink:
+				target, err := seedRoot.ReadLink(entry.RelativePath)
+				if err != nil {
+					return err
+				}
+				return destination.ReplaceLink(entry.RelativePath, target, 0o755)
+			case "":
 				return nil
 			}
 			if private {

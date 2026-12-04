@@ -530,41 +530,44 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 		return SnapshotRecord{}, err
 	}
 	defer verifier.root.Close()
-	err = trackedfs.VisitTrackedFilesRoot(ctx, secureRoot, func(file trackedfs.TrackedFile) error {
-		base, hasBase, err := index.get(ctx, 0, file.RelativePath)
+	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
+		path := tracked.RelativePath
+		entryType := trackedfs.RecordedType(path, tracked.Type)
+		if entryType == "" {
+			return nil
+		}
+		base, hasBase, err := index.get(ctx, 0, path)
 		if err != nil {
 			return err
 		}
 		if hasBase {
-			if err := index.remove(ctx, 0, file.RelativePath); err != nil {
+			if err := index.remove(ctx, 0, path); err != nil {
 				return err
 			}
 		}
-		blobID, metadata, err := digestTrackedFile(ctx, secureRoot, file.RelativePath)
+		blobID, metadata, err := digestTracked(ctx, secureRoot, path, entryType)
 		if err != nil {
 			return err
 		}
-		if hasBase && base.EntryType == "file" {
-			if sameSnapshotContentAndMode(base, blobID, metadata) {
-				if compact {
-					return insertEntry(base)
-				}
-				return nil
+		if hasBase && base.EntryType == entryType && sameSnapshotContentAndMode(base, blobID, metadata) {
+			if compact {
+				return insertEntry(base)
 			}
+			return nil
 		}
 		exists, err := verifier.verify(ctx, blobID, metadata.SizeBytes, true)
 		if err != nil {
 			return err
 		}
 		if !exists {
-			blobID, metadata, err = s.writeBlobFromTrackedFile(ctx, secureRoot, file.RelativePath, blobID)
+			blobID, metadata, err = s.writeBlobFromTracked(ctx, secureRoot, path, entryType, blobID)
 			if err != nil {
 				return err
 			}
 		}
 		return insertEntry(SnapshotEntry{
-			Path:       file.RelativePath,
-			EntryType:  "file",
+			Path:       path,
+			EntryType:  entryType,
 			BlobID:     blobID,
 			SizeBytes:  metadata.SizeBytes,
 			ModeBits:   metadata.ModeBits,
@@ -608,7 +611,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 		if _, err := entryStmt.ExecContext(ctx, record.SnapshotID, entry.Path, entry.EntryType, entry.BlobID, entry.SizeBytes, entry.ModeBits, entry.ModifiedNS); err != nil {
 			return fmt.Errorf("insert snapshot entry %q: %w", entry.Path, err)
 		}
-		if entry.EntryType == "file" {
+		if entry.EntryType != "delete" {
 			if _, err := blobStmt.ExecContext(ctx, entry.BlobID, entry.SizeBytes, record.CreatedAt); err != nil {
 				return fmt.Errorf("insert snapshot blob %q: %w", entry.BlobID, err)
 			}
@@ -662,21 +665,26 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 	}
 	defer secureRoot.Close()
 	count := 0
-	err = trackedfs.VisitTrackedFilesRoot(ctx, secureRoot, func(file trackedfs.TrackedFile) error {
-		base, ok, err := index.get(ctx, 0, file.RelativePath)
+	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
+		path := tracked.RelativePath
+		entryType := trackedfs.RecordedType(path, tracked.Type)
+		if entryType == "" {
+			return nil
+		}
+		base, ok, err := index.get(ctx, 0, path)
 		if err != nil {
 			return err
 		}
 		if ok {
-			if err := index.remove(ctx, 0, file.RelativePath); err != nil {
+			if err := index.remove(ctx, 0, path); err != nil {
 				return err
 			}
 		}
-		blobID, metadata, err := digestTrackedFile(ctx, secureRoot, file.RelativePath)
+		blobID, metadata, err := digestTracked(ctx, secureRoot, path, entryType)
 		if err != nil {
 			return err
 		}
-		if ok && base.EntryType == "file" && sameSnapshotContentAndMode(base, blobID, metadata) {
+		if ok && base.EntryType == entryType && sameSnapshotContentAndMode(base, blobID, metadata) {
 			return nil
 		}
 		count++
@@ -686,15 +694,16 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 		return 0, err
 	}
 	var deleted int
-	if err := index.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE space = 0 AND entry_type = 'file'`).Scan(&deleted); err != nil {
+	if err := index.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE space = 0 AND entry_type <> 'delete'`).Scan(&deleted); err != nil {
 		return 0, err
 	}
 	return count + deleted, nil
 }
 
 // RestoreSnapshot makes the tracked content of a run-owned workspace match the
-// snapshot. Anything else in the place of a saved file is removed, directories
-// included, and nothing is followed. The result is durable when it returns.
+// snapshot. Anything else in the place of a saved file or link is removed,
+// directories included, and nothing is followed. The result is durable when it
+// returns.
 func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string) error {
 	index, err := s.newWorkspaceIndex(ctx)
 	if err != nil {
@@ -717,7 +726,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		if err != nil {
 			return err
 		}
-		if required && expected.EntryType == "file" {
+		if required && expected.EntryType != "delete" {
 			return nil
 		}
 		if err := secureRoot.RemoveEntryIfIdentity(path, entry.Type, entry.Identity); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -737,7 +746,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 			return nil
 		}
 		path := entry.Path
-		blobID, metadata, digestErr := digestTrackedFile(ctx, secureRoot, path)
+		blobID, metadata, digestErr := digestTracked(ctx, secureRoot, path, entry.EntryType)
 		unchanged := digestErr == nil && sameSnapshotContentAndMode(entry, blobID, metadata)
 		blocked := false
 		if digestErr != nil {
@@ -761,9 +770,8 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 				return fmt.Errorf("remove directory in place of %q: %w", path, err)
 			}
 		}
-		modifiedAt := time.Unix(0, entry.ModifiedNS)
-		if err := secureRoot.ReplaceRegularFromInBatch(ctx, path, func(w io.Writer) error { return s.copySnapshotBlob(ctx, entry, w) }, os.FileMode(entry.ModeBits), 0o755, modifiedAt); err != nil {
-			return fmt.Errorf("write restored file %q: %w", path, err)
+		if err := s.writeSnapshotEntry(ctx, entry, secureRoot, secureRoot.ReplaceRegularFromInBatch); err != nil {
+			return fmt.Errorf("write restored entry %q: %w", path, err)
 		}
 		return nil
 	}); err != nil {
@@ -797,7 +805,7 @@ func (s *Store) RecoverMissingSnapshotBlobs(ctx context.Context, snapshotID stri
 			if openErr != nil {
 				continue
 			}
-			blobID, metadata, readErr := s.writeBlobFromTrackedFile(ctx, root, path, entry.BlobID)
+			blobID, metadata, readErr := s.writeBlobFromTracked(ctx, root, path, entry.EntryType, entry.BlobID)
 			closeErr := root.Close()
 			if readErr != nil {
 				if err := ctx.Err(); err != nil {
@@ -884,7 +892,7 @@ func (s *Store) blobPath(blobID string) (string, error) {
 	return filepath.Join(s.blobRoot, blobID[:2], blobID[2:4], blobID), nil
 }
 
-func (s *Store) writeBlobFromTrackedFile(ctx context.Context, root *securefs.Root, path, expectedDigest string) (string, trackedfs.Metadata, error) {
+func (s *Store) writeBlobFromTracked(ctx context.Context, root *securefs.Root, path, entryType, expectedDigest string) (string, trackedfs.Metadata, error) {
 	tempFile, err := os.CreateTemp(s.tempRoot, "blob-*")
 	if err != nil {
 		return "", trackedfs.Metadata{}, fmt.Errorf("create temp blob: %w", err)
@@ -897,12 +905,10 @@ func (s *Store) writeBlobFromTrackedFile(ctx context.Context, root *securefs.Roo
 			_ = os.Remove(tempPath)
 		}
 	}()
-	identity, info, err := root.CopyRegular(ctx, path, tempFile)
+	blobID, metadata, err := copyTracked(ctx, root, path, entryType, tempFile)
 	if err != nil {
-		return "", trackedfs.Metadata{}, fmt.Errorf("read tracked file %q: %w", path, err)
+		return "", trackedfs.Metadata{}, err
 	}
-	metadata := trackedfs.MetadataFromInfo(info)
-	blobID := identity.ContentSHA256
 	if expectedDigest != "" && blobID != expectedDigest {
 		return "", trackedfs.Metadata{}, fmt.Errorf("tracked file %q: digest mismatch", path)
 	}
@@ -988,16 +994,47 @@ func (s *Store) syncBlobDirectoryDurably(blobID string) error {
 	return nil
 }
 
-func digestTrackedFile(ctx context.Context, root *securefs.Root, path string) (string, trackedfs.Metadata, error) {
-	identity, info, err := root.CopyRegular(ctx, path, io.Discard)
+func digestTracked(ctx context.Context, root *securefs.Root, path, entryType string) (string, trackedfs.Metadata, error) {
+	return copyTracked(ctx, root, path, entryType, io.Discard)
+}
+
+// copyTracked copies a file's bytes or a link's target text, and returns their
+// digest. It fails when path holds anything else than entryType.
+func copyTracked(ctx context.Context, root *securefs.Root, path, entryType string, dst io.Writer) (string, trackedfs.Metadata, error) {
+	if entryType == trackedfs.TypeLink {
+		target, err := root.ReadLink(path)
+		if err != nil {
+			return "", trackedfs.Metadata{}, fmt.Errorf("read tracked link %q: %w", path, err)
+		}
+		if _, err := io.WriteString(dst, target); err != nil {
+			return "", trackedfs.Metadata{}, fmt.Errorf("copy tracked link %q: %w", path, err)
+		}
+		digest := sha256.Sum256([]byte(target))
+		return hex.EncodeToString(digest[:]), trackedfs.Metadata{SizeBytes: int64(len(target)), ModeBits: trackedfs.LinkModeBits}, nil
+	}
+	identity, info, err := root.CopyRegular(ctx, path, dst)
 	if err != nil {
-		return "", trackedfs.Metadata{}, fmt.Errorf("hash tracked file %q: %w", path, err)
+		return "", trackedfs.Metadata{}, fmt.Errorf("read tracked file %q: %w", path, err)
 	}
 	return identity.ContentSHA256, trackedfs.MetadataFromInfo(info), nil
 }
 
+// writeSnapshotEntry puts a saved file or link at its path, with writeFile for a
+// file.
+func (s *Store) writeSnapshotEntry(ctx context.Context, entry SnapshotEntry, root *securefs.Root, writeFile func(context.Context, string, func(io.Writer) error, fs.FileMode, fs.FileMode, time.Time) error) error {
+	produce := func(dst io.Writer) error { return s.copySnapshotBlob(ctx, entry, dst) }
+	if entry.EntryType == trackedfs.TypeLink {
+		var target strings.Builder
+		if err := produce(&target); err != nil {
+			return err
+		}
+		return root.ReplaceLink(entry.Path, target.String(), 0o755)
+	}
+	return writeFile(ctx, entry.Path, produce, os.FileMode(entry.ModeBits), 0o755, time.Unix(0, entry.ModifiedNS))
+}
+
 func validateSnapshotEntry(entry SnapshotEntry) error {
-	if !fs.ValidPath(entry.Path) || entry.Path == "." || (entry.EntryType != "file" && entry.EntryType != "delete") || entry.SizeBytes < 0 {
+	if !fs.ValidPath(entry.Path) || entry.Path == "." || (entry.EntryType != trackedfs.TypeFile && entry.EntryType != trackedfs.TypeLink && entry.EntryType != "delete") || entry.SizeBytes < 0 {
 		return fmt.Errorf("invalid snapshot entry %q", entry.Path)
 	}
 	if entry.EntryType == "delete" {

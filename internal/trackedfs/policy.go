@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"kingdom/internal/securefs"
@@ -40,6 +41,17 @@ var generatedDirectoryNames = map[string]struct{}{
 	".nox":          {},
 	".terraform":    {},
 }
+
+// How Kingdom records what is at a path. A link is project content of its own:
+// its target text is kept, and never followed.
+const (
+	TypeFile = "file"
+	TypeLink = "link"
+)
+
+// LinkModeBits is recorded for every link, because links have no permissions of
+// their own.
+const LinkModeBits = 0o644
 
 type Metadata struct {
 	SizeBytes  int64
@@ -99,6 +111,20 @@ func ShouldSkipDirectory(path string) bool {
 	return false
 }
 
+// RecordedType returns how an entry is recorded, or "" when it is not project
+// content. A link named like an excluded directory stands for that directory.
+// Windows may refuse to create links, so Kingdom does not record them there.
+func RecordedType(path string, entryType securefs.EntryType) string {
+	switch {
+	case entryType == securefs.EntryTypeRegular:
+		return TypeFile
+	case entryType == securefs.EntryTypeSymlink && runtime.GOOS != "windows" && !ShouldSkipDirectory(path):
+		return TypeLink
+	default:
+		return ""
+	}
+}
+
 func MetadataFromInfo(info fs.FileInfo) Metadata {
 	if info == nil {
 		return Metadata{}
@@ -111,6 +137,8 @@ func MetadataFromInfo(info fs.FileInfo) Metadata {
 	}
 }
 
+// VisitTrackedFiles streams regular files without collecting the tree. Links are
+// left out.
 func VisitTrackedFiles(ctx context.Context, root string, visit func(TrackedFile) error) error {
 	cleanRoot := strings.TrimSpace(root)
 	if cleanRoot == "" {
@@ -121,16 +149,11 @@ func VisitTrackedFiles(ctx context.Context, root string, visit func(TrackedFile)
 		return err
 	}
 	defer pinned.Close()
-	return VisitTrackedFilesRoot(ctx, pinned, visit)
-}
-
-// VisitTrackedFilesRoot streams regular entries without collecting the tree.
-func VisitTrackedFilesRoot(ctx context.Context, root *securefs.Root, visit func(TrackedFile) error) error {
-	return VisitTrackedEntriesRoot(ctx, root, func(entry TrackedEntry) error {
+	return VisitTrackedEntriesRoot(ctx, pinned, func(entry TrackedEntry) error {
 		if entry.Type != securefs.EntryTypeRegular {
 			return nil
 		}
-		file, err := root.OpenRegular(entry.RelativePath)
+		file, err := pinned.OpenRegular(entry.RelativePath)
 		if err != nil {
 			return err
 		}

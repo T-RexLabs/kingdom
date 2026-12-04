@@ -14,6 +14,7 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/runtimefs"
 )
 
 // scriptedTools runs scripted tool calls as requests in a chosen workspace.
@@ -142,36 +143,66 @@ func TestStockFileToolsCannotReachTheRealProject(t *testing.T) {
 	}
 }
 
-func TestStockFileToolsDoNotFollowALinkMadeByTheSandboxedShell(t *testing.T) {
+// The next step gets the links that a builder made, so they must not lead out of
+// its folder either.
+func TestStockToolsDoNotFollowLinksMadeByTheSandboxedShell(t *testing.T) {
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
-	workspace, outside := realTempDir(t), realTempDir(t)
+	workspace, restored, outside := realTempDir(t), realTempDir(t), realTempDir(t)
 	gitInit(t, workspace)
+	gitInit(t, restored)
 	private := writeFile(t, "NEEDLE-OUTSIDE\n", outside, "private.txt")
+	state := writeFile(t, "NEEDLE-STATE\n", restored, ".kingdom", "secrets", "token")
 	files := &scriptedTools{stockHarness: h, workspace: workspace}
 
-	links := fmt.Sprintf("ln -s '%s' folder && ln -s '%s' file && ln -s '%s/planted.txt' missing && echo linked", outside, private, outside)
+	links := fmt.Sprintf("ln -s '%s' folder && ln -s '%s' file && ln -s '%s/planted.txt' missing && ln -s .kingdom/secrets/token state && echo linked", outside, private, outside)
 	if result := files.call(t, fakeToolCall{"shell", map[string]any{"command": links, "timeout": 20000}})[0]; !strings.Contains(result, "linked") {
 		t.Fatalf("shell could not create the links: %q", result)
 	}
-	for name, call := range map[string]fakeToolCall{
+	store, err := runtimefs.NewStore(h.db, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: "links", RunID: "run", SnapshotKind: "attempt_result", RootPath: workspace, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RestoreSnapshot(context.Background(), "links", restored); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(restored, "file")); err != nil || target != private {
+		t.Fatalf("restored link=%q err=%v", target, err)
+	}
+	calls := map[string]fakeToolCall{
 		"read through folder":  {"read", map[string]any{"path": "folder/private.txt"}},
 		"read file link":       {"read", map[string]any{"path": "file"}},
+		"read state link":      {"read", map[string]any{"path": "state"}},
 		"list folder":          {"read", map[string]any{"path": "folder"}},
 		"grep folder":          {"grep", map[string]any{"pattern": "NEEDLE", "path": "folder"}},
 		"glob folder":          {"glob", map[string]any{"pattern": "*", "path": "folder"}},
 		"write through folder": {"write", map[string]any{"path": "folder/planted.txt", "content": "x"}},
 		"write missing target": {"write", map[string]any{"path": "missing", "content": "x"}},
 		"edit file link":       {"edit", map[string]any{"path": "file", "oldString": "NEEDLE", "newString": "CHANGED"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if result := files.call(t, call)[0]; strings.Contains(result, "NEEDLE") || !strings.Contains(result, workspace) {
-				t.Fatalf("the call was not refused: %q", result)
+	}
+	for folder, root := range map[string]string{"own": workspace, "restored": restored} {
+		files.workspace = root
+		for name, call := range calls {
+			t.Run(folder+"/"+name, func(t *testing.T) {
+				if result := files.call(t, call)[0]; strings.Contains(result, "NEEDLE") || (!strings.Contains(result, root) && !strings.Contains(result, "belongs to Kingdom")) {
+					t.Fatalf("the call was not refused: %q", result)
+				}
+			})
+		}
+		t.Run(folder+"/shell", func(t *testing.T) {
+			command := "cat file folder/private.txt state; echo x > folder/planted.txt; echo x > missing; echo finished"
+			if result := files.call(t, fakeToolCall{"shell", map[string]any{"command": command, "timeout": 20000}})[0]; strings.Contains(result, "NEEDLE") || !strings.Contains(result, "finished") {
+				t.Fatalf("a command followed a link: %q", result)
 			}
 		})
 	}
-	if raw, err := os.ReadFile(private); err != nil || string(raw) != "NEEDLE-OUTSIDE\n" {
-		t.Fatalf("a file outside the workspace changed: %q %v", raw, err)
+	for path, want := range map[string]string{private: "NEEDLE-OUTSIDE\n", state: "NEEDLE-STATE\n"} {
+		if raw, err := os.ReadFile(path); err != nil || string(raw) != want {
+			t.Fatalf("a file outside the workspace changed: %q %v", raw, err)
+		}
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
 		t.Fatalf("a file was created outside the workspace: %v %v", entries, err)

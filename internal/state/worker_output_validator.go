@@ -18,6 +18,7 @@ import (
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/filemode"
 	"kingdom/internal/securefs"
+	"kingdom/internal/trackedfs"
 )
 
 type WorkerOutputValidationRequest struct {
@@ -79,6 +80,7 @@ type ArtifactRecord struct {
 	Name           string
 	MIME           string
 	Path           string
+	EntryType      string
 	SHA256         string
 	SizeBytes      int64
 	ModeBits       *int64
@@ -94,14 +96,17 @@ type workerOutputEnvelope struct {
 }
 
 type WorkerArtifact struct {
-	Kind        string                                       `json:"kind,omitempty"`
-	Action      string                                       `json:"action,omitempty"`
-	Name        string                                       `json:"name"`
-	MIME        string                                       `json:"mime"`
-	Path        string                                       `json:"path"`
-	SHA256      string                                       `json:"sha256,omitempty"`
-	ModeBits    *int64                                       `json:"mode_bits,omitempty"`
-	SizeBytes   *int64                                       `json:"size_bytes,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Action    string `json:"action,omitempty"`
+	Name      string `json:"name"`
+	MIME      string `json:"mime"`
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256,omitempty"`
+	ModeBits  *int64 `json:"mode_bits,omitempty"`
+	SizeBytes *int64 `json:"size_bytes,omitempty"`
+	// EntryType comes from Kingdom's own snapshot, never from worker output. It
+	// is empty for a file.
+	EntryType   string                                       `json:"-"`
 	OpenContent func(context.Context) (io.ReadCloser, error) `json:"-"`
 }
 
@@ -279,6 +284,7 @@ func (v *WorkerOutputValidator) buildArtifactRecord(ctx context.Context, req Wor
 			Name:           artifact.Name,
 			MIME:           artifact.MIME,
 			Path:           artifactPath,
+			EntryType:      trackedfs.TypeFile,
 			SHA256:         "",
 			SizeBytes:      0,
 			ProducerRole:   req.ProducerRole,
@@ -343,6 +349,7 @@ func (v *WorkerOutputValidator) buildArtifactRecord(ctx context.Context, req Wor
 		Name:           artifact.Name,
 		MIME:           artifact.MIME,
 		Path:           artifactPath,
+		EntryType:      firstNonEmptyArtifactEntryType(artifact.EntryType),
 		SHA256:         "",
 		SizeBytes:      0,
 		ModeBits:       artifact.ModeBits,
@@ -427,8 +434,8 @@ func openWorkspaceArtifact(ctx context.Context, workspacePath, artifactPath stri
 func insertArtifactRecord(ctx context.Context, tx *sql.Tx, artifact ArtifactRecord) error {
 	_, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO artifacts (artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, sha256, size_bytes, mode_bits, producer_role, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO artifacts (artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, entry_type, sha256, size_bytes, mode_bits, producer_role, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		artifact.ArtifactID,
 		artifact.RunID,
 		artifact.NodeRunID,
@@ -438,6 +445,7 @@ func insertArtifactRecord(ctx context.Context, tx *sql.Tx, artifact ArtifactReco
 		artifact.Name,
 		artifact.MIME,
 		artifact.Path,
+		artifact.EntryType,
 		artifact.SHA256,
 		artifact.SizeBytes,
 		artifact.ModeBits,
@@ -508,6 +516,13 @@ func firstNonEmptyArtifactAction(value string) string {
 		return "delete"
 	}
 	return "write"
+}
+
+func firstNonEmptyArtifactEntryType(value string) string {
+	if value == "" {
+		return trackedfs.TypeFile
+	}
+	return value
 }
 
 // ValidateArtifactMode rejects incomplete or contradictory file metadata.

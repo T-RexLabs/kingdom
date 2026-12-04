@@ -157,6 +157,7 @@ type artifactOutputRecord struct {
 	ArtifactKind   string
 	ArtifactAction string
 	RelativePath   string
+	EntryType      string
 	NodeID         string
 	Attempt        int
 	SHA256         string
@@ -359,7 +360,7 @@ func (o *orchestrationLoop) publishArtifactSourceDirect(ctx context.Context, wor
 		entryID := publicationEntryID(batchID, artifact.ArtifactID)
 		var previousStatus string
 		var previousExpected publicationFileState
-		err = o.db.QueryRowContext(ctx, `SELECT status,expected_sha256,expected_mode_bits FROM run_publication_entries WHERE publication_entry_id=?`, entryID).Scan(&previousStatus, &previousExpected.SHA256, &previousExpected.ModeBits)
+		err = o.db.QueryRowContext(ctx, `SELECT status,expected_entry_type,expected_sha256,expected_mode_bits FROM run_publication_entries WHERE publication_entry_id=?`, entryID).Scan(&previousStatus, &previousExpected.Type, &previousExpected.SHA256, &previousExpected.ModeBits)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -389,7 +390,7 @@ func (o *orchestrationLoop) publishArtifactSourceDirect(ctx context.Context, wor
 				}
 			}
 		}
-		desired := publicationFileState{SHA256: desiredSHA, ModeBits: artifact.ModeBits}
+		desired := publicationFileState{Type: artifact.EntryType, SHA256: desiredSHA, ModeBits: artifact.ModeBits}
 		if artifact.ArtifactAction == "delete" {
 			desired = publicationFileState{}
 		}
@@ -470,7 +471,7 @@ func (o *orchestrationLoop) writeProjectedArtifact(ctx context.Context, workspac
 		return "", err
 	}
 	hash := sha256.New()
-	err = root.ReplaceRegularFrom(ctx, destination, func(dst io.Writer) error {
+	produce := func(dst io.Writer) error {
 		dst = io.MultiWriter(dst, hash)
 		if o.db != nil && artifact.ArtifactID != "" {
 			record, err := state.NewArtifactService(o.db).CopyArtifactContent(ctx, artifact.ArtifactID, dst)
@@ -493,13 +494,22 @@ func (o *orchestrationLoop) writeProjectedArtifact(ctx context.Context, workspac
 		defer source.Close()
 		_, _, err = source.CopyRegular(ctx, artifact.RelativePath, dst)
 		return err
-	}, os.FileMode(*artifact.ModeBits), 0o755, time.Time{})
+	}
+	if artifact.EntryType == trackedfs.TypeLink {
+		var target strings.Builder
+		if err := produce(&target); err != nil {
+			return "", err
+		}
+		err = root.ReplaceLink(destination, target.String(), 0o755)
+	} else {
+		err = root.ReplaceRegularFrom(ctx, destination, produce, os.FileMode(*artifact.ModeBits), 0o755, time.Time{})
+	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), err
 }
 
 func (o *orchestrationLoop) expectedPublishedPathState(ctx context.Context, runID string, baselineManifest *runtimefs.SnapshotManifest, path string) (publicationFileState, error) {
 	var expected publicationFileState
-	err := o.db.QueryRowContext(ctx, `SELECT sha256, mode_bits FROM run_publication_paths WHERE run_id = ? AND path = ?`, runID, path).Scan(&expected.SHA256, &expected.ModeBits)
+	err := o.db.QueryRowContext(ctx, `SELECT entry_type, sha256, mode_bits FROM run_publication_paths WHERE run_id = ? AND path = ?`, runID, path).Scan(&expected.Type, &expected.SHA256, &expected.ModeBits)
 	if err == nil {
 		return expected, nil
 	}
@@ -511,7 +521,7 @@ func (o *orchestrationLoop) expectedPublishedPathState(ctx context.Context, runI
 		return publicationFileState{}, err
 	}
 	if ok {
-		return publicationFileState{SHA256: entry.BlobID, ModeBits: &entry.ModeBits}, nil
+		return publicationFileState{Type: entry.EntryType, SHA256: entry.BlobID, ModeBits: &entry.ModeBits}, nil
 	}
 	return publicationFileState{}, nil
 }
@@ -540,12 +550,16 @@ func (o *orchestrationLoop) recordPublicationEntry(ctx context.Context, batchID,
 		return nil
 	}
 	if status == "published" {
-		_, err = tx.ExecContext(ctx, `INSERT INTO run_publication_paths (run_id,path,artifact_action,blob_id,sha256,mode_bits,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(run_id,path) DO UPDATE SET artifact_action=excluded.artifact_action,blob_id=excluded.blob_id,sha256=excluded.sha256,mode_bits=excluded.mode_bits,updated_at=excluded.updated_at`, runID, destination, firstNonEmptyString(artifact.ArtifactAction, "write"), blobID, blobID, artifact.ModeBits, createdAt)
+		publishedType := artifact.EntryType
+		if artifact.ArtifactAction == "delete" {
+			publishedType = ""
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO run_publication_paths (run_id,path,artifact_action,entry_type,blob_id,sha256,mode_bits,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(run_id,path) DO UPDATE SET artifact_action=excluded.artifact_action,entry_type=excluded.entry_type,blob_id=excluded.blob_id,sha256=excluded.sha256,mode_bits=excluded.mode_bits,updated_at=excluded.updated_at`, runID, destination, firstNonEmptyString(artifact.ArtifactAction, "write"), publishedType, blobID, blobID, artifact.ModeBits, createdAt)
 		if err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO run_publication_entries (publication_entry_id,publication_batch_id,run_id,attempt_id,path,action,status,reason_code,reason_text,blob_id,expected_sha256,observed_sha256,mode_bits,expected_mode_bits,observed_mode_bits,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(publication_entry_id) DO UPDATE SET status=excluded.status,reason_code=excluded.reason_code,reason_text=excluded.reason_text,blob_id=excluded.blob_id,observed_sha256=excluded.observed_sha256,observed_mode_bits=excluded.observed_mode_bits`, entryID, batchID, runID, attemptID, artifact.RelativePath, firstNonEmptyString(artifact.ArtifactAction, "write"), status, reasonCode, reasonText, blobID, expected.SHA256, observed.SHA256, artifact.ModeBits, expected.ModeBits, observed.ModeBits, createdAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO run_publication_entries (publication_entry_id,publication_batch_id,run_id,attempt_id,path,action,status,reason_code,reason_text,blob_id,expected_entry_type,observed_entry_type,expected_sha256,observed_sha256,mode_bits,expected_mode_bits,observed_mode_bits,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(publication_entry_id) DO UPDATE SET status=excluded.status,reason_code=excluded.reason_code,reason_text=excluded.reason_text,blob_id=excluded.blob_id,observed_entry_type=excluded.observed_entry_type,observed_sha256=excluded.observed_sha256,observed_mode_bits=excluded.observed_mode_bits`, entryID, batchID, runID, attemptID, artifact.RelativePath, firstNonEmptyString(artifact.ArtifactAction, "write"), status, reasonCode, reasonText, blobID, expected.Type, observed.Type, expected.SHA256, observed.SHA256, artifact.ModeBits, expected.ModeBits, observed.ModeBits, createdAt)
 	if err != nil {
 		return err
 	}
@@ -593,18 +607,23 @@ func removeProjectedArtifact(targetRoot, path string) error {
 	return nil
 }
 
-// Missing paths have neither a digest nor a mode. An empty regular file still
-// has its SHA-256 and a present mode (including valid 0000 permissions). A mode
-// without a digest is something other than a regular file in the way, which
-// never equals what Kingdom published or wants to publish.
+// publicationFileState is what a path holds. Type is empty for a missing path,
+// and publicationTypeOther for anything in the way that Kingdom does not publish.
+// SHA256 and ModeBits describe a file. A link has only the digest of its target.
 type publicationFileState struct {
+	Type     string
 	SHA256   string
 	ModeBits *int64
 }
 
+const publicationTypeOther = "other"
+
 func (s publicationFileState) equal(other publicationFileState) bool {
-	if s.SHA256 != other.SHA256 {
+	if s.Type != other.Type || s.SHA256 != other.SHA256 {
 		return false
+	}
+	if s.Type != trackedfs.TypeFile {
+		return true
 	}
 	if s.ModeBits == nil || other.ModeBits == nil {
 		return s.ModeBits == nil && other.ModeBits == nil
@@ -623,7 +642,7 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 		return publicationFileState{}, err
 	}
 	defer root.Close()
-	blocked := publicationFileState{ModeBits: new(int64)}
+	blocked := publicationFileState{Type: publicationTypeOther}
 	var entry securefs.Entry
 	components := strings.Split(filepath.ToSlash(path), "/")
 	for i := range components {
@@ -639,7 +658,17 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 			return blocked, nil
 		}
 	}
-	if entry.Type != securefs.EntryTypeRegular {
+	switch trackedfs.RecordedType(path, entry.Type) {
+	case trackedfs.TypeLink:
+		target, err := root.ReadLink(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return publicationFileState{}, nil
+		}
+		if err != nil {
+			return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+		}
+		return publicationFileState{Type: trackedfs.TypeLink, SHA256: sha256Hex([]byte(target))}, nil
+	case "":
 		empty, err := root.IsEmptyDirTree(ctx, path)
 		if err != nil {
 			return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
@@ -657,7 +686,7 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 		return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
 	}
 	mode := int64(info.Mode().Perm())
-	return publicationFileState{SHA256: identity.ContentSHA256, ModeBits: &mode}, nil
+	return publicationFileState{Type: trackedfs.TypeFile, SHA256: identity.ContentSHA256, ModeBits: &mode}, nil
 }
 
 func sha256Hex(raw []byte) string {

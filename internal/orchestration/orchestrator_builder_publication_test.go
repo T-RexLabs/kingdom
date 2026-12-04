@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"kingdom/internal/core/workflow"
+	"kingdom/internal/securefs"
 	"kingdom/internal/trackedfs"
 	"kingdom/internal/workspace"
 )
@@ -114,26 +115,21 @@ func TestFolderWithOtherFilesIsAConflict(t *testing.T) {
 	}
 }
 
-// Snapshots leave links out, so the builder cannot see that the folder it
-// creates a file in is a link in the project.
+// The builder creates a file in a folder that meanwhile became a link in the
+// project.
 func TestLinkInsteadOfParentFolderIsAConflict(t *testing.T) {
 	project := filepath.Join(t.TempDir(), "project")
 	writeFixtureFiles(t, project, map[string]string{"real/a.txt": "a"})
-	if err := os.Symlink("real", filepath.Join(project, "notes")); err != nil {
-		t.Skipf("links are unavailable: %v", err)
-	}
 	f := newBuilderResultFixture(t, project, func(workspace string) {
 		writeFixtureFiles(t, workspace, map[string]string{"notes/new.txt": "new", "other.txt": "other"})
 	})
+	writeFixtureFiles(t, project, map[string]string{"notes": linkTo("real")})
 	for range 2 {
 		if err := f.publish(true); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := readTrackedFiles(t, project), map[string]string{"real/a.txt": "a", "other.txt": "other"}; !maps.Equal(got, want) {
+		if got, want := readTrackedFiles(t, project), map[string]string{"real/a.txt": "a", "notes": linkTo("real"), "other.txt": "other"}; !maps.Equal(got, want) {
 			t.Fatalf("project files = %v, want %v", got, want)
-		}
-		if target, err := os.Readlink(filepath.Join(project, "notes")); err != nil || target != "real" {
-			t.Fatalf("link was changed: %q %v", target, err)
 		}
 		var status string
 		if err := f.loop.db.QueryRow(`SELECT status FROM run_publication_entries WHERE path='notes/new.txt'`).Scan(&status); err != nil || status != "conflicted" {
@@ -167,12 +163,7 @@ func newBuilderPublicationFixture(t *testing.T, mode string, before, after map[s
 	project := filepath.Join(t.TempDir(), "project")
 	writeFixtureFiles(t, project, before)
 	if mode == PublishModeGitWorktree {
-		if _, err := exec.LookPath("git"); err != nil {
-			t.Skip("Git is required for worktree publication")
-		}
-		privateGitCommand(t, project, "init", "--quiet")
-		privateGitCommand(t, project, "add", ".")
-		privateGitCommand(t, project, "-c", "user.name=Kingdom Test", "-c", "user.email=kingdom-test@example.invalid", "commit", "--quiet", "-m", "seed")
+		commitFixtureProject(t, project)
 	}
 	f := newBuilderResultFixture(t, project, func(workspace string) {
 		for path := range before {
@@ -187,6 +178,16 @@ func newBuilderPublicationFixture(t *testing.T, mode string, before, after map[s
 	f.publishMode = mode
 	f.loop.runWorktrees = workspace.NewRunWorktreeStore(f.loop.db)
 	return f
+}
+
+func commitFixtureProject(t *testing.T, project string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required for worktree publication")
+	}
+	privateGitCommand(t, project, "init", "--quiet")
+	privateGitCommand(t, project, "add", ".")
+	privateGitCommand(t, project, "-c", "user.name=Kingdom Test", "-c", "user.email=kingdom-test@example.invalid", "commit", "--quiet", "-m", "seed")
 }
 
 func (f artifactShapeFixture) publishedRoot(t *testing.T) string {
@@ -204,9 +205,20 @@ func (f artifactShapeFixture) publishedRoot(t *testing.T) string {
 func readTrackedFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
-	if err := trackedfs.VisitTrackedFiles(context.Background(), root, func(file trackedfs.TrackedFile) error {
-		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file.RelativePath)))
-		files[file.RelativePath] = string(body)
+	pinned, err := securefs.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pinned.Close()
+	if err := trackedfs.VisitTrackedEntriesRoot(context.Background(), pinned, func(entry trackedfs.TrackedEntry) error {
+		path := filepath.Join(root, filepath.FromSlash(entry.RelativePath))
+		if entry.Type == securefs.EntryTypeSymlink {
+			target, err := os.Readlink(path)
+			files[entry.RelativePath] = linkTo(target)
+			return err
+		}
+		body, err := os.ReadFile(path)
+		files[entry.RelativePath] = string(body)
 		return err
 	}); err != nil {
 		t.Fatal(err)
