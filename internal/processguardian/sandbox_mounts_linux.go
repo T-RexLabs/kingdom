@@ -240,6 +240,9 @@ func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, sp
 		if err != nil {
 			return nil, nil, fmt.Errorf("inspect protected Bubblewrap path %q: %w", path, err)
 		}
+		if mode == unix.S_IFLNK && !required[path] {
+			continue // scanLinuxWorkspace explains why a link needs no mask.
+		}
 		if mode != unix.S_IFDIR && mode != unix.S_IFREG {
 			return nil, nil, fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
 		}
@@ -345,6 +348,9 @@ func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved []str
 				masks[path] = unix.S_IFDIR
 			case entry.Type().IsRegular():
 				masks[path] = unix.S_IFREG
+			case entry.Type()&os.ModeSymlink != 0:
+				// A link holds no content of its own. What it leads to is masked,
+				// visible, or missing in the sandbox like for any other path.
 			default:
 				return fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
 			}
