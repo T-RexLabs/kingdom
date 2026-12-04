@@ -1,6 +1,7 @@
 package securefs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -187,6 +188,64 @@ func (r *Root) RemoveEntryIfIdentity(path string, entryType EntryType, identity 
 // symlinks or recursively deleting contents.
 func (r *Root) RemoveEmptyDir(path string) error {
 	return removeRootEmptyDir(r, path)
+}
+
+// IsEmptyDirTree reports whether path is a directory that holds nothing but
+// empty directories. Nothing is followed.
+func (r *Root) IsEmptyDirTree(ctx context.Context, path string) (bool, error) {
+	directories, err := r.emptyDirTree(ctx, path)
+	return len(directories) > 0, err
+}
+
+// RemoveEmptyDirTree removes path when IsEmptyDirTree holds and otherwise
+// leaves it alone. Directories go one at a time, so one that is filled meanwhile
+// stays.
+func (r *Root) RemoveEmptyDirTree(ctx context.Context, path string) error {
+	directories, err := r.emptyDirTree(ctx, path)
+	if err != nil {
+		return err
+	}
+	for _, directory := range directories {
+		if err := r.RemoveEmptyDir(directory); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// emptyDirTree lists path and its subdirectories, innermost first, or nothing
+// when path is not a directory or holds any other kind of entry.
+func (r *Root) emptyDirTree(ctx context.Context, path string) ([]string, error) {
+	entry, err := r.ReadEntry(path)
+	if err != nil {
+		if rootTreeCursorUnavailable(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if entry.Type != EntryTypeDirectory {
+		return nil, nil
+	}
+	var directories []string
+	errOccupied := errors.New("directory is not empty")
+	err = r.IterateDir(ctx, path, func(child Entry) error {
+		nested, err := r.emptyDirTree(ctx, filepath.Join(path, child.Name))
+		if err != nil {
+			return err
+		}
+		if len(nested) == 0 {
+			return errOccupied
+		}
+		directories = append(directories, nested...)
+		return nil
+	})
+	if errors.Is(err, errOccupied) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return append(directories, path), nil
 }
 
 // RemoveTreeBatch removes at most maxEntries tree entries or traversal actions

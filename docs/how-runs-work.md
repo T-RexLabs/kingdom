@@ -67,7 +67,7 @@ The **Skip Reviews and Validations** workflow omits those checks by design. Choo
 
 The builder’s saved changes appear as artifacts and, depending on `publish.mode`, may also be written to the project or a managed worktree. Kingdom compares work with a saved baseline. If a file changed outside the run, Kingdom leaves that version in place and records a conflict.
 
-Only successful builder work contributes the current deliverable set. Earlier and failed attempts stay available as evidence. Other roles leave response records rather than project file changes.
+Only successful builder work contributes the current deliverable set. It includes every project file the builder creates, edits, or deletes, whatever the file is called. Links, and folders for tools and generated files such as `.git`, `.tmp`, and `node_modules`, are not part of the project files. Earlier and failed attempts stay available as evidence. Other roles leave response records in `kingdom-artifacts/` rather than project file changes.
 
 With `publish.mode: direct`, Kingdom works against the project and publishes changes into its configured root. With `publish.mode: git_worktree`, it creates a separate worktree for the run and publishes there. The exact snapshot rules are in the [architecture guide](system-architecture.md).
 

@@ -20,6 +20,7 @@ import (
 // its single-connection write transaction. Metadata lives in a private indexed
 // spool; neither the snapshot inventory nor a path-to-blob map lives in Go.
 func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace, base, result string) state.WorkerArtifactSource {
+	kind := artifactKindForNode(node)
 	return func(ctx context.Context) (_ state.WorkerArtifactIterator, err error) {
 		snapshot := base != "" && result != ""
 		if snapshot && o.fsStore == nil {
@@ -59,7 +60,7 @@ func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace
 		defer statement.Close()
 		stage := func(artifact state.WorkerArtifact, blob string) error {
 			artifact.Path = strings.TrimSpace(artifact.Path)
-			artifact.Kind = determineArtifactKind(node.NodeID, node.NodeClass, node.RequiredRole, artifact.Path)
+			artifact.Kind = kind
 			raw, err := json.Marshal(artifact)
 			if err != nil {
 				return err
@@ -158,7 +159,7 @@ func (c *builderArtifactCursor) Close() error {
 }
 
 type discoveredArtifactCursor struct {
-	node   nodeDefinition
+	kind   string
 	items  []executionArtifact
 	offset int
 }
@@ -172,7 +173,7 @@ func (c *discoveredArtifactCursor) Next(ctx context.Context) (state.WorkerArtifa
 	}
 	item := c.items[c.offset]
 	c.offset++
-	return state.WorkerArtifact{Kind: determineArtifactKind(c.node.NodeID, c.node.NodeClass, c.node.RequiredRole, item.Path), Action: firstNonEmptyString(item.Action, "write"), Name: item.Name, MIME: item.MIME, Path: item.Path, ModeBits: item.ModeBits}, nil
+	return state.WorkerArtifact{Kind: c.kind, Action: firstNonEmptyString(item.Action, "write"), Name: item.Name, MIME: item.MIME, Path: item.Path, ModeBits: item.ModeBits}, nil
 }
 func (*discoveredArtifactCursor) Close() error { return nil }
 
@@ -184,14 +185,14 @@ func (o *orchestrationLoop) persistedArtifactProjection(node nodeDefinition, att
 	return func(ctx context.Context, visit func(artifactOutputRecord) error) error {
 		after := ""
 		for {
-			rows, err := o.db.QueryContext(ctx, `SELECT artifact_id,artifact_kind,artifact_action,path,producer_role,sha256,mode_bits FROM artifacts WHERE attempt_id=? AND artifact_id>? ORDER BY artifact_id LIMIT 128`, attemptID, after)
+			rows, err := o.db.QueryContext(ctx, `SELECT artifact_id,artifact_kind,artifact_action,path,sha256,mode_bits FROM artifacts WHERE attempt_id=? AND artifact_id>? ORDER BY artifact_id LIMIT 128`, attemptID, after)
 			if err != nil {
 				return err
 			}
 			page := make([]artifactOutputRecord, 0, 128)
 			for rows.Next() {
 				r := artifactOutputRecord{NodeID: node.NodeID, Attempt: attempt.Attempt}
-				if err := rows.Scan(&r.ArtifactID, &r.ArtifactKind, &r.ArtifactAction, &r.RelativePath, &r.ProducerRole, &r.SHA256, &r.ModeBits); err != nil {
+				if err := rows.Scan(&r.ArtifactID, &r.ArtifactKind, &r.ArtifactAction, &r.RelativePath, &r.SHA256, &r.ModeBits); err != nil {
 					rows.Close()
 					return err
 				}
