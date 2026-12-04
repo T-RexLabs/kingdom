@@ -277,7 +277,7 @@ func (o *orchestrationLoop) writeArtifactsToRoot(ctx context.Context, workspaceP
 				}
 			}
 
-			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil && !os.IsNotExist(err) {
+			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil {
 				return fmt.Errorf("delete published artifact: %w", err)
 			}
 			return nil
@@ -408,7 +408,7 @@ func (o *orchestrationLoop) publishArtifactSourceDirect(ctx context.Context, wor
 			reasonCode = conflictReasonCodeForAction(artifact.ArtifactAction)
 			reasonText = simpleConflictReason(destinationRelativePath, artifact.ArtifactAction)
 		} else if strings.TrimSpace(artifact.ArtifactAction) == "delete" {
-			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil && !os.IsNotExist(err) {
+			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil {
 				status = "failed"
 				reasonCode = "delete_failed"
 				reasonText = fmt.Sprintf("Could not delete %s because the filesystem rejected the change.", destinationRelativePath)
@@ -573,13 +573,18 @@ func simpleConflictReason(path, action string) string {
 	return fmt.Sprintf("Could not publish %s because it changed outside Kingdom during this run.", path)
 }
 
+// removeProjectedArtifact succeeds when the file is already gone, so an
+// interrupted publication can be applied again.
 func removeProjectedArtifact(targetRoot, path string) error {
 	root, err := securefs.OpenRoot(targetRoot)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return root.RemoveEntry(path)
+	if err := root.RemoveEntry(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Missing paths have neither a digest nor a mode. An empty regular file still

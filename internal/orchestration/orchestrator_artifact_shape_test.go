@@ -141,6 +141,36 @@ func TestCanonicalWorktreeArtifactShapeReplay(t *testing.T) {
 	}
 }
 
+// Worktree publication keeps no per-file record, so a retry after an
+// interruption applies every change again, including finished deletions.
+func TestCanonicalWorktreeDeletionReplay(t *testing.T) {
+	project := t.TempDir()
+	writeFixtureFiles(t, project, map[string]string{"old/notes.txt": "obsolete"})
+	f := newBuilderResultFixture(t, project, func(workspace string) {
+		if err := os.Remove(filepath.Join(workspace, "old", "notes.txt")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := f.publish(false); err != nil {
+		t.Fatal(err)
+	}
+	source := f.loop.persistedArtifactProjection(f.node, f.attempt, "shape-attempt")
+	// The last round also finds the folder gone.
+	for _, removeFolder := range []bool{false, false, true} {
+		if removeFolder {
+			if err := os.Remove(filepath.Join(project, "old")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.loop.writeArtifactsToRoot(context.Background(), "", nil, "shape-attempt", project, "kingdom-artifacts/run_1", source); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(project, "old", "notes.txt")); !os.IsNotExist(err) {
+			t.Fatalf("deleted file is still there: %v", err)
+		}
+	}
+}
+
 func TestCanonicalWorktreeArtifactShapeProtectsUnexpectedDirectory(t *testing.T) {
 	f := newArtifactShapeFixture(t)
 	if err := f.publish(false); err != nil {
@@ -193,16 +223,48 @@ func TestCanonicalWorktreeWriteOnlyPublicationDoesNotLoadFinalManifest(t *testin
 
 type artifactShapeFixture struct {
 	loop               *orchestrationLoop
+	publishMode        string
 	project, workspace string
 	node               nodeDefinition
 	attempt            nodeAttempt
 }
 
 func (f artifactShapeFixture) publish(project bool) error {
-	return f.loop.persistExecutionArtifact(context.Background(), runSnapshot{RunID: "run_1", PublishMode: PublishModeDirect}, f.node, f.attempt, "shape-attempt", f.workspace, "2026-09-30T00:00:00Z", "completed", project)
+	return f.loop.persistExecutionArtifact(context.Background(), runSnapshot{RunID: "run_1", PublishMode: f.publishMode}, f.node, f.attempt, "shape-attempt", f.workspace, "2026-09-30T00:00:00Z", "completed", project)
 }
 
 func newArtifactShapeFixture(t *testing.T) artifactShapeFixture {
+	t.Helper()
+	project := t.TempDir()
+	writeFixtureFiles(t, project, map[string]string{"module": "old file"})
+	return newBuilderResultFixture(t, project, func(workspace string) {
+		if err := os.Remove(filepath.Join(workspace, "module")); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{"module/new.go": "canonical child", "z-last.txt": "last"}
+		for i := range 8 {
+			files[fmt.Sprintf("a-%02d.txt", i)] = "padding"
+		}
+		writeFixtureFiles(t, workspace, files)
+	})
+}
+
+func writeFixtureFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for path, body := range files {
+		target := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// newBuilderResultFixture captures a successful builder attempt that turned a
+// copy of the project into whatever edit leaves in the workspace.
+func newBuilderResultFixture(t *testing.T, project string, edit func(workspace string)) artifactShapeFixture {
 	t.Helper()
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
@@ -210,10 +272,6 @@ func newArtifactShapeFixture(t *testing.T) artifactShapeFixture {
 	ctx := context.Background()
 	const at = "2026-09-30T00:00:00Z"
 	const attemptID = "shape-attempt"
-	project := t.TempDir()
-	if err := os.WriteFile(filepath.Join(project, "module"), []byte("old file"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	fsStore, err := runtimefs.NewStore(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -226,22 +284,7 @@ func newArtifactShapeFixture(t *testing.T) artifactShapeFixture {
 	if err := fsStore.RestoreSnapshot(ctx, base.SnapshotID, workspace); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(workspace, "module")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(workspace, "module"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 8; i++ {
-		if err := os.WriteFile(filepath.Join(workspace, fmt.Sprintf("a-%02d.txt", i)), []byte("padding"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for path, body := range map[string]string{"module/new.go": "canonical child", "z-last.txt": "last"} {
-		if err := os.WriteFile(filepath.Join(workspace, filepath.FromSlash(path)), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	edit(workspace)
 	result, err := fsStore.CaptureSnapshot(ctx, runtimefs.CaptureSnapshotRequest{SnapshotID: "shape-result", ParentSnapshotID: base.SnapshotID, RunID: "run_1", SnapshotKind: "attempt_result", RootPath: workspace, CreatedAt: at})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +305,7 @@ func newArtifactShapeFixture(t *testing.T) artifactShapeFixture {
 	loop := &orchestrationLoop{db: db, fsStore: fsStore, validator: state.NewWorkerOutputValidator(db, schemaSet), yoloRoot: project, now: func() time.Time { return time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC) }}
 	node := nodeDefinition{NodeID: "implementation", RequiredRole: "builder"}
 	attempt := nodeAttempt{NodeID: node.NodeID, NodeRunID: "nr_builder_1", Attempt: 1}
-	return artifactShapeFixture{loop: loop, project: project, workspace: workspace, node: node, attempt: attempt}
+	return artifactShapeFixture{loop: loop, publishMode: PublishModeDirect, project: project, workspace: workspace, node: node, attempt: attempt}
 }
 
 func assertPublishedShapeChild(t *testing.T, project string) {
