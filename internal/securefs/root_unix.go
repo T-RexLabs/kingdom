@@ -474,8 +474,17 @@ func replaceRegularFromAtWithSync(ctx context.Context, stagingFD int, relativePa
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// All stream verification and staging I/O must succeed before this call:
-	// openParent(create=true) may unlink conflicting ancestor files or links.
+	if err := publishStagedAt(stagingFD, tempName, relativePath, path, dirMode, syncDirectory); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+// publishStagedAt moves a staged entry to its destination. All verification and
+// staging I/O must succeed before this call: openParent(create=true) may unlink
+// conflicting ancestor files or links.
+func publishStagedAt(stagingFD int, tempName, relativePath, path string, dirMode fs.FileMode, syncDirectory func(int) error) error {
 	parentSync := syncDirectory
 	if parentSync == nil {
 		parentSync = func(int) error { return nil }
@@ -502,9 +511,8 @@ func replaceRegularFromAtWithSync(ctx context.Context, stagingFD int, relativePa
 		return fmt.Errorf("inspect secure destination %q: %w", path, statErr)
 	}
 	if err := unix.Renameat(stagingFD, tempName, parentFD, leaf); err != nil {
-		return fmt.Errorf("commit restored file %q: %w", path, err)
+		return fmt.Errorf("commit staged entry %q: %w", path, err)
 	}
-	committed = true
 	if syncDirectory != nil {
 		if err := syncDirectory(parentFD); err != nil {
 			return fmt.Errorf("sync secure parent after publishing %q: %w", path, err)
@@ -514,6 +522,41 @@ func replaceRegularFromAtWithSync(ctx context.Context, stagingFD int, relativePa
 				return fmt.Errorf("sync secure staging parent after publishing %q: %w", path, err)
 			}
 		}
+	}
+	return nil
+}
+
+func readRootLink(root *Root, path string) (string, error) {
+	parentFD, leaf, err := openParent(root, path, false, 0)
+	if err != nil {
+		return "", err
+	}
+	defer unix.Close(parentFD)
+	// A target is never longer than this, so it always fits.
+	target := make([]byte, unix.PathMax)
+	n, err := unix.Readlinkat(parentFD, leaf, target)
+	if err != nil {
+		return "", fmt.Errorf("read secure link %q: %w", path, err)
+	}
+	return string(target[:n]), nil
+}
+
+func replaceRootLink(root *Root, path, target string, dirMode fs.FileMode) error {
+	stagingFD, relativePath, err := openStagingParent(root, path)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(stagingFD)
+	tempName, err := stagingName()
+	if err != nil {
+		return err
+	}
+	if err := unix.Symlinkat(target, stagingFD, tempName); err != nil {
+		return fmt.Errorf("stage secure link %q: %w", path, err)
+	}
+	if err := publishStagedAt(stagingFD, tempName, relativePath, path, dirMode, unix.Fsync); err != nil {
+		_ = unix.Unlinkat(stagingFD, tempName, 0)
+		return err
 	}
 	return nil
 }
@@ -802,13 +845,20 @@ func openDirectoryAt(parentFD int, component string, create bool, mode fs.FileMo
 	return -1, fmt.Errorf("secure directory component %q kept changing", component)
 }
 
+func stagingName() (string, error) {
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	return ".kingdom-restore-" + hex.EncodeToString(random[:]), nil
+}
+
 func createTempAt(parentFD int) (string, *os.File, error) {
 	for range 32 {
-		var random [16]byte
-		if _, err := rand.Read(random[:]); err != nil {
+		name, err := stagingName()
+		if err != nil {
 			return "", nil, err
 		}
-		name := ".kingdom-restore-" + hex.EncodeToString(random[:])
 		fd, err := unix.Openat(parentFD, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 		if errors.Is(err, unix.EEXIST) {
 			continue

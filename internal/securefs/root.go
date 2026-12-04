@@ -160,6 +160,20 @@ func (r *Root) ReplaceRegular(path string, data []byte, mode, dirMode fs.FileMod
 	return replaceRootRegular(r, path, data, mode, dirMode, modifiedAt)
 }
 
+// ReadLink returns the target text of a symbolic link without following it or
+// any link on the way to it. Windows does not support it.
+func (r *Root) ReadLink(path string) (string, error) {
+	return readRootLink(r, path)
+}
+
+// ReplaceLink atomically replaces a non-directory descendant with a symbolic
+// link. The target is stored as it is and never resolved. Parents are treated as
+// in ReplaceRegular. In a batch, the link is durable once FlushBatch has
+// returned. Windows does not support it.
+func (r *Root) ReplaceLink(path, target string, dirMode fs.FileMode) error {
+	return replaceRootLink(r, path, target, dirMode)
+}
+
 // CreateRegularExact atomically creates a regular descendant or returns the
 // identity of an exact existing replay. It never replaces an existing entry.
 func (r *Root) CreateRegularExact(path string, data []byte, mode, dirMode fs.FileMode) (FileIdentity, error) {
