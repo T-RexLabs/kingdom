@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestOpenDirRootPinsAnExistingDirectory(t *testing.T) {
@@ -55,12 +54,6 @@ func TestOpenDirRootRefusesEscapesAndFiles(t *testing.T) {
 			t.Errorf("OpenDirRoot(%q) succeeded", path)
 		}
 	}
-	for _, path := range []string{"", "..", "a/../.."} {
-		if sub, err := root.CreateDirRoot(path, 0o755); err == nil {
-			sub.Close()
-			t.Errorf("CreateDirRoot(%q) succeeded", path)
-		}
-	}
 }
 
 func TestOpenDirRootNeverFollowsALink(t *testing.T) {
@@ -75,56 +68,13 @@ func TestOpenDirRootNeverFollowsALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if sub, err := root.OpenDirRoot("link"); err == nil {
-		sub.Close()
-		t.Fatal("OpenDirRoot followed a link")
+	if err := os.Mkdir(filepath.Join(outside, "inner"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	sub, err := root.CreateDirRoot("link/inner", 0o755)
-	if err != nil {
-		t.Fatalf("create through a link's place: %v", err)
-	}
-	sub.Close()
-	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
-		t.Fatalf("link target changed: %v %v", entries, err)
-	}
-	info, err := os.Lstat(filepath.Join(rootPath, "link"))
-	if err != nil || !info.IsDir() {
-		t.Fatalf("link was not replaced by a directory: %v %v", info, err)
-	}
-}
-
-func TestCreateDirRootReplacesAFileInTheWay(t *testing.T) {
-	t.Parallel()
-	for _, create := range []func(*Root, string) (*Root, error){
-		func(r *Root, p string) (*Root, error) { return r.CreateDirRoot(p, 0o755) },
-		func(r *Root, p string) (*Root, error) { return r.MaterializeDirRoot(p, 0o755) },
-	} {
-		rootPath := t.TempDir()
-		if err := os.WriteFile(filepath.Join(rootPath, "a"), []byte("file in the way"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		root, err := OpenRoot(rootPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sub, err := create(root, "a/b/c")
-		if err != nil {
-			root.Close()
-			t.Fatalf("create sub-root: %v", err)
-		}
-		if err := sub.ReplaceRegular("leaf.txt", []byte("written"), 0o644, 0o755, time.Unix(1_700_000_000, 0)); err != nil {
-			t.Fatal(err)
-		}
-		sub.Close()
-		again, err := create(root, "a/b/c")
-		if err != nil {
-			t.Fatalf("create existing sub-root: %v", err)
-		}
-		again.Close()
-		root.Close()
-		got, err := os.ReadFile(filepath.Join(rootPath, "a", "b", "c", "leaf.txt"))
-		if err != nil || string(got) != "written" {
-			t.Fatalf("leaf = %q, %v", got, err)
+	for _, path := range []string{"link", "link/inner"} {
+		if sub, err := root.OpenDirRoot(path); err == nil {
+			sub.Close()
+			t.Errorf("OpenDirRoot(%q) followed a link", path)
 		}
 	}
 }

@@ -227,17 +227,12 @@ func openRootDirectory(root *Root, path string) (*os.File, error) {
 
 // openRootSubRoot opens the directory's path as a root of its own and accepts
 // it only if it is the same directory reached through no reparse point.
-func openRootSubRoot(root *Root, path string, create bool, mode fs.FileMode, level durability) (*Root, error) {
+func openRootSubRoot(root *Root, path string) (*Root, error) {
 	components, err := windowsRelativeComponents(path)
 	if err != nil {
 		return nil, err
 	}
 	relative := filepath.Join(components...)
-	if create {
-		if err := ensureRootDirWithPolicy(root, relative, mode, true, level != rebuildable); err != nil {
-			return nil, err
-		}
-	}
 	pinned, err := openRootDirectory(root, relative)
 	if err != nil {
 		return nil, err

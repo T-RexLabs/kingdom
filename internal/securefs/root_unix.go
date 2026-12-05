@@ -712,14 +712,6 @@ func removeRootEmptyDir(root *Root, path string) error {
 	return nil
 }
 
-func openRootSubRoot(root *Root, path string, create bool, mode fs.FileMode, level durability) (*Root, error) {
-	var syncParent func(int) error
-	if create {
-		_, syncParent = level.syncs()
-	}
-	return openSubRoot(root, path, create, mode, syncParent)
-}
-
 func openRootDir(root *Root, path string) (int, error) {
 	if root == nil || root.fd < 0 {
 		return -1, fmt.Errorf("secure root is closed")
@@ -800,15 +792,13 @@ func openParentWithSync(root *Root, path string, create bool, mode fs.FileMode, 
 	return parentFD, components[len(components)-1], nil
 }
 
-// openSubRoot pins the directory at path as a Root of its own. With create it
-// makes the directories the way a publish below them does, and syncs each
-// entry with syncParent unless that is nil.
-func openSubRoot(root *Root, path string, create bool, mode fs.FileMode, syncParent func(int) error) (*Root, error) {
+// openRootSubRoot pins the existing directory at path as a Root of its own.
+func openRootSubRoot(root *Root, path string) (*Root, error) {
 	components, err := splitRelativePath(path)
 	if err != nil {
 		return nil, err
 	}
-	fd, err := openDirectoryChain(root, components, create, mode, syncParent)
+	fd, err := openDirectoryChain(root, components, false, 0, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -816,9 +806,8 @@ func openSubRoot(root *Root, path string, create bool, mode fs.FileMode, syncPar
 }
 
 // openDirectoryChain opens components below root one at a time without
-// following any of them. With create, a missing component is made and anything
-// else in its place removed, and each entry is synced with syncParent unless
-// that is nil.
+// following any of them. With create, a missing component is made, anything
+// else in its place removed, and each entry synced with syncParent.
 func openDirectoryChain(root *Root, components []string, create bool, mode fs.FileMode, syncParent func(int) error) (int, error) {
 	if root == nil || root.fd < 0 {
 		return -1, fmt.Errorf("secure root is closed")
@@ -839,7 +828,7 @@ func openDirectoryChain(root *Root, components []string, create bool, mode fs.Fi
 		} else {
 			relativePath += "/" + component
 		}
-		if create && syncParent != nil {
+		if create {
 			if syncErr := root.syncDirectoryEntry(parentFD, childFD, relativePath, syncParent); syncErr != nil {
 				_ = unix.Close(childFD)
 				_ = unix.Close(parentFD)

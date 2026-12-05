@@ -119,20 +119,7 @@ func (r *Root) Close() error {
 // component is followed. Like every descriptor, it keeps the directory it
 // opened even if that is later renamed.
 func (r *Root) OpenDirRoot(path string) (*Root, error) {
-	return openRootSubRoot(r, path, false, 0, durable)
-}
-
-// CreateDirRoot is OpenDirRoot for a directory that may be missing. Missing
-// directories are made and anything else in their place is removed, as when a
-// file is published below them. Each directory entry is synced before use.
-func (r *Root) CreateDirRoot(path string, dirMode fs.FileMode) (*Root, error) {
-	return openRootSubRoot(r, path, true, dirMode, durable)
-}
-
-// MaterializeDirRoot is CreateDirRoot without syncs, for a private copy that
-// can be rebuilt from its canonical content.
-func (r *Root) MaterializeDirRoot(path string, dirMode fs.FileMode) (*Root, error) {
-	return openRootSubRoot(r, path, true, dirMode, rebuildable)
+	return openRootSubRoot(r, path)
 }
 
 // OpenRegular opens a regular descendant without following any symlink.
