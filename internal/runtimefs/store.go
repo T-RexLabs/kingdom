@@ -537,7 +537,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 		return SnapshotRecord{}, err
 	}
 	defer verifier.root.Close()
-	files := s.openFileRecord(ctx, req.Record, secureRoot, true)
+	files := openFileRecord(ctx, req.Record, secureRoot, true)
 	defer files.Close()
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
@@ -682,7 +682,7 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 		return 0, fmt.Errorf("open change-count root: %w", err)
 	}
 	defer secureRoot.Close()
-	files := s.openFileRecord(ctx, record, secureRoot, false)
+	files := openFileRecord(ctx, record, secureRoot, false)
 	defer files.Close()
 	count := 0
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
@@ -741,7 +741,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		return fmt.Errorf("open restore root: %w", err)
 	}
 	defer secureRoot.Close()
-	files := s.openFileRecord(ctx, record, secureRoot, true)
+	files := openFileRecord(ctx, record, secureRoot, true)
 	defer files.Close()
 	// One walk settles what is there. Everything the snapshot does not contain
 	// goes first; where case is ignored, such an entry can be a saved file under

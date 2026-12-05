@@ -22,13 +22,15 @@ import (
 // only means files are read again. For each regular file it holds the content
 // Kingdom read or wrote there, with the file's identity at that moment. A file
 // whose identity is still equal on every field, change time included, still
-// holds that content: on macOS and Linux programs cannot set a change time, and
-// every write, mode change, time change or replacement moves it. Windows lets
-// programs set it, so no record is kept there. A file changed in the same clock
-// tick of its own file system as it was observed would keep its identity, so
-// such a file is never recorded (Git's "racy clean" rule). A record from an
-// earlier boot is ignored, because a power loss can keep a file's identity
-// without its data.
+// holds that content: on the macOS and Linux file systems that keep change
+// times (securefs.Root.KeepsChangeTimes) no program can set one, and every
+// change by a program moves it. The record is used only while no program of the
+// run is running, as restore, capture and change counting already require.
+// Elsewhere, Windows included, no record is kept. A file whose change time is
+// not older than a stamp taken on the folder's own file system before the walk
+// is never recorded, because a later change in the same tick would not show
+// (Git's "racy clean" rule). A record from another boot is ignored, because a
+// power loss can keep a file's identity without its data.
 type FileRecord struct {
 	path string
 }
@@ -80,9 +82,9 @@ const fileRecordTempPattern = ".files-*.record"
 // next record it stamps the folder first, so nothing observed in it is older
 // than the stamp unless it changed before. It returns nil when the record
 // cannot be used at all.
-func (s *Store) openFileRecord(ctx context.Context, record FileRecord, folder *securefs.Root, write bool) *fileRecordSession {
+func openFileRecord(ctx context.Context, record FileRecord, folder *securefs.Root, write bool) *fileRecordSession {
 	boot, ok := currentBoot()
-	if record.path == "" || !ok {
+	if record.path == "" || !ok || !folder.KeepsChangeTimes() {
 		return nil
 	}
 	session := &fileRecordSession{record: record}

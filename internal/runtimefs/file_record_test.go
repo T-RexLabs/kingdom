@@ -80,7 +80,7 @@ func (f *recordFixture) lie(path, blobID string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	session := f.store.openFileRecord(context.Background(), f.record, root, true)
+	session := openFileRecord(context.Background(), f.record, root, true)
 	defer session.Close()
 	session.note(context.Background(), path, entry.Identity, blobID, 0o644)
 	session.commit()
@@ -193,7 +193,7 @@ func TestFileRecordLeavesOutFilesChangedInTheTickItStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	session := f.store.openFileRecord(context.Background(), f.record, root, true)
+	session := openFileRecord(context.Background(), f.record, root, true)
 	defer session.Close()
 	// Written after the record was stamped, so its change time is not older.
 	writeTestFile(t, f.folder, "late.txt", "late")
@@ -207,7 +207,7 @@ func TestFileRecordLeavesOutFilesChangedInTheTickItStarted(t *testing.T) {
 		session.note(context.Background(), "late.txt", identity, strings.Repeat("0", 64), 0o644)
 	}
 	session.commit()
-	reader := f.store.openFileRecord(context.Background(), f.record, root, false)
+	reader := openFileRecord(context.Background(), f.record, root, false)
 	defer reader.Close()
 	for _, identity := range []securefs.FileIdentity{late.Identity, same} {
 		if _, ok := reader.content(context.Background(), "late.txt", identity); ok {

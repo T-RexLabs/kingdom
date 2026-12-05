@@ -35,6 +35,7 @@ func createOSRootDirectory(*os.Root, string, fs.FileMode) (bool, error) {
 }
 func ensureRootDir(*Root, string, fs.FileMode) error { return unsupportedRoot() }
 func touchRootIdentity(*Root) (FileIdentity, error)  { return FileIdentity{}, unsupportedRoot() }
+func rootKeepsChangeTimes(*Root) bool                { return false }
 func openRootSubRoot(*Root, string) (*Root, error) {
 	return nil, unsupportedRoot()
 }

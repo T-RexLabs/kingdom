@@ -414,6 +414,14 @@ func (r *Root) TouchIdentity() (FileIdentity, error) {
 	return touchRootIdentity(r)
 }
 
+// KeepsChangeTimes reports whether the root's file system is one known to move
+// a file's change time on every change and to let no program set it. Others,
+// such as exFAT, FUSE or network file systems, may keep it equal to the
+// modification time or not keep it at all.
+func (r *Root) KeepsChangeTimes() bool {
+	return rootKeepsChangeTimes(r)
+}
+
 // SyncDir requests the platform's directory-sync operation for one descendant.
 // An empty path or "." targets the pinned root. This is not a portable guarantee
 // that namespace entries are crash-durable; Windows callers needing that

@@ -551,6 +551,7 @@ func readRootLink(*Root, string) (string, error) { return "", errors.ErrUnsuppor
 
 // Windows lets a program set a file's change time, so nothing relies on it.
 func touchRootIdentity(*Root) (FileIdentity, error) { return FileIdentity{}, errors.ErrUnsupported }
+func rootKeepsChangeTimes(*Root) bool               { return false }
 
 func replaceRootLink(*Root, string, string, fs.FileMode) error { return errors.ErrUnsupported }
 
