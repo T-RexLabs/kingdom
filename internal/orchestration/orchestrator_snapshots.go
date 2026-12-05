@@ -78,6 +78,7 @@ func (o *orchestrationLoop) captureAttemptResultSnapshot(ctx context.Context, re
 		SnapshotKind:     "attempt_result",
 		RootPath:         result.workspacePath,
 		CreatedAt:        strings.TrimSpace(capturedAt),
+		Record:           o.fsStore.RunFolderRecord(result.run.RunID),
 	})
 	if err != nil {
 		return runtimefs.SnapshotRecord{}, err
@@ -108,7 +109,7 @@ func (o *orchestrationLoop) restoreExecutionTarget(ctx context.Context, runID, e
 	if err := o.fsStore.RecoverMissingSnapshotBlobs(ctx, trustedSnapshotID, target.PublishRoot, target.SourceRoot); err != nil {
 		return err
 	}
-	if err := o.fsStore.RestoreSnapshot(ctx, trustedSnapshotID, executionRoot); err != nil {
+	if err := o.fsStore.RestoreSnapshot(ctx, trustedSnapshotID, executionRoot, o.fsStore.RunFolderRecord(runID)); err != nil {
 		return err
 	}
 	if o.now != nil {

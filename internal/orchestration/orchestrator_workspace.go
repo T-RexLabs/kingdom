@@ -38,6 +38,8 @@ type executionWorkspaceContext struct {
 	IsGitRepo           bool
 	WorkspaceEmpty      bool
 	UseGitWorktree      bool
+	// FileRecord is kept for the run's own folder only.
+	FileRecord runtimefs.FileRecord
 }
 
 type executionArtifact struct {
@@ -187,6 +189,7 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 		IsGitRepo:           isGitRepo,
 		WorkspaceEmpty:      workspaceEmpty,
 		UseGitWorktree:      useGitWorktree,
+		FileRecord:          o.fsStore.RunFolderRecord(runID),
 	}, nil
 }
 
@@ -262,7 +265,11 @@ func (o *orchestrationLoop) recoverQuarantinedManagedWorktree(ctx context.Contex
 	if err := o.fsStore.RecoverMissingSnapshotBlobs(ctx, target.TrustedSnapshotID, target.PublishRoot, target.SourceRoot); err != nil {
 		return runtimefs.RunExecutionTarget{}, fmt.Errorf("recover trusted snapshot blobs: %w", err)
 	}
-	if err := o.fsStore.RestoreSnapshot(ctx, target.TrustedSnapshotID, fresh.ProjectRoot); err != nil {
+	fileRecord := o.fsStore.RunFolderRecord(runID)
+	if err := o.fsStore.RemoveFileRecord(fileRecord); err != nil {
+		return runtimefs.RunExecutionTarget{}, err
+	}
+	if err := o.fsStore.RestoreSnapshot(ctx, target.TrustedSnapshotID, fresh.ProjectRoot, fileRecord); err != nil {
 		return runtimefs.RunExecutionTarget{}, fmt.Errorf("restore recreated managed worktree: %w", err)
 	}
 	if err := o.fsStore.UpdateExecutionTargetState(ctx, runID, "trusted", target.TrustedSnapshotID, "", restoredAt); err != nil {
@@ -342,7 +349,7 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 		if err := o.fsStore.RecoverMissingSnapshotBlobs(ctx, trustedSnapshotID, workspaceCtx.PublishRoot, workspaceCtx.SeedRoot); err != nil {
 			return fmt.Errorf("recover execution workspace snapshot blobs: %w", err)
 		}
-		if err := o.fsStore.RestoreSnapshot(ctx, trustedSnapshotID, resolvedWorkspace); err != nil {
+		if err := o.fsStore.RestoreSnapshot(ctx, trustedSnapshotID, resolvedWorkspace, workspaceCtx.FileRecord); err != nil {
 			return fmt.Errorf("restore execution workspace from trusted snapshot: %w", err)
 		}
 	} else if strings.TrimSpace(workspaceCtx.SeedRoot) != "" {

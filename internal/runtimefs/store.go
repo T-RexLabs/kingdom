@@ -98,6 +98,8 @@ type CaptureSnapshotRequest struct {
 	SnapshotKind     string
 	RootPath         string
 	CreatedAt        string
+	// Record is the captured folder's file record, if it keeps one.
+	Record FileRecord
 }
 
 func NewStore(db *sql.DB, root string) (*Store, error) {
@@ -461,7 +463,10 @@ func (s *Store) RecoverQuarantinedExecutionTarget(ctx context.Context, runID, re
 	if err := runRoot.SyncDir("."); err != nil {
 		return RunExecutionTarget{}, fmt.Errorf("sync fresh execution target root: %w", err)
 	}
-	if err := s.RestoreSnapshot(ctx, record.TrustedSnapshotID, record.ExecutionRoot); err != nil {
+	if err := s.RemoveFileRecord(s.RunFolderRecord(record.RunID)); err != nil {
+		return RunExecutionTarget{}, err
+	}
+	if err := s.RestoreSnapshot(ctx, record.TrustedSnapshotID, record.ExecutionRoot, s.RunFolderRecord(record.RunID)); err != nil {
 		return RunExecutionTarget{}, fmt.Errorf("restore fresh execution target: %w", err)
 	}
 	if err := s.UpdateExecutionTargetState(ctx, record.RunID, "trusted", record.TrustedSnapshotID, "", restoredAt); err != nil {
@@ -530,6 +535,11 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 		return SnapshotRecord{}, err
 	}
 	defer verifier.root.Close()
+	files, err := s.openFileRecord(ctx, req.Record, true)
+	if err != nil {
+		return SnapshotRecord{}, err
+	}
+	defer files.Close()
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
 		entryType, err := trackedfs.RecordedType(secureRoot, path, tracked.Type)
@@ -553,7 +563,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 			}
 			return nil
 		}
-		blobID, metadata, err := digestTracked(ctx, tracked.Dir, tracked.Name, path, entryType)
+		blobID, metadata, err := files.read(ctx, tracked, path, entryType)
 		if err != nil {
 			return err
 		}
@@ -632,6 +642,9 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 	if err := tx.Commit(); err != nil {
 		return SnapshotRecord{}, fmt.Errorf("commit snapshot transaction: %w", err)
 	}
+	if err := files.commit(); err != nil {
+		return SnapshotRecord{}, err
+	}
 	return record, nil
 }
 
@@ -658,7 +671,7 @@ func (s *Store) snapshotLineage(ctx context.Context, snapshotID string) ([]strin
 	return lineage, nil
 }
 
-func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snapshotID string) (int, error) {
+func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snapshotID string, record FileRecord) (int, error) {
 	index, err := s.newWorkspaceIndex(ctx)
 	if err != nil {
 		return 0, err
@@ -672,6 +685,11 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 		return 0, fmt.Errorf("open change-count root: %w", err)
 	}
 	defer secureRoot.Close()
+	files, err := s.openFileRecord(ctx, record, false)
+	if err != nil {
+		return 0, err
+	}
+	defer files.Close()
 	count := 0
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
@@ -691,7 +709,7 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 		if entryType == "" {
 			return nil // CaptureSnapshot sees no change here either.
 		}
-		blobID, metadata, err := digestTracked(ctx, tracked.Dir, tracked.Name, path, entryType)
+		blobID, metadata, err := files.read(ctx, tracked, path, entryType)
 		if err != nil {
 			return err
 		}
@@ -715,7 +733,7 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 // snapshot. Anything else in the place of a saved file or link is removed,
 // directories included, and nothing is followed. The result is durable when it
 // returns.
-func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string) error {
+func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string, record FileRecord) error {
 	index, err := s.newWorkspaceIndex(ctx)
 	if err != nil {
 		return err
@@ -729,6 +747,11 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		return fmt.Errorf("open restore root: %w", err)
 	}
 	defer secureRoot.Close()
+	files, err := s.openFileRecord(ctx, record, true)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
 	// One walk settles what is there. Everything the snapshot does not contain
 	// goes first; where case is ignored, such an entry can be a saved file under
 	// another spelling. What already matches is taken off the index, so only
@@ -748,7 +771,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		if !holdsRecordedType(entry.Type, expected.EntryType) {
 			return nil
 		}
-		blobID, metadata, err := digestTracked(ctx, entry.Dir, entry.Name, path, expected.EntryType)
+		blobID, metadata, err := files.read(ctx, entry, path, expected.EntryType)
 		if err != nil {
 			return nil // Written below, as anything else that is not the saved entry.
 		}
@@ -791,7 +814,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 	if err := s.flushBatch(secureRoot); err != nil {
 		return fmt.Errorf("flush restored files: %w", err)
 	}
-	return nil
+	return files.commit()
 }
 
 // holdsRecordedType reports whether an entry of type found can hold a saved
@@ -921,7 +944,7 @@ func (s *Store) writeBlobFromTracked(ctx context.Context, dir *securefs.Root, na
 			_ = os.Remove(tempPath)
 		}
 	}()
-	blobID, metadata, err := copyTracked(ctx, dir, name, path, entryType, tempFile)
+	blobID, metadata, _, err := copyTracked(ctx, dir, name, path, entryType, tempFile)
 	if err != nil {
 		return "", trackedfs.Metadata{}, err
 	}
@@ -1010,30 +1033,31 @@ func (s *Store) syncBlobDirectoryDurably(blobID string) error {
 	return nil
 }
 
-func digestTracked(ctx context.Context, dir *securefs.Root, name, path, entryType string) (string, trackedfs.Metadata, error) {
+func digestTracked(ctx context.Context, dir *securefs.Root, name, path, entryType string) (string, trackedfs.Metadata, securefs.FileIdentity, error) {
 	return copyTracked(ctx, dir, name, path, entryType, io.Discard)
 }
 
 // copyTracked copies the bytes of a file or the target text of a link that name
-// reaches below dir, and returns their digest. It fails when name holds anything
-// else than entryType. path is the entry's place in the workspace, for errors.
-func copyTracked(ctx context.Context, dir *securefs.Root, name, path, entryType string, dst io.Writer) (string, trackedfs.Metadata, error) {
+// reaches below dir, and returns their digest, and for a file the identity it
+// had while it was read. It fails when name holds anything else than entryType.
+// path is the entry's place in the workspace, for errors.
+func copyTracked(ctx context.Context, dir *securefs.Root, name, path, entryType string, dst io.Writer) (string, trackedfs.Metadata, securefs.FileIdentity, error) {
 	if entryType == trackedfs.TypeLink {
 		target, err := dir.ReadLink(name)
 		if err != nil {
-			return "", trackedfs.Metadata{}, fmt.Errorf("read tracked link %q: %w", path, err)
+			return "", trackedfs.Metadata{}, securefs.FileIdentity{}, fmt.Errorf("read tracked link %q: %w", path, err)
 		}
 		if _, err := io.WriteString(dst, target); err != nil {
-			return "", trackedfs.Metadata{}, fmt.Errorf("copy tracked link %q: %w", path, err)
+			return "", trackedfs.Metadata{}, securefs.FileIdentity{}, fmt.Errorf("copy tracked link %q: %w", path, err)
 		}
 		digest := sha256.Sum256([]byte(target))
-		return hex.EncodeToString(digest[:]), trackedfs.Metadata{SizeBytes: int64(len(target)), ModeBits: trackedfs.LinkModeBits}, nil
+		return hex.EncodeToString(digest[:]), trackedfs.Metadata{SizeBytes: int64(len(target)), ModeBits: trackedfs.LinkModeBits}, securefs.FileIdentity{}, nil
 	}
 	identity, info, err := dir.CopyRegular(ctx, name, dst)
 	if err != nil {
-		return "", trackedfs.Metadata{}, fmt.Errorf("read tracked file %q: %w", path, err)
+		return "", trackedfs.Metadata{}, securefs.FileIdentity{}, fmt.Errorf("read tracked file %q: %w", path, err)
 	}
-	return identity.ContentSHA256, trackedfs.MetadataFromInfo(info), nil
+	return identity.ContentSHA256, trackedfs.MetadataFromInfo(info), identity, nil
 }
 
 // writeSnapshotEntry puts a saved file or link at name below dir, with

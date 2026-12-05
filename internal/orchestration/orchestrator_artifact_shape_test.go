@@ -124,7 +124,7 @@ func TestCanonicalWorktreeArtifactShapeReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			if alreadyApplied {
-				if err := f.loop.fsStore.RestoreSnapshot(context.Background(), "shape-result", f.project); err != nil {
+				if err := f.loop.fsStore.RestoreSnapshot(context.Background(), "shape-result", f.project, runtimefs.FileRecord{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -199,7 +199,7 @@ func TestCanonicalWorktreeArtifactShapeRequiresFinalManifest(t *testing.T) {
 	if err := f.publish(false); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.loop.fsStore.RestoreSnapshot(context.Background(), "shape-result", f.project); err != nil {
+	if err := f.loop.fsStore.RestoreSnapshot(context.Background(), "shape-result", f.project, runtimefs.FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, f.loop.db, `UPDATE attempt_executions SET result_snapshot_id='' WHERE attempt_id='shape-attempt'`)
@@ -294,7 +294,7 @@ func newBuilderResultFixture(t *testing.T, project string, edit func(workspace s
 		t.Fatal(err)
 	}
 	workspace := t.TempDir()
-	if err := fsStore.RestoreSnapshot(ctx, base.SnapshotID, workspace); err != nil {
+	if err := fsStore.RestoreSnapshot(ctx, base.SnapshotID, workspace, runtimefs.FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	edit(workspace)
@@ -302,7 +302,7 @@ func newBuilderResultFixture(t *testing.T, project string, edit func(workspace s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fsStore.RestoreSnapshot(ctx, result.SnapshotID, workspace); err != nil {
+	if err := fsStore.RestoreSnapshot(ctx, result.SnapshotID, workspace, runtimefs.FileRecord{}); err != nil {
 		t.Fatalf("restore canonical result before publication: %v", err)
 	}
 	if _, err := fsStore.EnsureExecutionTarget(ctx, runtimefs.EnsureExecutionTargetRequest{RunID: "run_1", TargetMode: PublishModeDirect, SourceRoot: project, ExecutionRoot: fsStore.RunTargetRoot("run_1"), PublishRoot: project, SourceSnapshotID: base.SnapshotID, TrustedSnapshotID: result.SnapshotID, PublishedSnapshotID: base.SnapshotID, State: "trusted", CreatedAt: at, UpdatedAt: at}); err != nil {

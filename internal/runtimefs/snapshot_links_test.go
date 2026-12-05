@@ -80,7 +80,7 @@ func TestSnapshotKeepsLinksWithoutFollowingThem(t *testing.T) {
 	writeTestLink(t, leftovers, "node_modules", outside)
 	for _, root := range []string{fresh, leftovers} {
 		for range 2 {
-			if err := store.RestoreSnapshot(ctx, again.SnapshotID, root); err != nil {
+			if err := store.RestoreSnapshot(ctx, again.SnapshotID, root, FileRecord{}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -96,14 +96,14 @@ func TestSnapshotKeepsLinksWithoutFollowingThem(t *testing.T) {
 				t.Fatalf("%s was saved or left: %v", path, err)
 			}
 		}
-		if changes, err := store.CountChangesAgainstSnapshot(ctx, root, again.SnapshotID); err != nil || changes != 0 {
+		if changes, err := store.CountChangesAgainstSnapshot(ctx, root, again.SnapshotID, FileRecord{}); err != nil || changes != 0 {
 			t.Fatalf("restored workspace has %d changes, err=%v", changes, err)
 		}
 	}
 	if err := os.Remove(filepath.Join(fresh, "broken")); err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := store.CountChangesAgainstSnapshot(ctx, fresh, again.SnapshotID); err != nil || changes != 1 {
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, fresh, again.SnapshotID, FileRecord{}); err != nil || changes != 1 {
 		t.Fatalf("a deleted link counts as %d changes, err=%v", changes, err)
 	}
 	assertTestFile(t, outside, "guard.txt", "outside")
@@ -142,13 +142,13 @@ func TestSnapshotTellsLinksFromFilesWithTheSameText(t *testing.T) {
 		}); err != nil || len(changes) != 1 || changes[0] != test.want {
 			t.Fatalf("%s to %s: changes=%v err=%v, want one %s", test.from, test.to, changes, err, test.want)
 		}
-		if changes, err := store.CountChangesAgainstSnapshot(ctx, test.root, test.to); err != nil || changes != 1 {
+		if changes, err := store.CountChangesAgainstSnapshot(ctx, test.root, test.to, FileRecord{}); err != nil || changes != 1 {
 			t.Fatalf("%s against %s: %d changes, err=%v", test.from, test.to, changes, err)
 		}
-		if err := store.RestoreSnapshot(ctx, test.to, test.root); err != nil {
+		if err := store.RestoreSnapshot(ctx, test.to, test.root, FileRecord{}); err != nil {
 			t.Fatal(err)
 		}
-		if changes, err := store.CountChangesAgainstSnapshot(ctx, test.root, test.to); err != nil || changes != 0 {
+		if changes, err := store.CountChangesAgainstSnapshot(ctx, test.root, test.to, FileRecord{}); err != nil || changes != 0 {
 			t.Fatalf("%s restored over %s: %d changes, err=%v", test.to, test.from, changes, err)
 		}
 	}
@@ -182,7 +182,7 @@ func TestRecoverMissingSnapshotBlobsReadsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored := t.TempDir()
-	if err := store.RestoreSnapshot(ctx, "link", restored); err != nil {
+	if err := store.RestoreSnapshot(ctx, "link", restored, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	assertTestLinks(t, restored, map[string]string{"entry": "target"})
@@ -198,10 +198,10 @@ func TestNoChangesAfterSavingAFileReplacedByALinkThatIsLeftOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := store.CountChangesAgainstSnapshot(ctx, root, saved.SnapshotID); err != nil || changes != 0 {
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, root, saved.SnapshotID, FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("%d changes right after saving, err=%v", changes, err)
 	}
-	if err := store.RestoreSnapshot(ctx, saved.SnapshotID, root); err != nil {
+	if err := store.RestoreSnapshot(ctx, saved.SnapshotID, root, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	assertTestFile(t, root, "AGENTS.md", "canonicalcanonical")

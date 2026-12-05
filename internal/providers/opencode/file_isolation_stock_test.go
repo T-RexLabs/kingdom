@@ -166,7 +166,7 @@ func TestStockToolsDoNotFollowLinksMadeByTheSandboxedShell(t *testing.T) {
 	if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: "links", RunID: "run", SnapshotKind: "attempt_result", RootPath: workspace, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RestoreSnapshot(context.Background(), "links", restored); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), "links", restored, runtimefs.FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	if target, err := os.Readlink(filepath.Join(restored, "file")); err != nil || target != private {
@@ -315,7 +315,7 @@ func TestStockToolsWorkInAProjectWithLinkedInstructions(t *testing.T) {
 			if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: id, RunID: "run", SnapshotKind: "baseline", RootPath: project, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.RestoreSnapshot(context.Background(), id, workspace); err != nil {
+			if err := store.RestoreSnapshot(context.Background(), id, workspace, runtimefs.FileRecord{}); err != nil {
 				t.Fatal(err)
 			}
 			files := &scriptedTools{stockHarness: h, workspace: workspace}

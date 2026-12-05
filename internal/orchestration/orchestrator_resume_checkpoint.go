@@ -79,7 +79,7 @@ func (o *orchestrationLoop) captureResumeCheckpoint(ctx context.Context, result 
 			}
 		}
 		if snapshotID != "" {
-			changes, compareErr := o.fsStore.CountChangesAgainstSnapshot(ctx, result.workspacePath, snapshotID)
+			changes, compareErr := o.fsStore.CountChangesAgainstSnapshot(ctx, result.workspacePath, snapshotID, o.fsStore.RunFolderRecord(result.run.RunID))
 			if compareErr != nil {
 				request.UnavailableReason = "The saved workspace could not be verified: " + compareErr.Error()
 			} else if changes != 0 {
