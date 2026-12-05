@@ -28,7 +28,9 @@ func (s *Store) newBlobVerifier() (*blobVerifier, error) {
 	return &blobVerifier{store: s, root: root, verified: make(map[string]securefs.FileIdentity)}, nil
 }
 
-func (v *blobVerifier) verify(ctx context.Context, blobID string, size int64, durable bool) (bool, error) {
+// verify reports whether the blob is stored with its digest, and makes its
+// directory entry durable.
+func (v *blobVerifier) verify(ctx context.Context, blobID string, size int64) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -59,10 +61,8 @@ func (v *blobVerifier) verify(ctx context.Context, blobID string, size int64, du
 	if identity.SizeBytes != size {
 		return false, fmt.Errorf("blob %q: size mismatch", blobID)
 	}
-	if durable {
-		if err := v.store.syncBlobDirectory(blobID); err != nil {
-			return false, err
-		}
+	if err := v.store.syncBlobDirectory(blobID); err != nil {
+		return false, err
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err

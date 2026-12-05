@@ -712,6 +712,27 @@ func removeRootEmptyDir(root *Root, path string) error {
 	return nil
 }
 
+func touchRootIdentity(root *Root) (FileIdentity, error) {
+	if root == nil || root.fd < 0 {
+		return FileIdentity{}, fmt.Errorf("secure root is closed")
+	}
+	name, err := stagingName()
+	if err != nil {
+		return FileIdentity{}, err
+	}
+	if err := unix.Mkdirat(root.fd, name, 0o700); err != nil {
+		return FileIdentity{}, fmt.Errorf("touch secure root %q: %w", root.name, err)
+	}
+	if err := unix.Unlinkat(root.fd, name, unix.AT_REMOVEDIR); err != nil {
+		return FileIdentity{}, fmt.Errorf("touch secure root %q: %w", root.name, err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(root.fd, &stat); err != nil {
+		return FileIdentity{}, fmt.Errorf("identify secure root %q: %w", root.name, err)
+	}
+	return fileIdentity(stat), nil
+}
+
 func openRootDir(root *Root, path string) (int, error) {
 	if root == nil || root.fd < 0 {
 		return -1, fmt.Errorf("secure root is closed")

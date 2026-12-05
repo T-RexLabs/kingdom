@@ -141,7 +141,7 @@ func TestDuplicateBlobsDoNotSyncOrStagePerWorkspaceEntry(t *testing.T) {
 	if err := store.VisitSnapshotManifest(context.Background(), "deduplicate", func(e SnapshotEntry) error { entry = e; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifier.verify(context.Background(), entry.BlobID, entry.SizeBytes, false); err != nil {
+	if _, err := verifier.verify(context.Background(), entry.BlobID, entry.SizeBytes); err != nil {
 		t.Fatal(err)
 	}
 	path, err := store.blobPath(entry.BlobID)
@@ -151,7 +151,7 @@ func TestDuplicateBlobsDoNotSyncOrStagePerWorkspaceEntry(t *testing.T) {
 	if err := os.WriteFile(path, []byte("bad! bytes"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifier.verify(context.Background(), entry.BlobID, entry.SizeBytes, false); err == nil {
+	if _, err := verifier.verify(context.Background(), entry.BlobID, entry.SizeBytes); err == nil {
 		t.Fatal("cached verification accepted changed canonical bytes")
 	}
 }

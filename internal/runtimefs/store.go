@@ -26,6 +26,8 @@ type Store struct {
 	tempRoot    string
 	syncBlobDir func(string) error
 	flushBatch  func(*securefs.Root) error
+	// digest reads a tracked entry's content; tests count its calls.
+	digest func(ctx context.Context, dir *securefs.Root, name, path, entryType string) (string, trackedfs.Metadata, securefs.FileIdentity, error)
 }
 
 type RunExecutionTarget struct {
@@ -118,7 +120,7 @@ func NewStore(db *sql.DB, root string) (*Store, error) {
 			return nil, fmt.Errorf("create runtime fs path %q: %w", path, err)
 		}
 	}
-	store := &Store{db: db, root: cleanRoot, blobRoot: blobRoot, tempRoot: tempRoot, flushBatch: (*securefs.Root).FlushBatch}
+	store := &Store{db: db, root: cleanRoot, blobRoot: blobRoot, tempRoot: tempRoot, flushBatch: (*securefs.Root).FlushBatch, digest: digestTracked}
 	store.syncBlobDir = store.syncBlobDirectoryDurably
 	return store, nil
 }
@@ -535,10 +537,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 		return SnapshotRecord{}, err
 	}
 	defer verifier.root.Close()
-	files, err := s.openFileRecord(ctx, req.Record, true)
-	if err != nil {
-		return SnapshotRecord{}, err
-	}
+	files := s.openFileRecord(ctx, req.Record, secureRoot, true)
 	defer files.Close()
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
 		path := tracked.RelativePath
@@ -563,7 +562,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 			}
 			return nil
 		}
-		blobID, metadata, err := files.read(ctx, tracked, path, entryType)
+		blobID, metadata, err := s.readTracked(ctx, files, tracked, path, entryType)
 		if err != nil {
 			return err
 		}
@@ -573,7 +572,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 			}
 			return nil
 		}
-		exists, err := verifier.verify(ctx, blobID, metadata.SizeBytes, true)
+		exists, err := verifier.verify(ctx, blobID, metadata.SizeBytes)
 		if err != nil {
 			return err
 		}
@@ -642,9 +641,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 	if err := tx.Commit(); err != nil {
 		return SnapshotRecord{}, fmt.Errorf("commit snapshot transaction: %w", err)
 	}
-	if err := files.commit(); err != nil {
-		return SnapshotRecord{}, err
-	}
+	files.commit()
 	return record, nil
 }
 
@@ -685,10 +682,7 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 		return 0, fmt.Errorf("open change-count root: %w", err)
 	}
 	defer secureRoot.Close()
-	files, err := s.openFileRecord(ctx, record, false)
-	if err != nil {
-		return 0, err
-	}
+	files := s.openFileRecord(ctx, record, secureRoot, false)
 	defer files.Close()
 	count := 0
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
@@ -709,7 +703,7 @@ func (s *Store) CountChangesAgainstSnapshot(ctx context.Context, rootPath, snaps
 		if entryType == "" {
 			return nil // CaptureSnapshot sees no change here either.
 		}
-		blobID, metadata, err := files.read(ctx, tracked, path, entryType)
+		blobID, metadata, err := s.readTracked(ctx, files, tracked, path, entryType)
 		if err != nil {
 			return err
 		}
@@ -747,10 +741,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		return fmt.Errorf("open restore root: %w", err)
 	}
 	defer secureRoot.Close()
-	files, err := s.openFileRecord(ctx, record, true)
-	if err != nil {
-		return err
-	}
+	files := s.openFileRecord(ctx, record, secureRoot, true)
 	defer files.Close()
 	// One walk settles what is there. Everything the snapshot does not contain
 	// goes first; where case is ignored, such an entry can be a saved file under
@@ -771,7 +762,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		if !holdsRecordedType(entry.Type, expected.EntryType) {
 			return nil
 		}
-		blobID, metadata, err := files.read(ctx, entry, path, expected.EntryType)
+		blobID, metadata, err := s.readTracked(ctx, files, entry, path, expected.EntryType)
 		if err != nil {
 			return nil // Written below, as anything else that is not the saved entry.
 		}
@@ -814,7 +805,8 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 	if err := s.flushBatch(secureRoot); err != nil {
 		return fmt.Errorf("flush restored files: %w", err)
 	}
-	return files.commit()
+	files.commit()
+	return nil
 }
 
 // holdsRecordedType reports whether an entry of type found can hold a saved

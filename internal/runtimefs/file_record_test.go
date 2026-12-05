@@ -10,6 +10,7 @@ import (
 
 	"kingdom/internal/securefs"
 	"kingdom/internal/testutil/testdb"
+	"kingdom/internal/trackedfs"
 )
 
 type recordFixture struct {
@@ -77,17 +78,10 @@ func (f *recordFixture) lie(path, blobID string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	session, err := f.store.openFileRecord(context.Background(), f.record, true)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	session := f.store.openFileRecord(context.Background(), f.record, root, true)
 	defer session.Close()
-	if err := session.note(context.Background(), path, entry.Identity, blobID, 0o644); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := session.commit(); err != nil {
-		f.t.Fatal(err)
-	}
+	session.note(context.Background(), path, entry.Identity, blobID, 0o644)
+	session.commit()
 }
 
 func (f *recordFixture) read(path string) string {
@@ -192,18 +186,15 @@ func TestFileRecordNoticesEveryChange(t *testing.T) {
 func TestFileRecordLeavesOutFilesChangedInTheTickItStarted(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
-	session, err := f.store.openFileRecord(context.Background(), f.record, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-	// Written after the record was stamped, so its change time is not older.
-	writeTestFile(t, f.folder, "late.txt", "late")
 	root, err := securefs.OpenRoot(f.folder)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
+	session := f.store.openFileRecord(context.Background(), f.record, root, true)
+	defer session.Close()
+	// Written after the record was stamped, so its change time is not older.
+	writeTestFile(t, f.folder, "late.txt", "late")
 	late, err := root.ReadEntry("late.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -211,22 +202,87 @@ func TestFileRecordLeavesOutFilesChangedInTheTickItStarted(t *testing.T) {
 	same := late.Identity
 	same.ChangeTimeSeconds, same.ChangeTimeNanoseconds = session.observedFrom.ChangeTimeSeconds, session.observedFrom.ChangeTimeNanoseconds
 	for _, identity := range []securefs.FileIdentity{late.Identity, same} {
-		if err := session.note(context.Background(), "late.txt", identity, strings.Repeat("0", 64), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		session.note(context.Background(), "late.txt", identity, strings.Repeat("0", 64), 0o644)
 	}
-	if err := session.commit(); err != nil {
-		t.Fatal(err)
-	}
-	reader, err := f.store.openFileRecord(context.Background(), f.record, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	session.commit()
+	reader := f.store.openFileRecord(context.Background(), f.record, root, false)
 	defer reader.Close()
 	for _, identity := range []securefs.FileIdentity{late.Identity, same} {
 		if _, ok := reader.content(context.Background(), "late.txt", identity); ok {
 			t.Fatalf("a file changed in the record's own tick was recorded: %+v", identity)
 		}
+	}
+}
+
+// countReads counts the files the store reads from here on.
+func (f *recordFixture) countReads() *int {
+	reads := new(int)
+	f.store.digest = func(ctx context.Context, dir *securefs.Root, name, path, entryType string) (string, trackedfs.Metadata, securefs.FileIdentity, error) {
+		*reads++
+		return digestTracked(ctx, dir, name, path, entryType)
+	}
+	return reads
+}
+
+func TestFileRecordIsKeptByRestoreAndCapture(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	reads := f.countReads()
+	expect := func(step string, want int, run func()) {
+		t.Helper()
+		*reads = 0
+		run()
+		if *reads != want {
+			t.Fatalf("%s read %d files, want %d", step, *reads, want)
+		}
+	}
+	restore := func() {
+		if err := f.store.RestoreSnapshot(context.Background(), "saved", f.folder, f.record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle()
+	// The fill wrote both files, after its own stamp, so they are read once.
+	expect("first capture", 2, func() { f.capture("first", f.folder, f.record) })
+	expect("capture after a capture", 0, func() { f.capture("second", f.folder, f.record) })
+	expect("restore after a capture", 0, restore)
+	writeTestFile(t, f.folder, "a.txt", "SAVED")
+	settle()
+	expect("restore of a changed file", 1, restore)
+	if got := f.read("a.txt"); got != "saved" {
+		t.Fatalf("a.txt = %q", got)
+	}
+	if err := os.WriteFile(f.record.path, []byte("not a record"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	expect("restore with a damaged record", 2, restore)
+	expect("restore after a restore", 0, restore)
+	expect("change count", 0, func() {
+		if n, err := f.store.CountChangesAgainstSnapshot(context.Background(), f.folder, "saved", f.record); err != nil || n != 0 {
+			t.Fatalf("change count = %d, %v", n, err)
+		}
+	})
+}
+
+func TestFileRecordFromAnotherBootIsIgnored(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.recordAll("recorded")
+	db, err := openRecordDB(f.record.path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE boot SET id = 'an earlier boot'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reads := f.countReads()
+	f.capture("after", f.folder, f.record)
+	if *reads != 2 {
+		t.Fatalf("a record from another boot was used: %d reads", *reads)
 	}
 }
 

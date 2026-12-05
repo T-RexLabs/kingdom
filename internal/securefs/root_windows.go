@@ -549,6 +549,9 @@ func createOSRootDirectory(root *os.Root, name string, mode fs.FileMode) (bool, 
 // Creating a link on Windows can need rights that Kingdom does not have.
 func readRootLink(*Root, string) (string, error) { return "", errors.ErrUnsupported }
 
+// Windows lets a program set a file's change time, so nothing relies on it.
+func touchRootIdentity(*Root) (FileIdentity, error) { return FileIdentity{}, errors.ErrUnsupported }
+
 func replaceRootLink(*Root, string, string, fs.FileMode) error { return errors.ErrUnsupported }
 
 func createWindowsDirectoryAt(parent *os.File, name string, mode fs.FileMode, durable bool) error {

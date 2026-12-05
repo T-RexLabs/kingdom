@@ -406,6 +406,14 @@ func (r *Root) RemoveTreeBatch(path, cursor string, maxEntries int) (TreeRemoval
 	return progress, nil
 }
 
+// TouchIdentity changes the root by making and removing an empty directory in
+// it, and returns the root's identity afterwards. Its change time is then the
+// root's own file system clock, at that file system's precision. An empty
+// directory left by a crash in between is no tracked content.
+func (r *Root) TouchIdentity() (FileIdentity, error) {
+	return touchRootIdentity(r)
+}
+
 // SyncDir requests the platform's directory-sync operation for one descendant.
 // An empty path or "." targets the pinned root. This is not a portable guarantee
 // that namespace entries are crash-durable; Windows callers needing that
