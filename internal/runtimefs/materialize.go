@@ -28,8 +28,16 @@ func (s *Store) MaterializeSnapshot(ctx context.Context, snapshotID, rootPath st
 	}); err != nil {
 		return err
 	}
+	blobs, err := s.openBlobReader()
+	if err != nil {
+		return err
+	}
+	defer blobs.Close()
+	folders := newFolderCursor(root)
+	defer folders.Close()
 	return s.VisitSnapshotManifest(ctx, snapshotID, func(entry SnapshotEntry) error {
-		if err := s.writeSnapshotEntry(ctx, entry, root, root.MaterializeRegularFrom); err != nil {
+		dir, name := folders.folder(entry.Path)
+		if err := writeSnapshotEntry(ctx, blobs, entry, dir, name, dir.MaterializeRegularFrom); err != nil {
 			return fmt.Errorf("materialize private entry %q: %w", entry.Path, err)
 		}
 		return nil

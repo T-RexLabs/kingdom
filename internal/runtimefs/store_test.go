@@ -467,8 +467,13 @@ func TestCopyBlobRejectsCorruptCanonicalBytes(t *testing.T) {
 	if _, err := store.CopyBlob(context.Background(), entry.BlobID, io.Discard); err == nil {
 		t.Fatal("expected corrupt canonical blob read to fail")
 	}
-	if err := store.RestoreSnapshot(context.Background(), "snap_corrupt_blob", sourceRoot); err == nil {
+	if err := store.RestoreSnapshot(context.Background(), "snap_corrupt_blob", t.TempDir()); err == nil {
 		t.Fatal("expected restore to reject corrupt canonical blob")
+	}
+	// A file that already holds the saved content needs no blob, so its blob is
+	// not read again.
+	if err := store.RestoreSnapshot(context.Background(), "snap_corrupt_blob", sourceRoot); err != nil {
+		t.Fatalf("restore of a folder that needs no blob: %v", err)
 	}
 }
 

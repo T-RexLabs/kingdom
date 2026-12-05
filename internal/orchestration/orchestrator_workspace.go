@@ -364,7 +364,7 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 			}
 			switch entryType {
 			case trackedfs.TypeLink:
-				target, err := seedRoot.ReadLink(entry.RelativePath)
+				target, err := entry.Dir.ReadLink(entry.Name)
 				if err != nil {
 					return err
 				}
@@ -373,9 +373,9 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 				return nil
 			}
 			if private {
-				return destination.MaterializeRegularCopy(ctx, entry.RelativePath, seedRoot, entry.RelativePath, entry.Identity, 0o755)
+				return destination.MaterializeRegularCopy(ctx, entry.RelativePath, entry.Dir, entry.Name, entry.Identity, 0o755)
 			}
-			return destination.ReplaceRegularCopy(ctx, entry.RelativePath, seedRoot, entry.RelativePath, entry.Identity, 0o755)
+			return destination.ReplaceRegularCopy(ctx, entry.RelativePath, entry.Dir, entry.Name, entry.Identity, 0o755)
 		})
 		if copyErr != nil {
 			return fmt.Errorf("copy execution seed: %w", copyErr)
