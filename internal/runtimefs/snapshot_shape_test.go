@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kingdom/internal/providerlimits"
@@ -110,12 +111,67 @@ func TestRestoreSnapshotDirectoryToFile(t *testing.T) {
 		}
 		assertTestFile(t, root, "module", "new file")
 	}
-	conflicting := t.TempDir()
-	writeTestFile(t, conflicting, "module/operator.txt", "protect")
-	if err := store.RestoreSnapshot(ctx, result.SnapshotID, conflicting); err == nil {
-		t.Fatal("expected conflict with unexpected populated directory")
+}
+
+// A failed attempt can leave a directory where the snapshot has a file.
+func TestRestoreSnapshotReplacesDirectoryWithFile(t *testing.T) {
+	store, snapshotID := captureRestoreSecurityFixture(t, "run_directory", "snap_directory", "file.txt")
+	root, outside := t.TempDir(), t.TempDir()
+	writeTestFile(t, outside, "guard.txt", "outside")
+	writeTestFile(t, root, "file.txt/nested/new.go", "failed attempt")
+	writeTestFile(t, root, "file.txt/node_modules/package/index.js", "installed")
+	if err := os.Symlink(outside, filepath.Join(root, "file.txt", "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
 	}
-	assertTestFile(t, conflicting, "module/operator.txt", "protect")
+	for range 2 {
+		if err := store.RestoreSnapshot(context.Background(), snapshotID, root); err != nil {
+			t.Fatal(err)
+		}
+		assertTestFile(t, root, "file.txt", "canonicalcanonical")
+	}
+	assertTestFile(t, outside, "guard.txt", "outside")
+}
+
+func TestRestoreSnapshotKeepsDirectoryWhenItsFileIsCorrupt(t *testing.T) {
+	store, snapshotID := captureRestoreSecurityFixture(t, "run_corrupt_directory", "snap_corrupt_directory", "file.txt")
+	manifest, err := readTestManifest(store, snapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.blobPath(manifest["file.txt"].BlobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blob, []byte("corruptedcorrupted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writeTestFile(t, root, "file.txt/kept.txt", "kept")
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, root); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("restore error=%v, want digest mismatch", err)
+	}
+	assertTestFile(t, root, "file.txt/kept.txt", "kept")
+}
+
+// The snapshot records that file.txt was deleted, and a later attempt created a
+// directory with that name.
+func TestRestoreSnapshotRemovesDirectoryInPlaceOfDeletedFile(t *testing.T) {
+	store, baseID := captureRestoreSecurityFixture(t, "run_deleted", "snap_base", "file.txt")
+	ctx := context.Background()
+	root := t.TempDir()
+	writeTestFile(t, root, "kept.txt", "kept")
+	deleted, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: "snap_deleted", ParentSnapshotID: baseID, RunID: "run_deleted", SnapshotKind: "attempt_result", RootPath: root, CreatedAt: "2026-03-01T12:01:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, root, "file.txt/new.go", "failed attempt")
+	if err := store.RestoreSnapshot(ctx, deleted.SnapshotID, root); err != nil {
+		t.Fatal(err)
+	}
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, root, deleted.SnapshotID); err != nil || changes != 0 {
+		t.Fatalf("restored workspace has %d changes, err=%v", changes, err)
+	}
+	assertTestFile(t, root, "kept.txt", "kept")
 }
 
 func TestSnapshotIndexLiveDescendants(t *testing.T) {

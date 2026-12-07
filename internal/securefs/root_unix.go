@@ -305,19 +305,29 @@ func syncRootDir(root *Root, path string) error {
 }
 
 func replaceRootRegular(root *Root, path string, data []byte, mode, dirMode fs.FileMode, modifiedAt time.Time) error {
-	return replaceRootRegularFrom(context.Background(), root, path, func(w io.Writer) error { _, err := w.Write(data); return err }, mode, dirMode, modifiedAt, true)
+	return replaceRootRegularFrom(context.Background(), root, path, func(w io.Writer) error { _, err := w.Write(data); return err }, mode, dirMode, modifiedAt, durable)
 }
 
-func replaceRootRegularFrom(ctx context.Context, root *Root, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modifiedAt time.Time, durable bool) error {
+func replaceRootRegularFrom(ctx context.Context, root *Root, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modifiedAt time.Time, level durability) error {
 	stagingFD, relativePath, err := openStagingParent(root, path)
 	if err != nil {
 		return err
 	}
 	defer unix.Close(stagingFD)
-	if durable {
-		return replaceRegularFromAt(ctx, stagingFD, relativePath, path, produce, mode, dirMode, modifiedAt)
+	syncFile, syncDirectory := level.syncs()
+	return replaceRegularFromAtWithSync(ctx, stagingFD, relativePath, path, produce, mode, dirMode, modifiedAt, syncFile, syncDirectory)
+}
+
+// syncs returns how a file and its directories are synced, or nil for neither.
+func (level durability) syncs() (func(*os.File) error, func(int) error) {
+	switch level {
+	case rebuildable:
+		return nil, nil
+	case durableAfterFlush:
+		return SyncFileInBatch, unix.Fsync
+	default:
+		return (*os.File).Sync, unix.Fsync
 	}
-	return replaceRegularFromAtWithSync(ctx, stagingFD, relativePath, path, produce, mode, dirMode, modifiedAt, nil, nil)
 }
 
 // Pin the longest existing directory prefix without creating or repairing any
@@ -429,10 +439,6 @@ func readExactRegularAt(parentFD int, leaf, path string, expected []byte, mode f
 	digest := sha256.Sum256(raw)
 	identity.ContentSHA256 = hex.EncodeToString(digest[:])
 	return identity, nil
-}
-
-func replaceRegularFromAt(ctx context.Context, stagingFD int, relativePath, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modifiedAt time.Time) error {
-	return replaceRegularFromAtWithSync(ctx, stagingFD, relativePath, path, produce, mode, dirMode, modifiedAt, (*os.File).Sync, unix.Fsync)
 }
 
 func replaceRegularFromAtWithSync(ctx context.Context, stagingFD int, relativePath, path string, produce func(io.Writer) error, mode, dirMode fs.FileMode, modifiedAt time.Time, syncFile func(*os.File) error, syncDirectory func(int) error) error {

@@ -854,18 +854,6 @@ func TestRestoreSnapshotDeletionDoesNotFollowSymlinkParent(t *testing.T) {
 	}
 }
 
-func TestRestoreSnapshotPreservesRealDirectoryOnFileShapeConflict(t *testing.T) {
-	t.Parallel()
-
-	store, snapshotID := captureRestoreSecurityFixture(t, "run_directory_conflict", "snap_directory_conflict", "file.txt")
-	restoreRoot := t.TempDir()
-	writeTestFile(t, restoreRoot, "file.txt/guard.txt", "guard")
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot); err == nil {
-		t.Fatal("expected directory/file shape conflict")
-	}
-	assertTestFile(t, restoreRoot, "file.txt/guard.txt", "guard")
-}
-
 func TestRestoreSnapshotPreservesModeAndDeletesExtraFiles(t *testing.T) {
 	t.Parallel()
 
