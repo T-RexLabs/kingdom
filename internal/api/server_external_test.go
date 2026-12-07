@@ -23,6 +23,7 @@ import (
 	"kingdom/internal/external"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 // validatedInstallations echoes back the connection's own installations with an
@@ -694,7 +695,7 @@ func TestDeleteSharedConnectionRequiresUserTokenStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		closeCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 		defer cancel()
 		if err := server.Close(closeCtx); err != nil {
 			t.Errorf("close API server: %v", err)
@@ -924,7 +925,7 @@ func TestDeleteSharedConnectionSerializesRefreshBeforeTombstone(t *testing.T) {
 	}()
 	select {
 	case <-refreshStarted:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("GitHub adapter did not begin the shared-token refresh")
 	}
 	if got := <-refreshTokensUsed; got != initial.RefreshToken {
@@ -940,7 +941,7 @@ func TestDeleteSharedConnectionSerializesRefreshBeforeTombstone(t *testing.T) {
 	}()
 	select {
 	case <-deleteLockEntered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("delete did not enter the shared-token lifecycle lock")
 	}
 	releaseRefresh()
@@ -953,7 +954,7 @@ func TestDeleteSharedConnectionSerializesRefreshBeforeTombstone(t *testing.T) {
 	var removed *httptest.ResponseRecorder
 	select {
 	case removed = <-deleteDone:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("delete did not finish after refresh released the token lifecycle lock")
 	}
 	if removed.Code != http.StatusNoContent {
@@ -1098,7 +1099,7 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 		if err := json.Unmarshal(response.Body.Bytes(), &run); err != nil {
 			t.Fatal(err)
 		}
-		awaitAcpRun(t, handler, run.RunId.String(), 2*time.Second)
+		awaitAcpRun(t, handler, run.RunId.String())
 		return run
 	}
 	firstRun := createRun("attach-operation-one")
@@ -1398,7 +1399,7 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 	if err := json.Unmarshal(operation.Body.Bytes(), &run); err != nil {
 		t.Fatal(err)
 	}
-	awaitAcpRun(t, handler, run.RunId.String(), 2*time.Second)
+	awaitAcpRun(t, handler, run.RunId.String())
 	if bindings := planningBindingIDsForAcpRun(t, db, run.RunId.String()); len(bindings) != 1 || bindings[0] != fresh.LatestSnapshotId {
 		t.Fatalf("next planning operation bound stale snapshot: bindings=%v fresh=%q", bindings, fresh.LatestSnapshotId)
 	}

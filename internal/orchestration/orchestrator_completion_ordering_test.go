@@ -5,10 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 func privateCompletionOrderingFixture(t *testing.T) (terminalHandoffHarness, asyncExecutionResult) {
@@ -40,7 +40,7 @@ func privateCompletionOrderingFixture(t *testing.T) (terminalHandoffHarness, asy
 
 func TestPrivateCleanupWaitsForSettlementAndProjection(t *testing.T) {
 	h, job := privateCompletionOrderingFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	for _, stage := range []string{"handoff", "settled"} {
 		admitted, err := h.loop.schedulePrivateWorkspaceCleanups(ctx)
@@ -84,7 +84,7 @@ func TestPrivateCleanupWaitsForSettlementAndProjection(t *testing.T) {
 
 func TestProviderCompletionObservationsFollowCanonicalSequence(t *testing.T) {
 	h, job := privateCompletionOrderingFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if admitted, err := h.loop.scheduleProviderTerminalFinalization(ctx); err != nil || admitted != 1 {
 		t.Fatalf("finalizer admission: %d %v", admitted, err)
@@ -130,7 +130,7 @@ func TestProviderCompletionObservationsFollowCanonicalSequence(t *testing.T) {
 
 func TestPrivateCleanupFollowsCancellationHandoff(t *testing.T) {
 	h, job := privateCompletionOrderingFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	// The request is disposed once its canonical settlement exists; the attempt
 	// is then fenced as cancelled before its result is projected.

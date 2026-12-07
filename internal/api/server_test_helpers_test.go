@@ -28,6 +28,7 @@ import (
 	"kingdom/internal/idempotency"
 	"kingdom/internal/planning"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/planningfixture"
 	"kingdom/internal/testutil/providerledger"
 	"kingdom/internal/testutil/testdb"
@@ -275,7 +276,7 @@ func newAPIServerForTestWithConfig(t *testing.T, cfg ServerConfig) (http.Handler
 		t.Fatalf("build api handler: %v", err)
 	}
 	t.Cleanup(func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		closeCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 		defer cancel()
 		if err := handler.Close(closeCtx); err != nil {
 			t.Errorf("close api test server: %v", err)

@@ -116,7 +116,7 @@ func TestDispatchPreparationRenewsQueuedLeaseAndUsesFreshLaunchTime(t *testing.T
 	clock.Store(launchAt.UnixNano())
 	ticker := <-tickers
 	ticker.ticks <- launchAt
-	testutil.Eventually(t, time.Second, time.Millisecond, func() error {
+	testutil.Eventually(t, time.Millisecond, func() error {
 		a, _, err := rt.orchestrator.executionStore.GetAttempt(context.Background(), attemptID)
 		if err != nil {
 			return err
@@ -267,7 +267,7 @@ func TestDispatchPreparationFreedCapacityRotatesAcrossRuns(t *testing.T) {
 	}
 	waitPreparationEntered(t, entered)
 	copyPermits <- struct{}{}
-	testutil.Eventually(t, 3*time.Second, time.Millisecond, func() error {
+	testutil.Eventually(t, time.Millisecond, func() error {
 		loop.execMu.Lock()
 		preparing := len(loop.preparations)
 		loop.execMu.Unlock()
@@ -397,14 +397,14 @@ func waitPreparationEntered(t *testing.T, entered <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("preparation did not reach workspace copy")
 	}
 }
 
 func awaitPreparationDrain(t *testing.T, loop *orchestrationLoop) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := loop.waitForAsyncDrain(ctx); err != nil {
 		t.Fatalf("wait for admitted preparation/execution: %v", err)

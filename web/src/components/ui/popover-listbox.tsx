@@ -112,6 +112,13 @@ export function PopoverListbox({
     activeIndexRef.current = nextActiveIndex;
     setActiveIndex(nextActiveIndex);
   }, []);
+  const moveToOption = useCallback((index: number, moveFocus: boolean) => {
+    setActiveItemIndex(index);
+    if (!moveFocus) return;
+    const option = listRef.current[index];
+    option?.focus();
+    option?.scrollIntoView?.({ block: "nearest" });
+  }, [setActiveItemIndex]);
   const clearActiveIndex = useCallback(() => setActiveItemIndex(null), [setActiveItemIndex]);
   const { open, setOpen: resetOpen, handleOpenChange: setOpen } = usePopoverOpenState(onOpenChange, clearActiveIndex);
   // Reset during render so a disabled owner cannot commit an interactive
@@ -144,10 +151,11 @@ export function PopoverListbox({
   // Typeahead is only useful when there is no search field; otherwise the
   // search input handles "type to filter" itself.
   const typeahead = useTypeahead(floatingContext, {
-    listRef: { current: items.map((item) => item.label) },
+    listRef: { current: items.map((item) => (item.disabled ? null : item.label)) },
     activeIndex,
     selectedIndex,
-    onMatch: setActiveItemIndex,
+    // Before the list takes focus, letters go to the trigger and only move the active option.
+    onMatch: (index) => moveToOption(index, listRef.current.some((option) => option !== null && option === document.activeElement)),
     enabled: open && !search,
   });
 
@@ -206,15 +214,26 @@ export function PopoverListbox({
         return;
     }
     if (nextActiveIndex === null) return;
-    setActiveItemIndex(nextActiveIndex);
-    if (moveFocus) {
-      const nextOption = listRef.current[nextActiveIndex];
-      nextOption?.focus();
-      nextOption?.scrollIntoView?.({ block: "nearest" });
-    }
+    moveToOption(nextActiveIndex, moveFocus);
     event.preventDefault();
     event.stopPropagation();
-  }, [handleKeyboardSelect, items, open, selectedIndex, setActiveItemIndex]);
+  }, [handleKeyboardSelect, items, moveToOption, open, selectedIndex]);
+
+  // Focus arrives a frame after opening, once the panel is positioned. A key
+  // pressed before then still goes to the trigger and moves the active option,
+  // so the option to focus is read when the frame runs. The focus manager picks
+  // its target on opening and would undo that key.
+  const focusesOption = triggerRole === "button" && !search;
+  const panel = floatingContext.elements.floating;
+  useEffect(() => {
+    if (!focusesOption || !panel) return;
+    const frame = requestAnimationFrame(() => {
+      const activeIndex = activeIndexRef.current;
+      const option = activeIndex === null ? null : listRef.current[activeIndex];
+      (option ?? panel).focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusesOption, panel]);
 
   const groupedItems = useMemo(() => buildGroupedItems(items, groupBy), [items, groupBy]);
 
@@ -275,7 +294,7 @@ export function PopoverListbox({
 					handleListboxKeyDown(event, false);
 				}
 			}}
-			initialFocus={search ? -1 : 0}
+			initialFocus={search || focusesOption ? -1 : 0}
           className={panelClassName}
         >
               {search ? (

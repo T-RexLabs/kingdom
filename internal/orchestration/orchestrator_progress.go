@@ -19,6 +19,9 @@ const (
 )
 
 type bufferedExecutionProgressWriter struct {
+	// flushMu keeps saves in order and makes Close wait for the one in progress.
+	flushMu sync.Mutex
+
 	mu     sync.Mutex
 	ctx    context.Context
 	loop   *orchestrationLoop
@@ -104,6 +107,9 @@ func (w *bufferedExecutionProgressWriter) Flush() error {
 	if w == nil {
 		return nil
 	}
+
+	w.flushMu.Lock()
+	defer w.flushMu.Unlock()
 
 	w.mu.Lock()
 	if w.timer != nil {

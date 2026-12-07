@@ -134,7 +134,7 @@ func TestCreateAcpReplyCommitThenErrorReconcilesThroughIdempotencyMiddleware(t *
 	}
 
 	releaseOnce.Do(func() { close(planner.release) })
-	completed := awaitAcpRun(t, server, acp.PlannerRunID(operationID), 5*time.Second)
+	completed := awaitAcpRun(t, server, acp.PlannerRunID(operationID))
 	if completed.Status != gen.AcpRunStatus(acp.PlannerRunStatusCompleted) {
 		t.Fatalf("recovered ACP run status=%q, want completed", completed.Status)
 	}
@@ -236,7 +236,7 @@ func TestCreateAcpReplyUnresolvedBundleReadbackStaysPendingUntilRecovery(t *test
 		t.Fatalf("provider calls after recovery=%d, want 1", calls)
 	}
 	releaseOnce.Do(func() { close(planner.release) })
-	completed := awaitAcpRun(t, server, acp.PlannerRunID(operationID), 5*time.Second)
+	completed := awaitAcpRun(t, server, acp.PlannerRunID(operationID))
 	if completed.Status != gen.AcpRunStatus(acp.PlannerRunStatusCompleted) {
 		t.Fatalf("recovered ACP run status=%q, want completed", completed.Status)
 	}

@@ -1781,7 +1781,7 @@ func TestRunWorktreeCleanupReclaimsOwnerThatExitedAfterStartup(t *testing.T) {
 	if err := loop.scheduleMaintenancePass(context.Background()); err != nil {
 		t.Fatalf("schedule maintenance after owner exit: %v", err)
 	}
-	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	waitCtx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	if err := loop.waitForMaintenance(waitCtx); err != nil {
 		t.Fatalf("wait for maintenance after owner exit: %v", err)

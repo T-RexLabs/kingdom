@@ -36,7 +36,7 @@ it("keeps private preview separate from saving, publishing and explicitly select
     return request.method === "PUT" ? { source: body.source, assets: body.assets, sourceDigest: "c".repeat(64), diagnostics: [] } : resolved(JSON.stringify({ id: "my-theme", version: "1.0.0", name: "Evening Workshop" }));
   });
   const view = setup();
-  fireEvent.change(screen.getByLabelText("Theme Name"), { target: { value: "Evening Workshop" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Theme Name" }), { target: { value: "Evening Workshop" } });
   await waitFor(() => expect(screen.getByRole("button", { name: "Preview in App" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Preview in App" }));
   expect(view.context.previewTheme).toHaveBeenCalledTimes(1);
@@ -44,7 +44,7 @@ it("keeps private preview separate from saving, publishing and explicitly select
   expect(view.context.selectTheme).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Publish Revision" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Save Source" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Publish Revision" })).toBeEnabled(), { timeout: 2500 });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Publish Revision" })).toBeEnabled());
   expect(mutate.mock.calls[0][0]).toMatchObject({ method: "PUT", path: "/themes/my-theme/source", body: { expected_source_digest: "" } });
   expect(JSON.parse((mutate.mock.calls[0][0].body as { source: string }).source).name).toBe("Evening Workshop");
   fireEvent.click(screen.getByRole("button", { name: "Publish Revision" }));
@@ -59,11 +59,11 @@ it("preserves an invalid draft across editor remount and supports keyboard secti
   const colors = screen.getByRole("tab", { name: "Colors & Type" });
   fireEvent.keyDown(colors, { key: "End" });
   expect(screen.getByRole("tab", { name: "Theme File" })).toHaveFocus();
-  fireEvent.change(screen.getByLabelText("Theme JSON"), { target: { value: '{"id":' } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Theme JSON" }), { target: { value: '{"id":' } });
   expect(screen.getByRole("button", { name: "Preview in App" })).toBeDisabled();
   view.unmount();
   render(view.tree);
-  expect(screen.getByLabelText("Theme JSON")).toHaveValue('{"id":');
+  expect(screen.getByRole("textbox", { name: "Theme JSON" })).toHaveValue('{"id":');
   expect(screen.getByRole("button", { name: "Save Source" })).toBeDisabled();
 });
 it("keeps source conflicts reviewable without replacing private edits", async () => {
@@ -73,11 +73,11 @@ it("keeps source conflicts reviewable without replacing private edits", async ()
   store.replace({ source: initial.source, assets: {} }, "source:my-theme:editable", "my-theme", "d".repeat(64));
   vi.spyOn(themeAPI, "mutate").mockRejectedValue(new ApiError(409, { message: "Source changed", code: "dependency_blocked", category: "core", retryable: false, details: {}, correlationId: "api" }));
   setup(context);
-  fireEvent.change(screen.getByLabelText("Theme Name"), { target: { value: "My Unsaved Name" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Theme Name" }), { target: { value: "My Unsaved Name" } });
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Source" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Save Source" }));
   await screen.findByRole("button", { name: "Reload Shared Source" });
-  expect(screen.getByLabelText("Theme Name")).toHaveValue("My Unsaved Name");
+  expect(screen.getByRole("textbox", { name: "Theme Name" })).toHaveValue("My Unsaved Name");
   expect(store.getSnapshot()).toMatchObject({ expectedDigest: "d".repeat(64), dirty: true });
   expect(screen.getByRole("button", { name: "Publish Revision" })).toBeDisabled();
 });
@@ -86,7 +86,7 @@ it("loads revision authoring intent into an unsaved copy instead of editing the 
   vi.spyOn(themeAPI, "source").mockResolvedValue(source);
   router.search = { source: "shared-theme", revision: "b".repeat(64) };
   const view = setup();
-  await waitFor(() => expect(screen.getByLabelText(/Theme ID/)).toHaveValue("shared-theme-copy"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: /Theme ID/ })).toHaveValue("shared-theme-copy"));
   const draft = getDraftStore(view.context.catalog!.workspaceID).getSnapshot();
   expect(parseDraft(draft.source)).toMatchObject({ base: { id: defaultTheme.id }, palette: { accent: "#ffffff" }, version: "1.0.0" });
   expect(draft).toMatchObject({ sourceID: null, expectedDigest: "", dirty: true });

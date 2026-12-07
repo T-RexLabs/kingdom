@@ -11,6 +11,7 @@ import (
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 // staleCancellationFixture fences a stale attempt whose request had begun but
@@ -203,7 +204,7 @@ func TestCancellationWaitingStopResumesAfterWorkerDisposal(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			t.Parallel()
 			h, invocation, _ := staleCancellationFixture(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 			defer cancel()
 			mustExec(t, h.db, fmt.Sprintf(`UPDATE attempt_cancel_outbox SET handoff_state=%q`, phase))
 			// Disposal does not release a handoff while the original worker unwinds.

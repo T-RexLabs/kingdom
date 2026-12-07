@@ -30,6 +30,7 @@ import (
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shutdown"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 func TestAcquirePIDFilePreventsDuplicate(t *testing.T) {
@@ -1513,7 +1514,7 @@ func TestForceCloseSummonServerBreaksConcurrentGracefulDrain(t *testing.T) {
 
 	select {
 	case <-closer.closeStarted:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("expected graceful shutdown to enter closer.Close")
 	}
 
@@ -1688,7 +1689,7 @@ func TestAwaitSummonTerminationSecondSignalForcesClose(t *testing.T) {
 	signalCh <- os.Interrupt
 	select {
 	case <-shutdownStarted:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("expected graceful shutdown to start")
 	}
 
@@ -1745,7 +1746,7 @@ func TestAwaitSummonTerminationWaitsForDrainOnEarlyServerClose(t *testing.T) {
 	signalCh <- os.Interrupt
 	select {
 	case <-gracefulStarted:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("graceful shutdown did not start")
 	}
 
@@ -1772,7 +1773,7 @@ func TestAwaitSummonTerminationWaitsForDrainOnEarlyServerClose(t *testing.T) {
 		if got != nil {
 			t.Fatalf("expected nil return when drain completes cleanly, got %v", got)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("awaitSummonTermination did not return after drain release")
 	}
 
@@ -1819,7 +1820,7 @@ func TestAwaitSummonTerminationSecondSignalStillForcesAfterEarlyServerClose(t *t
 	signalCh <- os.Interrupt
 	select {
 	case <-gracefulStarted:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("graceful shutdown did not start")
 	}
 
@@ -1903,7 +1904,7 @@ func TestAwaitSummonTerminationJoinsServeErrorWithDrainOnGracefulPath(t *testing
 		if !errors.Is(got, serveErr) {
 			t.Fatalf("expected joined error to wrap serveErr (%v), got %v", serveErr, got)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testutil.HangTimeout):
 		t.Fatal("did not return after drain")
 	}
 }

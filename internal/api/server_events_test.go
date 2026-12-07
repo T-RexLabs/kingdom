@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 func TestServerCloseDrainsFollowStreamDuringHTTPShutdown(t *testing.T) {
@@ -142,33 +143,58 @@ func TestServerBearerStreamIsNotBoundToBrowserSessionExpiry(t *testing.T) {
 	server := handler.(*Server)
 	runID := seedRunViaAPI(t, handler)
 	httpServer := httptest.NewServer(handler)
-	defer httpServer.Close()
+	t.Cleanup(httpServer.Close)
 
 	expiresAt := time.Now().Add(100 * time.Millisecond)
 	cookie, _ := seedBrowserSessionForTest(t, server, httpServer.URL, expiresAt)
-	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/api/v1/events/stream?run_id="+runID+"&follow=true&poll_ms=200", nil)
+	stream := openEventStream(t, httpServer, "/api/v1/events/stream?run_id="+runID+"&follow=true&poll_ms=200", cookie)
+
+	time.Sleep(time.Until(expiresAt) + 30*time.Millisecond)
+	insertStreamTestEvent(t, db, runID, "evt-after-cookie-expiry-on-bearer")
+	readStreamedEvent(t, stream, "evt-after-cookie-expiry-on-bearer")
+}
+
+// openEventStream connects to a followed stream and returns once it is open.
+func openEventStream(t *testing.T, server *httptest.Server, path string, cookies ...*http.Cookie) io.Reader {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	authenticateAPITestRequest(req)
-	req.AddCookie(cookie)
-	response, err := httpServer.Client().Do(req)
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	response, err := server.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	t.Cleanup(func() { _ = response.Body.Close() })
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("open event stream: status %d", response.StatusCode)
+	}
+	return response.Body
+}
 
-	time.Sleep(time.Until(expiresAt) + 30*time.Millisecond)
-	insertStreamTestEvent(t, db, runID, "evt-after-cookie-expiry-on-bearer")
-	body, err := io.ReadAll(response.Body)
-	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal(err)
+// readStreamedEvent reads until the event has arrived and returns it.
+func readStreamedEvent(t *testing.T, stream io.Reader, eventID string) string {
+	t.Helper()
+	lines := bufio.NewScanner(stream)
+	var event strings.Builder
+	for lines.Scan() {
+		if lines.Text() != "" {
+			event.WriteString(lines.Text() + "\n")
+			continue
+		}
+		if strings.Contains(event.String(), "id: "+eventID+"\n") {
+			return event.String()
+		}
+		event.Reset()
 	}
-	if !strings.Contains(string(body), "evt-after-cookie-expiry-on-bearer") {
-		t.Fatalf("bearer stream was shortened by browser session expiry: %s", body)
-	}
+	t.Fatalf("stream ended before event %q: %v", eventID, lines.Err())
+	return ""
 }
 
 func TestServerStreamEventsSupportsLastEventIDResume(t *testing.T) {
@@ -224,36 +250,15 @@ func TestServerStreamEventsFollowModeDeliversEventsAfterConnect(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 650*time.Millisecond)
-	defer cancel()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/events/stream?run_id="+runID+"&follow=true&poll_ms=50", nil).WithContext(ctx)
-	authenticateAPITestRequest(req)
-
-	res := httptest.NewRecorder()
-	done := make(chan struct{})
-
-	go func() {
-		handler.ServeHTTP(res, req)
-		close(done)
-	}()
-
-	time.Sleep(120 * time.Millisecond)
+	httpServer := httptest.NewServer(handler)
+	t.Cleanup(httpServer.Close)
+	stream := openEventStream(t, httpServer, "/api/v1/events/stream?run_id="+runID+"&follow=true&poll_ms=50")
 	_, err := db.Exec(`INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt-follow-1', ?, COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = ?), 0) + 1, NULL, 'att-ob-1', 'v1', 'attempt.progress', 2, '{"delta":"working"}', 'actor-1', 'coordinator', 'api.test', 'internal_error', 'follow test', 'corr-follow-1', 'caus-follow-1', 'hash-prev', 'hash-entry', '2026-03-01T12:00:30Z')`, runID, runID)
 	if err != nil {
 		t.Fatalf("insert follow event: %v", err)
 	}
 
-	<-done
-
-	if res.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", res.Code)
-	}
-
-	body := res.Body.String()
-	if !strings.Contains(body, "id: evt-follow-1") {
-		t.Fatalf("expected streamed follow event, got body: %s", body)
-	}
+	body := readStreamedEvent(t, stream, "evt-follow-1")
 	if !strings.Contains(body, `"run_event_seq":1`) || !strings.Contains(body, `"attempt_seq":2`) {
 		t.Fatalf("expected streamed payload to include authoritative timeline metadata, got body: %s", body)
 	}
@@ -337,33 +342,12 @@ func TestServerStreamRunCollectionEventsFollowModeDeliversEventsAfterConnect(t *
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 650*time.Millisecond)
-	defer cancel()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/events/stream?follow=true&poll_ms=50", nil).WithContext(ctx)
-	authenticateAPITestRequest(req)
-
-	res := httptest.NewRecorder()
-	done := make(chan struct{})
-
-	go func() {
-		handler.ServeHTTP(res, req)
-		close(done)
-	}()
-
-	time.Sleep(120 * time.Millisecond)
+	httpServer := httptest.NewServer(handler)
+	t.Cleanup(httpServer.Close)
+	stream := openEventStream(t, httpServer, "/api/v1/runs/events/stream?follow=true&poll_ms=50")
 	insertRunCollectionEvent(t, db, "evt-collection-follow", runID, "approval.recorded", `{"run_id":"`+runID+`","decision":"approve"}`, "2026-03-01T12:00:30Z")
 
-	<-done
-
-	if res.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d (%s)", res.Code, res.Body.String())
-	}
-
-	body := res.Body.String()
-	if !strings.Contains(body, "id: evt-collection-follow") {
-		t.Fatalf("expected streamed collection event, got body: %s", body)
-	}
+	body := readStreamedEvent(t, stream, "evt-collection-follow")
 	if !strings.Contains(body, `"run_id":"`+runID+`"`) {
 		t.Fatalf("expected streamed collection payload to include run id, got body: %s", body)
 	}
