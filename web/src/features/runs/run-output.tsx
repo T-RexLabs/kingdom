@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Download, File, FileX, RefreshCw } from "lucide-react";
+import { Download, File, FileSymlink, FileX, RefreshCw } from "lucide-react";
 import type { components } from "@/api/schema";
 import { API_BASE } from "@/api/client";
 import {
@@ -109,6 +109,11 @@ export function RunOutput({ runId }: { runId: string }) {
               <div className="flex min-w-0 items-center gap-3">
                 {artifact.artifact_action === "delete" ? (
                   <FileX size={18} className="shrink-0 text-status-blocked" />
+                ) : artifact.link_target ? (
+                  <FileSymlink
+                    size={18}
+                    className="shrink-0 text-foreground-subtle"
+                  />
                 ) : (
                   <File size={18} className="shrink-0 text-foreground-subtle" />
                 )}
@@ -122,6 +127,13 @@ export function RunOutput({ runId }: { runId: string }) {
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-foreground-muted">
                     {artifact.artifact_action === "delete" ? (
                       <span className="text-status-blocked">Delete Action</span>
+                    ) : artifact.link_target ? (
+                      <span
+                        className="max-w-full truncate"
+                        title={artifact.link_target}
+                      >
+                        Link to {artifact.link_target}
+                      </span>
                     ) : (
                       <span>{artifact.size_bytes.toLocaleString()} Bytes</span>
                     )}
@@ -142,6 +154,7 @@ export function RunOutput({ runId }: { runId: string }) {
                 </div>
               </div>
               {artifact.artifact_action === "write" &&
+                !artifact.link_target &&
                 artifact.download_url && (
                   <a
                     href={artifact.download_url}

@@ -517,6 +517,11 @@ func createOSRootDirectory(root *os.Root, name string, mode fs.FileMode) (bool, 
 	return true, nil
 }
 
+// Creating a link on Windows can need rights that Kingdom does not have.
+func readRootLink(*Root, string) (string, error) { return "", errors.ErrUnsupported }
+
+func replaceRootLink(*Root, string, string, fs.FileMode) error { return errors.ErrUnsupported }
+
 func createWindowsDirectoryAt(parent *os.File, name string, mode fs.FileMode, durable bool) error {
 	// Windows directories inherit their ACL from the parent, as with os.Root.Mkdir.
 	parentHandle := windows.Handle(parent.Fd())

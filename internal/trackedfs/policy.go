@@ -2,9 +2,12 @@ package trackedfs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"kingdom/internal/securefs"
@@ -40,6 +43,17 @@ var generatedDirectoryNames = map[string]struct{}{
 	".nox":          {},
 	".terraform":    {},
 }
+
+// How Kingdom records what is at a path. A link is project content of its own:
+// its target text is kept, and never followed.
+const (
+	TypeFile = "file"
+	TypeLink = "link"
+)
+
+// LinkModeBits is recorded for every link, because links have no permissions of
+// their own.
+const LinkModeBits = 0o644
 
 type Metadata struct {
 	SizeBytes  int64
@@ -99,6 +113,66 @@ func ShouldSkipDirectory(path string) bool {
 	return false
 }
 
+// OpenCode loads these files on its own when an agent reads or searches anything
+// near them, so Kingdom refuses all those calls when one is outside the folder.
+// A link that ends there is of no use to an agent and would stop its work.
+const instructionsName = "agents.md"
+
+var ignoreNames = map[string]struct{}{".gitignore": {}, ".ignore": {}, ".rgignore": {}}
+
+// RecordedType returns how an entry is recorded, or "" when it is not project
+// content. A link named like an excluded directory stands for that directory.
+// Windows may refuse to create links, so Kingdom does not record them there.
+func RecordedType(root *securefs.Root, path string, entryType securefs.EntryType) (string, error) {
+	if entryType == securefs.EntryTypeRegular {
+		return TypeFile, nil
+	}
+	if entryType != securefs.EntryTypeSymlink || runtime.GOOS == "windows" || ShouldSkipDirectory(path) {
+		return "", nil
+	}
+	name := strings.ToLower(filepath.Base(path))
+	_, ignore := ignoreNames[name]
+	if name != instructionsName && !ignore {
+		return TypeLink, nil
+	}
+	inside, err := endsInside(root.Name(), path)
+	if err != nil {
+		return "", err
+	}
+	if inside || (name == instructionsName && endsAbove(root.Name(), path)) {
+		return TypeLink, nil
+	}
+	return "", nil
+}
+
+// endsInside follows a link to its end and reports whether it stays in the
+// folder all the way. An absolute target does not, because agents work in copies
+// of the folder. A missing target does.
+func endsInside(folder, path string) (bool, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	_, err = root.Stat(path)
+	return err == nil || errors.Is(err, fs.ErrNotExist), nil
+}
+
+// endsAbove reports whether a link ends in a folder that contains this one, like
+// the shared AGENTS.md of a repository. OpenCode does not load that with a read.
+func endsAbove(folder, path string) bool {
+	target, err := filepath.EvalSymlinks(filepath.Join(folder, path))
+	if err != nil {
+		return false
+	}
+	folder, err = filepath.EvalSymlinks(folder)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(filepath.Dir(target), folder)
+	return err == nil && relative != "." && filepath.IsLocal(relative)
+}
+
 func MetadataFromInfo(info fs.FileInfo) Metadata {
 	if info == nil {
 		return Metadata{}
@@ -111,6 +185,8 @@ func MetadataFromInfo(info fs.FileInfo) Metadata {
 	}
 }
 
+// VisitTrackedFiles streams regular files without collecting the tree. Links are
+// left out.
 func VisitTrackedFiles(ctx context.Context, root string, visit func(TrackedFile) error) error {
 	cleanRoot := strings.TrimSpace(root)
 	if cleanRoot == "" {
@@ -121,16 +197,11 @@ func VisitTrackedFiles(ctx context.Context, root string, visit func(TrackedFile)
 		return err
 	}
 	defer pinned.Close()
-	return VisitTrackedFilesRoot(ctx, pinned, visit)
-}
-
-// VisitTrackedFilesRoot streams regular entries without collecting the tree.
-func VisitTrackedFilesRoot(ctx context.Context, root *securefs.Root, visit func(TrackedFile) error) error {
-	return VisitTrackedEntriesRoot(ctx, root, func(entry TrackedEntry) error {
+	return VisitTrackedEntriesRoot(ctx, pinned, func(entry TrackedEntry) error {
 		if entry.Type != securefs.EntryTypeRegular {
 			return nil
 		}
-		file, err := root.OpenRegular(entry.RelativePath)
+		file, err := pinned.OpenRegular(entry.RelativePath)
 		if err != nil {
 			return err
 		}

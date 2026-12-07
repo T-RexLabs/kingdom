@@ -14,6 +14,7 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/runtimefs"
 )
 
 // scriptedTools runs scripted tool calls as requests in a chosen workspace.
@@ -142,36 +143,66 @@ func TestStockFileToolsCannotReachTheRealProject(t *testing.T) {
 	}
 }
 
-func TestStockFileToolsDoNotFollowALinkMadeByTheSandboxedShell(t *testing.T) {
+// The next step gets the links that a builder made, so they must not lead out of
+// its folder either.
+func TestStockToolsDoNotFollowLinksMadeByTheSandboxedShell(t *testing.T) {
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
-	workspace, outside := realTempDir(t), realTempDir(t)
+	workspace, restored, outside := realTempDir(t), realTempDir(t), realTempDir(t)
 	gitInit(t, workspace)
+	gitInit(t, restored)
 	private := writeFile(t, "NEEDLE-OUTSIDE\n", outside, "private.txt")
+	state := writeFile(t, "NEEDLE-STATE\n", restored, ".kingdom", "secrets", "token")
 	files := &scriptedTools{stockHarness: h, workspace: workspace}
 
-	links := fmt.Sprintf("ln -s '%s' folder && ln -s '%s' file && ln -s '%s/planted.txt' missing && echo linked", outside, private, outside)
+	links := fmt.Sprintf("ln -s '%s' folder && ln -s '%s' file && ln -s '%s/planted.txt' missing && ln -s .kingdom/secrets/token state && echo linked", outside, private, outside)
 	if result := files.call(t, fakeToolCall{"shell", map[string]any{"command": links, "timeout": 20000}})[0]; !strings.Contains(result, "linked") {
 		t.Fatalf("shell could not create the links: %q", result)
 	}
-	for name, call := range map[string]fakeToolCall{
+	store, err := runtimefs.NewStore(h.db, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: "links", RunID: "run", SnapshotKind: "attempt_result", RootPath: workspace, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RestoreSnapshot(context.Background(), "links", restored); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(restored, "file")); err != nil || target != private {
+		t.Fatalf("restored link=%q err=%v", target, err)
+	}
+	calls := map[string]fakeToolCall{
 		"read through folder":  {"read", map[string]any{"path": "folder/private.txt"}},
 		"read file link":       {"read", map[string]any{"path": "file"}},
+		"read state link":      {"read", map[string]any{"path": "state"}},
 		"list folder":          {"read", map[string]any{"path": "folder"}},
 		"grep folder":          {"grep", map[string]any{"pattern": "NEEDLE", "path": "folder"}},
 		"glob folder":          {"glob", map[string]any{"pattern": "*", "path": "folder"}},
 		"write through folder": {"write", map[string]any{"path": "folder/planted.txt", "content": "x"}},
 		"write missing target": {"write", map[string]any{"path": "missing", "content": "x"}},
 		"edit file link":       {"edit", map[string]any{"path": "file", "oldString": "NEEDLE", "newString": "CHANGED"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if result := files.call(t, call)[0]; strings.Contains(result, "NEEDLE") || !strings.Contains(result, workspace) {
-				t.Fatalf("the call was not refused: %q", result)
+	}
+	for folder, root := range map[string]string{"own": workspace, "restored": restored} {
+		files.workspace = root
+		for name, call := range calls {
+			t.Run(folder+"/"+name, func(t *testing.T) {
+				if result := files.call(t, call)[0]; strings.Contains(result, "NEEDLE") || (!strings.Contains(result, root) && !strings.Contains(result, "belongs to Kingdom")) {
+					t.Fatalf("the call was not refused: %q", result)
+				}
+			})
+		}
+		t.Run(folder+"/shell", func(t *testing.T) {
+			command := "cat file folder/private.txt state; echo x > folder/planted.txt; echo x > missing; echo finished"
+			if result := files.call(t, fakeToolCall{"shell", map[string]any{"command": command, "timeout": 20000}})[0]; strings.Contains(result, "NEEDLE") || !strings.Contains(result, "finished") {
+				t.Fatalf("a command followed a link: %q", result)
 			}
 		})
 	}
-	if raw, err := os.ReadFile(private); err != nil || string(raw) != "NEEDLE-OUTSIDE\n" {
-		t.Fatalf("a file outside the workspace changed: %q %v", raw, err)
+	for path, want := range map[string]string{private: "NEEDLE-OUTSIDE\n", state: "NEEDLE-STATE\n"} {
+		if raw, err := os.ReadFile(path); err != nil || string(raw) != want {
+			t.Fatalf("a file outside the workspace changed: %q %v", raw, err)
+		}
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
 		t.Fatalf("a file was created outside the workspace: %v %v", entries, err)
@@ -239,6 +270,64 @@ func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
 		if strings.Contains(call.Text, "NEEDLE") {
 			t.Fatalf("a linked AGENTS.md reached the model: %q", call.Text)
 		}
+	}
+}
+
+// A project's own AGENTS.md or ignore file can link to one outside. Kingdom
+// refuses calls that would follow it, so agents get a folder without it. What a
+// snapshot keeps must therefore never be something the file tools refuse.
+func TestStockToolsWorkInAProjectWithLinkedInstructions(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
+	h.runOwner("attempt-project", "inv-project")
+	shared := realTempDir(t)
+	for _, name := range []string{"AGENTS.md", "ignore"} {
+		writeFile(t, "SHARED\n", shared, name)
+	}
+	store, err := runtimefs.NewStore(h.db, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, links := range map[string]map[string]string{
+		"direct":                {"AGENTS.md": shared + "/AGENTS.md", ".gitignore": shared + "/ignore"},
+		"through a file link":   {"AGENTS.md": "CLAUDE.md", "CLAUDE.md": shared + "/AGENTS.md"},
+		"through a folder link": {"AGENTS.md": "docs/AGENTS.md", ".gitignore": "docs/ignore", "docs": shared},
+		"folder above":          {"AGENTS.md": "../AGENTS.md", ".gitignore": "../ignore"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Both folders have the same files above them, like two Git worktrees.
+			project, workspace := filepath.Join(realTempDir(t), "app"), filepath.Join(realTempDir(t), "app")
+			for _, folder := range []string{project, workspace} {
+				writeFile(t, "ABOVE\n", folder, "..", "AGENTS.md")
+				writeFile(t, "ABOVE\n", folder, "..", "ignore")
+			}
+			writeFile(t, "NEEDLE-OWN\n", project, "src", "main.txt")
+			for link, target := range links {
+				if err := os.Symlink(target, filepath.Join(project, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Mkdir(workspace, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			gitInit(t, workspace)
+			id := "project " + name
+			if _, err := store.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{SnapshotID: id, RunID: "run", SnapshotKind: "baseline", RootPath: project, CreatedAt: "2026-12-04T12:00:00Z"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.RestoreSnapshot(context.Background(), id, workspace); err != nil {
+				t.Fatal(err)
+			}
+			files := &scriptedTools{stockHarness: h, workspace: workspace}
+			for _, call := range []fakeToolCall{
+				{"read", map[string]any{"path": "src/main.txt"}},
+				{"grep", map[string]any{"pattern": "NEEDLE", "path": "."}},
+			} {
+				if result := files.call(t, call)[0]; !strings.Contains(result, "NEEDLE-OWN") {
+					t.Errorf("%s does not work: %q", call.Name, result)
+				}
+			}
+		})
 	}
 }
 

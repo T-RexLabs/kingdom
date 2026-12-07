@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,12 +249,25 @@ func newArtifactShapeFixture(t *testing.T) artifactShapeFixture {
 	})
 }
 
+// linkTo is the content that stands for a link in fixture files.
+func linkTo(target string) string { return "link to " + target }
+
 func writeFixtureFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for path, body := range files {
 		target := filepath.Join(root, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			t.Fatal(err)
+		}
+		// Writing to a link would change its target.
+		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if link, ok := strings.CutPrefix(body, linkTo("")); ok {
+			if err := os.Symlink(link, target); err != nil {
+				t.Skipf("links are unavailable: %v", err)
+			}
+			continue
 		}
 		if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
 			t.Fatal(err)

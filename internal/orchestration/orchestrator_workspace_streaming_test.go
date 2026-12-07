@@ -39,7 +39,7 @@ func TestPrepareExecutionWorkspaceStreamsLargeDeepSeedWithoutFollowingDestinatio
 			if err := os.Symlink(outside, filepath.Join(destination, "d")); err != nil {
 				t.Skipf("symlink unavailable: %v", err)
 			}
-			if err := os.Symlink(outside, filepath.Join(seed, "skip")); err != nil {
+			if err := os.Symlink(outside, filepath.Join(seed, "link")); err != nil {
 				t.Fatal(err)
 			}
 			loop := &orchestrationLoop{}
@@ -67,8 +67,8 @@ func TestPrepareExecutionWorkspaceStreamsLargeDeepSeedWithoutFollowingDestinatio
 			if identity.SizeBytes != size || identity.ContentSHA256 != hex.EncodeToString(hash.Sum(nil)) {
 				t.Fatalf("seed copy identity=%+v", identity)
 			}
-			if _, err := os.Lstat(filepath.Join(destination, "skip")); !os.IsNotExist(err) {
-				t.Fatalf("source link was copied: %v", err)
+			if target, err := os.Readlink(filepath.Join(destination, "link")); err != nil || target != outside {
+				t.Fatalf("copied link=%q err=%v, want %q", target, err, outside)
 			}
 			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 || entries[0].Name() != "keep" {
 				t.Fatalf("outside modified: %v %v", entries, err)

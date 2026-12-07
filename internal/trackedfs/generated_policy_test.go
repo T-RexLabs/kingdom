@@ -90,6 +90,6 @@ func TestGeneratedDirectoryNamesDoNotHideSymlinksFromEntryWalker(t *testing.T) {
 	}
 	files, err := collectTrackedFilesRoot(pinned)
 	if err != nil || len(files) != 0 {
-		t.Fatalf("symlinks must not be captured: files=%v err=%v", files, err)
+		t.Fatalf("links named like generated directories must not be recorded: files=%v err=%v", files, err)
 	}
 }

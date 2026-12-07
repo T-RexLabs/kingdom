@@ -14,6 +14,7 @@ import (
 
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
+	"kingdom/internal/trackedfs"
 )
 
 // builderArtifactSource resolves the immutable delta before the validator takes
@@ -45,7 +46,7 @@ func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace
 			return nil, err
 		}
 		cursor.db.SetMaxOpenConns(1)
-		if _, err = cursor.db.ExecContext(ctx, `PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA mmap_size=0; PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; CREATE TABLE metadata(path TEXT PRIMARY KEY, descriptor BLOB NOT NULL, blob_id TEXT NOT NULL) WITHOUT ROWID`); err != nil {
+		if _, err = cursor.db.ExecContext(ctx, `PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA mmap_size=0; PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; CREATE TABLE metadata(path TEXT PRIMARY KEY, descriptor BLOB NOT NULL, entry_type TEXT NOT NULL, blob_id TEXT NOT NULL) WITHOUT ROWID`); err != nil {
 			return nil, err
 		}
 		tx, err := cursor.db.BeginTx(ctx, nil)
@@ -53,7 +54,7 @@ func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace
 			return nil, err
 		}
 		defer tx.Rollback()
-		statement, err := tx.PrepareContext(ctx, `INSERT INTO metadata VALUES (?,?,?)`)
+		statement, err := tx.PrepareContext(ctx, `INSERT INTO metadata VALUES (?,?,?,?)`)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +66,7 @@ func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace
 			if err != nil {
 				return err
 			}
-			_, err = statement.ExecContext(ctx, artifact.Path, raw, blob)
+			_, err = statement.ExecContext(ctx, artifact.Path, raw, artifact.EntryType, blob)
 			return err
 		}
 		if snapshot {
@@ -79,6 +80,10 @@ func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace
 					size := diff.SizeBytes
 					artifact.SizeBytes = &size
 					artifact.SHA256 = diff.BlobID
+					artifact.EntryType = diff.EntryType
+					if diff.EntryType == trackedfs.TypeLink {
+						artifact.MIME = "text/plain"
+					}
 				}
 				return stage(artifact, diff.BlobID)
 			})
@@ -93,7 +98,7 @@ func (o *orchestrationLoop) builderArtifactSource(node nodeDefinition, workspace
 		if err = tx.Commit(); err != nil {
 			return nil, err
 		}
-		cursor.rows, err = cursor.db.QueryContext(ctx, `SELECT descriptor,blob_id FROM metadata ORDER BY path`)
+		cursor.rows, err = cursor.db.QueryContext(ctx, `SELECT descriptor,entry_type,blob_id FROM metadata ORDER BY path`)
 		if err != nil {
 			return nil, err
 		}
@@ -120,14 +125,15 @@ func (c *builderArtifactCursor) Next(ctx context.Context) (state.WorkerArtifact,
 		return state.WorkerArtifact{}, io.EOF
 	}
 	var raw []byte
-	var blob string
-	if err := c.rows.Scan(&raw, &blob); err != nil {
+	var entryType, blob string
+	if err := c.rows.Scan(&raw, &entryType, &blob); err != nil {
 		return state.WorkerArtifact{}, err
 	}
 	var artifact state.WorkerArtifact
 	if err := json.Unmarshal(raw, &artifact); err != nil {
 		return artifact, err
 	}
+	artifact.EntryType = entryType
 	if artifact.Action != "delete" && c.snapshot {
 		if blob == "" || artifact.SHA256 != blob || artifact.SizeBytes == nil {
 			return artifact, fmt.Errorf("snapshot artifact content binding is incomplete")
@@ -185,14 +191,14 @@ func (o *orchestrationLoop) persistedArtifactProjection(node nodeDefinition, att
 	return func(ctx context.Context, visit func(artifactOutputRecord) error) error {
 		after := ""
 		for {
-			rows, err := o.db.QueryContext(ctx, `SELECT artifact_id,artifact_kind,artifact_action,path,sha256,mode_bits FROM artifacts WHERE attempt_id=? AND artifact_id>? ORDER BY artifact_id LIMIT 128`, attemptID, after)
+			rows, err := o.db.QueryContext(ctx, `SELECT artifact_id,artifact_kind,artifact_action,path,entry_type,sha256,mode_bits FROM artifacts WHERE attempt_id=? AND artifact_id>? ORDER BY artifact_id LIMIT 128`, attemptID, after)
 			if err != nil {
 				return err
 			}
 			page := make([]artifactOutputRecord, 0, 128)
 			for rows.Next() {
 				r := artifactOutputRecord{NodeID: node.NodeID, Attempt: attempt.Attempt}
-				if err := rows.Scan(&r.ArtifactID, &r.ArtifactKind, &r.ArtifactAction, &r.RelativePath, &r.SHA256, &r.ModeBits); err != nil {
+				if err := rows.Scan(&r.ArtifactID, &r.ArtifactKind, &r.ArtifactAction, &r.RelativePath, &r.EntryType, &r.SHA256, &r.ModeBits); err != nil {
 					rows.Close()
 					return err
 				}

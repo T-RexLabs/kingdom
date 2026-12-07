@@ -122,6 +122,20 @@ describe("run output evidence", () => {
       "/api/v1/runs/r/artifacts/archive",
     );
   });
+  it("shows where a link points instead of offering its text", () => {
+    state.artifactPages = [
+      {
+        snapshot_id: "s",
+        items: [{ ...file, path: "app/lib", link_target: "../shared" }],
+      },
+    ];
+    render(<RunOutput runId="r" />);
+    expect(screen.getByText("Link to ../shared")).toBeInTheDocument();
+    expect(screen.queryByText(/Bytes/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Download app/lib" }),
+    ).not.toBeInTheDocument();
+  });
   it("never renders artifact pages from mixed canonical snapshots", () => {
     state.artifactPages = [
       { snapshot_id: "old", items: [file] },

@@ -86,6 +86,39 @@ func TestLinuxSandboxRejectsWorkspaceHardlinkToHostFile(t *testing.T) {
 	}
 }
 
+// A project can have its OpenCode configuration as a link. Only a path that the
+// operator protects must be something a mask can cover.
+func TestLinuxSandboxAcceptsLinksWithReservedNames(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.Mkdir(filepath.Join(workspace, "app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"opencode.json", "app/opencode.jsonc"} {
+		if err := os.Symlink("config.json", filepath.Join(workspace, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	masked := filepath.Join(workspace, "app", "opencode.json")
+	if err := os.WriteFile(masked, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rootFile, err := pinLinuxSandboxWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	link := filepath.Join(workspace, "opencode.json")
+	spec := SandboxSpec{ProtectedPaths: []string{link}, ReservedNames: []string{"opencode.json", "opencode.jsonc"}}
+	args, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &spec)
+	if want := []string{"--ro-bind", "/dev/null", masked}; err != nil || !slices.Equal(args, want) {
+		t.Fatalf("masks=%q err=%v, want %q", args, err, want)
+	}
+	spec.ConfiguredProtectedPaths = []string{link}
+	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &spec); err == nil {
+		t.Fatal("a protected path was left without a mask")
+	}
+}
+
 func TestLinuxSandboxRejectsProtectedSystemPaths(t *testing.T) {
 	workspace := t.TempDir()
 	executable, err := os.Executable()
@@ -228,8 +261,18 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Links with a reserved name are left as they are and lead nowhere new.
+	for link, target := range map[string]string{"opencode.json": host, "link/opencode.json": state} {
+		link = filepath.Join(workspace, link)
+		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
 	script := fmt.Sprintf(
-		"test \"$GOFLAGS\" = '-buildvcs=false' && test ! -r %s && test ! -s %s && ! (echo denied > %s) && echo workspace > result || exit 23; (sleep 1; touch leaked) & echo done",
+		"test \"$GOFLAGS\" = '-buildvcs=false' && test ! -r %s && test ! -s %s && ! (echo denied > %s) && test ! -r opencode.json && test ! -s link/opencode.json && ! (echo denied > link/opencode.json) && echo workspace > result || exit 23; (sleep 1; touch leaked) & echo done",
 		shellQuote(host), shellQuote(state), shellQuote(state),
 	)
 	handle, err := runner.Start(ctx, Command{

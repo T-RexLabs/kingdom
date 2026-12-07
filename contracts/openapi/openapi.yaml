@@ -6841,6 +6841,10 @@ components:
         sha256:
           type: string
           pattern: "^[a-f0-9]{64}$"
+        link_target:
+          type: string
+          minLength: 1
+          description: Where a symbolic link points, present only for links. Its content is the same text.
         download_url:
           type: string
           format: uri
@@ -6925,6 +6929,10 @@ components:
         created_at:
           type: string
           format: date-time
+        link_target:
+          type: string
+          minLength: 1
+          description: Where a symbolic link points, present only for links. Its content is the same text.
         download_url:
           type: string
           minLength: 1

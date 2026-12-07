@@ -146,11 +146,35 @@ func TestRestoreSnapshotKeepsDirectoryWhenItsFileIsCorrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	writeTestFile(t, root, "file.txt/kept.txt", "kept")
+	writeTestFile(t, root, "file.txt/node_modules/kept.js", "kept")
 	if err := store.RestoreSnapshot(context.Background(), snapshotID, root); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 		t.Fatalf("restore error=%v, want digest mismatch", err)
 	}
-	assertTestFile(t, root, "file.txt/kept.txt", "kept")
+	assertTestFile(t, root, "file.txt/node_modules/kept.js", "kept")
+}
+
+// A filesystem that ignores case has one file for both names, so removing the
+// name that is not saved must not take the saved file with it.
+func TestRestoreSnapshotKeepsFileRenamedByCase(t *testing.T) {
+	for _, names := range [][2]string{{"Readme.md", "README.md"}, {"Docs/guide.md", "docs/guide.md"}} {
+		t.Run(names[0], func(t *testing.T) {
+			store, before := captureRestoreSecurityFixture(t, "run_case", "snap_before", names[0])
+			ctx := context.Background()
+			renamed := t.TempDir()
+			writeTestFile(t, renamed, names[1], "canonicalcanonical")
+			after, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: "snap_after", ParentSnapshotID: before, RunID: "run_case", SnapshotKind: "attempt_result", RootPath: renamed, CreatedAt: "2026-03-01T12:01:00Z"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			for _, step := range []struct{ snapshotID, path string }{{before, names[0]}, {after.SnapshotID, names[1]}, {before, names[0]}} {
+				if err := store.RestoreSnapshot(ctx, step.snapshotID, root); err != nil {
+					t.Fatal(err)
+				}
+				assertTestFile(t, root, step.path, "canonicalcanonical")
+			}
+		})
+	}
 }
 
 // The snapshot records that file.txt was deleted, and a later attempt created a

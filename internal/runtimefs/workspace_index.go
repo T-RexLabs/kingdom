@@ -50,7 +50,7 @@ func (s *Store) newWorkspaceIndex(ctx context.Context) (_ *workspaceIndex, err e
 	index.db.SetMaxOpenConns(1)
 	_, err = index.db.ExecContext(ctx, `PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA mmap_size=0; PRAGMA cache_size=-1024; PRAGMA temp_store=FILE;
 CREATE TABLE entries (space INTEGER NOT NULL, path TEXT NOT NULL, entry_type TEXT NOT NULL, blob_id TEXT NOT NULL, size_bytes INTEGER NOT NULL, mode_bits INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, PRIMARY KEY(space, path)) WITHOUT ROWID;
-CREATE INDEX entries_live_paths ON entries(space, path) WHERE entry_type = 'file'`)
+CREATE INDEX entries_live_paths ON entries(space, path) WHERE entry_type <> 'delete'`)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (i *workspaceIndex) remove(ctx context.Context, space int, path string) err
 func (i *workspaceIndex) hasLiveDescendant(ctx context.Context, space int, path string) (bool, error) {
 	var found bool
 	err := i.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM entries
-WHERE space = ? AND entry_type = 'file' AND path >= ? AND path < ?)`, space, path+"/", path+"0").Scan(&found)
+WHERE space = ? AND entry_type <> 'delete' AND path >= ? AND path < ?)`, space, path+"/", path+"0").Scan(&found)
 	return found, err
 }
 
@@ -201,7 +201,7 @@ func (s *Store) loadSnapshotIndex(ctx context.Context, index *workspaceIndex, sp
 	return len(lineage), nil
 }
 
-// VisitSnapshotManifest visits resolved regular-file metadata in path order.
+// VisitSnapshotManifest visits resolved file and link metadata in path order.
 // Pages and callbacks never retain the whole manifest or a main-DB connection.
 func (s *Store) VisitSnapshotManifest(ctx context.Context, snapshotID string, visit func(SnapshotEntry) error) error {
 	manifest, err := s.OpenSnapshotManifest(ctx, snapshotID)
@@ -229,7 +229,7 @@ func (s *Store) OpenSnapshotManifest(ctx context.Context, snapshotID string) (*S
 func (m *SnapshotManifest) Close() { m.index.Close() }
 func (m *SnapshotManifest) Lookup(ctx context.Context, path string) (SnapshotEntry, bool, error) {
 	e, found, err := m.index.get(ctx, 0, path)
-	return e, found && e.EntryType == "file", err
+	return e, found && e.EntryType != "delete", err
 }
 
 // HasLiveDescendant reports whether the resolved snapshot requires path to be
@@ -264,12 +264,12 @@ func (s *Store) VisitSnapshotDiff(ctx context.Context, left, right string, visit
 	_, err = index.tx.ExecContext(ctx, `INSERT INTO entries
 SELECT 2, r.path, r.entry_type, r.blob_id, r.size_bytes, r.mode_bits, r.mtime_ns
 FROM entries r LEFT JOIN entries l ON l.space = 0 AND l.path = r.path
-WHERE r.space = 1 AND r.entry_type = 'file' AND
-(l.path IS NULL OR l.entry_type = 'delete' OR l.blob_id <> r.blob_id OR l.size_bytes <> r.size_bytes OR l.mode_bits <> r.mode_bits OR l.mtime_ns <> r.mtime_ns);
+WHERE r.space = 1 AND r.entry_type <> 'delete' AND
+(l.path IS NULL OR l.entry_type <> r.entry_type OR l.blob_id <> r.blob_id OR l.size_bytes <> r.size_bytes OR l.mode_bits <> r.mode_bits OR l.mtime_ns <> r.mtime_ns);
 INSERT INTO entries
 SELECT 2, l.path, 'delete', '', 0, 0, 0
 FROM entries l LEFT JOIN entries r ON r.space = 1 AND r.path = l.path
-WHERE l.space = 0 AND l.entry_type = 'file' AND (r.path IS NULL OR r.entry_type = 'delete')`)
+WHERE l.space = 0 AND l.entry_type <> 'delete' AND (r.path IS NULL OR r.entry_type = 'delete')`)
 	if err != nil {
 		return err
 	}
