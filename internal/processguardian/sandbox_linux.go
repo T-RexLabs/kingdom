@@ -126,7 +126,7 @@ func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, std
 	}
 
 	if err := writeFrame(status, wireStatus{Type: "started"}); err != nil {
-		return publishLinuxSandboxResult(status, spec, process, ownership, true, "provider_cancelled", err.Error())
+		return publishLinuxSandboxResult(status, spec, process, ownership, true, FailureCancelled, err.Error())
 	}
 	select {
 	case command := <-ownerDone:
@@ -150,7 +150,7 @@ func cancelLinuxSandbox(status *os.File, spec wireSpec, process *linuxSandboxPro
 			}
 		}
 	}
-	return publishLinuxSandboxResult(status, spec, process, ownership, true, "provider_cancelled", detail)
+	return publishLinuxSandboxResult(status, spec, process, ownership, true, FailureCancelled, detail)
 }
 
 func startLinuxSandbox(executable string, command Command, stdin, stdout, stderr *os.File) (*linuxSandboxProcess, error) {
@@ -266,7 +266,7 @@ func linuxSandboxTerminalFailure(status io.Reader) (string, string) {
 	case linuxSandboxComplete:
 		return "", ""
 	case linuxSandboxDescendantLeak:
-		return "provider_descendant_leak", "provider command exited while its Bubblewrap namespace still had descendants"
+		return FailureDescendantLeak, "provider command exited while its Bubblewrap namespace still had descendants"
 	default:
 		return "sandbox_completion_unproved", "Bubblewrap namespace returned an invalid completion marker"
 	}
