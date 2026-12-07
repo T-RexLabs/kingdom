@@ -1,11 +1,4 @@
-## Summary
-
-What changed and why?
-
-## How To Verify
-
-What should a reviewer run or do to verify this change?
-
-## Related Issue
-
-Optional. Link the issue this PR addresses.
+<!--
+Explain what changes and why it matters in a few plain sentences.
+Mention the checks and limitations that matter for review.
+-->

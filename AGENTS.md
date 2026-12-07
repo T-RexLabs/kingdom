@@ -17,7 +17,13 @@
 
 - Architecture or invariant changes: update `docs/system-architecture.md`.
 - Runtime/operator guidance changes: update `README.md` and relevant runbooks in `docs/`.
-- Verification evidence: include command output and artifacts in pull request notes and `kd-sandbox/` directories.
+- Verification evidence: keep command output and artifacts in `kd-sandbox/`. Summarize the results and any remaining gaps that matter for review in the pull request.
+
+## Pull Request Descriptions
+
+- Before publishing a PR description, check a recent merged PR in this repository for tone and length.
+- Start with what changes and why it matters. Use a few plain sentences or short bullets that a reviewer can understand without reading the chat.
+- Mention verification and any blocking limitations briefly. Leave out test transcripts, file inventories, and routine commands. Add a reproduction command when it helps the reviewer check the change.
 
 ## Engineering Bar
 

@@ -34,7 +34,7 @@ KD_GO_SOURCES := $(shell find cmd internal web -type f -name '*.go' ! -name '*_t
 BOOTSTRAP_ASSETS := $(shell find internal/bootstrapassets/files -type f)
 DB_MIGRATIONS := $(shell find internal/dbmigrations -maxdepth 1 -type f -name '*.sql')
 
-.PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke vet coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
+.PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
 
 ##@ Setup and Build
 help: ## Show supported make targets
@@ -79,6 +79,9 @@ test-github-smoke: ## Run the opt-in live GitHub App smoke test
 
 test-opencode-security-smoke: ## Run the opt-in live adversarial planner containment test
 	KINGDOM_LIVE_OPENCODE_SECURITY_TEST=1 $(GO) test ./internal/planning -run '^TestLiveAdversarialExternalPlannerContainment$$' -count=1 -v
+
+test-sandbox: ## Run the shell sandbox tests and require native isolation on Linux and Windows
+	KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode
 
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...

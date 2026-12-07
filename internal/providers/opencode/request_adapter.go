@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/execution/providerrequest"
 )
 
 // Prepared is the provider identity of a request that has been set up but not
@@ -106,6 +110,29 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	if err := requirePrepareRequest(req); err != nil {
 		return Prepared{}, err
 	}
+	actions := profileActions(req.Agent)
+	if slices.Contains(actions, "shell") {
+		if s.probeShell == nil {
+			return Prepared{}, &providerrequest.SandboxPreflightError{
+				OperatorMessage: "The native shell sandbox is unavailable. Run this step on a supported host.",
+				Cause:           errors.New("required shell sandbox probe is unavailable"),
+			}
+		}
+		proxy, err := s.requests.authority.CommandRequiresProxy(ctx, req.AttemptID)
+		if err != nil {
+			return Prepared{}, err
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = s.probeShell(probeCtx, proxy)
+		probeContextErr := probeCtx.Err()
+		cancel()
+		if err != nil {
+			return Prepared{}, &providerrequest.SandboxPreflightError{
+				OperatorMessage: sandboxPreflightMessage(runtime.GOOS, proxy, errors.Join(err, probeContextErr)),
+				Cause:           err,
+			}
+		}
+	}
 	started, err := s.ready(ctx)
 	if err != nil {
 		return Prepared{}, err
@@ -127,7 +154,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 			return Prepared{}, err
 		}
 	}
-	p, err := newProfile(req.System, profileActions(req.Agent))
+	p, err := newProfile(req.System, actions)
 	if err != nil {
 		return Prepared{}, err
 	}

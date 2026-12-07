@@ -2,14 +2,12 @@ package processguardian
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 )
 
-const processIdentityEnvironmentName = "KINGDOM_PROCESS_INSTANCE_TOKEN"
-
-// ProcessIdentityToken returns the platform's best available token for the
-// current process generation. Linux guarded commands include a random launch
-// marker so same-tick PID reuse remains distinguishable.
+// ProcessIdentityToken returns a token for the process generation that owns pid,
+// so a recorded process can be told apart from a later one with the same PID.
 func ProcessIdentityToken(pid int) (string, error) {
 	if pid <= 0 {
 		return "", fmt.Errorf("process id must be positive")
@@ -32,29 +30,23 @@ func ProcessIdentityMatches(pid int, expected string) (bool, error) {
 		}
 		return false, err
 	}
-	return actual == expected, nil
+	return processIdentityTokensMatch(actual, expected)
 }
 
-func processIdentityEnvironmentValue(environment []string) string {
-	for _, entry := range environment {
-		name, value, ok := strings.Cut(entry, "=")
-		if ok && name == processIdentityEnvironmentName {
-			return value
+// Linux previously appended a launch or descriptor marker to its kernel
+// identity. A matching kernel generation with a legacy marker is uncertain:
+// the new implementation cannot prove the old marker, but it also cannot
+// prove the recorded process has stopped.
+func processIdentityTokensMatch(actual, expected string) (bool, error) {
+	if actual == expected {
+		return true, nil
+	}
+	if runtime.GOOS == "linux" {
+		if marker, ok := strings.CutPrefix(expected, actual+":"); ok {
+			if strings.HasPrefix(marker, "instance:") || strings.HasPrefix(marker, "fd:") {
+				return false, fmt.Errorf("cannot verify a legacy Linux process identity while its recorded kernel generation exists")
+			}
 		}
 	}
-	return ""
-}
-
-func withProcessIdentityEnvironment(environment []string, token string) []string {
-	result := make([]string, 0, len(environment)+1)
-	for _, entry := range environment {
-		name, _, _ := strings.Cut(entry, "=")
-		if name != processIdentityEnvironmentName {
-			result = append(result, entry)
-		}
-	}
-	if token != "" {
-		result = append(result, processIdentityEnvironmentName+"="+token)
-	}
-	return result
+	return false, nil
 }

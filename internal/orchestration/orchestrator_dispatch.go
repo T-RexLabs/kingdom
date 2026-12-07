@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kingdom/internal/core/workflow"
+	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providerlimits"
 	"kingdom/internal/providers/opencode"
@@ -682,6 +683,9 @@ func (o *orchestrationLoop) failNodeAttemptSetup(ctx context.Context, run runSna
 	}
 	reasonCode := "execution_setup_failed"
 	reasonText := "node execution setup failed before start"
+	if sandboxFailure, ok := errors.AsType[*providerrequest.SandboxPreflightError](cause); ok {
+		reasonText = sandboxFailure.OperatorMessage
+	}
 	failureText := fmt.Sprintf("%s: %v", strings.TrimSpace(step), cause)
 	resourceLimitFailure := providerlimits.IsResourceLimitError(cause)
 	if resourceLimitFailure {

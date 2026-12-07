@@ -8,18 +8,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
+	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 type wireSpec struct {
-	Version       string  `json:"version"`
-	GuardID       string  `json:"guard_id"`
-	Capability    string  `json:"capability"`
-	RuntimeRoot   string  `json:"runtime_root"`
-	Durable       bool    `json:"durable"`
-	CancelGraceMS int64   `json:"cancel_grace_ms"`
-	CancelForceMS int64   `json:"cancel_force_ms"`
-	Command       Command `json:"command"`
+	Version           string  `json:"version"`
+	GuardID           string  `json:"guard_id"`
+	Capability        string  `json:"capability"`
+	RuntimeRoot       string  `json:"runtime_root"`
+	Durable           bool    `json:"durable"`
+	CancelGraceMS     int64   `json:"cancel_grace_ms"`
+	CancelForceMS     int64   `json:"cancel_force_ms"`
+	Command           Command `json:"command"`
+	BrokerReservation []byte  `json:"broker_reservation,omitempty"`
 }
 
 type wireStatus struct {
@@ -96,6 +100,47 @@ func validateWireSpec(spec wireSpec) error {
 	}
 	if spec.CancelGraceMS <= 0 || spec.CancelForceMS <= 0 {
 		return fmt.Errorf("guardian cancellation periods must be positive")
+	}
+	if spec.Command.Sandbox != nil {
+		return validateSandboxSpec(spec.Command)
+	}
+	return nil
+}
+
+func validateSandboxSpec(command Command) error {
+	sandbox := command.Sandbox
+	if !filepath.IsAbs(sandbox.Workspace) || !filepath.IsAbs(sandbox.ScratchDir) || !filepath.IsAbs(command.Dir) {
+		return fmt.Errorf("sandbox workspace, scratch directory, and working directory must be absolute")
+	}
+	relative, err := filepath.Rel(sandbox.Workspace, command.Dir)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("sandbox working directory must be in the workspace")
+	}
+	for _, paths := range [][]string{sandbox.ProtectedPaths, sandbox.ConfiguredProtectedPaths, sandbox.ToolchainRoots} {
+		for _, path := range paths {
+			if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+				return fmt.Errorf("sandbox path must be absolute and clean")
+			}
+		}
+	}
+	for _, name := range sandbox.ReservedNames {
+		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
+			return fmt.Errorf("sandbox reserved name must be a single path component")
+		}
+	}
+	if sandbox.ProxySocket != "" && (!filepath.IsAbs(sandbox.ProxySocket) || sandbox.ProxyURL == "") {
+		return fmt.Errorf("sandbox proxy socket requires an absolute path and a proxy URL")
+	}
+	if sandbox.ProxyURL != "" {
+		endpoint, err := url.Parse(sandbox.ProxyURL)
+		if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.User == nil ||
+			endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			return fmt.Errorf("invalid sandbox proxy endpoint")
+		}
+		password, present := endpoint.User.Password()
+		if port, err := strconv.ParseUint(endpoint.Port(), 10, 16); err != nil || port == 0 || endpoint.User.Username() == "" || !present || password == "" {
+			return fmt.Errorf("invalid sandbox proxy port or credentials")
+		}
 	}
 	return nil
 }

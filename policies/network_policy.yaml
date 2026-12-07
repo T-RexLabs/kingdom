@@ -5,6 +5,7 @@ mode: deny_by_default
 notes:
   - No role has implicit outbound network permissions.
   - Domains are allowlisted only for explicitly named node classes.
+  - The shipped registry grants apply on Linux and Windows.
   - Private RFC1918/localhost/meta-data targets remain blocked.
 
 global_denies:
@@ -50,60 +51,70 @@ roles:
 
   builder:
     default_allowed_domains: []
-    node_class_overrides:
-      dependency_install:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
-      build:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+    platform_node_class_overrides:
+      linux:
+        delegated_execution:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
+      windows:
+        delegated_execution:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
 
   reviewer:
     default_allowed_domains: []
-    node_class_overrides:
-      dependency_install:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
-      build:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+    platform_node_class_overrides:
+      linux:
+        execution_review:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
+      windows:
+        execution_review:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
 
   qa-validator:
     default_allowed_domains: []
-    node_class_overrides:
-      dependency_install:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
-      build:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+    platform_node_class_overrides:
+      linux:
+        validation_gates:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
+      windows:
+        validation_gates:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
 
   security-validator:
     default_allowed_domains: []
-    node_class_overrides:
-      dependency_install:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
-      build:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+    platform_node_class_overrides:
+      linux:
+        validation_gates:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
+      windows:
+        validation_gates:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
 
   resilience-validator:
     default_allowed_domains: []
-    node_class_overrides:
-      dependency_install:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
-      build:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+    platform_node_class_overrides:
+      linux:
+        validation_gates:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org
+      windows:
+        validation_gates:
+          - proxy.golang.org
+          - sum.golang.org
+          - registry.npmjs.org

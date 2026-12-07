@@ -14,7 +14,10 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +41,10 @@ type ServiceConfig struct {
 	// Requests is the canonical authority every managed request and server
 	// instance is recorded through.
 	Requests *providerrequest.Authority
+	// ShellToolchainRoots are operator-approved, read-only tool directories.
+	ShellToolchainRoots []string
+	// ShellProtectedPaths add Kingdom-owned paths to the shell deny policy.
+	ShellProtectedPaths []string
 }
 
 // Service owns one lazily started server. Consumers borrow its client; only
@@ -48,6 +55,7 @@ type Service struct {
 	workDir    string
 	env        []string
 	runner     GuardianRunner
+	probeShell func(context.Context, bool) error
 	// guardianRoot holds the durable stop evidence of the guardians this
 	// service starts.
 	guardianRoot string
@@ -114,13 +122,47 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("resolve trusted Kingdom executable: %w", err)
+	}
+	trustedPaths := []string{executable}
+	if path, err := exec.LookPath(binaryPath); err == nil {
+		trustedPaths = append(trustedPaths, path)
+	}
+	servicePaths, err := openCodeGlobalPaths(env, workDir)
+	if err != nil {
+		return nil, err
+	}
+	protectedPaths := append(slices.Clone(cfg.ShellProtectedPaths), cfg.RuntimeRoot)
+	protectedPaths = append(protectedPaths, servicePaths...)
+	sandbox, err := newCommandSandboxConfig(cfg.ShellToolchainRoots, protectedPaths)
+	if err != nil {
+		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
+	}
+	sandbox.runtimeRoot = cfg.RuntimeRoot
+	trustedPaths = append(trustedPaths, servicePaths...)
+	for _, path := range trustedPaths {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, fmt.Errorf("resolve trusted service path: %w", err)
+		}
+		sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, absolute)
+		canonical, err := resolveSandboxPath(absolute)
+		if err != nil {
+			return nil, fmt.Errorf("resolve trusted service path %q: %w", absolute, err)
+		}
+		if canonical != absolute {
+			sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, canonical)
+		}
+	}
 	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: cfg.RuntimeRoot, CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		return nil, fmt.Errorf("initialize OpenCode service guardian: %w", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopLimit: 5 * time.Second, ctx: ctx, cancel: cancel}
-	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot); err != nil {
+	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopLimit: 5 * time.Second, ctx: ctx, cancel: cancel}
+	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err
 	}
@@ -459,12 +501,13 @@ func serviceEndpoint(line string) (string, bool) {
 	return address, true
 }
 
-// serviceEnvironment fixes the effective inline configuration. A non-empty
-// pluginDir adds Kingdom's plugin next to the user's own plugins.
+// serviceEnvironment fixes the inline configuration and prevents the trusted
+// service from executing configuration or plugins from an agent workspace.
+// Kingdom's plugin loads alongside the operator's configured plugins.
 func serviceEnvironment(inherited []string, pluginDir string) ([]string, error) {
 	var inline string
 	for _, variable := range inherited {
-		if value, ok := strings.CutPrefix(variable, "OPENCODE_CONFIG_CONTENT="); ok {
+		if name, value, ok := strings.Cut(variable, "="); ok && serviceEnvNameMatches(name, "OPENCODE_CONFIG_CONTENT") {
 			inline = value
 		}
 	}
@@ -486,18 +529,24 @@ func serviceEnvironment(inherited []string, pluginDir string) ([]string, error) 
 	if err != nil {
 		return nil, fmt.Errorf("encode OpenCode service configuration: %w", err)
 	}
-	return replaceServiceEnv(inherited, "OPENCODE_CONFIG_CONTENT", string(encoded)), nil
+	env := replaceServiceEnv(inherited, "OPENCODE_CONFIG_CONTENT", string(encoded))
+	// OpenCode V2 consults the canonical name before the older alias.
+	env = replaceServiceEnv(env, "OPENCODE_CONFIG_PROJECT_DISABLE", "1")
+	return replaceServiceEnv(env, "OPENCODE_DISABLE_PROJECT_CONFIG", "1"), nil
 }
 
 func replaceServiceEnv(env []string, name, value string) []string {
 	result := make([]string, 0, len(env)+1)
-	prefix := name + "="
 	for _, variable := range env {
-		if !strings.HasPrefix(variable, prefix) {
+		if key, _, ok := strings.Cut(variable, "="); !ok || !serviceEnvNameMatches(key, name) {
 			result = append(result, variable)
 		}
 	}
-	return append(result, prefix+value)
+	return append(result, name+"="+value)
+}
+
+func serviceEnvNameMatches(a, b string) bool {
+	return a == b || (runtime.GOOS == "windows" && strings.EqualFold(a, b))
 }
 
 // captureBrokenWhileIdle reports a server whose event history can no longer

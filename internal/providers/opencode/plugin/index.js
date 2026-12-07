@@ -194,15 +194,18 @@ export default {
           const cancel = () => void call("/v1/command/cancel", { identity }).catch(() => {})
           context.signal.addEventListener("abort", cancel, { once: true })
           try {
+            const started = performance.now()
             const result = await call(
               "/v1/command/invoke",
               { identity, messageID: context.messageID, callID: context.id, command: input.command, cwd: path.resolve(location, input.workdir || "."), timeout: input.timeout ?? 120_000, toolInput: input },
               context.signal,
             )
+            const exitCode = result.exit < 0 ? null : result.exit
             return {
-              output: { output: result.output, exit: result.exit, truncated: result.truncated, status: "completed" },
-              content: result.output,
-              metadata: { guardID: result.guardID, exit: result.exit, quiescent: result.quiescent, truncated: result.truncated },
+              // OpenCode V2 releases use both exit and exitCode in their shell schemas.
+              output: { output: result.output, exit: result.exit, exitCode, truncated: result.truncated, wallTimeSeconds: (performance.now() - started) / 1000 },
+              content: result.output ? [{ type: "text", text: result.output }] : [],
+              metadata: { guardID: result.guardID, status: "completed", exit: result.exit, quiescent: result.quiescent, truncated: result.truncated },
             }
           } finally {
             context.signal.removeEventListener("abort", cancel)

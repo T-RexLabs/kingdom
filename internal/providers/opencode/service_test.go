@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -321,8 +322,14 @@ func TestServiceStartupTimeoutStopsGuardedProcess(t *testing.T) {
 	}
 }
 
-func TestServiceEnvironmentPreservesProviderSetupAndDisablesFormatter(t *testing.T) {
-	inherited := []string{"PATH=/fixture/bin", "OPENCODE_DATABASE_PATH=/existing/opencode.db", "OPENCODE_CONFIG=/existing/user.json", "OPENAI_API_KEY=fixture-key", `OPENCODE_CONFIG_CONTENT={"provider":{"custom":{"options":{"baseURL":"http://127.0.0.1:1234/v1"}}},"formatter":{"prettier":{}}}`}
+func TestServiceEnvironmentPreservesOperatorConfigAndDisablesWorkspaceConfig(t *testing.T) {
+	inherited := []string{"PATH=/fixture/bin", "OPENCODE_DATABASE_PATH=/existing/opencode.db", "OPENCODE_CONFIG=/existing/user.json", "OPENAI_API_KEY=fixture-key", "OPENCODE_CONFIG_PROJECT_DISABLE=0", "OPENCODE_DISABLE_PROJECT_CONFIG=0"}
+	inlineName := "OPENCODE_CONFIG_CONTENT"
+	if runtime.GOOS == "windows" {
+		inherited = append(inherited, "opencode_config_project_disable=0", "opencode_disable_project_config=0")
+		inlineName = strings.ToLower(inlineName)
+	}
+	inherited = append(inherited, inlineName+`={"provider":{"custom":{"options":{"baseURL":"http://127.0.0.1:1234/v1"}}},"formatter":{"prettier":{}}}`)
 	env, err := serviceEnvironment(inherited, "/kingdom/plugin")
 	if err != nil {
 		t.Fatal(err)
@@ -332,13 +339,21 @@ func TestServiceEnvironmentPreservesProviderSetupAndDisablesFormatter(t *testing
 			t.Fatalf("lost inherited entry %s", strings.SplitN(expected, "=", 2)[0])
 		}
 	}
+	var projectConfigFlags []string
 	var config map[string]json.RawMessage
 	for _, entry := range env {
-		if value, ok := strings.CutPrefix(entry, "OPENCODE_CONFIG_CONTENT="); ok {
+		name, value, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(name) {
+		case "OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG":
+			projectConfigFlags = append(projectConfigFlags, entry)
+		case "OPENCODE_CONFIG_CONTENT":
 			if err := json.Unmarshal([]byte(value), &config); err != nil {
 				t.Fatal(err)
 			}
 		}
+	}
+	if !reflect.DeepEqual(projectConfigFlags, []string{"OPENCODE_CONFIG_PROJECT_DISABLE=1", "OPENCODE_DISABLE_PROJECT_CONFIG=1"}) {
+		t.Fatalf("workspace configuration must be disabled, got %v", projectConfigFlags)
 	}
 	if string(config["formatter"]) != "false" || !strings.Contains(string(config["provider"]), "http://127.0.0.1:1234/v1") {
 		t.Fatalf("wrong configuration %v", config)
