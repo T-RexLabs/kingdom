@@ -190,9 +190,12 @@ func TestPrivateDirectUmbrellaCopiesEligibleContentWithoutRepositoryMetadata(t *
 				t.Fatalf("private direct copy retained %s/%s: %v", name, excluded, err)
 			}
 		}
-		// Direct workspaces have an inert OpenCode boundary, not Git history.
-		if err := exec.Command("git", "-C", root, "status", "--porcelain").Run(); err == nil {
-			t.Fatal("direct umbrella inherited a live Git repository")
+		// A direct workspace is its own empty repository, without source history.
+		if top := privateGitCommand(t, root, "rev-parse", "--show-toplevel"); !sameOpenCodeProjectRoot(top, private) {
+			t.Fatalf("private %s belongs to Git repository %q, want %q", name, top, private)
+		}
+		if err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", "HEAD").Run(); err == nil {
+			t.Fatal("direct umbrella inherited Git history")
 		}
 		privateGitWrite(t, filepath.Join(root, "README.md"), "private modification\n")
 	}

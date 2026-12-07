@@ -14,7 +14,8 @@ import (
 )
 
 // fakeModel is a deterministic OpenAI-compatible endpoint. The last user text
-// chooses the reply: TEXT:<word>, WRITE:<file>, SLEEP:<seconds>, FINISH:<reason>.
+// chooses the reply: TEXT:<word>, WRITE:<file>, SLEEP:<seconds>, FINISH:<reason>,
+// TOOLS64:<script from fakeToolScript>.
 type fakeModel struct {
 	server *httptest.Server
 	mu     sync.Mutex
@@ -27,7 +28,9 @@ type fakeModelCall struct {
 	LastUser string
 	// ToolResults holds the content of every tool result the model was shown.
 	ToolResults []string
-	Messages    int
+	// Text is everything the model was shown, whatever its role.
+	Text     string
+	Messages int
 }
 
 var (
@@ -41,7 +44,19 @@ var (
 	fakeTool           = regexp.MustCompile(`TOOL:(\w+)`)
 	fakeSearch         = regexp.MustCompile(`SEARCH:(glob|grep)`)
 	fakeRead           = regexp.MustCompile(`READ:(\S+)`)
+	fakeTools          = regexp.MustCompile(`TOOLS64:(\S+)`)
 )
+
+// fakeToolCall is one scripted call. All calls of a script go into one message.
+type fakeToolCall struct {
+	Name  string         `json:"name"`
+	Input map[string]any `json:"input"`
+}
+
+func fakeToolScript(calls ...fakeToolCall) string {
+	raw, _ := json.Marshal(calls)
+	return "TOOLS64:" + base64.StdEncoding.EncodeToString(raw)
+}
 
 func newFakeModel(t *testing.T) *fakeModel {
 	t.Helper()
@@ -96,6 +111,7 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	toolResults := map[string]bool{}
 	for _, message := range body.Messages {
+		call.Text += fakeMessageText(message) + "\n"
 		switch message["role"] {
 		case "system":
 			call.System = append(call.System, fakeMessageText(message))
@@ -126,7 +142,20 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var chunks []map[string]any
-	if write := fakeWrite.FindStringSubmatch(call.LastUser); write != nil && !toolResults["call_write"] {
+	if script := fakeTools.FindStringSubmatch(call.LastUser); script != nil && len(toolResults) == 0 {
+		raw, _ := base64.StdEncoding.DecodeString(script[1])
+		var scripted []fakeToolCall
+		_ = json.Unmarshal(raw, &scripted)
+		var toolCalls []any
+		for i, tool := range scripted {
+			arguments, _ := json.Marshal(tool.Input)
+			toolCalls = append(toolCalls, map[string]any{"index": i, "id": fmt.Sprintf("call_%d", i), "type": "function", "function": map[string]any{"name": tool.Name, "arguments": string(arguments)}})
+		}
+		chunks = []map[string]any{
+			{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": toolCalls}}}},
+			{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}}},
+		}
+	} else if write := fakeWrite.FindStringSubmatch(call.LastUser); write != nil && !toolResults["call_write"] {
 		arguments, _ := json.Marshal(map[string]string{"path": write[1], "content": "hello\n"})
 		chunks = []map[string]any{
 			{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "call_write", "type": "function", "function": map[string]any{"name": "write", "arguments": string(arguments)}}}}}}},
