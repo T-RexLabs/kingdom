@@ -125,7 +125,7 @@ func (o *orchestrationLoop) persistDiscoveredArtifacts(ctx context.Context, run 
 		return nil
 	}
 	source := func(context.Context) (state.WorkerArtifactIterator, error) {
-		return &discoveredArtifactCursor{node: node, items: discoveredArtifacts}, nil
+		return &discoveredArtifactCursor{kind: artifactKindForNode(node), items: discoveredArtifacts}, nil
 	}
 	return o.persistArtifactSource(ctx, run, node, attempt, attemptID, workspacePath, now, source, artifactContentByPath, openArtifact, projectArtifacts)
 }
@@ -149,12 +149,14 @@ func buildNonBuilderResponseSnapshot(nodeID, outputText string) (executionArtifa
 	}, body
 }
 
+// Deliverables belong in the project. Every other kind is a response record.
+const artifactKindDeliverable = "deliverable"
+
 type artifactOutputRecord struct {
 	ArtifactID     string
 	ArtifactKind   string
 	ArtifactAction string
 	RelativePath   string
-	ProducerRole   string
 	NodeID         string
 	Attempt        int
 	SHA256         string
@@ -277,7 +279,7 @@ func (o *orchestrationLoop) writeArtifactsToRoot(ctx context.Context, workspaceP
 				}
 			}
 
-			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil && !os.IsNotExist(err) {
+			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil {
 				return fmt.Errorf("delete published artifact: %w", err)
 			}
 			return nil
@@ -408,7 +410,7 @@ func (o *orchestrationLoop) publishArtifactSourceDirect(ctx context.Context, wor
 			reasonCode = conflictReasonCodeForAction(artifact.ArtifactAction)
 			reasonText = simpleConflictReason(destinationRelativePath, artifact.ArtifactAction)
 		} else if strings.TrimSpace(artifact.ArtifactAction) == "delete" {
-			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil && !os.IsNotExist(err) {
+			if err := removeProjectedArtifact(targetRoot, destinationRelativePath); err != nil {
 				status = "failed"
 				reasonCode = "delete_failed"
 				reasonText = fmt.Sprintf("Could not delete %s because the filesystem rejected the change.", destinationRelativePath)
@@ -463,6 +465,10 @@ func (o *orchestrationLoop) writeProjectedArtifact(ctx context.Context, workspac
 		return "", err
 	}
 	defer root.Close()
+	// Deletions leave empty folders behind, which must not block a new file.
+	if err := root.RemoveEmptyDirTree(ctx, destination); err != nil {
+		return "", err
+	}
 	hash := sha256.New()
 	err = root.ReplaceRegularFrom(ctx, destination, func(dst io.Writer) error {
 		dst = io.MultiWriter(dst, hash)
@@ -573,17 +579,24 @@ func simpleConflictReason(path, action string) string {
 	return fmt.Sprintf("Could not publish %s because it changed outside Kingdom during this run.", path)
 }
 
+// removeProjectedArtifact succeeds when the file is already gone, so an
+// interrupted publication can be applied again.
 func removeProjectedArtifact(targetRoot, path string) error {
 	root, err := securefs.OpenRoot(targetRoot)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return root.RemoveEntry(path)
+	if err := root.RemoveEntry(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Missing paths have neither a digest nor a mode. An empty regular file still
-// has its SHA-256 and a present mode (including valid 0000 permissions).
+// has its SHA-256 and a present mode (including valid 0000 permissions). A mode
+// without a digest is something other than a regular file in the way, which
+// never equals what Kingdom published or wants to publish.
 type publicationFileState struct {
 	SHA256   string
 	ModeBits *int64
@@ -610,6 +623,32 @@ func readPublicationFileState(ctx context.Context, targetRoot, path string) (pub
 		return publicationFileState{}, err
 	}
 	defer root.Close()
+	blocked := publicationFileState{ModeBits: new(int64)}
+	var entry securefs.Entry
+	components := strings.Split(filepath.ToSlash(path), "/")
+	for i := range components {
+		entry, err = root.ReadEntry(filepath.Join(components[:i+1]...))
+		if errors.Is(err, os.ErrNotExist) {
+			return publicationFileState{}, nil
+		}
+		if err != nil {
+			return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+		}
+		if i < len(components)-1 && entry.Type != securefs.EntryTypeDirectory {
+			// Not missing: a write would replace what is in the folder's place.
+			return blocked, nil
+		}
+	}
+	if entry.Type != securefs.EntryTypeRegular {
+		empty, err := root.IsEmptyDirTree(ctx, path)
+		if err != nil {
+			return publicationFileState{}, fmt.Errorf("read publication file state: %w", err)
+		}
+		if empty {
+			return publicationFileState{}, nil
+		}
+		return blocked, nil
+	}
 	identity, info, err := root.CopyRegular(ctx, path, io.Discard)
 	if errors.Is(err, os.ErrNotExist) {
 		return publicationFileState{}, nil
@@ -631,10 +670,7 @@ func isProtectedPublishPath(relativePath string) bool {
 }
 
 func shouldPublishToProjectRoot(artifact artifactOutputRecord) bool {
-	if !isImplementationRole(artifact.ProducerRole) {
-		return false
-	}
-	return strings.TrimSpace(artifact.ArtifactKind) == "deliverable"
+	return artifact.ArtifactKind == artifactKindDeliverable
 }
 
 func (o *orchestrationLoop) resolveRunArtifactOutputRoot(ctx context.Context, runID, targetRoot string) (string, error) {
@@ -849,19 +885,15 @@ func inferMIMEType(path string) string {
 	return "application/octet-stream"
 }
 
-func determineArtifactKind(nodeID, nodeClass, roleID, artifactPath string) string {
-	if !isImplementationRole(roleID) {
-		if resolvedNodeClass(nodeID, nodeClass) == workflow.NodeClassValidationGates {
-			return "verification"
-		}
-		return "orchestration_meta"
-	}
-	path := strings.ToLower(strings.TrimSpace(artifactPath))
-	if strings.Contains(path, "verification") || strings.Contains(path, "check") || nodeID == "completion" {
+// artifactKindForNode classifies a step's files by the step alone. Everything a
+// build step changes is a deliverable, whatever the files are called.
+func artifactKindForNode(node nodeDefinition) string {
+	switch resolvedNodeClass(node.NodeID, node.NodeClass) {
+	case workflow.NodeClassDelegatedExecution:
+		return artifactKindDeliverable
+	case workflow.NodeClassValidationGates:
 		return "verification"
-	}
-	if strings.Contains(path, "report") {
+	default:
 		return "orchestration_meta"
 	}
-	return "deliverable"
 }

@@ -47,7 +47,7 @@ func trackedProjectionFixture(t *testing.T) (*orchestrationLoop, *sql.DB, string
 	mustExec(t, db, `INSERT INTO artifact_contents(artifact_id,sha256,size_bytes,created_at) SELECT artifact_id,sha256,size_bytes,created_at FROM artifacts`)
 	mustExec(t, db, `INSERT INTO artifact_content_chunks VALUES ('audit-attempt_artifact_1',0,x'636f6e74656e74')`)
 	mode := int64(0644)
-	return loop, db, root, []artifactOutputRecord{{ModeBits: &mode, ArtifactID: attempt + "_artifact_1", ArtifactKind: "deliverable", ArtifactAction: "write", RelativePath: "output.txt", ProducerRole: "builder", NodeID: "builder", Attempt: 1}}
+	return loop, db, root, []artifactOutputRecord{{ModeBits: &mode, ArtifactID: attempt + "_artifact_1", ArtifactKind: "deliverable", ArtifactAction: "write", RelativePath: "output.txt", NodeID: "builder", Attempt: 1}}
 }
 
 func TestArtifactPublicationReplayRepairsFilesystemBeforeAuditCommitFailure(t *testing.T) {
@@ -209,7 +209,7 @@ func TestArtifactPublicationIdentitySurvivesSameClockReplay(t *testing.T) {
 		if _, err := db.Exec(`INSERT INTO artifact_content_chunks VALUES (?,0,?)`, artifactID, []byte(body)); err != nil {
 			t.Fatal(err)
 		}
-		artifacts := []artifactOutputRecord{{ArtifactID: artifactID, ArtifactKind: "deliverable", ArtifactAction: "write", RelativePath: "output.txt", ProducerRole: "builder", NodeID: "builder", Attempt: i + 1}}
+		artifacts := []artifactOutputRecord{{ArtifactID: artifactID, ArtifactKind: "deliverable", ArtifactAction: "write", RelativePath: "output.txt", NodeID: "builder", Attempt: i + 1}}
 		if i == 0 {
 			first = artifacts
 		}
