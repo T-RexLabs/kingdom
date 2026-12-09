@@ -59,9 +59,10 @@ func TestCloneSnapshotCopiesExactlyTheSnapshotWithoutReadingIt(t *testing.T) {
 		requireEmptyFolder(t, copyPath)
 		return
 	}
-	// The record proves every file; a link's target is read again.
-	if len(read) != 1 || read[0] != "dir/link" {
-		t.Fatalf("clone read %v; want only the link", read)
+	// The record proves every file, before and after; a link's target is read
+	// again each time.
+	if len(read) != 2 || read[0] != "dir/link" || read[1] != "dir/link" {
+		t.Fatalf("clone read %v; want only the link, once per proof", read)
 	}
 	if changes, err := f.store.CountChangesAgainstSnapshot(context.Background(), copyPath, "built", FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("copy differs from the snapshot in %d entries: %v", changes, err)
