@@ -3,6 +3,7 @@ package securefs
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,130 +141,115 @@ func TestRegularCopyDoesNotFollowSourceLinks(t *testing.T) {
 	}
 }
 
-// Context checks provide a deterministic point after the first staged chunk,
-// without depending on goroutine timing to interrupt an active filesystem copy.
-type materializeCopyContext struct {
-	context.Context
-	check func()
+// interruptAfterCopyData makes the byte copy call interrupt once the data is
+// copied, the last moment a change of the source can still reach the copy.
+func interruptAfterCopyData(t *testing.T, interrupt func()) {
+	t.Helper()
+	copyData := copyFileData
+	t.Cleanup(func() { copyFileData = copyData })
+	copyFileData = func(dst io.Writer, src io.Reader) (int64, error) {
+		n, err := copyData(dst, src)
+		interrupt()
+		return n, err
+	}
 }
 
-func (c materializeCopyContext) Err() error {
-	c.check()
-	return c.Context.Err()
-}
-
+// A source that changes while it is copied, or a copy that is cancelled, never
+// publishes anything, by every route a copy can take (copyRoutes).
 func TestMaterializeRegularCopyRejectsInterruptedSourceBeforeMutation(t *testing.T) {
-	for _, shape := range []string{"file", "ancestor", "symlink", "missing"} {
-		for _, failure := range []string{"mutation", "cancellation"} {
-			t.Run(shape+"/"+failure, func(t *testing.T) {
-				sourcePath, destinationPath, outsidePath := t.TempDir(), t.TempDir(), t.TempDir()
-				sourceFile := filepath.Join(sourcePath, "file")
-				if err := os.WriteFile(sourceFile, []byte(strings.Repeat("x", 512*1024)), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				source, err := OpenRoot(sourcePath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer source.Close()
-				entry, err := source.ReadEntry("file")
-				if err != nil {
-					t.Fatal(err)
-				}
-				sourceInfo, err := os.Stat(sourceFile)
-				if err != nil {
-					t.Fatal(err)
-				}
-				path := "parent/child"
-				if shape == "file" {
-					path = "parent"
-				}
-				if shape == "file" || shape == "ancestor" {
-					if err := os.WriteFile(filepath.Join(destinationPath, "parent"), []byte("original"), 0o644); err != nil {
+	for route, interruptDuring := range copyRoutes() {
+		for _, shape := range []string{"file", "ancestor", "symlink", "missing"} {
+			for _, failure := range []string{"mutation", "cancellation"} {
+				t.Run(route+"/"+shape+"/"+failure, func(t *testing.T) {
+					sourcePath, destinationPath, outsidePath := t.TempDir(), t.TempDir(), t.TempDir()
+					sourceFile := filepath.Join(sourcePath, "file")
+					if err := os.WriteFile(sourceFile, []byte(strings.Repeat("x", 512*1024)), 0o644); err != nil {
 						t.Fatal(err)
 					}
-				} else if shape == "symlink" {
-					if err := os.Symlink(outsidePath, filepath.Join(destinationPath, "parent")); err != nil {
-						t.Skipf("symlink unavailable: %v", err)
-					}
-				}
-				destination, err := OpenRoot(destinationPath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer destination.Close()
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				interrupted := false
-				checked := materializeCopyContext{Context: ctx, check: func() {
-					if interrupted {
-						return
-					}
-					entries, err := os.ReadDir(destinationPath)
+					source, err := OpenRoot(sourcePath)
 					if err != nil {
 						t.Fatal(err)
 					}
-					for _, item := range entries {
-						if item.Name() == "parent" {
-							continue
-						}
-						info, err := item.Info()
-						if err != nil {
+					defer source.Close()
+					entry, err := source.ReadEntry("file")
+					if err != nil {
+						t.Fatal(err)
+					}
+					sourceInfo, err := os.Stat(sourceFile)
+					if err != nil {
+						t.Fatal(err)
+					}
+					path := "parent/child"
+					if shape == "file" {
+						path = "parent"
+					}
+					if shape == "file" || shape == "ancestor" {
+						if err := os.WriteFile(filepath.Join(destinationPath, "parent"), []byte("original"), 0o644); err != nil {
 							t.Fatal(err)
 						}
-						if !info.Mode().IsRegular() || info.Size() == 0 {
-							continue
+					} else if shape == "symlink" {
+						if err := os.Symlink(outsidePath, filepath.Join(destinationPath, "parent")); err != nil {
+							t.Skipf("symlink unavailable: %v", err)
 						}
+					}
+					destination, err := OpenRoot(destinationPath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer destination.Close()
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					interrupted := false
+					interruptDuring(t, func() {
 						interrupted = true
 						if failure == "cancellation" {
 							cancel()
-						} else {
-							file, err := os.OpenFile(sourceFile, os.O_WRONLY, 0)
-							if err != nil {
-								t.Fatal(err)
-							}
-							_, writeErr := file.WriteAt([]byte("changed"), 0)
-							if err := errors.Join(writeErr, file.Close()); err != nil {
-								t.Fatal(err)
-							}
-							// Content can change without a size or mtime change. The
-							// opened identity must still detect that unstable version.
-							modified := sourceInfo.ModTime()
-							if err := os.Chtimes(sourceFile, modified, modified); err != nil {
-								t.Fatal(err)
-							}
+							return
 						}
-						return
+						file, err := os.OpenFile(sourceFile, os.O_WRONLY, 0)
+						if err != nil {
+							t.Fatal(err)
+						}
+						_, writeErr := file.WriteAt([]byte("changed"), 0)
+						if err := errors.Join(writeErr, file.Close()); err != nil {
+							t.Fatal(err)
+						}
+						// Content can change without a size or mtime change. The
+						// identity must still detect that unstable version.
+						modified := sourceInfo.ModTime()
+						if err := os.Chtimes(sourceFile, modified, modified); err != nil {
+							t.Fatal(err)
+						}
+					})
+					err = destination.MaterializeRegularCopy(ctx, path, source, "file", entry.Identity, 0o755)
+					want := ErrIdentityMismatch
+					if failure == "cancellation" {
+						want = context.Canceled
 					}
-				}}
-				err = destination.MaterializeRegularCopy(checked, path, source, "file", entry.Identity, 0o755)
-				want := ErrIdentityMismatch
-				if failure == "cancellation" {
-					want = context.Canceled
-				}
-				if !interrupted || !errors.Is(err, want) {
-					t.Fatalf("interrupted=%v err=%v, want %v", interrupted, err, want)
-				}
-				expectedEntries := 1
-				if shape == "missing" {
-					expectedEntries = 0
-				}
-				if entries, err := os.ReadDir(destinationPath); err != nil || len(entries) != expectedEntries {
-					t.Fatalf("interruption changed destination entries: %v %v", entries, err)
-				}
-				if shape == "file" || shape == "ancestor" {
-					if raw, err := os.ReadFile(filepath.Join(destinationPath, "parent")); err != nil || string(raw) != "original" {
-						t.Fatalf("interruption changed original file: %q %v", raw, err)
+					if !interrupted || !errors.Is(err, want) {
+						t.Fatalf("interrupted=%v err=%v, want %v", interrupted, err, want)
 					}
-				} else if shape == "symlink" {
-					if link, err := os.Readlink(filepath.Join(destinationPath, "parent")); err != nil || link != outsidePath {
-						t.Fatalf("interruption changed ancestor link: %q %v", link, err)
+					expectedEntries := 1
+					if shape == "missing" {
+						expectedEntries = 0
 					}
-				}
-				if entries, err := os.ReadDir(outsidePath); err != nil || len(entries) != 0 {
-					t.Fatalf("interruption changed outside target: %v %v", entries, err)
-				}
-			})
+					if entries, err := os.ReadDir(destinationPath); err != nil || len(entries) != expectedEntries {
+						t.Fatalf("interruption changed destination entries: %v %v", entries, err)
+					}
+					if shape == "file" || shape == "ancestor" {
+						if raw, err := os.ReadFile(filepath.Join(destinationPath, "parent")); err != nil || string(raw) != "original" {
+							t.Fatalf("interruption changed original file: %q %v", raw, err)
+						}
+					} else if shape == "symlink" {
+						if link, err := os.Readlink(filepath.Join(destinationPath, "parent")); err != nil || link != outsidePath {
+							t.Fatalf("interruption changed ancestor link: %q %v", link, err)
+						}
+					}
+					if entries, err := os.ReadDir(outsidePath); err != nil || len(entries) != 0 {
+						t.Fatalf("interruption changed outside target: %v %v", entries, err)
+					}
+				})
+			}
 		}
 	}
 }

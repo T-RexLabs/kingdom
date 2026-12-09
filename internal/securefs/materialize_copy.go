@@ -22,11 +22,19 @@ func (r *Root) MaterializeRegularCopy(ctx context.Context, path string, source *
 	return r.copyRegular(ctx, path, source, sourcePath, expected, dirMode, rebuildable)
 }
 
+// copyRegular makes the copy. On macOS it clones the file where it can. Else it
+// copies the bytes with io.Copy between the two files, which Linux does with
+// copy_file_range(2): the file system shares the data where it can, as Btrfs
+// and XFS do, or copies it in the kernel. Cancellation is checked between
+// files, not within one.
 func (r *Root) copyRegular(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode, level durability) error {
 	if expected.ContentSHA256 != "" {
 		return fmt.Errorf("source %q: a copy cannot verify a content digest", sourcePath)
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if cloned, err := r.cloneRegular(ctx, path, source, sourcePath, expected, dirMode, level); cloned || err != nil {
 		return err
 	}
 	file, err := source.OpenRegular(sourcePath)
@@ -45,10 +53,18 @@ func (r *Root) copyRegular(ctx context.Context, path string, source *Root, sourc
 	if err != nil {
 		return err
 	}
-	return r.writeRegularFrom(ctx, path, func(dst io.Writer) error {
-		if _, err := copyPinned(ctx, file, dst, before); err != nil {
+	return replaceRootRegularFrom(ctx, r, path, func(dst io.Writer) error {
+		n, err := copyFileData(dst, file)
+		if err != nil {
 			return fmt.Errorf("source %q: %w", sourcePath, err)
 		}
-		return nil
+		if err := checkPinned(file, before, n); err != nil {
+			return fmt.Errorf("source %q: %w", sourcePath, err)
+		}
+		return ctx.Err()
 	}, info.Mode().Perm(), dirMode, info.ModTime(), level)
 }
+
+// copyFileData is io.Copy, replaceable by tests. Given two files it reaches the
+// kernel's own copy, which a wrapped reader or writer would hide.
+var copyFileData = io.Copy

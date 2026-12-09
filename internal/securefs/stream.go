@@ -87,14 +87,23 @@ func copyPinned(ctx context.Context, file *os.File, dst io.Writer, before FileId
 	if err != nil {
 		return FileIdentity{}, err
 	}
-	after, err := openedFileIdentity(file)
-	if err != nil {
+	if err := checkPinned(file, before, n); err != nil {
 		return FileIdentity{}, err
 	}
-	if before != after || n != after.SizeBytes {
-		return FileIdentity{}, ErrIdentityMismatch
+	return before, nil
+}
+
+// checkPinned fails unless the pinned file still has the identity before and n
+// is its whole size.
+func checkPinned(file *os.File, before FileIdentity, n int64) error {
+	after, err := openedFileIdentity(file)
+	if err != nil {
+		return err
 	}
-	return after, nil
+	if before != after || n != after.SizeBytes {
+		return ErrIdentityMismatch
+	}
+	return nil
 }
 
 // ReplaceRegularFrom stages streamed output and publishes it atomically only
