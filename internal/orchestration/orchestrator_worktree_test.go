@@ -452,6 +452,9 @@ func TestResolveExecutionWorkspaceContextForModeNestedProjectScopesToProjectSubd
 			if err := os.WriteFile(filepath.Join(worktreePath, ".git"), []byte("gitdir: "+filepath.Join(repoRoot, ".git", "worktrees", worktreeName)+"\n"), 0o600); err != nil {
 				return "", err
 			}
+			if err := writeFakeWorktreeLink(filepath.Join(repoRoot, ".git", "worktrees", worktreeName), worktreePath); err != nil {
+				return "", err
+			}
 			return worktreePath, nil
 		}
 		return "", fmt.Errorf("unexpected git command: %s", strings.Join(args, " "))
@@ -970,6 +973,9 @@ func TestPersistExecutionArtifactBuilderExcludesUnchangedSeededFilesGitWorktreeM
 				return "", err
 			}
 			if err := os.WriteFile(filepath.Join(worktreePath, ".git"), []byte("gitdir: "+filepath.Join(projectRoot, ".git", "worktrees", worktreeName)+"\n"), 0o600); err != nil {
+				return "", err
+			}
+			if err := writeFakeWorktreeLink(filepath.Join(projectRoot, ".git", "worktrees", worktreeName), worktreePath); err != nil {
 				return "", err
 			}
 			return worktreePath, nil
@@ -2150,4 +2156,51 @@ func TestRunWorktreeInsideAnotherRepositoryKeepsItsOwnGitMetadata(t *testing.T) 
 	if status := privateGitCommand(t, root, "status", "--porcelain"); status != "" {
 		t.Fatalf("run worktree status = %q, want its own clean checkout", status)
 	}
+	// A run worktree whose Git already points elsewhere is refused, not used.
+	privateGitWrite(t, filepath.Join(root, ".git"), "gitdir: "+filepath.Join(outer, ".git")+"\n")
+	if err := loop.prepareExecutionWorkspaceContext(ctx, workspaceCtx.ExecutionRoot, workspaceCtx); err == nil || !strings.Contains(err.Error(), "not its own") {
+		t.Fatalf("prepared a run worktree whose Git is another repository's: %v", err)
+	}
+}
+
+func TestCheckoutProjectBoundaryReplacesLinksAndRefusesOutsideRoots(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required to verify the project boundary")
+	}
+	repository := t.TempDir()
+	privateGitWrite(t, filepath.Join(repository, "apps", "service", "README.md"), "seed\n")
+	privateGitCommand(t, repository, "init", "--quiet")
+	privateGitCommand(t, repository, "add", ".")
+	privateGitCommand(t, repository, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "Seed")
+	checkout := filepath.Join(t.TempDir(), "run")
+	privateGitCommand(t, repository, "worktree", "add", "--quiet", "--detach", checkout, "HEAD")
+	scoped := filepath.Join(checkout, "apps", "service")
+	elsewhere := t.TempDir()
+	privateGitWrite(t, filepath.Join(elsewhere, "keep"), "not Kingdom's\n")
+	if err := os.Symlink(elsewhere, filepath.Join(scoped, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	loop := orchestrationLoop{}
+	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scoped, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(filepath.Join(scoped, ".git")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("scoped marker = %v, %v; want a pointer file", info, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(elsewhere, "keep")); err != nil || string(data) != "not Kingdom's\n" {
+		t.Fatalf("replacing the link touched its target: %q, %v", data, err)
+	}
+	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), t.TempDir(), checkout); err == nil || !strings.Contains(err.Error(), "outside its Git checkout") {
+		t.Fatalf("accepted a project root outside its checkout: %v", err)
+	}
+}
+
+// writeFakeWorktreeLink writes the link Git keeps from a linked worktree's Git
+// directory back to the worktree's .git file.
+func writeFakeWorktreeLink(gitDir, worktreePath string) error {
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(gitDir, "gitdir"), []byte(filepath.Join(worktreePath, ".git")+"\n"), 0o644)
 }

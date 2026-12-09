@@ -399,11 +399,11 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 // worktree or a private Git checkout, or is empty for a direct target.
 //
 // A direct target gets an empty repository of its own. A checkout's own root
-// keeps its Git metadata: the checkout made it, and it is the boundary. A
-// project scoped below a checkout's root points at the checkout's Git
-// directory, so Git still tracks paths from the checkout root; whatever else is
-// there, such as a repository an agent made, is replaced. The checkout is never
-// guessed from the folders around it, which may belong to another repository.
+// keeps its Git metadata, once it is proven to be the checkout's own. A project
+// scoped below a checkout's root gets a pointer to the checkout's Git
+// directory, replacing whatever else is there, such as a repository an agent
+// made. The checkout is never guessed from the folders around it, which may
+// belong to another repository.
 func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, root, checkoutRoot string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -412,13 +412,13 @@ func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, r
 	if root == "" {
 		return fmt.Errorf("OpenCode project root is required")
 	}
+	if checkoutRoot = strings.TrimSpace(checkoutRoot); checkoutRoot != "" {
+		return o.ensureCheckoutProjectBoundary(ctx, root, checkoutRoot)
+	}
 	marker := filepath.Join(root, ".git")
 	info, err := os.Lstat(marker)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect OpenCode project marker %q: %w", marker, err)
-	}
-	if checkoutRoot = strings.TrimSpace(checkoutRoot); checkoutRoot != "" {
-		return o.ensureScopedCheckoutProjectBoundary(ctx, root, checkoutRoot)
 	}
 	if err == nil && !info.IsDir() {
 		if info.Mode()&os.ModeSymlink == 0 && !info.Mode().IsRegular() {
@@ -443,22 +443,21 @@ func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, r
 	return nil
 }
 
-func (o *orchestrationLoop) ensureScopedCheckoutProjectBoundary(ctx context.Context, root, checkoutRoot string) error {
-	if sameOpenCodeProjectRoot(root, checkoutRoot) {
-		return nil
-	}
+func (o *orchestrationLoop) ensureCheckoutProjectBoundary(ctx context.Context, root, checkoutRoot string) error {
 	if !openCodePathWithinRoot(root, checkoutRoot) {
 		return fmt.Errorf("OpenCode project root %q is outside its Git checkout %q", root, checkoutRoot)
 	}
 	gitRunner := o.git()
 	if err := gitRunner.LookPath(); err != nil {
-		return fmt.Errorf("resolve Git for the scoped project boundary: %w", err)
+		return fmt.Errorf("resolve Git for the checkout's project boundary: %w", err)
 	}
-	gitDir, err := gitRunner.Run(checkoutRoot, "rev-parse", "--path-format=absolute", "--git-dir")
+	gitDir, err := checkoutGitDir(gitRunner, checkoutRoot)
 	if err != nil {
-		return fmt.Errorf("resolve the checkout's Git directory: %w", err)
+		return err
 	}
-	gitDir = strings.TrimSpace(gitDir)
+	if sameOpenCodeProjectRoot(root, checkoutRoot) {
+		return nil
+	}
 	marker := filepath.Join(root, ".git")
 	info, err := os.Lstat(marker)
 	switch {
@@ -504,6 +503,25 @@ func (o *orchestrationLoop) ensureScopedCheckoutProjectBoundary(ctx context.Cont
 		return fmt.Errorf("scoped project Git metadata %q does not match the checkout's %q", verified, gitDir)
 	}
 	return nil
+}
+
+// checkoutGitDir returns the Git directory of the checkout at root, and refuses
+// one that is not root's own: a clone's root/.git, or a linked worktree's
+// directory whose gitdir file names root/.git, the link Git keeps itself.
+func checkoutGitDir(gitRunner gitCommandRunner, root string) (string, error) {
+	gitDir, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir")
+	if err != nil {
+		return "", fmt.Errorf("resolve the Git directory of checkout %q: %w", root, err)
+	}
+	gitDir = strings.TrimSpace(gitDir)
+	own := filepath.Join(root, ".git")
+	if sameOpenCodeProjectRoot(gitDir, own) {
+		return gitDir, nil
+	}
+	if link, err := os.ReadFile(filepath.Join(gitDir, "gitdir")); err == nil && sameOpenCodeProjectRoot(strings.TrimSpace(string(link)), own) {
+		return gitDir, nil
+	}
+	return "", fmt.Errorf("Git checkout %q uses Git directory %q, which is not its own", root, gitDir)
 }
 
 func openCodePathWithinRoot(path, root string) bool {
