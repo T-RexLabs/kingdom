@@ -244,7 +244,7 @@ func (o *orchestrationLoop) prepareNodeWorkspace(ctx context.Context, run runSna
 			return preparedNodeWorkspace{}, fmt.Errorf("materialize inspection input: %w", err)
 		}
 	}
-	if err := o.ensureOpenCodeProjectBoundary(ctx, path, false); err != nil {
+	if err := o.ensureOpenCodeProjectBoundary(ctx, path, ""); err != nil {
 		return preparedNodeWorkspace{}, err
 	}
 	return preparedNodeWorkspace{WorkspacePath: path, ProjectRootBoundary: path, BaseSnapshotID: base, CleanupMarkedAt: markedAt}, nil
@@ -327,7 +327,7 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 			}
 		}
 	}
-	if err := o.ensureOpenCodeProjectBoundary(ctx, project, true); err != nil {
+	if err := o.ensureOpenCodeProjectBoundary(ctx, project, checkout); err != nil {
 		return "", "", err
 	}
 	return project, markedAt, nil

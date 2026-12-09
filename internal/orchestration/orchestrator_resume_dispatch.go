@@ -59,7 +59,7 @@ func (o *orchestrationLoop) seedResumeWorkspace(ctx context.Context, workspace e
 	if err := o.fsStore.RestoreSnapshot(ctx, resume.Checkpoint.WorkspaceSnapshotID, workspace.ExecutionRoot, workspace.FileRecord); err != nil {
 		return fmt.Errorf("restore resume checkpoint files: %w", err)
 	}
-	if err := o.ensureOpenCodeProjectBoundary(ctx, workspace.ExecutionRoot, workspace.UseGitWorktree); err != nil {
+	if err := o.ensureOpenCodeProjectBoundary(ctx, workspace.ExecutionRoot, workspace.CheckoutRoot); err != nil {
 		return fmt.Errorf("prepare OpenCode project boundary: %w", err)
 	}
 	return nil
