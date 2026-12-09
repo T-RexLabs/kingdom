@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestRegularReplacementRetainsDurableSyncBoundaries(t *testing.T) {
 	}
 }
 
-func TestOnlyRebuildableFilesSkipSyncs(t *testing.T) {
+func TestEachDurabilitySyncsWhatItNeeds(t *testing.T) {
 	closed, err := os.Create(filepath.Join(t.TempDir(), "closed"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +62,16 @@ func TestOnlyRebuildableFilesSkipSyncs(t *testing.T) {
 	if err := closed.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, level := range []durability{durable, durableAfterFlush} {
+	synced := []durability{durable}
+	if runtime.GOOS == "linux" {
+		// FlushBatch writes the whole file system back, files and folders.
+		if syncFile, syncDirectory := durableAfterFlush.syncs(); syncFile != nil || syncDirectory != nil {
+			t.Fatal("a Linux batch syncs what its flush covers")
+		}
+	} else {
+		synced = append(synced, durableAfterFlush)
+	}
+	for _, level := range synced {
 		syncFile, syncDirectory := level.syncs()
 		if syncFile == nil || syncDirectory == nil {
 			t.Fatalf("durability %d skips a sync", level)

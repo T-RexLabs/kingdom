@@ -190,7 +190,7 @@ func TestCaptureSnapshotSyncsPublishedBlobDirectoryBeforeMetadataCommit(t *testi
 
 	syncErr := errors.New("injected blob directory sync failure")
 	syncCalls := 0
-	store.syncBlobDir = func(blobID string) error {
+	store.syncBlobDir = func(blobID string, _ blobDurability) error {
 		syncCalls++
 		blobPath, pathErr := store.blobPath(blobID)
 		if pathErr != nil {

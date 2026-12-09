@@ -62,3 +62,5 @@ func directoryEntry(*os.File, string) (Entry, error)    { return Entry{}, unsupp
 func replaceRootRegularFrom(context.Context, *Root, string, func(io.Writer) error, fs.FileMode, fs.FileMode, time.Time, durability) error {
 	return unsupportedRoot()
 }
+
+func RenameNoReplace(string, string) error { return unsupportedRoot() }

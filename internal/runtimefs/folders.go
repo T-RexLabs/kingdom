@@ -2,6 +2,7 @@ package runtimefs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 
 	"kingdom/internal/securefs"
 )
+
+// errBlobMismatch is a stored blob whose bytes do not match its name.
+var errBlobMismatch = errors.New("digest mismatch")
 
 // blobReader reads canonical blobs through one pinned blob root for a whole
 // operation, instead of opening the blob root for every file.
@@ -42,7 +46,7 @@ func (b *blobReader) copy(ctx context.Context, blobID string, dst io.Writer) (in
 		return 0, fmt.Errorf("read blob %q: %w", trimmedBlobID, err)
 	}
 	if actual := identity.ContentSHA256; actual != trimmedBlobID {
-		return 0, fmt.Errorf("read blob %q: digest mismatch (got %s)", trimmedBlobID, actual)
+		return 0, fmt.Errorf("read blob %q: %w (got %s)", trimmedBlobID, errBlobMismatch, actual)
 	}
 	return identity.SizeBytes, nil
 }
