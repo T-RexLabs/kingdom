@@ -16,6 +16,11 @@ func TestCloneIntoClonesAPlainFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sourcePath, "tool.sh"), []byte("echo saved\n"), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	// A copy written from the bytes has only the permissions, so the clone
+	// drops the sticky bit.
+	if err := os.Chmod(filepath.Join(sourcePath, "tool.sh"), 0o750|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
 	modified := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	if err := os.Chtimes(filepath.Join(sourcePath, "tool.sh"), modified, modified); err != nil {
 		t.Fatal(err)
