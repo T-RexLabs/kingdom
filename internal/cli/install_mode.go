@@ -65,7 +65,7 @@ const (
 	summonStopSettleGrace     = 1200 * time.Millisecond
 	// summonStopWaitTimeout lets `kd stop` wait out every bound of a shutdown:
 	// the drain, then the OpenCode service's stop.
-	summonStopWaitTimeout = summonGracefulShutdownTimeout + opencode.ServiceStopBudget + summonStopSettleGrace
+	summonStopWaitTimeout = summonGracefulShutdownTimeout + opencode.ServiceStopBudget
 )
 
 var sqliteConnectionPragmas = []string{

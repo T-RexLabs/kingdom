@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -599,6 +600,58 @@ func TestServiceCloseGivesUpOnAStuckGuardianAtItsBudget(t *testing.T) {
 		t.Fatalf("close of a stuck guardian: %v, want the budget to run out", err)
 	}
 	if _, err := service.Client(context.Background()); err == nil {
-		t.Fatal("a replacement server started while the old one was unproven")
+		t.Fatal("closed service started again")
 	}
+}
+
+// serverBoundHandle ends the server's calls to the gateway when it is
+// cancelled, as a stopped server drops its connections.
+type serverBoundHandle struct {
+	*serviceTestHandle
+	onCancel func()
+}
+
+func (h serverBoundHandle) Cancel(ctx context.Context) error {
+	h.onCancel()
+	return h.serviceTestHandle.Cancel(ctx)
+}
+
+func TestServiceCloseStopsTheServerWhileItsGatewayCallIsOpen(t *testing.T) {
+	service, endpoint := serviceFixture(t, nil)
+	service.stopBudget = 2 * time.Second
+	body, send := io.Pipe()
+	service.runner = serviceRunnerFunc(func(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
+		return serverBoundHandle{serviceTestHandle: newServiceTestHandle(endpoint), onCancel: func() { _ = send.CloseWithError(errors.New("server stopped")) }}, nil
+	})
+	if _, err := service.Client(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The server answers "100 Continue" once the handler reads the body, so
+	// the call is known to be open in the gateway before Close runs.
+	reading := make(chan struct{})
+	trace := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{Got100Continue: func() { close(reading) }})
+	gateway := service.requests.gateway
+	request, err := http.NewRequestWithContext(trace, http.MethodPost, gateway.url()+"/v1/command/invoke", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+gateway.token)
+	request.Header.Set("Expect", "100-continue")
+	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute}}
+	call := make(chan struct{})
+	go func() {
+		defer close(call)
+		if response, err := client.Do(request); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	<-reading
+	started := time.Now()
+	if err := service.Close(); err != nil {
+		t.Fatalf("close with a gateway call open: %v", err)
+	}
+	if waited := time.Since(started); waited >= service.stopBudget {
+		t.Fatalf("close waited %v for the gateway call", waited)
+	}
+	<-call
 }

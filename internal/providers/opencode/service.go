@@ -433,28 +433,35 @@ func (s *Service) launch(ctx context.Context, attempt *serviceStart) (*Client, *
 	return client, process, nil
 }
 
-// Close permanently stops admission, cancels startup and stops the server,
-// waiting for its guardian's proof for at most the stop budget. A close that
+// Close permanently stops admission, cancels startup and stops the server and
+// its gateway, waiting for the guardian's proof for at most the stop budget. A close that
 // ran out of budget can be retried; it never permits a replacement server to
 // start.
 func (s *Service) Close() error {
 	if s == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.stopBudget)
-	defer cancel()
 	s.mu.Lock()
 	s.closed = true
 	s.cancel()
 	attempt := s.attempt
 	s.mu.Unlock()
-	gatewayErr := s.requests.close(ctx)
+	ctx, cancel := context.WithTimeout(context.Background(), s.stopBudget)
+	defer cancel()
+	// The gateway stops accepting calls at once, but a call already open ends
+	// only when the server that made it stops, so both stops run together.
+	gateway := make(chan error, 1)
+	go func() { gateway <- s.requests.close(ctx) }()
+	return errors.Join(stopServer(ctx, attempt), <-gateway)
+}
+
+func stopServer(ctx context.Context, attempt *serviceStart) error {
 	if attempt == nil {
-		return gatewayErr
+		return nil
 	}
 	select {
 	case <-ctx.Done():
-		return errors.Join(gatewayErr, ctx.Err())
+		return ctx.Err()
 	case <-attempt.done:
 		if attempt.client != nil {
 			defer attempt.client.CloseIdleConnections()
@@ -462,7 +469,7 @@ func (s *Service) Close() error {
 		if attempt.capture != nil {
 			attempt.capture.stop()
 		}
-		return errors.Join(gatewayErr, stopServiceProcess(ctx, attempt.process))
+		return stopServiceProcess(ctx, attempt.process)
 	}
 }
 
