@@ -124,7 +124,7 @@ func TestPrivateGitWorkspaceHasIndependentUsableIndex(t *testing.T) {
 					t.Fatalf("private Git mutated protected checkout %q: before=%q after=%q", root, expected, got)
 				}
 			}
-			if err := store.RestoreSnapshot(ctx, "review-input", private); err != nil {
+			if err := store.RestoreSnapshot(ctx, "review-input", private, runtimefs.FileRecord{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := os.ReadFile(filepath.Join(private, ".venv", "generated")); err != nil || string(got) != "private dependency\n" {

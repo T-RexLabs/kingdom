@@ -2735,7 +2735,7 @@ func TestPersistExecutionArtifactBuilderExcludesUnchangedSeededFilesDirectMode(t
 	if err != nil {
 		t.Fatalf("capture base snapshot: %v", err)
 	}
-	if err := fsStore.RestoreSnapshot(context.Background(), baseSnapshot.SnapshotID, workspaceRoot); err != nil {
+	if err := fsStore.RestoreSnapshot(context.Background(), baseSnapshot.SnapshotID, workspaceRoot, runtimefs.FileRecord{}); err != nil {
 		t.Fatalf("restore base snapshot: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(workspaceRoot, "src", "main.js"), []byte("console.log('updated')\n"), 0o644); err != nil {

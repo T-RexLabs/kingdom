@@ -133,10 +133,10 @@ func TestInterruptedFirstBuilderPreparationIsNeverTrusted(t *testing.T) {
 	if prepared.WorkspacePath != targetRoot || prepared.BaseSnapshotID != target.TrustedSnapshotID {
 		t.Fatalf("second preparation used another workspace: %+v", prepared)
 	}
-	if changes, err := loop.fsStore.CountChangesAgainstSnapshot(ctx, targetRoot, target.TrustedSnapshotID); err != nil || changes != 0 {
+	if changes, err := loop.fsStore.CountChangesAgainstSnapshot(ctx, targetRoot, target.TrustedSnapshotID, runtimefs.FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("run folder has %d changes, err=%v", changes, err)
 	}
-	if changes, err := loop.fsStore.CountChangesAgainstSnapshot(ctx, source, target.TrustedSnapshotID); err != nil || changes != 0 {
+	if changes, err := loop.fsStore.CountChangesAgainstSnapshot(ctx, source, target.TrustedSnapshotID, runtimefs.FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("run folder differs from the project by %d changes, err=%v", changes, err)
 	}
 }

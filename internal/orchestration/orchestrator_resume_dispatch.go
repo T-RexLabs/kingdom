@@ -25,11 +25,12 @@ func (o *orchestrationLoop) loadDispatchResume(ctx context.Context, nodeRunID st
 
 // requireResumeWorkspace refuses to seed over edits made after the checkpoint:
 // the tree must still be the checkpoint's trusted base, or exactly its seed.
-func (o *orchestrationLoop) requireResumeWorkspace(ctx context.Context, root, trustedSnapshotID string, resume state.AttemptResumeInput) error {
+func (o *orchestrationLoop) requireResumeWorkspace(ctx context.Context, workspace executionWorkspaceContext, resume state.AttemptResumeInput) error {
+	root, trustedSnapshotID := workspace.ExecutionRoot, workspace.TrustedSnapshotID
 	if resume.Checkpoint.BaseSnapshotID != trustedSnapshotID {
 		return fmt.Errorf("the trusted workspace changed after the checkpoint was saved")
 	}
-	changes, err := o.fsStore.CountChangesAgainstSnapshot(ctx, root, trustedSnapshotID)
+	changes, err := o.fsStore.CountChangesAgainstSnapshot(ctx, root, trustedSnapshotID, workspace.FileRecord)
 	if err != nil {
 		return fmt.Errorf("verify workspace before resume: %w", err)
 	}
@@ -37,7 +38,7 @@ func (o *orchestrationLoop) requireResumeWorkspace(ctx context.Context, root, tr
 		return nil
 	}
 	// A preparation interrupted after seeding left exactly the checkpoint.
-	seeded, err := o.fsStore.CountChangesAgainstSnapshot(ctx, root, resume.Checkpoint.WorkspaceSnapshotID)
+	seeded, err := o.fsStore.CountChangesAgainstSnapshot(ctx, root, resume.Checkpoint.WorkspaceSnapshotID, workspace.FileRecord)
 	if err != nil {
 		return fmt.Errorf("verify workspace before resume: %w", err)
 	}
@@ -55,7 +56,7 @@ func (o *orchestrationLoop) requireResumeWorkspace(ctx context.Context, root, tr
 // files. The caller has already published attempt ownership, so recovery
 // restores the trusted base rather than trusting a partial seed.
 func (o *orchestrationLoop) seedResumeWorkspace(ctx context.Context, workspace executionWorkspaceContext, resume state.AttemptResumeInput) error {
-	if err := o.fsStore.RestoreSnapshot(ctx, resume.Checkpoint.WorkspaceSnapshotID, workspace.ExecutionRoot); err != nil {
+	if err := o.fsStore.RestoreSnapshot(ctx, resume.Checkpoint.WorkspaceSnapshotID, workspace.ExecutionRoot, workspace.FileRecord); err != nil {
 		return fmt.Errorf("restore resume checkpoint files: %w", err)
 	}
 	if err := o.ensureOpenCodeProjectBoundary(ctx, workspace.ExecutionRoot, workspace.UseGitWorktree); err != nil {

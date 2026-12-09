@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -711,6 +712,27 @@ func removeRootEmptyDir(root *Root, path string) error {
 	return nil
 }
 
+func touchRootIdentity(root *Root) (FileIdentity, error) {
+	if root == nil || root.fd < 0 {
+		return FileIdentity{}, fmt.Errorf("secure root is closed")
+	}
+	name, err := stagingName()
+	if err != nil {
+		return FileIdentity{}, err
+	}
+	if err := unix.Mkdirat(root.fd, name, 0o700); err != nil {
+		return FileIdentity{}, fmt.Errorf("touch secure root %q: %w", root.name, err)
+	}
+	if err := unix.Unlinkat(root.fd, name, unix.AT_REMOVEDIR); err != nil {
+		return FileIdentity{}, fmt.Errorf("touch secure root %q: %w", root.name, err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(root.fd, &stat); err != nil {
+		return FileIdentity{}, fmt.Errorf("identify secure root %q: %w", root.name, err)
+	}
+	return fileIdentity(stat), nil
+}
+
 func openRootDir(root *Root, path string) (int, error) {
 	if root == nil || root.fd < 0 {
 		return -1, fmt.Errorf("secure root is closed")
@@ -777,9 +799,6 @@ func openParent(root *Root, path string, create bool, mode fs.FileMode) (int, st
 }
 
 func openParentWithSync(root *Root, path string, create bool, mode fs.FileMode, syncParent func(int) error) (int, string, error) {
-	if root == nil || root.fd < 0 {
-		return -1, "", fmt.Errorf("secure root is closed")
-	}
 	if create && syncParent == nil {
 		return -1, "", fmt.Errorf("secure directory sync operation is required")
 	}
@@ -787,16 +806,43 @@ func openParentWithSync(root *Root, path string, create bool, mode fs.FileMode, 
 	if err != nil {
 		return -1, "", err
 	}
+	parentFD, err := openDirectoryChain(root, components[:len(components)-1], create, mode, syncParent)
+	if err != nil {
+		return -1, "", err
+	}
+	return parentFD, components[len(components)-1], nil
+}
+
+// openRootSubRoot pins the existing directory at path as a Root of its own.
+func openRootSubRoot(root *Root, path string) (*Root, error) {
+	components, err := splitRelativePath(path)
+	if err != nil {
+		return nil, err
+	}
+	fd, err := openDirectoryChain(root, components, false, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Root{fd: fd, name: filepath.Join(root.name, filepath.Join(components...))}, nil
+}
+
+// openDirectoryChain opens components below root one at a time without
+// following any of them. With create, a missing component is made, anything
+// else in its place removed, and each entry synced with syncParent.
+func openDirectoryChain(root *Root, components []string, create bool, mode fs.FileMode, syncParent func(int) error) (int, error) {
+	if root == nil || root.fd < 0 {
+		return -1, fmt.Errorf("secure root is closed")
+	}
 	parentFD, err := unix.Dup(root.fd)
 	if err != nil {
-		return -1, "", fmt.Errorf("duplicate secure root %q: %w", root.name, err)
+		return -1, fmt.Errorf("duplicate secure root %q: %w", root.name, err)
 	}
 	relativePath := ""
-	for _, component := range components[:len(components)-1] {
+	for _, component := range components {
 		childFD, openErr := openDirectoryAt(parentFD, component, create, mode)
 		if openErr != nil {
 			unix.Close(parentFD)
-			return -1, "", fmt.Errorf("open secure directory component %q: %w", component, openErr)
+			return -1, fmt.Errorf("open secure directory component %q: %w", component, openErr)
 		}
 		if relativePath == "" {
 			relativePath = component
@@ -807,13 +853,13 @@ func openParentWithSync(root *Root, path string, create bool, mode fs.FileMode, 
 			if syncErr := root.syncDirectoryEntry(parentFD, childFD, relativePath, syncParent); syncErr != nil {
 				_ = unix.Close(childFD)
 				_ = unix.Close(parentFD)
-				return -1, "", fmt.Errorf("sync secure parent for %q: %w", relativePath, syncErr)
+				return -1, fmt.Errorf("sync secure parent for %q: %w", relativePath, syncErr)
 			}
 		}
 		unix.Close(parentFD)
 		parentFD = childFD
 	}
-	return parentFD, components[len(components)-1], nil
+	return parentFD, nil
 }
 
 func openDirectoryAt(parentFD int, component string, create bool, mode fs.FileMode) (int, error) {

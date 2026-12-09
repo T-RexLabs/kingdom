@@ -54,7 +54,7 @@ func TestGeneratedContentExcludedAcrossUmbrellaSnapshotLifecycle(t *testing.T) {
 		t.Fatalf("baseline contains %d files, want %d: %v", len(manifest), len(files), manifest)
 	}
 	target := t.TempDir()
-	if err := store.RestoreSnapshot(ctx, base.SnapshotID, target); err != nil {
+	if err := store.RestoreSnapshot(ctx, base.SnapshotID, target, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	for path, body := range files {
@@ -71,7 +71,7 @@ func TestGeneratedContentExcludedAcrossUmbrellaSnapshotLifecycle(t *testing.T) {
 	writeTestFile(t, target, "repo-a/.gitignore", "*\n")
 	writeTestFile(t, target, "repo-a/src/app.py", "changed source")
 	writeTestFile(t, target, "repo-a/dist/new-report.json", "new ignored deliverable")
-	if count, err := store.CountChangesAgainstSnapshot(ctx, target, base.SnapshotID); err != nil || count != 3 {
+	if count, err := store.CountChangesAgainstSnapshot(ctx, target, base.SnapshotID, FileRecord{}); err != nil || count != 3 {
 		t.Fatalf("change count = %d, err=%v; want only three project changes", count, err)
 	}
 	result, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{
@@ -98,7 +98,7 @@ func TestGeneratedContentExcludedAcrossUmbrellaSnapshotLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := restarted.RestoreSnapshot(ctx, result.SnapshotID, target); err != nil {
+		if err := restarted.RestoreSnapshot(ctx, result.SnapshotID, target, FileRecord{}); err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range generated {
@@ -123,7 +123,7 @@ func TestRestoreGeneratedDirectorySymlinksWithoutFollowingTargets(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, target); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, target, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{".venv", "node_modules"} {
@@ -154,7 +154,7 @@ func TestSnapshotManifestDoesNotReclassifyGeneratedPaths(t *testing.T) {
 		t.Fatal("canonical manifest entry was silently filtered by generated-content policy")
 	}
 	target := t.TempDir()
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, target); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, target, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	assertTestFile(t, target, "fixtures/node_modules/fixture.txt", "canonicalcanonical")

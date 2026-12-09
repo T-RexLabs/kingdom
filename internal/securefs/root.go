@@ -114,6 +114,14 @@ func (r *Root) Close() error {
 	return closeRoot(r)
 }
 
+// OpenDirRoot pins an existing descendant directory as a Root of its own, so
+// that work on many entries below it does not walk from this root each time. No
+// component is followed. Like every descriptor, it keeps the directory it
+// opened even if that is later renamed.
+func (r *Root) OpenDirRoot(path string) (*Root, error) {
+	return openRootSubRoot(r, path)
+}
+
 // OpenRegular opens a regular descendant without following any symlink.
 func (r *Root) OpenRegular(path string) (*os.File, error) {
 	return openRootRegular(r, path)
@@ -396,6 +404,22 @@ func (r *Root) RemoveTreeBatch(path, cursor string, maxEntries int) (TreeRemoval
 		progress.Cursor = strings.Join(cursorParts, "/")
 	}
 	return progress, nil
+}
+
+// TouchIdentity changes the root by making and removing an empty directory in
+// it, and returns the root's identity afterwards. Its change time is then the
+// root's own file system clock, at that file system's precision. An empty
+// directory left by a crash in between is no tracked content.
+func (r *Root) TouchIdentity() (FileIdentity, error) {
+	return touchRootIdentity(r)
+}
+
+// KeepsChangeTimes reports whether the root's file system is one known to move
+// a file's change time on every change and to let no program set it. Others,
+// such as exFAT, FUSE or network file systems, may keep it equal to the
+// modification time or not keep it at all.
+func (r *Root) KeepsChangeTimes() bool {
+	return rootKeepsChangeTimes(r)
 }
 
 // SyncDir requests the platform's directory-sync operation for one descendant.

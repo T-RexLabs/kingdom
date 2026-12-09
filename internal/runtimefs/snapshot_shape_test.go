@@ -69,7 +69,7 @@ func TestRestoreSnapshotFileToDirectory(t *testing.T) {
 					writeTestFile(t, root, snapshot.path, snapshot.content)
 				}
 				for replay := 0; replay < 2; replay++ {
-					if err := store.RestoreSnapshot(ctx, snapshot.id, root); err != nil {
+					if err := store.RestoreSnapshot(ctx, snapshot.id, root, FileRecord{}); err != nil {
 						t.Fatalf("restore %d: %v", replay, err)
 					}
 					assertTestFile(t, root, snapshot.path, snapshot.content)
@@ -106,7 +106,7 @@ func TestRestoreSnapshotDirectoryToFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, root := range []string{source, t.TempDir()} {
-		if err := store.RestoreSnapshot(ctx, result.SnapshotID, root); err != nil {
+		if err := store.RestoreSnapshot(ctx, result.SnapshotID, root, FileRecord{}); err != nil {
 			t.Fatalf("restore directory-to-file result: %v", err)
 		}
 		assertTestFile(t, root, "module", "new file")
@@ -124,7 +124,7 @@ func TestRestoreSnapshotReplacesDirectoryWithFile(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	for range 2 {
-		if err := store.RestoreSnapshot(context.Background(), snapshotID, root); err != nil {
+		if err := store.RestoreSnapshot(context.Background(), snapshotID, root, FileRecord{}); err != nil {
 			t.Fatal(err)
 		}
 		assertTestFile(t, root, "file.txt", "canonicalcanonical")
@@ -147,7 +147,7 @@ func TestRestoreSnapshotKeepsDirectoryWhenItsFileIsCorrupt(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeTestFile(t, root, "file.txt/node_modules/kept.js", "kept")
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, root); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, root, FileRecord{}); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 		t.Fatalf("restore error=%v, want digest mismatch", err)
 	}
 	assertTestFile(t, root, "file.txt/node_modules/kept.js", "kept")
@@ -168,7 +168,7 @@ func TestRestoreSnapshotKeepsFileRenamedByCase(t *testing.T) {
 			}
 			root := t.TempDir()
 			for _, step := range []struct{ snapshotID, path string }{{before, names[0]}, {after.SnapshotID, names[1]}, {before, names[0]}} {
-				if err := store.RestoreSnapshot(ctx, step.snapshotID, root); err != nil {
+				if err := store.RestoreSnapshot(ctx, step.snapshotID, root, FileRecord{}); err != nil {
 					t.Fatal(err)
 				}
 				assertTestFile(t, root, step.path, "canonicalcanonical")
@@ -189,10 +189,10 @@ func TestRestoreSnapshotRemovesDirectoryInPlaceOfDeletedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, root, "file.txt/new.go", "failed attempt")
-	if err := store.RestoreSnapshot(ctx, deleted.SnapshotID, root); err != nil {
+	if err := store.RestoreSnapshot(ctx, deleted.SnapshotID, root, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := store.CountChangesAgainstSnapshot(ctx, root, deleted.SnapshotID); err != nil || changes != 0 {
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, root, deleted.SnapshotID, FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("restored workspace has %d changes, err=%v", changes, err)
 	}
 	assertTestFile(t, root, "kept.txt", "kept")

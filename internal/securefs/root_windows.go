@@ -225,6 +225,35 @@ func openRootDirectory(root *Root, path string) (*os.File, error) {
 	return openRootRelative(root, path, EntryTypeDirectory, false, windows.FILE_GENERIC_READ)
 }
 
+// openRootSubRoot opens the directory's path as a root of its own and accepts
+// it only if it is the same directory reached through no reparse point.
+func openRootSubRoot(root *Root, path string) (*Root, error) {
+	components, err := windowsRelativeComponents(path)
+	if err != nil {
+		return nil, err
+	}
+	relative := filepath.Join(components...)
+	pinned, err := openRootDirectory(root, relative)
+	if err != nil {
+		return nil, err
+	}
+	defer pinned.Close()
+	pinnedInfo, err := pinned.Stat()
+	if err != nil {
+		return nil, err
+	}
+	sub, err := openRoot(filepath.Join(root.name, relative))
+	if err != nil {
+		return nil, err
+	}
+	subInfo, err := sub.rootFile.Stat()
+	if err != nil || !os.SameFile(pinnedInfo, subInfo) {
+		_ = sub.Close()
+		return nil, ErrIdentityMismatch
+	}
+	return sub, nil
+}
+
 func duplicateWindowsRootFile(root *Root) (*os.File, error) {
 	if root == nil || root.rootFile == nil {
 		return nil, fmt.Errorf("secure root is closed")
@@ -519,6 +548,10 @@ func createOSRootDirectory(root *os.Root, name string, mode fs.FileMode) (bool, 
 
 // Creating a link on Windows can need rights that Kingdom does not have.
 func readRootLink(*Root, string) (string, error) { return "", errors.ErrUnsupported }
+
+// Windows lets a program set a file's change time, so nothing relies on it.
+func touchRootIdentity(*Root) (FileIdentity, error) { return FileIdentity{}, errors.ErrUnsupported }
+func rootKeepsChangeTimes(*Root) bool               { return false }
 
 func replaceRootLink(*Root, string, string, fs.FileMode) error { return errors.ErrUnsupported }
 

@@ -69,7 +69,7 @@ func TestRestoreSnapshotFlushesOnceAfterItsLastChange(t *testing.T) {
 		}
 		return errFlush
 	}
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, root); !errors.Is(err, errFlush) || flushes != 1 {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, root, FileRecord{}); !errors.Is(err, errFlush) || flushes != 1 {
 		t.Fatalf("restore error=%v flushes=%d, want one failed flush", err, flushes)
 	}
 }
@@ -77,7 +77,7 @@ func TestRestoreSnapshotFlushesOnceAfterItsLastChange(t *testing.T) {
 func TestRecoverMissingSnapshotBlobsFlushesRecoveredBlobs(t *testing.T) {
 	store, snapshotID := captureRestoreSecurityFixture(t, "run_recover_flush", "snap_recover_flush", "file.txt")
 	source := t.TempDir()
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, source); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, source, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	manifest, err := readTestManifest(store, snapshotID)

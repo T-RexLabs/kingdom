@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/runtimefs"
 	"kingdom/internal/timestamporder"
 )
 
@@ -185,7 +186,7 @@ func (o *orchestrationLoop) prepareNodeWorkspace(ctx context.Context, run runSna
 			return preparedNodeWorkspace{}, fmt.Errorf("execution root is required")
 		}
 		if resume != nil {
-			if err := o.requireResumeWorkspace(ctx, workspace.ExecutionRoot, workspace.TrustedSnapshotID, *resume); err != nil {
+			if err := o.requireResumeWorkspace(ctx, workspace, *resume); err != nil {
 				return preparedNodeWorkspace{}, err
 			}
 		}
@@ -307,7 +308,7 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 		}
 	}
 	if snapshotID != "" {
-		if err := o.fsStore.RestoreSnapshot(ctx, snapshotID, project); err != nil {
+		if err := o.fsStore.RestoreSnapshot(ctx, snapshotID, project, runtimefs.FileRecord{}); err != nil {
 			return "", "", err
 		}
 	}

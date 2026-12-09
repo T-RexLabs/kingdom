@@ -40,10 +40,10 @@ func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, restored, deep, "corrupt content")
-	if err := store.RestoreSnapshot(ctx, "snap_stream", restored); err != nil {
+	if err := store.RestoreSnapshot(ctx, "snap_stream", restored, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := store.CountChangesAgainstSnapshot(ctx, restored, "snap_stream"); err != nil || changes != 0 {
+	if changes, err := store.CountChangesAgainstSnapshot(ctx, restored, "snap_stream", FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("changes=%d error=%v", changes, err)
 	}
 	if err := os.Remove(filepath.Join(restored, "file-10000")); err != nil {
@@ -150,7 +150,7 @@ func TestRestoreCorruptStreamDoesNotReplaceDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, root, "file", "preserve on failure")
-	if err := store.RestoreSnapshot(ctx, "snap_corrupt_stream", root); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+	if err := store.RestoreSnapshot(ctx, "snap_corrupt_stream", root, FileRecord{}); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 		t.Fatalf("restore=%v", err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(root, "file")); err != nil || string(raw) != "preserve on failure" {
@@ -163,7 +163,7 @@ func TestRestoreCorruptStreamDoesNotReplaceDestination(t *testing.T) {
 	if _, err := db.Exec(`UPDATE filesystem_snapshot_entries SET size_bytes = size_bytes + 1 WHERE snapshot_id = 'snap_corrupt_stream'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RestoreSnapshot(ctx, "snap_corrupt_stream", root); err == nil || !strings.Contains(err.Error(), "size mismatch") {
+	if err := store.RestoreSnapshot(ctx, "snap_corrupt_stream", root, FileRecord{}); err == nil || !strings.Contains(err.Error(), "size mismatch") {
 		t.Fatalf("restore wrong size=%v", err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(root, "file")); err != nil || string(raw) != "preserve on failure" {
@@ -196,7 +196,7 @@ func TestRestoreCorruptStreamLeavesNothingStaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, destination, "parent", "leftover")
-	if err := store.RestoreSnapshot(ctx, "snap_ancestor", destination); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+	if err := store.RestoreSnapshot(ctx, "snap_ancestor", destination, FileRecord{}); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 		t.Fatalf("restore error=%v", err)
 	}
 	if entries, err := os.ReadDir(destination); err != nil || len(entries) != 0 {

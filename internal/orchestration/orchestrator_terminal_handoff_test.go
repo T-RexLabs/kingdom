@@ -273,7 +273,7 @@ func newTerminalHandoffHarness(t *testing.T) terminalHandoffHarness {
 	if err != nil {
 		t.Fatalf("create terminal handoff execution target: %v", err)
 	}
-	if err := fsStore.RestoreSnapshot(context.Background(), baseline.SnapshotID, target.ExecutionRoot); err != nil {
+	if err := fsStore.RestoreSnapshot(context.Background(), baseline.SnapshotID, target.ExecutionRoot, runtimefs.FileRecord{}); err != nil {
 		t.Fatalf("restore terminal handoff execution target: %v", err)
 	}
 	schemaSet, err := schemas.Load(filepath.Join(repoRoot(t), "contracts", "schemas"))

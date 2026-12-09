@@ -31,7 +31,7 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 			b.Run("Count", func(b *testing.B) {
 				b.ReportAllocs()
 				for i := 0; i < b.N; i++ {
-					if n, err := store.CountChangesAgainstSnapshot(ctx, root, "base"); err != nil || n != 0 {
+					if n, err := store.CountChangesAgainstSnapshot(ctx, root, "base", FileRecord{}); err != nil || n != 0 {
 						b.Fatalf("count=%d error=%v", n, err)
 					}
 				}
@@ -47,7 +47,7 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 			b.Run("Restore", func(b *testing.B) {
 				b.ReportAllocs()
 				for i := 0; i < b.N; i++ {
-					if err := store.RestoreSnapshot(ctx, "base", root); err != nil {
+					if err := store.RestoreSnapshot(ctx, "base", root, FileRecord{}); err != nil {
 						b.Fatal(err)
 					}
 				}
@@ -99,7 +99,7 @@ func BenchmarkSnapshotShapeRestore(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if err := store.RestoreSnapshot(ctx, "result", root); err != nil {
+				if err := store.RestoreSnapshot(ctx, "result", root, FileRecord{}); err != nil {
 					b.Fatal(err)
 				}
 			}

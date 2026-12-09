@@ -68,8 +68,12 @@ type TrackedFile struct {
 
 // TrackedEntry is a non-directory entry discovered through a pinned workspace
 // root. Its identity lets callers safely remove only the entry they observed.
+// Dir is its pinned parent directory, where Name reaches it without walking
+// from the root again. Dir is valid only while the entry is being visited.
 type TrackedEntry struct {
 	RelativePath string
+	Name         string
+	Dir          *securefs.Root
 	Type         securefs.EntryType
 	Identity     securefs.FileIdentity
 }
@@ -201,7 +205,7 @@ func VisitTrackedFiles(ctx context.Context, root string, visit func(TrackedFile)
 		if entry.Type != securefs.EntryTypeRegular {
 			return nil
 		}
-		file, err := pinned.OpenRegular(entry.RelativePath)
+		file, err := entry.Dir.OpenRegular(entry.Name)
 		if err != nil {
 			return err
 		}
@@ -216,13 +220,14 @@ func VisitTrackedFiles(ctx context.Context, root string, visit func(TrackedFile)
 
 // VisitTrackedEntriesRoot visits non-directory entries in filesystem order,
 // retaining only the active directory stack and fixed-size enumeration pages.
+// Each directory is opened once, below its already pinned parent.
 func VisitTrackedEntriesRoot(ctx context.Context, root *securefs.Root, visit func(TrackedEntry) error) error {
 	if root == nil {
 		return fmt.Errorf("tracked root is required")
 	}
-	var walk func(string) error
-	walk = func(directory string) error {
-		return root.IterateDir(ctx, directory, func(entry securefs.Entry) error {
+	var walk func(*securefs.Root, string) error
+	walk = func(dir *securefs.Root, directory string) error {
+		return dir.IterateDir(ctx, "", func(entry securefs.Entry) error {
 			relativePath := entry.Name
 			if directory != "" {
 				relativePath = directory + "/" + entry.Name
@@ -231,15 +236,20 @@ func VisitTrackedEntriesRoot(ctx context.Context, root *securefs.Root, visit fun
 				if ShouldSkipDirectory(relativePath) {
 					return nil
 				}
-				return walk(relativePath)
+				child, err := dir.OpenDirRoot(entry.Name)
+				if err != nil {
+					return err
+				}
+				defer child.Close()
+				return walk(child, relativePath)
 			}
 			if IsProtectedRelativePath(relativePath) {
 				return nil
 			}
-			return visit(TrackedEntry{RelativePath: relativePath, Type: entry.Type, Identity: entry.Identity})
+			return visit(TrackedEntry{RelativePath: relativePath, Name: entry.Name, Dir: dir, Type: entry.Type, Identity: entry.Identity})
 		})
 	}
-	if err := walk(""); err != nil {
+	if err := walk(root, ""); err != nil {
 		return fmt.Errorf("walk tracked files: %w", err)
 	}
 	return nil

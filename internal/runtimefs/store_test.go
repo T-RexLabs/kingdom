@@ -80,7 +80,7 @@ func TestCaptureRestoreAndDiffSnapshots(t *testing.T) {
 	}
 
 	restoreRoot := t.TempDir()
-	if err := store.RestoreSnapshot(context.Background(), result.SnapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), result.SnapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore snapshot: %v", err)
 	}
 	assertTestFile(t, restoreRoot, "src/app.js", "console.log('v2')")
@@ -427,7 +427,7 @@ func TestResolveSnapshotManifestDropsNewlyProtectedHistoricalPaths(t *testing.T)
 	if len(manifest) != 0 {
 		t.Fatalf("expected protected historical path to be removed, got %#v", manifest)
 	}
-	if err := store.RestoreSnapshot(context.Background(), "snap_protected_history", t.TempDir()); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), "snap_protected_history", t.TempDir(), FileRecord{}); err != nil {
 		t.Fatalf("restore should not read a protected historical blob: %v", err)
 	}
 }
@@ -467,8 +467,13 @@ func TestCopyBlobRejectsCorruptCanonicalBytes(t *testing.T) {
 	if _, err := store.CopyBlob(context.Background(), entry.BlobID, io.Discard); err == nil {
 		t.Fatal("expected corrupt canonical blob read to fail")
 	}
-	if err := store.RestoreSnapshot(context.Background(), "snap_corrupt_blob", sourceRoot); err == nil {
+	if err := store.RestoreSnapshot(context.Background(), "snap_corrupt_blob", t.TempDir(), FileRecord{}); err == nil {
 		t.Fatal("expected restore to reject corrupt canonical blob")
+	}
+	// A file that already holds the saved content needs no blob, so its blob is
+	// not read again.
+	if err := store.RestoreSnapshot(context.Background(), "snap_corrupt_blob", sourceRoot, FileRecord{}); err != nil {
+		t.Fatalf("restore of a folder that needs no blob: %v", err)
 	}
 }
 
@@ -501,7 +506,7 @@ func TestCaptureSnapshotHashesFilesWithMatchingMetadata(t *testing.T) {
 		t.Fatalf("restore file time: %v", err)
 	}
 
-	changes, err := store.CountChangesAgainstSnapshot(context.Background(), root, base.SnapshotID)
+	changes, err := store.CountChangesAgainstSnapshot(context.Background(), root, base.SnapshotID, FileRecord{})
 	if err != nil {
 		t.Fatalf("count content changes: %v", err)
 	}
@@ -653,7 +658,7 @@ func TestRestoreSnapshotReplacesMatchingMetadataWithWrongContent(t *testing.T) {
 	if err := os.Chtimes(destination, modifiedAt, modifiedAt); err != nil {
 		t.Fatalf("set matching time: %v", err)
 	}
-	if err := store.RestoreSnapshot(context.Background(), snapshot.SnapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshot.SnapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore snapshot: %v", err)
 	}
 	assertTestFile(t, restoreRoot, "same.txt", "right")
@@ -673,7 +678,7 @@ func TestRestoreSnapshotReplacesSymlinkParentWithoutEscaping(t *testing.T) {
 		t.Fatalf("create parent symlink: %v", err)
 	}
 	for range 2 {
-		if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot); err != nil {
+		if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
 			t.Fatalf("restore through parent symlink: %v", err)
 		}
 	}
@@ -700,7 +705,7 @@ func TestRestoreSnapshotReplacesFinalSymlinkWithoutEscaping(t *testing.T) {
 		t.Fatalf("create final symlink: %v", err)
 	}
 	for range 2 {
-		if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot); err != nil {
+		if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
 			t.Fatalf("restore over final symlink: %v", err)
 		}
 	}
@@ -722,7 +727,7 @@ func TestRestoreSnapshotReplacesNonDirectoryParent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(restoreRoot, "nested"), []byte("provider file"), 0o644); err != nil {
 		t.Fatalf("write conflicting parent file: %v", err)
 	}
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore over parent file: %v", err)
 	}
 	assertTestFile(t, restoreRoot, "nested/file.txt", strings.Repeat("canonical", 2))
@@ -763,7 +768,7 @@ func TestRestoreSnapshotDeletionUnlinksSymlinkWithoutFollowingIt(t *testing.T) {
 	if err := os.Symlink(outsidePath, filepath.Join(restoreRoot, "deleted.txt")); err != nil {
 		t.Fatalf("create deletion symlink: %v", err)
 	}
-	if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore deletion snapshot: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(restoreRoot, "deleted.txt")); !os.IsNotExist(err) {
@@ -791,7 +796,7 @@ func TestRestoreSnapshotRemovesExtraSymlinkWithoutFollowingIt(t *testing.T) {
 		t.Fatalf("create extra symlink: %v", err)
 	}
 
-	if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore snapshot: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(restoreRoot, "escape")); !os.IsNotExist(err) {
@@ -842,7 +847,7 @@ func TestRestoreSnapshotDeletionDoesNotFollowSymlinkParent(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(restoreRoot, "nested")); err != nil {
 		t.Fatalf("create deletion parent symlink: %v", err)
 	}
-	if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore deletion through parent symlink: %v", err)
 	}
 	raw, err := os.ReadFile(outsidePath)
@@ -880,7 +885,7 @@ func TestRestoreSnapshotPreservesModeAndDeletesExtraFiles(t *testing.T) {
 		t.Fatalf("chmod destination: %v", err)
 	}
 	writeTestFile(t, restoreRoot, "extra.txt", "remove me")
-	if err := store.RestoreSnapshot(context.Background(), snapshot.SnapshotID, restoreRoot); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), snapshot.SnapshotID, restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore snapshot: %v", err)
 	}
 	info, err := os.Stat(filepath.Join(restoreRoot, "bin", "tool"))
@@ -925,7 +930,7 @@ func TestRecoverMissingSnapshotBlobsRequiresMatchingSourceDigest(t *testing.T) {
 		t.Fatalf("recover snapshot blob from matching source: %v", err)
 	}
 	restoreRoot := t.TempDir()
-	if err := durableStore.RestoreSnapshot(context.Background(), "snap_source_recovery", restoreRoot); err != nil {
+	if err := durableStore.RestoreSnapshot(context.Background(), "snap_source_recovery", restoreRoot, FileRecord{}); err != nil {
 		t.Fatalf("restore source-recovered snapshot: %v", err)
 	}
 	assertTestFile(t, restoreRoot, "src/app.txt", "recoverable source")
@@ -963,7 +968,7 @@ func TestCountChangesAgainstSnapshotIgnoresKingdomRuntimePaths(t *testing.T) {
 		t.Fatalf("capture base snapshot: %v", err)
 	}
 	writeTestFile(t, root, ".kingdom/runtime/provider-completion/handoffs/"+strings.Repeat("a", 64)+".json", "ignored")
-	changes, err := store.CountChangesAgainstSnapshot(context.Background(), root, base.SnapshotID)
+	changes, err := store.CountChangesAgainstSnapshot(context.Background(), root, base.SnapshotID, FileRecord{})
 	if err != nil {
 		t.Fatalf("count changes: %v", err)
 	}
@@ -1003,10 +1008,10 @@ func TestCaptureRestoreRecoveryAcceptsFormerWorkspaceByteLimits(t *testing.T) {
 		t.Fatalf("persisted %d snapshots", snapshots)
 	}
 	restored := t.TempDir()
-	if err := store.RestoreSnapshot(context.Background(), "snap_too_large", restored); err != nil {
+	if err := store.RestoreSnapshot(context.Background(), "snap_too_large", restored, FileRecord{}); err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := store.CountChangesAgainstSnapshot(context.Background(), restored, "snap_too_large"); err != nil || changes != 0 {
+	if changes, err := store.CountChangesAgainstSnapshot(context.Background(), restored, "snap_too_large", FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("restored changes=%d error=%v", changes, err)
 	}
 	manifest, err := readTestManifest(store, "snap_too_large")
