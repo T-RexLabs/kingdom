@@ -159,7 +159,7 @@ func TestStockSessionCheckpointSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.CloseContext(ctx); err != nil {
+	if err := h.service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	h.startService(t)

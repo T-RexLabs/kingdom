@@ -26,7 +26,7 @@ func TestStockRestartedSessionMoveDoesNotReplayOldInput(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || response.StreamObservation.Request == nil || response.StreamObservation.Request.Terminal.Outcome != providerexecution.RequestOutcomeInterrupted {
 		t.Fatalf("first response did not prove interruption: %#v %v", response.StreamObservation.Request, err)
 	}
-	if err := h.service.CloseContext(ctx); err != nil {
+	if err := h.service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	h.startService(t)

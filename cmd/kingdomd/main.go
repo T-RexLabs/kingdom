@@ -170,9 +170,7 @@ func run() (exitCode int) {
 		return exitFatalStartup
 	}
 	defer func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := providerService.CloseContext(closeCtx); err != nil {
+		if err := providerService.Close(); err != nil {
 			log.Printf("OpenCode service close error: %v", err)
 			if exitCode == exitOK {
 				exitCode = exitDrainFailure

@@ -89,9 +89,7 @@ export default { id: "kingdom.validation.marker", async setup() {} };`
 		t.Fatal(err)
 	}
 	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := service.CloseContext(ctx); err != nil {
+		if err := service.Close(); err != nil {
 			t.Error(err)
 		}
 	}()

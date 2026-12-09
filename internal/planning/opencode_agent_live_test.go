@@ -165,9 +165,7 @@ func newLivePlannerAgent(t *testing.T, binary, projectRoot, operationID string) 
 		t.Fatalf("create planner provider service: %v", err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := provider.CloseContext(ctx); err != nil {
+		if err := provider.Close(); err != nil {
 			t.Errorf("close planner provider service: %v", err)
 		}
 	})

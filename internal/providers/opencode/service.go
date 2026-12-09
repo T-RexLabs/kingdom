@@ -47,6 +47,23 @@ type ServiceConfig struct {
 	ShellProtectedPaths []string
 }
 
+// The server's guardian sends SIGTERM, then SIGKILL after serviceCancelGrace,
+// and gives the process tree serviceCancelForce to exit before it writes the
+// durable proof that the server stopped.
+const (
+	serviceCancelGrace = time.Second
+	serviceCancelForce = time.Second
+	// serviceProofAllowance covers closing the gateway, writing and syncing the
+	// guardian's proof, and recording the stop. A stop takes well under a second
+	// at idle and up to a few seconds with every core busy.
+	serviceProofAllowance = 13 * time.Second
+)
+
+// ServiceStopBudget is the longest a stop of the server may take. It is a
+// backstop for a stuck guardian, not the expected time: only a stop that never
+// proves itself reaches it.
+const ServiceStopBudget = serviceCancelGrace + serviceCancelForce + serviceProofAllowance
+
 // Service owns one lazily started server. Consumers borrow its client; only
 // the service assembly closes the server, after its consumers have drained.
 // Stopping this process does not settle any managed model or workspace effect.
@@ -60,7 +77,7 @@ type Service struct {
 	// service starts.
 	guardianRoot string
 	startLimit   time.Duration
-	stopLimit    time.Duration
+	stopBudget   time.Duration
 	ctx          context.Context
 	cancel       context.CancelFunc
 
@@ -156,12 +173,12 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 			sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, canonical)
 		}
 	}
-	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: cfg.RuntimeRoot, CancelGrace: time.Second, CancelForce: time.Second})
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: cfg.RuntimeRoot, CancelGrace: serviceCancelGrace, CancelForce: serviceCancelForce})
 	if err != nil {
 		return nil, fmt.Errorf("initialize OpenCode service guardian: %w", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopLimit: 5 * time.Second, ctx: ctx, cancel: cancel}
+	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err
@@ -192,14 +209,13 @@ func (s *Service) registerInstance(instanceID string) processguardian.PersistOwn
 }
 
 // closeInstance records a server's proven stop, so the effects it can no longer
-// perform stop being owed, and removes the evidence that proved it.
+// perform stop being owed, and removes the evidence that proved it. It runs
+// inside the stop that Close waits for, so the stop budget bounds it.
 func (s *Service) closeInstance(instanceID string, result processguardian.Result) {
 	if instanceID == "" || !result.Quiescent || result.EvidenceSHA256 == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.stopLimit)
-	defer cancel()
-	if err := s.requests.authority.CloseServerInstance(ctx, instanceID, providerrequest.ClosedByGuardian); err != nil {
+	if err := s.requests.authority.CloseServerInstance(context.Background(), instanceID, providerrequest.ClosedByGuardian); err != nil {
 		slog.Warn("OpenCode server stop could not be recorded", "instance_id", instanceID, "error", err)
 		return
 	}
@@ -297,7 +313,7 @@ func (s *Service) start(attempt *serviceStart) {
 	defer cancel()
 	client, process, err := s.launch(ctx, attempt)
 	if err != nil && process != nil {
-		cleanupCtx, stop := context.WithTimeout(context.Background(), s.stopLimit)
+		cleanupCtx, stop := context.WithTimeout(context.Background(), s.stopBudget)
 		err = errors.Join(err, stopServiceProcess(cleanupCtx, process))
 		stop()
 	}
@@ -417,26 +433,35 @@ func (s *Service) launch(ctx context.Context, attempt *serviceStart) (*Client, *
 	return client, process, nil
 }
 
-// CloseContext permanently stops admission and cancels startup. A timed-out
-// close can be retried; it never permits a replacement server to start.
-func (s *Service) CloseContext(ctx context.Context) error {
+// Close permanently stops admission, cancels startup and stops the server and
+// its gateway, waiting for the guardian's proof for at most the stop budget. A close that
+// ran out of budget can be retried; it never permits a replacement server to
+// start.
+func (s *Service) Close() error {
 	if s == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.stopLimit)
-	defer cancel()
 	s.mu.Lock()
 	s.closed = true
 	s.cancel()
 	attempt := s.attempt
 	s.mu.Unlock()
-	gatewayErr := s.requests.close(ctx)
+	ctx, cancel := context.WithTimeout(context.Background(), s.stopBudget)
+	defer cancel()
+	// The gateway stops accepting calls at once, but a call already open ends
+	// only when the server that made it stops, so both stops run together.
+	gateway := make(chan error, 1)
+	go func() { gateway <- s.requests.close(ctx) }()
+	return errors.Join(stopServer(ctx, attempt), <-gateway)
+}
+
+func stopServer(ctx context.Context, attempt *serviceStart) error {
 	if attempt == nil {
-		return gatewayErr
+		return nil
 	}
 	select {
 	case <-ctx.Done():
-		return errors.Join(gatewayErr, ctx.Err())
+		return ctx.Err()
 	case <-attempt.done:
 		if attempt.client != nil {
 			defer attempt.client.CloseIdleConnections()
@@ -444,17 +469,8 @@ func (s *Service) CloseContext(ctx context.Context) error {
 		if attempt.capture != nil {
 			attempt.capture.stop()
 		}
-		return errors.Join(gatewayErr, stopServiceProcess(ctx, attempt.process))
+		return stopServiceProcess(ctx, attempt.process)
 	}
-}
-
-func (s *Service) ForceClose() error {
-	if s == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.stopLimit)
-	defer cancel()
-	return s.CloseContext(ctx)
 }
 
 func stopServiceProcess(ctx context.Context, process *serviceProcess) error {
@@ -561,7 +577,7 @@ func (s *Service) captureBrokenWhileIdle(attempt *serviceStart) bool {
 
 // retireServer stops the server with proof, so a replacement may start.
 func (s *Service) retireServer(attempt *serviceStart) error {
-	ctx, cancel := context.WithTimeout(context.Background(), s.stopLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), s.stopBudget)
 	defer cancel()
 	attempt.capture.stop()
 	if attempt.client != nil {

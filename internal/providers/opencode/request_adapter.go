@@ -183,9 +183,8 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		err = s.requests.registry.add(prepared)
 	}
 	if err != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.stopLimit)
-		defer cancel()
-		return Prepared{}, errors.Join(err, retireProfile(cleanup, started.client, directory, p.id))
+		// The client bounds the call; the caller's cancellation must not skip it.
+		return Prepared{}, errors.Join(err, retireProfile(context.WithoutCancel(ctx), started.client, directory, p.id))
 	}
 	return Prepared{ProviderSessionID: sessionID, Identity: prepared.identity}, nil
 }
