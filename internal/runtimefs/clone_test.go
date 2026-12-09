@@ -141,3 +141,33 @@ func requireEmptyFolder(t *testing.T, path string) {
 		t.Fatalf("copy folder holds %v, %v; want it untouched", entries, err)
 	}
 }
+
+// As in a run: the folder was restored from a snapshot captured elsewhere, and
+// the clone of each file must still be proven. The blob is damaged, so a file
+// written from it would fail the copy.
+func TestCloneSnapshotClonesAFolderRestoredFromTheSnapshot(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	saved := f.recordAll("recorded")
+	blob, err := f.store.blobPath(saved["a.txt"].BlobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(blob, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blob, []byte("DAMAGED"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	copyPath := t.TempDir()
+	cloned, err := f.store.CloneSnapshot(context.Background(), "saved", f.folder, f.record, copyPath)
+	if want := runtime.GOOS == "darwin"; cloned != want || (want && err != nil) {
+		t.Fatalf("cloned = %v, %v; want %v on %s", cloned, err, want, runtime.GOOS)
+	}
+	if !cloned {
+		return
+	}
+	if data, err := os.ReadFile(filepath.Join(copyPath, "a.txt")); err != nil || string(data) != "saved" {
+		t.Fatalf("copied a.txt = %q, %v", data, err)
+	}
+}
