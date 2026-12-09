@@ -59,10 +59,8 @@ func TestCloneSnapshotCopiesExactlyTheSnapshotWithoutReadingIt(t *testing.T) {
 		requireEmptyFolder(t, copyPath)
 		return
 	}
-	// The record proves every file, before and after; a link's target is read
-	// again each time.
-	if len(read) != 2 || read[0] != "dir/link" || read[1] != "dir/link" {
-		t.Fatalf("clone read %v; want only the link, once per proof", read)
+	if len(read) != 0 {
+		t.Fatalf("clone read %v; the record proves every clone", read)
 	}
 	if changes, err := f.store.CountChangesAgainstSnapshot(context.Background(), copyPath, "built", FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("copy differs from the snapshot in %d entries: %v", changes, err)
@@ -80,7 +78,9 @@ func TestCloneSnapshotCopiesExactlyTheSnapshotWithoutReadingIt(t *testing.T) {
 	}
 }
 
-func TestCloneSnapshotLeavesTheCopyEmptyWhenTheSourceChanged(t *testing.T) {
+// A file changed after it was recorded is not what the record vouches for, so
+// the copy takes it from its blob, and the copy is still the snapshot.
+func TestCloneSnapshotWritesAChangedFileFromItsBlob(t *testing.T) {
 	t.Parallel()
 	f := newCloneFixture(t)
 	path := filepath.Join(f.folder, "a.txt")
@@ -96,8 +96,30 @@ func TestCloneSnapshotLeavesTheCopyEmptyWhenTheSourceChanged(t *testing.T) {
 	}
 	copyPath := t.TempDir()
 	cloned, err := f.store.CloneSnapshot(context.Background(), "built", f.folder, f.record, copyPath)
-	if err != nil || cloned {
-		t.Fatalf("cloned = %v, %v; want a copy the caller makes itself", cloned, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := runtime.GOOS == "darwin"; cloned != want {
+		t.Fatalf("cloned = %v, want %v on %s", cloned, want, runtime.GOOS)
+	}
+	if !cloned {
+		requireEmptyFolder(t, copyPath)
+		return
+	}
+	if data, err := os.ReadFile(filepath.Join(copyPath, "a.txt")); err != nil || string(data) != "saved" {
+		t.Fatalf("copied a.txt = %q, %v; want the saved content", data, err)
+	}
+	if changes, err := f.store.CountChangesAgainstSnapshot(context.Background(), copyPath, "built", FileRecord{}); err != nil || changes != 0 {
+		t.Fatalf("copy differs from the snapshot in %d entries: %v", changes, err)
+	}
+}
+
+func TestCloneSnapshotNeedsTheRecord(t *testing.T) {
+	t.Parallel()
+	f := newCloneFixture(t)
+	copyPath := t.TempDir()
+	if cloned, err := f.store.CloneSnapshot(context.Background(), "built", f.folder, FileRecord{}, copyPath); err != nil || cloned {
+		t.Fatalf("cloned = %v, %v without a record", cloned, err)
 	}
 	requireEmptyFolder(t, copyPath)
 }

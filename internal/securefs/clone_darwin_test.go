@@ -27,8 +27,12 @@ func TestCloneIntoClonesAPlainFile(t *testing.T) {
 	if entries, _ := os.ReadDir(targetPath); len(entries) != 0 {
 		t.Fatalf("CanCloneInto left %v behind", entries)
 	}
-	if err := source.CloneInto("tool.sh", target); err != nil {
+	identity, err := source.CloneInto("tool.sh", target)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if entry, err := source.ReadEntry("tool.sh"); err != nil || entry.Identity != identity {
+		t.Fatalf("CloneInto returned identity %+v, the source has %+v (%v)", identity, entry.Identity, err)
 	}
 	info, err := os.Lstat(filepath.Join(targetPath, "tool.sh"))
 	if err != nil {
@@ -76,12 +80,12 @@ func TestCloneIntoRefusesWhatIsNotAPlainFile(t *testing.T) {
 	}
 	source, target := openTestRoot(t, sourcePath), openTestRoot(t, targetPath)
 	for _, name := range []string{"link", "dir", "pipe", "flagged", "attributed"} {
-		if err := source.CloneInto(name, target); !errors.Is(err, ErrNotPlain) {
+		if _, err := source.CloneInto(name, target); !errors.Is(err, ErrNotPlain) {
 			t.Errorf("CloneInto(%q) = %v, want ErrNotPlain", name, err)
 		}
 	}
 	for _, name := range []string{"dir/file", "../file", "", "/etc/hosts"} {
-		if err := source.CloneInto(name, target); err == nil {
+		if _, err := source.CloneInto(name, target); err == nil {
 			t.Errorf("CloneInto(%q) succeeded", name)
 		}
 	}

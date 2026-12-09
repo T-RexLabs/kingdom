@@ -2,29 +2,26 @@ package runtimefs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"kingdom/internal/securefs"
 	"kingdom/internal/trackedfs"
 )
 
-// ErrCloneSourceChanged reports that the source changed while it was cloned.
-// The copy holds what was cloned so far; the caller discards it and tries again.
-var ErrCloneSourceChanged = errors.New("clone source changed while it was cloned")
-
 // CloneSnapshot makes the folder at dst, which holds no project content, hold
-// snapshotID. It writes the copy MaterializeSnapshot would make, but takes each
-// plain file from source by cloning it instead of copying its bytes. source is
-// the folder the record describes, and it must provably hold the snapshot
-// before and after: the record lets that proof read no file. Links and files
-// that are not plain are written from their verified blobs.
+// snapshotID: the copy MaterializeSnapshot would make. Each file the snapshot
+// holds is cloned from the same path in source, the folder the record
+// describes, and the clone is kept only if the file's identity once cloned is
+// the recorded one, and the record says that identity holds the entry's
+// content, mode and time. Any other file, and every link, is written from its
+// verified blob. The record is valid only while no program of the run is
+// running, and the caller guarantees that.
 //
 // It reports false, adding nothing to dst, when dst cannot hold clones of
-// source or source does not hold the snapshot; the caller then copies with
-// MaterializeSnapshot. It returns ErrCloneSourceChanged when source changed
-// during the clone.
+// source or source keeps no usable record; the caller then copies with
+// MaterializeSnapshot.
 func (s *Store) CloneSnapshot(ctx context.Context, snapshotID, source string, record FileRecord, dst string) (bool, error) {
 	if s == nil || s.db == nil || strings.TrimSpace(snapshotID) == "" {
 		return false, fmt.Errorf("runtime fs store and snapshot are required for cloning")
@@ -47,12 +44,10 @@ func (s *Store) CloneSnapshot(ctx context.Context, snapshotID, source string, re
 	if !sourceRoot.CanCloneInto(root) {
 		return false, nil
 	}
-	holds := func() (bool, error) {
-		changes, err := s.CountChangesAgainstSnapshot(ctx, source, snapshotID, record)
-		return changes == 0, err
-	}
-	if proven, err := holds(); err != nil || !proven {
-		return false, err
+	files := openFileRecord(ctx, record, sourceRoot, false)
+	defer files.Close()
+	if files == nil || files.lookup == nil {
+		return false, nil
 	}
 	blobs, err := s.openBlobReader()
 	if err != nil {
@@ -66,9 +61,8 @@ func (s *Store) CloneSnapshot(ctx context.Context, snapshotID, source string, re
 	err = s.VisitSnapshotManifest(ctx, snapshotID, func(entry SnapshotEntry) error {
 		dir, name := folders.folder(entry.Path)
 		if entry.EntryType == trackedfs.TypeFile && !strings.Contains(name, "/") {
-			from, fromName := sources.folder(entry.Path)
-			err := from.CloneInto(fromName, dir)
-			if !errors.Is(err, securefs.ErrNotPlain) {
+			cloned, err := cloneRecordedFile(ctx, files, sources, entry, dir, name)
+			if err != nil || cloned {
 				return err
 			}
 		}
@@ -80,12 +74,28 @@ func (s *Store) CloneSnapshot(ctx context.Context, snapshotID, source string, re
 	if err != nil {
 		return false, fmt.Errorf("clone snapshot %q: %w", snapshotID, err)
 	}
-	proven, err := holds()
-	if err != nil {
-		return false, err
-	}
-	if !proven {
-		return false, ErrCloneSourceChanged
-	}
 	return true, nil
+}
+
+// cloneRecordedFile clones entry from the source into dir as name, and keeps
+// the clone only if it provably holds the entry. A file that cannot be cloned
+// or proven is left for its blob.
+func cloneRecordedFile(ctx context.Context, files *fileRecordSession, sources *folderCursor, entry SnapshotEntry, dir *securefs.Root, name string) (bool, error) {
+	from, fromName := sources.folder(entry.Path)
+	if strings.Contains(fromName, "/") {
+		return false, nil
+	}
+	identity, err := from.CloneInto(fromName, dir)
+	if err != nil {
+		return false, nil
+	}
+	recorded, ok := files.content(ctx, entry.Path, identity)
+	modified := identity.ModTimeSeconds*int64(time.Second) + identity.ModTimeNanoseconds
+	if ok && recorded.BlobID == entry.BlobID && recorded.ModeBits == entry.ModeBits && modified == entry.ModifiedNS {
+		return true, nil
+	}
+	if err := dir.RemoveEntry(name); err != nil {
+		return false, fmt.Errorf("remove unproven clone of %q: %w", entry.Path, err)
+	}
+	return false, nil
 }

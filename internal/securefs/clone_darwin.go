@@ -41,43 +41,61 @@ func (r *Root) CanCloneInto(dst *Root) bool {
 }
 
 // CloneInto clones the plain regular file name of this root into dst under the
-// same name. The clone shares the file's data until either is written, and
-// keeps its mode and modification time, so it is the file a copy of its bytes
-// would make. A file is plain without flags, apart from the file system's own
-// compression, and without extended attributes. Anything else, links and
-// folders included, is refused with ErrNotPlain and nothing is made:
-// clonefile(2) would carry its flags and attributes, and strongly discourages
-// cloning folders.
-func (r *Root) CloneInto(name string, dst *Root) error {
+// same name, and returns the identity the file had once it was cloned. The
+// clone shares the file's data until either is written, and keeps its mode and
+// modification time, so it is the file a copy of its bytes would make. A file
+// is plain without flags, apart from the file system's own compression, and
+// without extended attributes. Anything else, links and folders included, is
+// refused with ErrNotPlain and nothing is made: clonefile(2) would carry its
+// flags and attributes, and strongly discourages cloning folders.
+//
+// A file that changed while it was cloned has another identity afterwards,
+// because no program can set a change time back; the caller compares it with
+// the identity whose content it knows.
+func (r *Root) CloneInto(name string, dst *Root) (FileIdentity, error) {
 	if r == nil || dst == nil || r.fd < 0 || dst.fd < 0 {
-		return fmt.Errorf("secure root is closed")
+		return FileIdentity{}, fmt.Errorf("secure root is closed")
 	}
 	components, err := splitRelativePath(name)
 	if err != nil {
-		return err
+		return FileIdentity{}, err
 	}
 	if len(components) != 1 {
-		return fmt.Errorf("clone needs a name in the root, got %q", name)
+		return FileIdentity{}, fmt.Errorf("clone needs a name in the root, got %q", name)
+	}
+	plain := func(stat unix.Stat_t) bool {
+		return stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Flags&^unix.UF_COMPRESSED == 0
 	}
 	var stat unix.Stat_t
 	if err := unix.Fstatat(r.fd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return fmt.Errorf("clone %q: %w", name, err)
+		return FileIdentity{}, fmt.Errorf("clone %q: %w", name, err)
 	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Flags&^unix.UF_COMPRESSED != 0 {
-		return fmt.Errorf("clone %q: %w", name, ErrNotPlain)
-	}
-	// macOS has no descriptor-relative listxattr that does not open the file,
-	// and opening every file is what cloning avoids. The caller keeps this
-	// root unchanged, so its path still names the file that was examined.
-	size, err := unix.Llistxattr(filepath.Join(r.name, name), nil)
-	if err != nil {
-		return fmt.Errorf("clone %q: %w", name, err)
-	}
-	if size > 0 {
-		return fmt.Errorf("clone %q: %w", name, ErrNotPlain)
+	if !plain(stat) {
+		return FileIdentity{}, fmt.Errorf("clone %q: %w", name, ErrNotPlain)
 	}
 	if err := unix.Clonefileat(r.fd, name, dst.fd, name, unix.CLONE_NOFOLLOW); err != nil {
-		return fmt.Errorf("clone %q: %w", name, err)
+		return FileIdentity{}, fmt.Errorf("clone %q: %w", name, err)
 	}
-	return nil
+	refuse := func(err error) (FileIdentity, error) {
+		_ = unix.Unlinkat(dst.fd, name, 0)
+		return FileIdentity{}, fmt.Errorf("clone %q: %w", name, err)
+	}
+	if err := unix.Fstatat(r.fd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return refuse(err)
+	}
+	if !plain(stat) {
+		return refuse(ErrNotPlain)
+	}
+	// A clone has its source's attributes. macOS has no descriptor-relative
+	// listxattr that does not open the file, and opening every file is what
+	// cloning avoids, so the clone is examined by its path in dst, which only
+	// the caller writes.
+	size, err := unix.Llistxattr(filepath.Join(dst.name, name), nil)
+	if err != nil {
+		return refuse(err)
+	}
+	if size > 0 {
+		return refuse(ErrNotPlain)
+	}
+	return fileIdentity(stat), nil
 }

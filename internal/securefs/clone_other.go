@@ -9,4 +9,6 @@ import "errors"
 func (r *Root) CanCloneInto(dst *Root) bool { return false }
 
 // CloneInto is not supported outside macOS, see CanCloneInto.
-func (r *Root) CloneInto(name string, dst *Root) error { return errors.ErrUnsupported }
+func (r *Root) CloneInto(name string, dst *Root) (FileIdentity, error) {
+	return FileIdentity{}, errors.ErrUnsupported
+}

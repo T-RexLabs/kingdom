@@ -236,9 +236,6 @@ func (o *orchestrationLoop) prepareNodeWorkspace(ctx context.Context, run runSna
 	cloned, err := o.withRunFolderAt(ctx, run.RunID, base, func(target runtimefs.RunExecutionTarget) (bool, error) {
 		return o.fsStore.CloneSnapshot(ctx, base, target.ExecutionRoot, o.fsStore.RunFolderRecord(run.RunID), path)
 	})
-	if errors.Is(err, runtimefs.ErrCloneSourceChanged) {
-		return preparedNodeWorkspace{}, errWorkspaceBusy
-	}
 	if err != nil {
 		return preparedNodeWorkspace{}, fmt.Errorf("clone inspection input: %w", err)
 	}
@@ -316,11 +313,7 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 	}
 	cloned := false
 	if snapshotID != "" {
-		cloned, err = o.clonePrivateGitWorkspace(ctx, runID, record, snapshotID, checkout, project)
-		if errors.Is(err, runtimefs.ErrCloneSourceChanged) {
-			return "", "", errWorkspaceBusy
-		}
-		if err != nil {
+		if cloned, err = o.clonePrivateGitWorkspace(ctx, runID, record, snapshotID, checkout, project); err != nil {
 			return "", "", err
 		}
 	}
