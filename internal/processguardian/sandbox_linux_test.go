@@ -19,7 +19,7 @@ import (
 )
 
 func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
-	workspace := t.TempDir()
+	workspace, scratch := t.TempDir(), t.TempDir()
 	state := filepath.Join(workspace, ".kingdom")
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 	}
 	args, payload, files, err := linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace, Env: []string{"TERM=dumb", "GOFLAGS=-buildvcs=true", "OPENAI_API_KEY=provider-key", "KINGDOM_PROCESS_INSTANCE=host-token"},
-		Sandbox: &SandboxSpec{Workspace: workspace, ProtectedPaths: []string{state}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{state}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +41,8 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 		{"--bind-fd", "9", workspace},
 		{"--tmpfs", state, "--remount-ro", state},
 		{"--unshare-pid"},
+		{"--perms", "01777", "--tmpfs", "/tmp"},
+		{"--bind", filepath.Join(scratch, "home"), linuxSandboxHome, "--bind", filepath.Join(scratch, "tmp"), linuxSandboxTemporary},
 		{"--unshare-net"},
 		{"--ro-bind-try", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/tls/certs/ca-bundle.crt"},
 		{"--ro-bind-try", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"},
@@ -120,14 +122,14 @@ func TestLinuxSandboxAcceptsLinksWithReservedNames(t *testing.T) {
 }
 
 func TestLinuxSandboxRejectsProtectedSystemPaths(t *testing.T) {
-	workspace := t.TempDir()
+	workspace, scratch := t.TempDir(), t.TempDir()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, err = linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ProtectedPaths: []string{"/usr/kingdom-private-state"}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{"/usr/kingdom-private-state"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "overlaps protected path") {
 		t.Fatalf("expected a read-only mount refusal for protected system path: %v", err)
@@ -135,14 +137,14 @@ func TestLinuxSandboxRejectsProtectedSystemPaths(t *testing.T) {
 }
 
 func TestLinuxSandboxKeepsTemporaryDirectoryPrivate(t *testing.T) {
-	workspace := t.TempDir()
+	workspace, scratch := t.TempDir(), t.TempDir()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, err = linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ToolchainRoots: []string{"/tmp"}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ToolchainRoots: []string{"/tmp"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "cannot replace the private /tmp directory") {
 		t.Fatalf("expected rejection of a toolchain mount over private scratch: %v", err)

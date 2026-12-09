@@ -13,6 +13,7 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/processguardian"
 )
 
 // Prepared is the provider identity of a request that has been set up but not
@@ -30,9 +31,12 @@ type request struct {
 	started      *serviceStart
 	directory    string
 	profile      profile
-	identity     providerexecution.RequestIdentity
-	reused       bool
-	model        ModelRef
+	// scratch is the private home and temporary directory that the request's
+	// commands share. It is held for the profile until the request ends.
+	scratch  string
+	identity providerexecution.RequestIdentity
+	reused   bool
+	model    ModelRef
 
 	mu        sync.Mutex
 	executing bool
@@ -168,13 +172,19 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	if err := started.client.ValidateConfiguration(ctx, directory); err != nil {
 		return Prepared{}, err
 	}
-	generation, err := registerProfile(ctx, started.client, directory, started.instanceID, p)
-	if err != nil {
-		return Prepared{}, err
-	}
 	prepared := &request{
 		invocationID: req.InvocationID, attemptID: req.AttemptID, started: started, directory: directory, profile: p, model: model,
 		stop: make(chan struct{}), done: make(chan struct{}),
+	}
+	if slices.Contains(actions, "shell") {
+		if prepared.scratch, err = processguardian.CreateShellScratch(s.guardianRoot, p.id); err != nil {
+			return Prepared{}, err
+		}
+		prepared.profile.environment = shellEnvironment(prepared.scratch)
+	}
+	generation, err := registerProfile(ctx, started.client, directory, started.instanceID, prepared.profile)
+	if err != nil {
+		return Prepared{}, errors.Join(err, s.releaseScratch(prepared))
 	}
 	sessionID, reused, err := s.prepareSession(ctx, started, req, prepared)
 	if err == nil {
@@ -184,7 +194,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	}
 	if err != nil {
 		// The client bounds the call; the caller's cancellation must not skip it.
-		return Prepared{}, errors.Join(err, retireProfile(context.WithoutCancel(ctx), started.client, directory, p.id))
+		return Prepared{}, errors.Join(err, retireProfile(context.WithoutCancel(ctx), started.client, directory, p.id), s.releaseScratch(prepared))
 	}
 	return Prepared{ProviderSessionID: sessionID, Identity: prepared.identity}, nil
 }
@@ -275,7 +285,16 @@ func (s *Service) Discard(ctx context.Context, invocationID string) error {
 		return fmt.Errorf("provider invocation %s is executing and must be cancelled", invocationID)
 	}
 	s.requests.registry.remove(prepared)
-	return retireProfile(ctx, prepared.started.client, prepared.directory, prepared.profile.id)
+	return errors.Join(retireProfile(ctx, prepared.started.client, prepared.directory, prepared.profile.id), s.releaseScratch(prepared))
+}
+
+// releaseScratch ends the request's hold on its scratch directory. A command
+// that is not yet proven stopped keeps the directory until recovery proves it.
+func (s *Service) releaseScratch(prepared *request) error {
+	if prepared.scratch == "" {
+		return nil
+	}
+	return processguardian.ReleaseShellScratch(context.Background(), s.guardianRoot, prepared.profile.id)
 }
 
 // Cancel stops the attempt's request and waits for its Execute to settle the

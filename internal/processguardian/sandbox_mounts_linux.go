@@ -79,6 +79,21 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap workspace overlaps reserved runtime path %q", guarded)
 		}
 	}
+	scratch, err := canonicalLinuxDirectory(spec.ScratchDir)
+	if err != nil || scratch != filepath.Clean(spec.ScratchDir) {
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch directory must use its canonical path")
+	}
+	if withinLinuxRoot(workspace, scratch) || withinLinuxRoot(scratch, workspace) {
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch directory overlaps its workspace")
+	}
+	// The request's commands share its scratch: what one leaves in its home or
+	// temporary directory, the next one finds. /tmp stays private to each
+	// command, because a workspace under /tmp gets its mount points there.
+	for _, leaf := range []string{"tmp", "home"} {
+		if err := os.Mkdir(filepath.Join(scratch, leaf), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("prepare Bubblewrap scratch %s: %w", leaf, err)
+		}
+	}
 	workspaceFile, err := pinLinuxSandboxWorkspace(workspace)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
@@ -93,7 +108,8 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net",
 		"--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--as-pid-1",
 		"--proc", "/proc", "--dev", "/dev",
-		"--perms", "01777", "--tmpfs", "/tmp", "--perms", "0700", "--tmpfs", linuxSandboxHome,
+		"--perms", "01777", "--tmpfs", "/tmp",
+		"--bind", filepath.Join(scratch, "home"), linuxSandboxHome, "--bind", filepath.Join(scratch, "tmp"), linuxSandboxTemporary,
 		"--clearenv", "--info-fd", "6", "--seccomp", "8", "--chdir", directory,
 	}
 	for _, path := range linuxRuntimeDirectories {
@@ -151,7 +167,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		Env: []string{
 			"PATH=" + strings.Join(paths, ":"), "PWD=" + directory, "HOME=" + linuxSandboxHome,
 			"GOFLAGS=-buildvcs=false", // The workspace's Git metadata is masked.
-			"TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp", "XDG_CONFIG_HOME=" + linuxSandboxHome + "/.config",
+			"TMPDIR=" + linuxSandboxTemporary, "TMP=" + linuxSandboxTemporary, "TEMP=" + linuxSandboxTemporary, "XDG_CONFIG_HOME=" + linuxSandboxHome + "/.config",
 			"XDG_CACHE_HOME=" + linuxSandboxHome + "/.cache", "XDG_DATA_HOME=" + linuxSandboxHome + "/.local/share",
 		},
 	}

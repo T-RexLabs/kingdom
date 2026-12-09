@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"kingdom/internal/processguardian"
 )
 
 const pluginRPCName = "kingdom"
@@ -32,6 +34,9 @@ type profile struct {
 	requestID string
 	system    string
 	actions   []string
+	// environment replaces OpenCode's line about its own temporary directory,
+	// which no Kingdom agent can use. It is empty for a profile without a shell.
+	environment string
 }
 
 func newProfile(system string, actions []string) (profile, error) {
@@ -44,6 +49,12 @@ func newProfile(system string, actions []string) (profile, error) {
 		return profile{}, err
 	}
 	return profile{id: profileID, requestID: requestID, system: system, actions: actions}, nil
+}
+
+// shellEnvironment tells a shell profile where its request's temporary files go.
+func shellEnvironment(scratch string) string {
+	variable, path := processguardian.SandboxTemporaryDirectory(scratch)
+	return fmt.Sprintf("  Temporary files: use %s (%s). It is private to you, kept between your commands, and deleted when this step ends. Only shell commands can use it; file tools work in the working directory.", variable, path)
 }
 
 func randomID(prefix string) (string, error) {
@@ -64,7 +75,7 @@ type profileRegistration struct {
 // the server resolves exactly the definition Kingdom intended.
 func registerProfile(ctx context.Context, client *Client, directory, instanceID string, p profile) (string, error) {
 	var registered profileRegistration
-	input := map[string]any{"profileID": p.id, "requestID": p.requestID, "system": p.system, "actions": p.actions}
+	input := map[string]any{"profileID": p.id, "requestID": p.requestID, "system": p.system, "actions": p.actions, "environment": p.environment}
 	if err := client.CallPlugin(ctx, directory, pluginRPCName, "register", input, &registered); err != nil {
 		return "", fmt.Errorf("register OpenCode profile: %w", err)
 	}
