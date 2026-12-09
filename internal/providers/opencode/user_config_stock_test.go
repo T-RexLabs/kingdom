@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,5 +91,25 @@ func TestStockReadLoadsAgentsInstructionsAndNeverClaudeFiles(t *testing.T) {
 	}
 	if strings.Contains(shown.String(), "OUTSIDE THE PROJECT") || !strings.Contains(shown.String(), "PROJECT GUIDANCE") {
 		t.Fatalf("instructions shown with reads:\n%s", shown.String())
+	}
+}
+
+// A provider the user turned off in their OpenCode is off in Kingdom too.
+func TestStockUsersProviderRulesApplyInKingdom(t *testing.T) {
+	offered := func(h *stockHarness) bool {
+		models, err := h.service.Models(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(models, func(model Model) bool { return model.ProviderID == "fixture" })
+	}
+	if !offered(newStockHarness(t)) {
+		t.Fatal("the fixture provider is not offered without a rule")
+	}
+	h := newStockHarnessWith(t, func(h *stockHarness, account stockHome) {
+		writeTestFile(t, filepath.Join(account.config, "opencode.json"), `{"disabled_providers": ["fixture"]}`)
+	})
+	if offered(h) {
+		t.Fatal("a provider the user disabled is offered")
 	}
 }

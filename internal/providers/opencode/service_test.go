@@ -386,7 +386,6 @@ func TestServiceEnvironmentKeepsOnlyTheUsersProviderSettings(t *testing.T) {
 				Settings map[string]string `json:"settings"`
 			} `json:"hosted"`
 		} `json:"providers"`
-		Enabled   []string            `json:"enabled_providers"`
 		Policies  []map[string]string `json:"policies"`
 		Plugins   []string            `json:"plugins"`
 		Formatter json.RawMessage     `json:"formatter"`
@@ -400,7 +399,7 @@ func TestServiceEnvironmentKeepsOnlyTheUsersProviderSettings(t *testing.T) {
 	if err := json.Unmarshal([]byte(inline), &keys); err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(keys)); !slices.Equal(got, []string{"enabled_providers", "formatter", "plugins", "policies", "provider", "providers", "snapshots"}) {
+	if got := slices.Sorted(maps.Keys(keys)); !slices.Equal(got, []string{"formatter", "plugins", "policies", "provider", "providers", "snapshots"}) {
 		t.Fatalf("inline configuration keys %v", got)
 	}
 	local := config.Provider.Local.Options
@@ -411,8 +410,14 @@ func TestServiceEnvironmentKeepsOnlyTheUsersProviderSettings(t *testing.T) {
 	if hosted["apiKey"] != "{file:/absolute/key}" || hosted["token"] != "{env:HOSTED_TOKEN}" {
 		t.Fatalf("hosted provider %+v", hosted)
 	}
-	if !slices.Equal(config.Enabled, []string{"local", "hosted"}) || len(config.Policies) != 1 || config.Policies[0]["resource"] != "blocked" {
-		t.Fatalf("provider choice enabled=%v policies=%v", config.Enabled, config.Policies)
+	wantPolicies := []map[string]string{
+		{"action": "provider.use", "resource": "*", "effect": "deny"},
+		{"action": "provider.use", "resource": "local", "effect": "allow"},
+		{"action": "provider.use", "resource": "hosted", "effect": "allow"},
+		{"action": "provider.use", "resource": "blocked", "effect": "deny"},
+	}
+	if !reflect.DeepEqual(config.Policies, wantPolicies) {
+		t.Fatalf("provider policies %v", config.Policies)
 	}
 	if !slices.Equal(config.Plugins, []string{filepath.Join(runtimeRoot, "plugin")}) || string(config.Formatter) != "false" || string(config.Snapshots) != "false" {
 		t.Fatalf("Kingdom settings plugins=%v formatter=%s snapshots=%s", config.Plugins, config.Formatter, config.Snapshots)
@@ -748,6 +753,85 @@ func TestServiceCloseStopsTheServerWhileItsGatewayCallIsOpen(t *testing.T) {
 		t.Fatalf("close waited %v for the gateway call", waited)
 	}
 	<-call
+}
+
+// OpenCode turns each source's provider lists into provider.use rules, keeps
+// every source's rules, and lets later ones win. Kingdom's one inline
+// configuration must hold the same rules in the same order.
+func TestServiceEnvironmentKeepsProviderRulesOfEverySourceInOrder(t *testing.T) {
+	root := t.TempDir()
+	userConfig := filepath.Join(root, "xdg-config", "opencode")
+	explicit := filepath.Join(root, "explicit.json")
+	writeTestFile(t, filepath.Join(userConfig, "opencode.json"), `{
+		"disabled_providers": ["openai", "azure-cognitive-services"],
+		"policies": [{"action": "provider.use", "resource": "hosted", "effect": "deny"}]
+	}`)
+	writeTestFile(t, explicit, `{
+		"disabled_providers": ["anthropic"],
+		"enabled_providers": ["hosted", 7],
+		"experimental": {"policies": [{"action": "provider.use", "resource": "local", "effect": "allow"}, {"action": "tool.use", "resource": "*", "effect": "deny"}]}
+	}`)
+	env, err := serviceEnvironment([]string{"XDG_CONFIG_HOME=" + filepath.Join(root, "xdg-config"), "OPENCODE_CONFIG=" + explicit, `OPENCODE_CONFIG_CONTENT={"enabled_providers":[]}`}, root, filepath.Join(root, "runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Policies []map[string]string `json:"policies"`
+	}
+	if err := json.Unmarshal([]byte(serviceEnvValue(env, "OPENCODE_CONFIG_CONTENT")), &config); err != nil {
+		t.Fatal(err)
+	}
+	rule := func(resource, effect string) map[string]string {
+		return map[string]string{"action": "provider.use", "resource": resource, "effect": effect}
+	}
+	want := []map[string]string{
+		rule("openai", "deny"), rule("azure", "deny"), rule("hosted", "deny"),
+		rule("*", "deny"), rule("hosted", "allow"), rule("anthropic", "deny"), rule("local", "allow"),
+		rule("*", "deny"),
+	}
+	if !reflect.DeepEqual(config.Policies, want) {
+		t.Fatalf("provider rules\n got %v\nwant %v", config.Policies, want)
+	}
+}
+
+// OpenCode replaces {env:} before it reads a {file:} path, and resolves the
+// path as Node's path.resolve does against the folder of its file.
+func TestServiceEnvironmentResolvesFileReferencesLikeOpenCode(t *testing.T) {
+	root := t.TempDir()
+	userConfig := filepath.Join(root, "xdg-config", "opencode")
+	secrets := filepath.Join(root, "R&D secrets")
+	writeTestFile(t, filepath.Join(userConfig, "opencode.json"), `{"provider": {"local": {"options": {
+		"fromEnv": "{file:{env:SECRETS}/key}",
+		"relativeEnv": "{file:keys/{env:KEY_NAME}}",
+		"home": "{file:~/key}",
+		"plain": "not a {file reference"
+	}}}}`)
+	env, err := serviceEnvironment([]string{"XDG_CONFIG_HOME=" + filepath.Join(root, "xdg-config"), "SECRETS=" + secrets, "KEY_NAME=local"}, root, filepath.Join(root, "runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inline := serviceEnvValue(env, "OPENCODE_CONFIG_CONTENT")
+	var config struct {
+		Provider map[string]struct {
+			Options map[string]string `json:"options"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(inline), &config); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"fromEnv":     "{file:" + filepath.Join(secrets, "key") + "}",
+		"relativeEnv": "{file:" + filepath.Join(userConfig, "keys", "local") + "}",
+		"home":        "{file:~/key}",
+		"plain":       "not a {file reference",
+	}
+	if got := config.Provider["local"].Options; !reflect.DeepEqual(got, want) {
+		t.Fatalf("file references\n got %v\nwant %v", got, want)
+	}
+	// OpenCode reads {file:} paths from the raw text, so they must not be escaped.
+	if !strings.Contains(inline, "R&D secrets") {
+		t.Fatalf("escaped path in %s", inline)
+	}
 }
 
 func writeTestFile(t *testing.T, path, content string) {

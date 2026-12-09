@@ -14,15 +14,20 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// providerConfigKeys decide which models OpenCode offers. Kingdom's server
-// takes only these from the user's own OpenCode configuration; logins stay in
-// OpenCode's database, and everything else, such as plugins, MCP servers and
-// instructions, belongs to the user's own sessions.
-var providerConfigKeys = []string{"provider", "providers", "enabled_providers", "disabled_providers"}
+// The provider definitions and provider.use rules decide which models
+// OpenCode offers. Kingdom's server takes only these from the user's own
+// OpenCode configuration; logins stay in OpenCode's database, and everything
+// else, such as plugins, MCP servers and instructions, belongs to the user's
+// own sessions.
+var providerConfigKeys = []string{"provider", "providers"}
 
 const providerPolicyAction = "provider.use"
 
-var configFileReference = regexp.MustCompile(`\{file:([^}]+)\}`)
+// configFileReference matches {file:path}, where the path may name {env:} values.
+var (
+	configFileReference = regexp.MustCompile(`\{file:((?:\{env:[^}]*\}|[^{}])+)\}`)
+	configEnvReference  = regexp.MustCompile(`\{env:([^}]+)\}`)
+)
 
 type userConfigSource struct {
 	name string
@@ -36,9 +41,8 @@ type userConfigSource struct {
 // the user's OpenCode reads, in OpenCode's order: the global folder's
 // opencode.json and opencode.jsonc, the OPENCODE_CONFIG file, then inline
 // text. Sources are combined in memory, so no credential is copied to disk.
-// Objects merge key by key with the later source winning, which matches
-// OpenCode except for one provider split over several sources with
-// conflicting lists.
+// Provider definitions merge key by key with the later source winning, and
+// every source's provider.use rules are kept in order, as OpenCode does.
 func userProviderConfig(env []string, workDir string) (map[string]json.RawMessage, error) {
 	sources, err := userConfigSources(env, workDir)
 	if err != nil {
@@ -53,22 +57,17 @@ func userProviderConfig(env []string, workDir string) (map[string]json.RawMessag
 		}
 		for _, key := range providerConfigKeys {
 			if value, found := config[key]; found {
-				merged[key] = mergeConfigValue(merged[key], rebaseFileReferences(value, source.directory))
+				merged[key] = mergeConfigValue(merged[key], rebaseFileReferences(value, source.directory, env))
 			}
 		}
-		statements, _ := config["policies"].([]any)
-		for _, statement := range statements {
-			if fields, ok := statement.(map[string]any); ok && fields["action"] == providerPolicyAction {
-				policies = append(policies, rebaseFileReferences(statement, source.directory))
-			}
-		}
+		policies = append(policies, providerPolicies(config)...)
 	}
 	if policies != nil {
 		merged["policies"] = policies
 	}
 	result := make(map[string]json.RawMessage, len(merged))
 	for key, value := range merged {
-		encoded, err := json.Marshal(value)
+		encoded, err := encodeConfigJSON(value)
 		if err != nil {
 			return nil, err
 		}
@@ -121,31 +120,104 @@ func parseUserConfig(source userConfigSource) (map[string]any, bool) {
 	return config, true
 }
 
-// rebaseFileReferences makes relative {file:} references absolute against the
-// folder of the file they came from, since inline text resolves them elsewhere.
-func rebaseFileReferences(value any, directory string) any {
+// providerPolicies are one source's provider.use rules in OpenCode's order
+// (normalizePolicies in config/normalize.ts): its provider lists, then its
+// experimental and its own policies.
+func providerPolicies(config map[string]any) []any {
+	rule := func(resource, effect string) any {
+		return map[string]any{"action": providerPolicyAction, "resource": legacyProviderID(resource), "effect": effect}
+	}
+	var rules []any
+	if list, present := config["enabled_providers"]; present {
+		// An empty list allows no provider; a list without one valid name is ignored.
+		values, isList := list.([]any)
+		names := providerNames(values)
+		if isList && (len(values) == 0 || len(names) > 0) {
+			rules = append(rules, rule("*", "deny"))
+			for _, name := range names {
+				rules = append(rules, rule(name, "allow"))
+			}
+		}
+	}
+	disabled, _ := config["disabled_providers"].([]any)
+	for _, name := range providerNames(disabled) {
+		rules = append(rules, rule(name, "deny"))
+	}
+	experimental, _ := config["experimental"].(map[string]any)
+	for _, list := range []any{experimental["policies"], config["policies"]} {
+		statements, _ := list.([]any)
+		for _, statement := range statements {
+			if fields, ok := statement.(map[string]any); ok && fields["action"] == providerPolicyAction {
+				rules = append(rules, statement)
+			}
+		}
+	}
+	return rules
+}
+
+func providerNames(values []any) []string {
+	var names []string
+	for _, value := range values {
+		if name, ok := value.(string); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// legacyProviderID follows OpenCode's renaming of V1 provider IDs in provider
+// lists (providerID in v1/config/migrate.ts).
+func legacyProviderID(id string) string {
+	switch id {
+	case "azure-cognitive-services":
+		return "azure"
+	case "google-vertex-anthropic":
+		return "google-vertex"
+	}
+	return id
+}
+
+// rebaseFileReferences resolves {file:} paths against the folder of the file
+// they came from, since inline text resolves them elsewhere. OpenCode replaces
+// {env:} first, from the same environment, and resolves the path as
+// path.resolve does; a path from the home folder stays for it to expand.
+func rebaseFileReferences(value any, directory string, env []string) any {
 	if directory == "" {
 		return value
 	}
 	switch value := value.(type) {
 	case string:
 		return configFileReference.ReplaceAllStringFunc(value, func(token string) string {
-			path := configFileReference.FindStringSubmatch(token)[1]
-			if filepath.IsAbs(path) || strings.HasPrefix(path, "~/") {
-				return token
+			path := configEnvReference.ReplaceAllStringFunc(configFileReference.FindStringSubmatch(token)[1], func(reference string) string {
+				return serviceEnvValue(env, configEnvReference.FindStringSubmatch(reference)[1])
+			})
+			if strings.HasPrefix(path, "~/") {
+				return "{file:" + path + "}"
 			}
-			return "{file:" + filepath.Join(directory, path) + "}"
+			return "{file:" + resolveOpenCodeServicePath(directory, path, env) + "}"
 		})
 	case map[string]any:
 		for key, item := range value {
-			value[key] = rebaseFileReferences(item, directory)
+			value[key] = rebaseFileReferences(item, directory, env)
 		}
 	case []any:
 		for i, item := range value {
-			value[i] = rebaseFileReferences(item, directory)
+			value[i] = rebaseFileReferences(item, directory, env)
 		}
 	}
 	return value
+}
+
+// encodeConfigJSON leaves characters such as & unescaped: OpenCode reads
+// {file:} paths from the raw text before it parses the JSON.
+func encodeConfigJSON(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
 }
 
 func mergeConfigValue(base, overlay any) any {

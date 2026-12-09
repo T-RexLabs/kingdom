@@ -544,7 +544,7 @@ func serviceEnvironment(inherited []string, workDir, runtimeRoot string) ([]stri
 		return nil, err
 	}
 	config["plugins"] = plugins
-	encoded, err := json.Marshal(config)
+	encoded, err := encodeConfigJSON(config)
 	if err != nil {
 		return nil, fmt.Errorf("encode OpenCode service configuration: %w", err)
 	}
