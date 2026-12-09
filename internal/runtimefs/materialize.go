@@ -8,8 +8,8 @@ import (
 	"kingdom/internal/securefs"
 )
 
-// MaterializeSnapshot copies canonical files and links into an existing
-// private workspace that holds no project content. Files are verified and atomically installed without
+// MaterializeSnapshot copies canonical files and links into an existing empty
+// private workspace. Files are verified and atomically installed without
 // durability syncs: the snapshot remains the authority. The caller exclusively
 // owns this target and must discard/reset a partial workspace before retrying or
 // launch. Restoring an existing execution/publication target requires
@@ -23,7 +23,9 @@ func (s *Store) MaterializeSnapshot(ctx context.Context, snapshotID, rootPath st
 		return fmt.Errorf("open private workspace: %w", err)
 	}
 	defer root.Close()
-	if err := requireNoTrackedContent(ctx, root); err != nil {
+	if err := root.IterateDir(ctx, "", func(securefs.Entry) error {
+		return fmt.Errorf("snapshot materialization requires an empty private workspace")
+	}); err != nil {
 		return err
 	}
 	blobs, err := s.openBlobReader()

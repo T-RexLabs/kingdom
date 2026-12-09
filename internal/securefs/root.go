@@ -40,6 +40,10 @@ var ErrIdentityMismatch = errors.New("secure filesystem entry identity changed")
 // contains different bytes or metadata.
 var ErrContentConflict = errors.New("secure filesystem content conflict")
 
+// ErrNotPlain reports a file that cannot be cloned as the file a copy of its
+// bytes would make; see Root.CloneInto.
+var ErrNotPlain = errors.New("secure filesystem entry is not a plain file")
+
 // FileIdentity identifies one stable version of an opened filesystem object
 // without exposing paths.
 type FileIdentity struct {
