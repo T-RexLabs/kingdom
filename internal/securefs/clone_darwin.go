@@ -76,8 +76,13 @@ func (r *Root) CloneInto(name string, dst *Root) (FileIdentity, error) {
 	return fileIdentity(stat), nil
 }
 
-// clonefileat is clonefileat(2), replaceable by tests.
+// clonefileat is clonefileat(2), replaceable by tests. Tests that replace it
+// must not run in parallel.
 var clonefileat = unix.Clonefileat
+
+// errAttributesUnreachable reports a clone whose attributes its path cannot
+// reach: the path is longer than PATH_MAX, or no longer leads to the clone.
+var errAttributesUnreachable = errors.New("clone attributes are unreachable by path")
 
 // cloneRegularAt clones the plain file name in srcFD to dstName in dstFD, whose
 // folder is dstDir, as CloneInto describes, and removes the clone it refuses.
@@ -111,6 +116,9 @@ func cloneRegularAt(srcFD int, name string, dstFD int, dstName, dstDir string) (
 	// cloning avoids, so the clone is examined by its path in dstDir, which only
 	// the caller writes.
 	size, err := unix.Llistxattr(filepath.Join(dstDir, dstName), nil)
+	if errors.Is(err, unix.ENAMETOOLONG) || errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
+		return refuse(errAttributesUnreachable)
+	}
 	if err != nil {
 		return refuse(err)
 	}
@@ -130,8 +138,9 @@ func cloneRegularAt(srcFD int, name string, dstFD int, dstName, dstDir string) (
 // cloneRegular is the clone that copyRegular tries first: the file at
 // sourcePath, which must still have the identity expected, is cloned to a
 // staging name and published at path like any copy. It reports false, with
-// nothing made, when the file cannot be cloned: it is not plain, or the volume
-// does not clone or is another one. The source is never opened.
+// nothing made, when the file cannot be cloned: it is not plain, the volume
+// does not clone or is another one, or the clone's attributes cannot be read
+// by its path. The source is never opened.
 func (r *Root) cloneRegular(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode, level durability) (bool, error) {
 	sourceFD, leaf, err := openParent(source, sourcePath, false, 0)
 	if err != nil {
@@ -155,7 +164,7 @@ func (r *Root) cloneRegular(ctx context.Context, path string, source *Root, sour
 	}
 	stat, err := cloneRegularAt(sourceFD, leaf, stagingFD, tempName, stagingDir)
 	switch {
-	case errors.Is(err, ErrNotPlain), errors.Is(err, unix.ENOTSUP), errors.Is(err, unix.EXDEV):
+	case errors.Is(err, ErrNotPlain), errors.Is(err, errAttributesUnreachable), errors.Is(err, unix.ENOTSUP), errors.Is(err, unix.EXDEV):
 		return false, nil
 	case err != nil:
 		return false, err

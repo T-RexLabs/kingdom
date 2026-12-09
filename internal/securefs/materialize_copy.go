@@ -8,9 +8,9 @@ import (
 )
 
 // ReplaceRegularCopy durably copies the regular file observed by no-follow
-// enumeration. One pinned source handle supplies both the bytes and metadata;
-// a source that differs from expected or changes while it is read is rejected
-// before staged bytes publish. It computes no content digest: use CopyRegular
+// enumeration, by cloning it or copying its bytes (see copyRegular). A source
+// that differs from expected, or changes while it is copied, is rejected
+// before anything publishes. It computes no content digest: use CopyRegular
 // when the caller must verify canonical content.
 func (r *Root) ReplaceRegularCopy(ctx context.Context, path string, source *Root, sourcePath string, expected FileIdentity, dirMode fs.FileMode) error {
 	return r.copyRegular(ctx, path, source, sourcePath, expected, dirMode, durable)
@@ -65,6 +65,7 @@ func (r *Root) copyRegular(ctx context.Context, path string, source *Root, sourc
 	}, info.Mode().Perm(), dirMode, info.ModTime(), level)
 }
 
-// copyFileData is io.Copy, replaceable by tests. Given two files it reaches the
-// kernel's own copy, which a wrapped reader or writer would hide.
+// copyFileData is io.Copy, replaceable by tests that do not run in parallel.
+// Given two files it reaches the kernel's own copy, which a wrapped reader or
+// writer would hide.
 var copyFileData = io.Copy

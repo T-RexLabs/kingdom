@@ -3,9 +3,11 @@ package securefs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +34,9 @@ func copyRoutes() map[string]func(*testing.T, func()) {
 		},
 	}
 }
+
+// The helpers below replace package seams, so their tests must not run in
+// parallel.
 
 func refuseCopyData(t *testing.T) {
 	t.Helper()
@@ -191,5 +196,74 @@ func TestRegularCopyCopiesBytesWhatItCannotClone(t *testing.T) {
 			}
 			assertCopyOf(t, filepath.Join(destinationPath, "file"), sourcePath)
 		})
+	}
+}
+
+// The guarantee a clone rests on: a source that changed after the walk saw it,
+// even just before it is cloned, is refused, and nothing is left.
+func TestRegularCopyRefusesASourceChangedBeforeItIsCloned(t *testing.T) {
+	refuseCopyData(t)
+	source, sourcePath := writeCopySource(t, "file")
+	entry, err := source.ReadEntry("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := clonefileat
+	t.Cleanup(func() { clonefileat = clone })
+	clonefileat = func(srcFD int, src string, dstFD int, dst string, flags int) error {
+		info, err := os.Stat(sourcePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(sourcePath, []byte("changed"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(sourcePath, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		return clone(srcFD, src, dstFD, dst, flags)
+	}
+	destinationPath := t.TempDir()
+	err = openTestRoot(t, destinationPath).MaterializeRegularCopy(context.Background(), "file", source, "file", entry.Identity, 0o755)
+	if !errors.Is(err, ErrIdentityMismatch) {
+		t.Fatalf("changed source copied: %v", err)
+	}
+	if entries, _ := os.ReadDir(destinationPath); len(entries) != 0 {
+		t.Fatalf("refused copy left %v", entries)
+	}
+}
+
+// A copy deeper than PATH_MAX cannot have its clone examined by path, so the
+// file is copied byte by byte instead.
+func TestRegularCopyBelowPathMaxCopiesBytes(t *testing.T) {
+	source, sourcePath := writeCopySource(t, "file")
+	entry, err := source.ReadEntry("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	destinationPath := t.TempDir()
+	deep := ""
+	for i := 0; i < 6; i++ {
+		deep = filepath.Join(deep, fmt.Sprintf("%d%s", i, strings.Repeat("d", 199)))
+	}
+	if len(filepath.Join(destinationPath, deep, "file")) <= unix.PathMax {
+		t.Fatal("the test folder is not deep enough")
+	}
+	destination := openTestRoot(t, destinationPath)
+	if err := destination.EnsureDir(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	clones := countClones(t)
+	if err := destination.MaterializeRegularCopy(context.Background(), deep+"/file", source, "file", entry.Identity, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if *clones != 1 {
+		t.Fatalf("tried %d clones, want one", *clones)
+	}
+	var got strings.Builder
+	_, _, err = destination.CopyRegular(context.Background(), deep+"/file", &got)
+	want, _ := os.ReadFile(sourcePath)
+	if err != nil || got.String() != string(want) {
+		t.Fatalf("deep copy holds %q (%v), want %q", got.String(), err, want)
 	}
 }
