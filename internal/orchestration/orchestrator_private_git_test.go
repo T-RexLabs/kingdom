@@ -19,8 +19,11 @@ func TestPrivateGitWorkspaceHasIndependentUsableIndex(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")
 	}
-	for _, projectRel := range []string{".", "apps/service"} {
-		t.Run(projectRel, func(t *testing.T) {
+	// Kingdom keeps its runtime folder inside the project, so in production a
+	// private checkout lives inside the user's own repository.
+	for _, c := range []struct{ projectRel, store string }{{".", "outside"}, {"apps/service", "outside"}, {".", "inside the project"}, {"apps/service", "inside the project"}} {
+		projectRel := c.projectRel
+		t.Run(projectRel+" with the store "+c.store, func(t *testing.T) {
 			ctx := context.Background()
 			parent := t.TempDir()
 			source := filepath.Join(parent, "source")
@@ -35,7 +38,12 @@ func TestPrivateGitWorkspaceHasIndependentUsableIndex(t *testing.T) {
 			seedMinimumGraph(t, db)
 			const attemptID = "run_1:inspection:1"
 			mustExec(t, db, `INSERT INTO attempt_executions (attempt_id,run_id,node_run_id,state,execution_mode,completion_mode,created_at,updated_at) VALUES ('run_1:inspection:1','run_1','nr_1','queued','provider_backed','server_response','2026-09-30T12:00:00Z','2026-09-30T12:00:00Z')`)
-			store, err := runtimefs.NewStore(db, filepath.Join(parent, "runtime"))
+			storeRoot := filepath.Join(parent, "runtime")
+			if c.store != "outside" {
+				storeRoot = filepath.Join(project, ".kingdom", "runtime")
+				privateGitWrite(t, filepath.Join(source, ".git", "info", "exclude"), ".kingdom/\n")
+			}
+			store, err := runtimefs.NewStore(db, storeRoot)
 			if err != nil {
 				t.Fatal(err)
 			}

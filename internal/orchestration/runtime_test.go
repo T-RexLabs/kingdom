@@ -3529,7 +3529,7 @@ func TestResolveExecutionWorkspaceContextDirectDetectsEmptyState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve direct workspace context: %v", err)
 	}
-	if ctxInfo.UseGitWorktree {
+	if ctxInfo.CheckoutRoot != "" {
 		t.Fatal("expected direct mode to disable git worktree")
 	}
 	if !ctxInfo.WorkspaceEmpty {

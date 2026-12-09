@@ -76,7 +76,7 @@ func TestEnsureOpenCodeProjectBoundaryShadowsAncestorCheckout(t *testing.T) {
 			}
 			// Run folders are reused, so preparing one again must also work.
 			for range 2 {
-				if err := (&orchestrationLoop{}).ensureOpenCodeProjectBoundary(context.Background(), projectRoot, false); err != nil {
+				if err := (&orchestrationLoop{}).ensureOpenCodeProjectBoundary(context.Background(), projectRoot, ""); err != nil {
 					t.Fatalf("ensure direct execution project boundary: %v", err)
 				}
 				// OpenCode asks Git for the project root and tells the agent about it.
@@ -123,12 +123,12 @@ func TestNestedManagedWorktreeProjectBoundaryKeepsParentGitMetadata(t *testing.T
 		_ = exec.Command("git", "-C", repositoryRoot, "worktree", "remove", "--force", worktreeRoot).Run()
 	}()
 	scopedRoot := filepath.Join(worktreeRoot, "apps", "service")
-	// Existing managed worktrees may have the independent nested repository
-	// created by the previous boundary implementation.
+	// A repository made at the scoped root, for example by an agent, is
+	// replaced by the pointer.
 	runGit(scopedRoot, "init", "--quiet")
 
 	loop := orchestrationLoop{}
-	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, true); err != nil {
+	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, worktreeRoot); err != nil {
 		t.Fatalf("ensure nested managed-worktree project boundary: %v", err)
 	}
 	marker, err := os.Lstat(filepath.Join(scopedRoot, ".git"))
@@ -145,7 +145,7 @@ func TestNestedManagedWorktreeProjectBoundaryKeepsParentGitMetadata(t *testing.T
 	if err := os.WriteFile(filepath.Join(scopedRoot, ".git"), []byte("gitdir: "+unrelatedGitDir+"\n"), 0o600); err != nil {
 		t.Fatalf("replace nested Git metadata pointer: %v", err)
 	}
-	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, true); err != nil {
+	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, worktreeRoot); err != nil {
 		t.Fatalf("replace unrelated nested Git metadata pointer: %v", err)
 	}
 	if got := runGit(scopedRoot, "rev-parse", "--absolute-git-dir"); !sameOpenCodeProjectRoot(got, parentGitDir) {
@@ -376,7 +376,7 @@ func TestResolveExecutionWorkspaceContextForModeHonorsRunPublishMode(t *testing.
 	if err != nil {
 		t.Fatalf("resolve worktree context: %v", err)
 	}
-	if !ctxInfo.UseGitWorktree {
+	if ctxInfo.CheckoutRoot == "" {
 		t.Fatal("expected per-run git worktree mode to override direct default")
 	}
 	if ctxInfo.SeedRoot != managedWorktreeRoot {
@@ -992,19 +992,13 @@ func TestPersistExecutionArtifactBuilderExcludesUnchangedSeededFilesGitWorktreeM
 	if err != nil {
 		t.Fatalf("resolve worktree context: %v", err)
 	}
-	if !ctxInfo.UseGitWorktree {
+	if ctxInfo.CheckoutRoot == "" {
 		t.Fatal("expected git worktree execution context")
 	}
 	mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at) VALUES ('run_1:implementation:1', 'run_1', 'nr_builder_1', 'committed_success', 'provider_backed', 'server_response', '', NULL, 1, 'session_builder_worktree', '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z', '', '', '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-	workspaceRoot = t.TempDir()
-	if err := os.WriteFile(filepath.Join(workspaceRoot, ".git"), []byte("gitdir: "+filepath.Join(projectRoot, ".git", "worktrees", worktreeName)+"\n"), 0o600); err != nil {
-		t.Fatalf("create linked-worktree marker for artifact workspace: %v", err)
-	}
+	workspaceRoot = ctxInfo.ExecutionRoot
 	if err := rt.orchestrator.prepareExecutionWorkspaceContext(context.Background(), workspaceRoot, ctxInfo); err != nil {
 		t.Fatalf("prepare execution workspace: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(workspaceRoot, "docs", "upgrade-notes.md"), []byte("updated notes\n"), 0o644); err != nil {
-		t.Fatalf("update workspace notes: %v", err)
 	}
 	baseSnapshot, err := rt.orchestrator.fsStore.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{
 		SnapshotID:   "snap_builder_worktree_base",
@@ -1015,6 +1009,9 @@ func TestPersistExecutionArtifactBuilderExcludesUnchangedSeededFilesGitWorktreeM
 	})
 	if err != nil {
 		t.Fatalf("capture base snapshot: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspaceRoot, "docs", "upgrade-notes.md"), []byte("updated notes\n"), 0o644); err != nil {
+		t.Fatalf("update workspace notes: %v", err)
 	}
 	if _, err := rt.orchestrator.fsStore.CaptureSnapshot(context.Background(), runtimefs.CaptureSnapshotRequest{
 		SnapshotID:       "snap_builder_worktree_result",
@@ -2108,5 +2105,49 @@ func TestCleanupRunWorktreeRefusesUnregisteredSymlinkPath(t *testing.T) {
 	}
 	if info, err := os.Lstat(worktreePath); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("manual recovery changed unregistered symlink: info=%#v err=%v", info, err)
+	}
+}
+
+// A user's projects folder may itself be a Git repository. The run worktree is
+// made beside the project, inside it, and must keep its own Git metadata.
+func TestRunWorktreeInsideAnotherRepositoryKeepsItsOwnGitMetadata(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required to verify the run worktree's metadata")
+	}
+	outer := t.TempDir()
+	privateGitCommand(t, outer, "init", "--quiet")
+	source := filepath.Join(outer, "projects", "source")
+	privateGitWrite(t, filepath.Join(source, "README.md"), "seed\n")
+	privateGitCommand(t, source, "init", "--quiet")
+	privateGitWrite(t, filepath.Join(source, ".git", "info", "exclude"), ".kingdom/\n")
+	privateGitCommand(t, source, "add", ".")
+	privateGitCommand(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "Seed")
+
+	db := testdb.Open(t)
+	seedMinimumGraph(t, db)
+	store, err := runtimefs.NewStore(db, filepath.Join(source, ".kingdom", "runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := orchestrationLoop{db: db, fsStore: store, executionStore: executionstore.New(db), runWorktrees: workspace.NewRunWorktreeStore(db), yoloRoot: source, now: time.Now}
+	ctx := context.Background()
+	workspaceCtx, err := loop.resolveExecutionWorkspaceContextForMode(ctx, "run_1", PublishModeGitWorktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loop.prepareExecutionWorkspaceContext(ctx, workspaceCtx.ExecutionRoot, workspaceCtx); err != nil {
+		t.Fatal(err)
+	}
+	root := workspaceCtx.ExecutionRoot
+	if top := privateGitCommand(t, root, "rev-parse", "--show-toplevel"); !sameOpenCodeProjectRoot(top, root) {
+		t.Fatalf("Git in the run worktree selects %q, want %q", top, root)
+	}
+	gitDir := privateGitCommand(t, root, "rev-parse", "--absolute-git-dir")
+	if !openCodePathWithinRoot(gitDir, filepath.Join(source, ".git", "worktrees")) {
+		t.Fatalf("run worktree uses Git directory %q, want one of %s", gitDir, filepath.Join(source, ".git", "worktrees"))
+	}
+	if status := privateGitCommand(t, root, "status", "--porcelain"); status != "" {
+		t.Fatalf("run worktree status = %q, want its own clean checkout", status)
 	}
 }

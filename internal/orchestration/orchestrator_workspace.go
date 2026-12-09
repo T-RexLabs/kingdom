@@ -37,7 +37,8 @@ type executionWorkspaceContext struct {
 	PublishRoot         string
 	IsGitRepo           bool
 	WorkspaceEmpty      bool
-	UseGitWorktree      bool
+	// CheckoutRoot is the run worktree's checkout in worktree mode, else "".
+	CheckoutRoot string
 	// FileRecord is kept for the run's own folder only.
 	FileRecord runtimefs.FileRecord
 }
@@ -78,7 +79,7 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 		publishRoot         string
 		isGitRepo           bool
 		workspaceEmpty      bool
-		useGitWorktree      bool
+		checkoutRoot        string
 	)
 
 	if normalizePublishMode(publishMode) == PublishModeGitWorktree {
@@ -96,7 +97,7 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 		publishRoot = worktreeCtx.ProjectRoot
 		isGitRepo = true
 		workspaceEmpty = empty
-		useGitWorktree = true
+		checkoutRoot = worktreeCtx.CheckoutRoot
 	} else {
 		if projectRoot != "" {
 			if err := os.MkdirAll(projectRoot, 0o755); err != nil {
@@ -118,7 +119,6 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 		}
 		projectRootBoundary = firstNonEmptyString(executionRoot, sourceRoot)
 		publishRoot = projectRoot
-		useGitWorktree = false
 	}
 	if o == nil || o.fsStore == nil {
 		return executionWorkspaceContext{
@@ -130,7 +130,7 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 			PublishRoot:         publishRoot,
 			IsGitRepo:           isGitRepo,
 			WorkspaceEmpty:      workspaceEmpty,
-			UseGitWorktree:      useGitWorktree,
+			CheckoutRoot:        checkoutRoot,
 		}, nil
 	}
 
@@ -188,7 +188,7 @@ func (o *orchestrationLoop) resolveExecutionWorkspaceContextForMode(ctx context.
 		PublishRoot:         publishRoot,
 		IsGitRepo:           isGitRepo,
 		WorkspaceEmpty:      workspaceEmpty,
-		UseGitWorktree:      useGitWorktree,
+		CheckoutRoot:        checkoutRoot,
 		FileRecord:          o.fsStore.RunFolderRecord(runID),
 	}, nil
 }
@@ -388,17 +388,23 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 			return fmt.Errorf("copy execution seed: %w", copyErr)
 		}
 	}
-	if err := o.ensureOpenCodeProjectBoundary(ctx, resolvedWorkspace, workspaceCtx.UseGitWorktree); err != nil {
+	if err := o.ensureOpenCodeProjectBoundary(ctx, resolvedWorkspace, workspaceCtx.CheckoutRoot); err != nil {
 		return fmt.Errorf("prepare OpenCode project boundary: %w", err)
 	}
 	return nil
 }
 
 // ensureOpenCodeProjectBoundary makes root the project that OpenCode discovers
-// through Git. A direct target gets an empty repository of its own. Nested scopes
-// in a managed worktree point at that worktree's Git metadata so ordinary Git
-// commands continue to track paths from the worktree root.
-func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, root string, useGitWorktree bool) error {
+// through Git. checkoutRoot names the Git checkout root belongs to, a run
+// worktree or a private Git checkout, or is empty for a direct target.
+//
+// A direct target gets an empty repository of its own. A checkout's own root
+// keeps its Git metadata: the checkout made it, and it is the boundary. A
+// project scoped below a checkout's root points at the checkout's Git
+// directory, so Git still tracks paths from the checkout root; whatever else is
+// there, such as a repository an agent made, is replaced. The checkout is never
+// guessed from the folders around it, which may belong to another repository.
+func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, root, checkoutRoot string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -411,8 +417,8 @@ func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, r
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect OpenCode project marker %q: %w", marker, err)
 	}
-	if useGitWorktree {
-		return o.ensureManagedWorktreeProjectBoundary(ctx, root, marker, info, err)
+	if checkoutRoot = strings.TrimSpace(checkoutRoot); checkoutRoot != "" {
+		return o.ensureScopedCheckoutProjectBoundary(ctx, root, checkoutRoot)
 	}
 	if err == nil && !info.IsDir() {
 		if info.Mode()&os.ModeSymlink == 0 && !info.Mode().IsRegular() {
@@ -437,108 +443,65 @@ func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, r
 	return nil
 }
 
-func (o *orchestrationLoop) ensureManagedWorktreeProjectBoundary(ctx context.Context, root, marker string, markerInfo os.FileInfo, markerErr error) error {
+func (o *orchestrationLoop) ensureScopedCheckoutProjectBoundary(ctx context.Context, root, checkoutRoot string) error {
+	if sameOpenCodeProjectRoot(root, checkoutRoot) {
+		return nil
+	}
+	if !openCodePathWithinRoot(root, checkoutRoot) {
+		return fmt.Errorf("OpenCode project root %q is outside its Git checkout %q", root, checkoutRoot)
+	}
 	gitRunner := o.git()
 	if err := gitRunner.LookPath(); err != nil {
-		return fmt.Errorf("resolve Git for managed-worktree project boundary: %w", err)
+		return fmt.Errorf("resolve Git for the scoped project boundary: %w", err)
 	}
-	rootGitTop, rootGitDir, rootGitErr := probeGitWorktreeBoundary(gitRunner, root)
-	parentGitTop, parentGitDir, parentGitErr := probeGitWorktreeBoundary(gitRunner, filepath.Dir(root))
-	if markerErr == nil && markerInfo.IsDir() && rootGitErr == nil && sameOpenCodeProjectRoot(rootGitTop, root) {
-		if parentGitErr != nil || sameOpenCodeProjectRoot(parentGitTop, root) || !openCodePathWithinRoot(root, parentGitTop) {
-			// A real repository at its own root is already an exact boundary.
-			return nil
-		}
-		// Replace the standalone nested repository created by older boundary
-		// setup with a pointer to the containing managed worktree metadata.
-		if err := removeNestedOpenCodeGitMetadata(ctx, root); err != nil {
-			return err
-		}
-		markerErr = os.ErrNotExist
-	}
-	if parentGitErr != nil {
-		if rootGitErr == nil && sameOpenCodeProjectRoot(rootGitTop, root) {
-			return nil
-		}
-		return fmt.Errorf("resolve containing managed worktree Git metadata: %w", parentGitErr)
-	}
-	if !openCodePathWithinRoot(root, parentGitTop) {
-		if markerErr == nil && markerInfo.Mode().IsRegular() && rootGitErr == nil && sameOpenCodeProjectRoot(rootGitTop, root) {
-			// A linked worktree root points at its own registered Git metadata; its
-			// parent directory is outside that worktree.
-			return nil
-		}
-		return fmt.Errorf("managed worktree Git root %q is not an ancestor of scoped project root %q", parentGitTop, root)
-	}
-	if rootGitErr == nil && sameOpenCodeProjectRoot(rootGitDir, parentGitDir) {
-		if markerErr == nil && markerInfo.Mode().IsRegular() {
-			return nil
-		}
-		if sameOpenCodeProjectRoot(rootGitTop, root) && markerErr == nil && markerInfo.IsDir() {
-			return nil
-		}
-	}
-	if markerErr == nil {
-		if markerInfo.Mode()&os.ModeSymlink != 0 || markerInfo.Mode().IsRegular() {
-			if err := os.Remove(marker); err != nil {
-				return fmt.Errorf("remove stale managed-worktree project marker: %w", err)
-			}
-		} else if !markerInfo.IsDir() {
-			return fmt.Errorf("managed-worktree project marker %q is not a file or directory", marker)
-		}
-	}
-	if err := writeManagedWorktreeGitFile(marker, parentGitDir); err != nil {
-		return err
-	}
-	verifiedGitDir, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir")
+	gitDir, err := gitRunner.Run(checkoutRoot, "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
-		return fmt.Errorf("verify managed-worktree project boundary: %w", err)
+		return fmt.Errorf("resolve the checkout's Git directory: %w", err)
 	}
-	if !sameOpenCodeProjectRoot(verifiedGitDir, parentGitDir) {
-		return fmt.Errorf("scoped project Git metadata %q does not match managed worktree metadata %q", verifiedGitDir, parentGitDir)
-	}
-	return nil
-}
-
-func probeGitWorktreeBoundary(gitRunner gitCommandRunner, root string) (string, string, error) {
-	gitTop, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--show-toplevel")
-	if err != nil {
-		return "", "", err
-	}
-	gitDir, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir")
-	if err != nil {
-		return "", "", err
-	}
-	return strings.TrimSpace(gitTop), strings.TrimSpace(gitDir), nil
-}
-
-func writeManagedWorktreeGitFile(marker, gitDir string) error {
 	gitDir = strings.TrimSpace(gitDir)
-	if gitDir == "" {
-		return fmt.Errorf("managed worktree Git directory is required")
+	marker := filepath.Join(root, ".git")
+	info, err := os.Lstat(marker)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return fmt.Errorf("inspect OpenCode project marker %q: %w", marker, err)
+	case info.Mode().IsRegular():
+		if current, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir"); err == nil && sameOpenCodeProjectRoot(strings.TrimSpace(current), gitDir) {
+			return nil
+		}
+		if err := os.Remove(marker); err != nil {
+			return fmt.Errorf("remove stale OpenCode project marker: %w", err)
+		}
+	case info.IsDir():
+		secureRoot, err := securefs.OpenRoot(root)
+		if err != nil {
+			return fmt.Errorf("open scoped project root: %w", err)
+		}
+		removeErr := secureRoot.RemoveTree(ctx, ".git", 128)
+		_ = secureRoot.Close()
+		if removeErr != nil {
+			return fmt.Errorf("remove Git metadata from the scoped project root: %w", removeErr)
+		}
+	default:
+		if err := os.Remove(marker); err != nil {
+			return fmt.Errorf("remove stale OpenCode project marker: %w", err)
+		}
 	}
 	file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return fmt.Errorf("create managed-worktree project marker %q: %w", marker, err)
+		return fmt.Errorf("create scoped project marker %q: %w", marker, err)
 	}
 	_, writeErr := fmt.Fprintf(file, "gitdir: %s\n", gitDir)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 		_ = os.Remove(marker)
-		return fmt.Errorf("write managed-worktree project marker %q: %w", marker, err)
+		return fmt.Errorf("write scoped project marker %q: %w", marker, err)
 	}
-	return nil
-}
-
-func removeNestedOpenCodeGitMetadata(ctx context.Context, root string) error {
-	secureRoot, err := securefs.OpenRoot(root)
+	verified, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
-		return fmt.Errorf("open nested project root for Git metadata replacement: %w", err)
+		return fmt.Errorf("verify scoped project boundary: %w", err)
 	}
-	defer secureRoot.Close()
-	if err := secureRoot.RemoveTree(ctx, ".git", 128); err != nil {
-		return fmt.Errorf("remove obsolete nested Git metadata: %w", err)
+	if !sameOpenCodeProjectRoot(strings.TrimSpace(verified), gitDir) {
+		return fmt.Errorf("scoped project Git metadata %q does not match the checkout's %q", verified, gitDir)
 	}
 	return nil
 }
