@@ -49,7 +49,11 @@ func TestCaptureSnapshotFlushesBlobsOnceBeforeMetadataCommit(t *testing.T) {
 	if err := capture(); !errors.Is(err, errFlush) || snapshots() != 0 {
 		t.Fatalf("capture error=%v with %d snapshots, want the flush failure and none", err, snapshots())
 	}
-	// Every blob is already stored now, but none of them was flushed.
+	// The blobs of a batch that was not made durable may only be in memory, so
+	// the failed capture removed them and the next one stores them again.
+	if blobs, err := filepath.Glob(filepath.Join(store.blobRoot, "*", "*", "*")); err != nil || len(blobs) != 0 {
+		t.Fatalf("a failed flush left %d blobs: %v", len(blobs), err)
+	}
 	if err := capture(); err != nil || snapshots() != 1 || flushes != 2 {
 		t.Fatalf("repeated capture error=%v snapshots=%d flushes=%d, want one snapshot after a second flush", err, snapshots(), flushes)
 	}
@@ -71,6 +75,11 @@ func TestRestoreSnapshotFlushesOnceAfterItsLastChange(t *testing.T) {
 	}
 	if err := store.RestoreSnapshot(context.Background(), snapshotID, root, FileRecord{}); !errors.Is(err, errFlush) || flushes != 1 {
 		t.Fatalf("restore error=%v flushes=%d, want one failed flush", err, flushes)
+	}
+	// What a failed flush leaves may only be in memory, so a later restore must
+	// write it again rather than find it in place.
+	if _, err := os.Lstat(filepath.Join(root, "nested", "file.txt")); !os.IsNotExist(err) {
+		t.Fatalf("a failed flush left the restored file: %v", err)
 	}
 }
 

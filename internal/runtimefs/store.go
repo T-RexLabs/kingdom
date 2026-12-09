@@ -537,6 +537,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 		return SnapshotRecord{}, err
 	}
 	defer verifier.root.Close()
+	var published []string
 	files := openFileRecord(ctx, req.Record, secureRoot, true)
 	defer files.Close()
 	err = trackedfs.VisitTrackedEntriesRoot(ctx, secureRoot, func(tracked trackedfs.TrackedEntry) error {
@@ -577,9 +578,13 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 			return err
 		}
 		if !exists {
-			blobID, metadata, err = s.writeBlobFromTracked(ctx, tracked.Dir, tracked.Name, path, entryType, blobID, blobInBatch)
+			var stored bool
+			blobID, metadata, stored, err = s.writeBlobFromTracked(ctx, tracked.Dir, tracked.Name, path, entryType, blobID, blobInBatch)
 			if err != nil {
 				return err
+			}
+			if stored {
+				published = append(published, blobID)
 			}
 		}
 		return insertEntry(SnapshotEntry{
@@ -604,7 +609,7 @@ func (s *Store) CaptureSnapshot(ctx context.Context, req CaptureSnapshotRequest)
 	}
 	// Also covers blobs that an interrupted capture stored but never flushed.
 	if err := s.flushBatch(verifier.root); err != nil {
-		return SnapshotRecord{}, fmt.Errorf("flush snapshot blobs: %w", err)
+		return SnapshotRecord{}, errors.Join(fmt.Errorf("flush snapshot blobs: %w", err), s.removeBlobs(published))
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -780,6 +785,7 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 	defer blobs.Close()
 	folders := newFolderCursor(secureRoot)
 	defer folders.Close()
+	var written []string
 	if err := index.visit(ctx, 0, func(entry SnapshotEntry) error {
 		if entry.EntryType == "delete" {
 			return nil
@@ -798,12 +804,21 @@ func (s *Store) RestoreSnapshot(ctx context.Context, snapshotID, rootPath string
 		if err := writeSnapshotEntry(ctx, blobs, entry, dir, name, dir.ReplaceRegularFromInBatch); err != nil {
 			return fmt.Errorf("write restored entry %q: %w", entry.Path, err)
 		}
+		written = append(written, entry.Path)
 		return nil
 	}); err != nil {
 		return err
 	}
 	if err := s.flushBatch(secureRoot); err != nil {
-		return fmt.Errorf("flush restored files: %w", err)
+		// What was written may only be in memory, and a later restore must not
+		// take it for the saved content.
+		var removeErrs []error
+		for _, path := range written {
+			if removeErr := secureRoot.RemoveEntry(path); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+				removeErrs = append(removeErrs, removeErr)
+			}
+		}
+		return errors.Join(fmt.Errorf("flush restored files: %w", err), errors.Join(removeErrs...))
 	}
 	files.commit()
 	return nil
@@ -846,7 +861,7 @@ func (s *Store) RecoverMissingSnapshotBlobs(ctx context.Context, snapshotID stri
 			if openErr != nil {
 				continue
 			}
-			blobID, metadata, readErr := s.writeBlobFromTracked(ctx, root, path, path, entry.EntryType, entry.BlobID, blobDurable)
+			blobID, metadata, _, readErr := s.writeBlobFromTracked(ctx, root, path, path, entry.EntryType, entry.BlobID, blobDurable)
 			closeErr := root.Close()
 			if readErr != nil {
 				if err := ctx.Err(); err != nil {
@@ -925,13 +940,13 @@ const (
 )
 
 // writeBlobFromTracked stores the entry that name reaches below dir; path is
-// its place in the workspace. A stored blob is kept only while its bytes match
-// its name. One that does not, as a power loss during a batch can leave it, is
-// replaced.
-func (s *Store) writeBlobFromTracked(ctx context.Context, dir *securefs.Root, name, path, entryType, expectedDigest string, level blobDurability) (string, trackedfs.Metadata, error) {
+// its place in the workspace. It reports whether it gave the blob its name. A
+// stored blob is kept only while its bytes match its name. One that does not,
+// as a power loss during a batch can leave it, is replaced.
+func (s *Store) writeBlobFromTracked(ctx context.Context, dir *securefs.Root, name, path, entryType, expectedDigest string, level blobDurability) (string, trackedfs.Metadata, bool, error) {
 	tempFile, err := os.CreateTemp(s.tempRoot, "blob-*")
 	if err != nil {
-		return "", trackedfs.Metadata{}, fmt.Errorf("create temp blob: %w", err)
+		return "", trackedfs.Metadata{}, false, fmt.Errorf("create temp blob: %w", err)
 	}
 	tempPath := tempFile.Name()
 	committed := false
@@ -943,56 +958,98 @@ func (s *Store) writeBlobFromTracked(ctx context.Context, dir *securefs.Root, na
 	}()
 	blobID, metadata, _, err := copyTracked(ctx, dir, name, path, entryType, tempFile)
 	if err != nil {
-		return "", trackedfs.Metadata{}, err
+		return "", trackedfs.Metadata{}, false, err
 	}
 	if expectedDigest != "" && blobID != expectedDigest {
-		return "", trackedfs.Metadata{}, fmt.Errorf("tracked file %q: digest mismatch", path)
+		return "", trackedfs.Metadata{}, false, fmt.Errorf("tracked file %q: digest mismatch", path)
 	}
 	blobPath, err := s.blobPath(blobID)
 	if err != nil {
-		return "", trackedfs.Metadata{}, err
+		return "", trackedfs.Metadata{}, false, err
 	}
-	stored, err := s.blobStored(ctx, blobID)
+	state, err := s.storedBlob(ctx, blobID)
 	if err != nil {
-		return "", trackedfs.Metadata{}, err
+		return "", trackedfs.Metadata{}, false, err
 	}
-	if !stored {
+	published := false
+	if state != blobIntact {
+		// A damaged blob may be one a snapshot holds, so its name only takes
+		// bytes that are already durable.
 		syncFile := securefs.SyncFileInBatch
-		if level == blobDurable {
+		if level == blobDurable || state == blobDamaged {
 			syncFile = (*os.File).Sync
 		}
 		if err := syncFile(tempFile); err != nil {
-			return "", trackedfs.Metadata{}, fmt.Errorf("sync temp blob for %q: %w", path, err)
+			return "", trackedfs.Metadata{}, false, fmt.Errorf("sync temp blob for %q: %w", path, err)
 		}
 		if err := tempFile.Close(); err != nil {
-			return "", trackedfs.Metadata{}, fmt.Errorf("close temp blob for %q: %w", path, err)
+			return "", trackedfs.Metadata{}, false, fmt.Errorf("close temp blob for %q: %w", path, err)
 		}
 		if err := s.ensureBlobDirectory(blobID, level); err != nil {
-			return "", trackedfs.Metadata{}, fmt.Errorf("create blob directory %q: %w", blobID, err)
+			return "", trackedfs.Metadata{}, false, fmt.Errorf("create blob directory %q: %w", blobID, err)
 		}
-		if err := os.Rename(tempPath, blobPath); err == nil {
-			committed = true
-		} else if stored, _ := s.blobStored(ctx, blobID); !stored {
-			return "", trackedfs.Metadata{}, fmt.Errorf("commit blob %q: %w", blobID, err)
+		publish := securefs.RenameNoReplace // another capture may store it meanwhile
+		if state == blobDamaged {
+			publish = os.Rename
+		}
+		err := publish(tempPath, blobPath)
+		switch {
+		case err == nil:
+			committed, published = true, true
+		case errors.Is(err, fs.ErrExist):
+			if again, againErr := s.storedBlob(ctx, blobID); againErr != nil || again != blobIntact {
+				return "", trackedfs.Metadata{}, false, fmt.Errorf("commit blob %q: %w", blobID, err)
+			}
+		default:
+			return "", trackedfs.Metadata{}, false, fmt.Errorf("commit blob %q: %w", blobID, err)
 		}
 	}
 	if err := s.syncBlobDirectory(blobID, level); err != nil {
-		return "", trackedfs.Metadata{}, err
+		return "", trackedfs.Metadata{}, false, err
 	}
-	return blobID, metadata, nil
+	return blobID, metadata, published, nil
 }
 
-// blobStored reports whether the blob is stored with bytes that match its name.
-// Anything else than a file in its place is an error.
-func (s *Store) blobStored(ctx context.Context, blobID string) (bool, error) {
+// blobState is what holds a blob's name.
+type blobState int
+
+const (
+	blobAbsent blobState = iota
+	blobIntact
+	// blobDamaged is a file whose bytes do not match its name.
+	blobDamaged
+)
+
+// storedBlob reports what holds the blob's name. Anything else than a file
+// there is an error.
+func (s *Store) storedBlob(ctx context.Context, blobID string) (blobState, error) {
 	_, err := s.CopyBlob(ctx, blobID, io.Discard)
 	switch {
 	case err == nil:
-		return true, nil
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, errBlobMismatch):
-		return false, nil
+		return blobIntact, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return blobAbsent, nil
+	case errors.Is(err, errBlobMismatch):
+		return blobDamaged, nil
 	}
-	return false, err
+	return blobAbsent, err
+}
+
+// removeBlobs removes blobs a capture stored when its batch could not be made
+// durable: their bytes may only be in memory, and a later capture must not
+// take them for stored ones.
+func (s *Store) removeBlobs(blobIDs []string) error {
+	var errs []error
+	for _, blobID := range blobIDs {
+		path, err := s.blobPath(blobID)
+		if err == nil {
+			err = os.Remove(path)
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Store) syncBlobDirectory(blobID string, level blobDurability) error {
