@@ -96,9 +96,7 @@ func serviceFixture(t *testing.T, handler http.HandlerFunc) (*Service, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if err := service.CloseContext(ctx); err != nil {
+		if err := service.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -181,7 +179,7 @@ func TestServiceStartsLazilyAndCollapsesConcurrentClients(t *testing.T) {
 	if starts.Load() != 1 || handle.input.closed.Load() {
 		t.Fatalf("starts=%d stdin closed=%v", starts.Load(), handle.input.closed.Load())
 	}
-	if err := service.CloseContext(context.Background()); err != nil {
+	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if !handle.input.closed.Load() {
@@ -190,7 +188,7 @@ func TestServiceStartsLazilyAndCollapsesConcurrentClients(t *testing.T) {
 	if _, err := service.Client(context.Background()); err == nil {
 		t.Fatal("closed service resurrected")
 	}
-	if err := service.CloseContext(context.Background()); err != nil {
+	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if starts.Load() != 1 {
@@ -237,7 +235,7 @@ func TestServiceCloseDuringStartupPreventsResurrection(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := service.Client(context.Background()); done <- err }()
 	<-started
-	if err := service.ForceClose(); err != nil {
+	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; err == nil {
@@ -388,7 +386,7 @@ func TestServiceUsesActualGuardianLease(t *testing.T) {
 	if _, err := service.Client(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.CloseContext(context.Background()); err != nil {
+	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Client(context.Background()); err == nil {
@@ -415,7 +413,7 @@ func TestServiceUnprovenLaunchBlocksReplacementAndReportsShutdownFailure(t *test
 	if starts.Load() != 1 {
 		t.Fatalf("unproven owner was replaced: %d starts", starts.Load())
 	}
-	if err := service.CloseContext(context.Background()); err == nil {
+	if err := service.Close(); err == nil {
 		t.Fatal("uncertain shutdown reported success")
 	}
 }
@@ -546,5 +544,61 @@ func TestServiceEnvironmentAcceptsOpenCodeJSONC(t *testing.T) {
 	}
 	if string(config.Formatter) != "false" {
 		t.Fatalf("formatter not disabled: %s", config.Formatter)
+	}
+}
+
+// lateProofHandle reports the guardian's proof only after its delay, or when
+// the test releases it.
+type lateProofHandle struct {
+	*serviceTestHandle
+	delay   time.Duration
+	release <-chan struct{}
+}
+
+func (h lateProofHandle) Wait(ctx context.Context) (processguardian.Result, error) {
+	if _, err := h.serviceTestHandle.Wait(ctx); err != nil {
+		return processguardian.Result{}, err
+	}
+	select {
+	case <-time.After(h.delay):
+	case <-h.release:
+	}
+	return h.result, nil
+}
+
+func TestServiceCloseWaitsForTheGuardiansProof(t *testing.T) {
+	service, endpoint := serviceFixture(t, nil)
+	const delay = 300 * time.Millisecond
+	service.runner = serviceRunnerFunc(func(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
+		return lateProofHandle{serviceTestHandle: newServiceTestHandle(endpoint), delay: delay}, nil
+	})
+	if _, err := service.Client(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(started); waited < delay {
+		t.Fatalf("close returned after %v, before the guardian's proof", waited)
+	}
+}
+
+func TestServiceCloseGivesUpOnAStuckGuardianAtItsBudget(t *testing.T) {
+	service, endpoint := serviceFixture(t, nil)
+	service.stopBudget = 100 * time.Millisecond
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	service.runner = serviceRunnerFunc(func(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
+		return lateProofHandle{serviceTestHandle: newServiceTestHandle(endpoint), delay: time.Hour, release: release}, nil
+	})
+	if _, err := service.Client(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Close(); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("close of a stuck guardian: %v, want the budget to run out", err)
+	}
+	if _, err := service.Client(context.Background()); err == nil {
+		t.Fatal("a replacement server started while the old one was unproven")
 	}
 }

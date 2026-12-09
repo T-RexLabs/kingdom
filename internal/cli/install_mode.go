@@ -61,9 +61,11 @@ const (
 	// is an optimisation, so it gets a generous ceiling and then gives up
 	// rather than holding a goroutine against a wedged provider.
 	summonProviderWarmTimeout = 60 * time.Second
-	summonStopWaitTimeout     = 12 * time.Second
 	summonStopPollInterval    = 120 * time.Millisecond
 	summonStopSettleGrace     = 1200 * time.Millisecond
+	// summonStopWaitTimeout lets `kd stop` wait out every bound of a shutdown:
+	// the drain, then the OpenCode service's stop.
+	summonStopWaitTimeout = summonGracefulShutdownTimeout + opencode.ServiceStopBudget + summonStopSettleGrace
 )
 
 var sqliteConnectionPragmas = []string{
@@ -597,9 +599,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	// Registered before the consumers' cleanup: the shared provider must stay
 	// available until both planning and run consumers have finished draining.
 	defer func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if closeErr := providerService.CloseContext(closeCtx); closeErr != nil {
+		if closeErr := providerService.Close(); closeErr != nil {
 			err = errors.Join(err, fmt.Errorf("close OpenCode service: %w", closeErr))
 		}
 	}()
@@ -813,7 +813,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 			skipGracefulSafetyNet = true
 			skipDBClose = true
 			forceErr := forceCloseSummon(runtimeInstance, apiHandler, server, stderr)
-			return errors.Join(forceErr, providerService.ForceClose())
+			return errors.Join(forceErr, providerService.Close())
 		},
 	)
 	return err

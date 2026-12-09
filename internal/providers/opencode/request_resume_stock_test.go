@@ -93,7 +93,7 @@ func stockRestartContinuation(t *testing.T, parked bool) {
 	if err := providerrequest.RequireResourcesClosedTx(ctx, h.db, "binding-inv-before"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.CloseContext(ctx); err != nil {
+	if err := h.service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	callsBeforeRestart := len(h.model.Calls())

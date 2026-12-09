@@ -82,9 +82,7 @@ func (h *stockHarness) startService(t *testing.T) {
 	service.probeShell = func(context.Context, bool) error { return nil }
 	h.service = service
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := service.CloseContext(ctx); err != nil {
+		if err := service.Close(); err != nil {
 			t.Errorf("close service: %v", err)
 		}
 	})
@@ -808,9 +806,7 @@ func TestStockServerInstanceIsRecordedWhileRunningAndClosedWhenStopped(t *testin
 	if err := json.Unmarshal([]byte(instances[0].OwnershipJSON), &ownership); err != nil || ownership.GuardID != instances[0].GuardID || ownership.ChildPID == 0 || ownership.QuiescenceCapability != "" {
 		t.Fatalf("the recorded ownership must identify the process and withhold the stop capability: %#v %v", ownership, err)
 	}
-	closeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := h.service.CloseContext(closeCtx); err != nil {
+	if err := h.service.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if open, err := providerrequest.OpenServerInstances(ctx, h.db); err != nil || len(open) != 0 {
