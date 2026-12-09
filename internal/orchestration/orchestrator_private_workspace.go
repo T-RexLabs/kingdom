@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/timestamporder"
+	"kingdom/internal/workspace"
 )
 
 var errWorkspaceBusy = errors.New("workspace input is not ready")
@@ -230,8 +233,16 @@ func (o *orchestrationLoop) prepareNodeWorkspace(ctx context.Context, run runSna
 	if err != nil {
 		return preparedNodeWorkspace{}, err
 	}
-	if err := o.fsStore.MaterializeSnapshot(ctx, base, path); err != nil {
-		return preparedNodeWorkspace{}, fmt.Errorf("materialize inspection input: %w", err)
+	cloned, err := o.withRunFolderAt(ctx, run.RunID, base, func(target runtimefs.RunExecutionTarget) (bool, error) {
+		return o.fsStore.CloneSnapshot(ctx, base, target.ExecutionRoot, o.fsStore.RunFolderRecord(run.RunID), path)
+	})
+	if err != nil {
+		return preparedNodeWorkspace{}, fmt.Errorf("clone inspection input: %w", err)
+	}
+	if !cloned {
+		if err := o.fsStore.MaterializeSnapshot(ctx, base, path); err != nil {
+			return preparedNodeWorkspace{}, fmt.Errorf("materialize inspection input: %w", err)
+		}
 	}
 	if err := o.ensureOpenCodeProjectBoundary(ctx, path, false); err != nil {
 		return preparedNodeWorkspace{}, err
@@ -280,12 +291,8 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 	}
 	checkout := filepath.Join(container, "repository")
 	git := func(args ...string) error {
-		command := exec.CommandContext(ctx, "git", args...)
-		output, err := command.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("prepare private Git workspace: %w (%s)", err, strings.TrimSpace(string(output)))
-		}
-		return nil
+		_, err := runPrivateGit(ctx, nil, args...)
+		return err
 	}
 	if err := git("clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", record.MainWorktreeRoot, checkout); err != nil {
 		return "", "", err
@@ -293,9 +300,6 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 	// A scoped .git pointer must retain the clone's full index/worktree root.
 	// Ordinary clones have no linked-worktree backpointer for Git to infer it.
 	if err := git("-C", checkout, "config", "core.worktree", checkout); err != nil {
-		return "", "", err
-	}
-	if err := git("-C", checkout, "checkout", "--quiet", "--detach", record.SeedCommitOID); err != nil {
 		return "", "", err
 	}
 	project := filepath.Join(checkout, filepath.FromSlash(record.ProjectRelPath))
@@ -307,13 +311,216 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 			return "", "", targetErr
 		}
 	}
+	cloned := false
 	if snapshotID != "" {
-		if err := o.fsStore.RestoreSnapshot(ctx, snapshotID, project, runtimefs.FileRecord{}); err != nil {
+		if cloned, err = o.clonePrivateGitWorkspace(ctx, runID, record, snapshotID, checkout, project); err != nil {
 			return "", "", err
+		}
+	}
+	if !cloned {
+		if err := git("-C", checkout, "checkout", "--quiet", "--detach", record.SeedCommitOID); err != nil {
+			return "", "", err
+		}
+		if snapshotID != "" {
+			if err := o.fsStore.RestoreSnapshot(ctx, snapshotID, project, runtimefs.FileRecord{}); err != nil {
+				return "", "", err
+			}
 		}
 	}
 	if err := o.ensureOpenCodeProjectBoundary(ctx, project, true); err != nil {
 		return "", "", err
 	}
 	return project, markedAt, nil
+}
+
+// withRunFolderAt runs clone on the run's own folder while it provably holds
+// snapshotID: the run's workspace is shared, so no builder is prepared or saved
+// meanwhile, and its target is trusted at that snapshot, so no builder runs in
+// it. It reports false when the folder is busy or holds something else; the
+// caller then copies the snapshot itself.
+func (o *orchestrationLoop) withRunFolderAt(ctx context.Context, runID, snapshotID string, clone func(runtimefs.RunExecutionTarget) (bool, error)) (bool, error) {
+	unlock, available := o.tryShareRunWorkspace(runID)
+	if !available {
+		return false, nil
+	}
+	defer unlock()
+	target, err := o.fsStore.GetExecutionTarget(ctx, runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if target.State != "trusted" || target.TrustedSnapshotID != snapshotID {
+		return false, nil
+	}
+	return clone(target)
+}
+
+// clonePrivateGitWorkspace fills a private checkout made with --no-checkout by
+// cloning the run worktree's project, instead of checking out the seed and
+// restoring the snapshot over it, and gives Git the same view of it.
+//
+// The checkout takes the run worktree's index, which must still hold exactly
+// the seed. Its stat data stays valid for every file the builder left as the
+// seed had it, because a clone keeps each file's size and modification time;
+// core.checkStat=minimal makes Git compare only those, since the inode and
+// change time are the clone's own. Files the builder changed, known from the
+// run's snapshots, lose their stat data, so Git compares their content. Of the
+// seed's files the clone leaves out, those the builder deleted stay deleted,
+// and the others, outside the project or under paths no snapshot holds, are
+// checked out from the index. It reports false, with nothing checked out, when
+// the copy must be made by checking out the seed.
+func (o *orchestrationLoop) clonePrivateGitWorkspace(ctx context.Context, runID string, record workspace.RunWorktreeRecord, snapshotID, checkout, project string) (bool, error) {
+	index, err := runPrivateGit(ctx, nil, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return false, err
+	}
+	index = strings.TrimSpace(index)
+	var changes builderChanges
+	cloned, err := o.withRunFolderAt(ctx, runID, snapshotID, func(target runtimefs.RunExecutionTarget) (bool, error) {
+		runIndex, err := runPrivateGit(ctx, nil, "-C", record.WorktreePath, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		if err != nil {
+			return false, err
+		}
+		data, err := os.ReadFile(strings.TrimSpace(runIndex))
+		if err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(index, data, 0o644); err != nil {
+			return false, err
+		}
+		cloned := false
+		if usable, err := seedIndexIsUsable(ctx, checkout, record.SeedCommitOID); err == nil && usable {
+			if changes, err = o.builderChangesSince(ctx, target.SourceSnapshotID, snapshotID, record.ProjectRelPath); err != nil {
+				return false, err
+			}
+			if err := os.MkdirAll(project, 0o755); err != nil {
+				return false, err
+			}
+			if cloned, err = o.fsStore.CloneSnapshot(ctx, snapshotID, target.ExecutionRoot, o.fsStore.RunFolderRecord(runID), project); err != nil {
+				return false, err
+			}
+		}
+		if !cloned {
+			if err := os.Remove(index); err != nil {
+				return false, err
+			}
+		}
+		return cloned, nil
+	})
+	if err != nil || !cloned {
+		return false, err
+	}
+	for _, args := range [][]string{
+		{"config", "core.checkStat", "minimal"},
+		{"config", "core.trustctime", "false"},
+		{"update-ref", "--no-deref", "HEAD", record.SeedCommitOID},
+	} {
+		if _, err := runPrivateGit(ctx, nil, append([]string{"-C", checkout}, args...)...); err != nil {
+			return false, err
+		}
+	}
+	staged, err := runPrivateGit(ctx, nil, "-C", checkout, "ls-files", "--stage", "-z")
+	if err != nil {
+		return false, err
+	}
+	var restat strings.Builder
+	for _, entry := range strings.Split(staged, "\x00") {
+		if _, path, found := strings.Cut(entry, "\t"); found && changes.changed[path] {
+			restat.WriteString(entry + "\x00")
+		}
+	}
+	if restat.Len() > 0 {
+		// Adding an entry again with its own blob and mode drops its stat data.
+		if _, err := runPrivateGit(ctx, strings.NewReader(restat.String()), "-C", checkout, "update-index", "-z", "--index-info"); err != nil {
+			return false, err
+		}
+	}
+	missing, err := runPrivateGit(ctx, nil, "-C", checkout, "ls-files", "--deleted", "-z")
+	if err != nil {
+		return false, err
+	}
+	var checkoutPaths strings.Builder
+	for _, path := range strings.Split(missing, "\x00") {
+		if path != "" && !changes.deleted[path] {
+			checkoutPaths.WriteString(path + "\x00")
+		}
+	}
+	if checkoutPaths.Len() > 0 {
+		if _, err := runPrivateGit(ctx, strings.NewReader(checkoutPaths.String()), "-C", checkout, "checkout-index", "--index", "--force", "-z", "--stdin"); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// builderChanges holds, by path in the repository, what the snapshot changed
+// and deleted relative to the seed.
+type builderChanges struct {
+	changed map[string]bool
+	deleted map[string]bool
+}
+
+// builderChangesSince compares the run's source snapshot, the seed as the run
+// worktree first held it, with snapshotID.
+func (o *orchestrationLoop) builderChangesSince(ctx context.Context, sourceSnapshotID, snapshotID, projectRelPath string) (builderChanges, error) {
+	changes := builderChanges{changed: map[string]bool{}, deleted: map[string]bool{}}
+	prefix := ""
+	if rel := filepath.ToSlash(filepath.Clean(projectRelPath)); rel != "." {
+		prefix = rel + "/"
+	}
+	err := o.fsStore.VisitSnapshotDiff(ctx, sourceSnapshotID, snapshotID, func(entry runtimefs.SnapshotDiffEntry) error {
+		if entry.EntryType == "delete" {
+			changes.deleted[prefix+entry.Path] = true
+		} else {
+			changes.changed[prefix+entry.Path] = true
+		}
+		return nil
+	})
+	return changes, err
+}
+
+// seedIndexIsUsable reports whether the index of the checkout at root holds
+// exactly the seed and marks no entry to be skipped or assumed unchanged. An
+// agent may have staged changes in the run worktree, a sparse checkout skips
+// entries, and an index that depends on files of the run worktree's own Git
+// directory, such as a split index, cannot be read here.
+func seedIndexIsUsable(ctx context.Context, root, seed string) (bool, error) {
+	if same, err := indexIsTree(ctx, root, seed); err != nil || !same {
+		return false, err
+	}
+	tagged, err := runPrivateGit(ctx, nil, "-C", root, "ls-files", "-v", "-z")
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range strings.Split(tagged, "\x00") {
+		if entry != "" && !strings.HasPrefix(entry, "H ") {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// indexIsTree reports whether the index of the checkout at root holds exactly
+// the tree of commit, without looking at its files.
+func indexIsTree(ctx context.Context, root, commit string) (bool, error) {
+	_, err := runPrivateGit(ctx, nil, "-C", root, "diff-index", "--cached", "--quiet", commit)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func runPrivateGit(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
+	command := exec.CommandContext(ctx, "git", args...)
+	command.Stdin = stdin
+	var stderr strings.Builder
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return "", fmt.Errorf("prepare private Git workspace: git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return string(output), nil
 }

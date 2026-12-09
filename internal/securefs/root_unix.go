@@ -460,8 +460,10 @@ func replaceRegularFromAtWithSync(ctx context.Context, stagingFD int, relativePa
 	if err := tempFile.Chmod(mode.Perm()); err != nil {
 		return fmt.Errorf("set restored mode for %q: %w", path, err)
 	}
-	tv := []unix.Timeval{unix.NsecToTimeval(modifiedAt.UnixNano()), unix.NsecToTimeval(modifiedAt.UnixNano())}
-	if err := unix.Futimes(int(tempFile.Fd()), tv); err != nil {
+	// utimensat keeps nanoseconds, which futimes would round to microseconds.
+	// The staging file is reached by its own name in the pinned directory.
+	ts := []unix.Timespec{unix.NsecToTimespec(modifiedAt.UnixNano()), unix.NsecToTimespec(modifiedAt.UnixNano())}
+	if err := unix.UtimesNanoAt(stagingFD, tempName, ts, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return fmt.Errorf("set restored time for %q: %w", path, err)
 	}
 	if syncFile != nil {

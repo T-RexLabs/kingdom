@@ -50,17 +50,24 @@ func (b *blobReader) copy(ctx context.Context, blobID string, dst io.Writer) (in
 // folderCursor hands out the pinned folders of entries visited in path order.
 // It keeps the folders of the current path open, so entries that share a
 // folder share its descriptor, and opens each folder below its pinned parent.
-// It only opens folders that exist: what is missing is made by the write that
-// needs it, after that write's bytes are verified. What it holds is bounded by
-// the depth of the tree, not by its size.
+// What it holds is bounded by the depth of the tree, not by its size.
 type folderCursor struct {
-	root  *securefs.Root
-	names []string
-	dirs  []*securefs.Root
+	root   *securefs.Root
+	create bool
+	names  []string
+	dirs   []*securefs.Root
 }
 
+// newFolderCursor only opens folders that exist: what is missing is made by
+// the write that needs it, after that write's bytes are verified.
 func newFolderCursor(root *securefs.Root) *folderCursor {
 	return &folderCursor{root: root}
+}
+
+// newCreatingFolderCursor makes the folders that are missing, for writes that
+// have no bytes to verify first.
+func newCreatingFolderCursor(root *securefs.Root) *folderCursor {
+	return &folderCursor{root: root, create: true}
 }
 
 // folder returns the deepest pinned folder on the way to the slash-separated
@@ -74,6 +81,11 @@ func (c *folderCursor) folder(path string) (*securefs.Root, string) {
 	}
 	c.closeFrom(keep)
 	for _, component := range parents[keep:] {
+		if c.create {
+			if err := c.current().EnsureDir(component, 0o755); err != nil {
+				break // The write below fails at the same place.
+			}
+		}
 		dir, err := c.current().OpenDirRoot(component)
 		if err != nil {
 			break // Missing or not a folder: the write below replaces or makes it.

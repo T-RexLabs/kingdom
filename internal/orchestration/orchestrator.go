@@ -172,12 +172,29 @@ func (o *orchestrationLoop) tryLockRunWorkspace(runID string) (func(), bool) {
 	if o == nil || strings.TrimSpace(runID) == "" {
 		return func() {}, true
 	}
-	value, _ := o.workspaceLocks.LoadOrStore(runID, &sync.Mutex{})
-	lock := value.(*sync.Mutex)
+	lock := o.runWorkspaceLock(runID)
 	if !lock.TryLock() {
 		return nil, false
 	}
 	return lock.Unlock, true
+}
+
+// tryShareRunWorkspace holds the run's workspace for reading its own folder,
+// together with other readers, while no one holds it alone.
+func (o *orchestrationLoop) tryShareRunWorkspace(runID string) (func(), bool) {
+	if o == nil || strings.TrimSpace(runID) == "" {
+		return func() {}, true
+	}
+	lock := o.runWorkspaceLock(runID)
+	if !lock.TryRLock() {
+		return nil, false
+	}
+	return lock.RUnlock, true
+}
+
+func (o *orchestrationLoop) runWorkspaceLock(runID string) *sync.RWMutex {
+	value, _ := o.workspaceLocks.LoadOrStore(runID, &sync.RWMutex{})
+	return value.(*sync.RWMutex)
 }
 
 func (o *orchestrationLoop) executionAttemptInflight(attemptID string) bool {

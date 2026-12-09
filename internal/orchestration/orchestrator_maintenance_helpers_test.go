@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
@@ -17,8 +16,7 @@ func (o *orchestrationLoop) lockRunWorkspace(runID string) func() {
 	if o == nil || strings.TrimSpace(runID) == "" {
 		return func() {}
 	}
-	value, _ := o.workspaceLocks.LoadOrStore(runID, &sync.Mutex{})
-	lock := value.(*sync.Mutex)
+	lock := o.runWorkspaceLock(runID)
 	lock.Lock()
 	return lock.Unlock
 }
