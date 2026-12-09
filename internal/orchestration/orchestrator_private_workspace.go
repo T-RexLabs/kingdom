@@ -233,9 +233,12 @@ func (o *orchestrationLoop) prepareNodeWorkspace(ctx context.Context, run runSna
 	if err != nil {
 		return preparedNodeWorkspace{}, err
 	}
-	cloned, err := o.withRunFolderAt(ctx, run.RunID, base, func(runFolder string) (bool, error) {
-		return o.fsStore.CloneSnapshot(ctx, base, runFolder, o.fsStore.RunFolderRecord(run.RunID), path)
+	cloned, err := o.withRunFolderAt(ctx, run.RunID, base, func(target runtimefs.RunExecutionTarget) (bool, error) {
+		return o.fsStore.CloneSnapshot(ctx, base, target.ExecutionRoot, o.fsStore.RunFolderRecord(run.RunID), path)
 	})
+	if errors.Is(err, runtimefs.ErrCloneSourceChanged) {
+		return preparedNodeWorkspace{}, errWorkspaceBusy
+	}
 	if err != nil {
 		return preparedNodeWorkspace{}, fmt.Errorf("clone inspection input: %w", err)
 	}
@@ -313,7 +316,11 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 	}
 	cloned := false
 	if snapshotID != "" {
-		if cloned, err = o.clonePrivateGitWorkspace(ctx, runID, record, snapshotID, checkout, project); err != nil {
+		cloned, err = o.clonePrivateGitWorkspace(ctx, runID, record, snapshotID, checkout, project)
+		if errors.Is(err, runtimefs.ErrCloneSourceChanged) {
+			return "", "", errWorkspaceBusy
+		}
+		if err != nil {
 			return "", "", err
 		}
 	}
@@ -334,12 +341,12 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 }
 
 // withRunFolderAt runs clone on the run's own folder while it provably holds
-// snapshotID: the run's workspace is held, so no builder is prepared or saved
+// snapshotID: the run's workspace is shared, so no builder is prepared or saved
 // meanwhile, and its target is trusted at that snapshot, so no builder runs in
 // it. It reports false when the folder is busy or holds something else; the
 // caller then copies the snapshot itself.
-func (o *orchestrationLoop) withRunFolderAt(ctx context.Context, runID, snapshotID string, clone func(runFolder string) (bool, error)) (bool, error) {
-	unlock, available := o.tryLockRunWorkspace(runID)
+func (o *orchestrationLoop) withRunFolderAt(ctx context.Context, runID, snapshotID string, clone func(runtimefs.RunExecutionTarget) (bool, error)) (bool, error) {
+	unlock, available := o.tryShareRunWorkspace(runID)
 	if !available {
 		return false, nil
 	}
@@ -354,21 +361,31 @@ func (o *orchestrationLoop) withRunFolderAt(ctx context.Context, runID, snapshot
 	if target.State != "trusted" || target.TrustedSnapshotID != snapshotID {
 		return false, nil
 	}
-	return clone(target.ExecutionRoot)
+	return clone(target)
 }
 
 // clonePrivateGitWorkspace fills a private checkout made with --no-checkout by
 // cloning the run worktree's project, instead of checking out the seed and
-// restoring the snapshot over it. The checkout takes the run worktree's index,
-// which still describes the seed. Its stat data stays valid because a clone
-// keeps each file's size and modification time; core.checkStat=minimal makes
-// Git compare only those, since the inode and change time are the clone's own.
-// What the clone leaves out, such as committed files outside the project or
-// under paths no snapshot holds, is checked out from that index. It reports
-// false, with the checkout as it was, when the copy must be made as before.
+// restoring the snapshot over it, and gives Git the same view of it.
+//
+// The checkout takes the run worktree's index, which must still hold exactly
+// the seed. Its stat data stays valid for every file the builder left as the
+// seed had it, because a clone keeps each file's size and modification time;
+// core.checkStat=minimal makes Git compare only those, since the inode and
+// change time are the clone's own. Files the builder changed, known from the
+// run's snapshots, lose their stat data, so Git compares their content. Of the
+// seed's files the clone leaves out, those the builder deleted stay deleted,
+// and the others, outside the project or under paths no snapshot holds, are
+// checked out from the index. It reports false, with nothing checked out, when
+// the copy must be made by checking out the seed.
 func (o *orchestrationLoop) clonePrivateGitWorkspace(ctx context.Context, runID string, record workspace.RunWorktreeRecord, snapshotID, checkout, project string) (bool, error) {
-	index := filepath.Join(checkout, ".git", "index")
-	cloned, err := o.withRunFolderAt(ctx, runID, snapshotID, func(runFolder string) (bool, error) {
+	index, err := runPrivateGit(ctx, nil, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return false, err
+	}
+	index = strings.TrimSpace(index)
+	var changes builderChanges
+	cloned, err := o.withRunFolderAt(ctx, runID, snapshotID, func(target runtimefs.RunExecutionTarget) (bool, error) {
 		runIndex, err := runPrivateGit(ctx, nil, "-C", record.WorktreePath, "rev-parse", "--path-format=absolute", "--git-path", "index")
 		if err != nil {
 			return false, err
@@ -381,16 +398,14 @@ func (o *orchestrationLoop) clonePrivateGitWorkspace(ctx context.Context, runID 
 			return false, err
 		}
 		cloned := false
-		// The index must still hold exactly the seed. An agent may have staged
-		// changes in the run worktree, and an index that depends on files of the
-		// run worktree's own Git directory, such as a split index, cannot be
-		// read here.
-		if same, err := indexIsTree(ctx, checkout, record.SeedCommitOID); err == nil && same {
+		if usable, err := seedIndexIsUsable(ctx, checkout, record.SeedCommitOID); err == nil && usable {
+			if changes, err = o.builderChangesSince(ctx, target.SourceSnapshotID, snapshotID, record.ProjectRelPath); err != nil {
+				return false, err
+			}
 			if err := os.MkdirAll(project, 0o755); err != nil {
 				return false, err
 			}
-			cloned, err = o.fsStore.CloneSnapshot(ctx, snapshotID, runFolder, o.fsStore.RunFolderRecord(runID), project)
-			if err != nil {
+			if cloned, err = o.fsStore.CloneSnapshot(ctx, snapshotID, target.ExecutionRoot, o.fsStore.RunFolderRecord(runID), project); err != nil {
 				return false, err
 			}
 		}
@@ -413,13 +428,82 @@ func (o *orchestrationLoop) clonePrivateGitWorkspace(ctx context.Context, runID 
 			return false, err
 		}
 	}
+	staged, err := runPrivateGit(ctx, nil, "-C", checkout, "ls-files", "--stage", "-z")
+	if err != nil {
+		return false, err
+	}
+	var restat strings.Builder
+	for _, entry := range strings.Split(staged, "\x00") {
+		if _, path, found := strings.Cut(entry, "\t"); found && changes.changed[path] {
+			restat.WriteString(entry + "\x00")
+		}
+	}
+	if restat.Len() > 0 {
+		// Adding an entry again with its own blob and mode drops its stat data.
+		if _, err := runPrivateGit(ctx, strings.NewReader(restat.String()), "-C", checkout, "update-index", "-z", "--index-info"); err != nil {
+			return false, err
+		}
+	}
 	missing, err := runPrivateGit(ctx, nil, "-C", checkout, "ls-files", "--deleted", "-z")
 	if err != nil {
 		return false, err
 	}
-	if missing != "" {
-		if _, err := runPrivateGit(ctx, strings.NewReader(missing), "-C", checkout, "checkout-index", "--index", "--force", "-z", "--stdin"); err != nil {
+	var checkoutPaths strings.Builder
+	for _, path := range strings.Split(missing, "\x00") {
+		if path != "" && !changes.deleted[path] {
+			checkoutPaths.WriteString(path + "\x00")
+		}
+	}
+	if checkoutPaths.Len() > 0 {
+		if _, err := runPrivateGit(ctx, strings.NewReader(checkoutPaths.String()), "-C", checkout, "checkout-index", "--index", "--force", "-z", "--stdin"); err != nil {
 			return false, err
+		}
+	}
+	return true, nil
+}
+
+// builderChanges holds, by path in the repository, what the snapshot changed
+// and deleted relative to the seed.
+type builderChanges struct {
+	changed map[string]bool
+	deleted map[string]bool
+}
+
+// builderChangesSince compares the run's source snapshot, the seed as the run
+// worktree first held it, with snapshotID.
+func (o *orchestrationLoop) builderChangesSince(ctx context.Context, sourceSnapshotID, snapshotID, projectRelPath string) (builderChanges, error) {
+	changes := builderChanges{changed: map[string]bool{}, deleted: map[string]bool{}}
+	prefix := ""
+	if rel := filepath.ToSlash(filepath.Clean(projectRelPath)); rel != "." {
+		prefix = rel + "/"
+	}
+	err := o.fsStore.VisitSnapshotDiff(ctx, sourceSnapshotID, snapshotID, func(entry runtimefs.SnapshotDiffEntry) error {
+		if entry.EntryType == "delete" {
+			changes.deleted[prefix+entry.Path] = true
+		} else {
+			changes.changed[prefix+entry.Path] = true
+		}
+		return nil
+	})
+	return changes, err
+}
+
+// seedIndexIsUsable reports whether the index of the checkout at root holds
+// exactly the seed and marks no entry to be skipped or assumed unchanged. An
+// agent may have staged changes in the run worktree, a sparse checkout skips
+// entries, and an index that depends on files of the run worktree's own Git
+// directory, such as a split index, cannot be read here.
+func seedIndexIsUsable(ctx context.Context, root, seed string) (bool, error) {
+	if same, err := indexIsTree(ctx, root, seed); err != nil || !same {
+		return false, err
+	}
+	tagged, err := runPrivateGit(ctx, nil, "-C", root, "ls-files", "-v", "-z")
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range strings.Split(tagged, "\x00") {
+		if entry != "" && !strings.HasPrefix(entry, "H ") {
+			return false, nil
 		}
 	}
 	return true, nil

@@ -28,8 +28,12 @@ func TestRunFolderIsLentOnlyWhileItHoldsThePinnedSnapshot(t *testing.T) {
 	lent := func() bool {
 		t.Helper()
 		var folder string
-		ok, err := loop.withRunFolderAt(ctx, "run_1", "saved", func(runFolder string) (bool, error) {
-			folder = runFolder
+		ok, err := loop.withRunFolderAt(ctx, "run_1", "saved", func(target runtimefs.RunExecutionTarget) (bool, error) {
+			folder = target.ExecutionRoot
+			// Other copies may read the run's folder at the same time.
+			if shared, err := loop.withRunFolderAt(ctx, "run_1", "saved", func(runtimefs.RunExecutionTarget) (bool, error) { return true, nil }); err != nil || !shared {
+				t.Fatalf("a second copy could not share the run folder: %v, %v", shared, err)
+			}
 			return true, nil
 		})
 		if err != nil {
@@ -84,6 +88,8 @@ func TestPrivateGitWorkspaceCloneMatchesTheCheckout(t *testing.T) {
 			privateGitWrite(t, filepath.Join(project, "README.md"), "seed\n")
 			privateGitWrite(t, filepath.Join(project, "kingdom-artifacts", "report.md"), "committed under a protected path\n")
 			privateGitWrite(t, filepath.Join(source, "outside.txt"), "outside the project\n")
+			privateGitWrite(t, filepath.Join(project, "removed.txt"), "deleted by the builder\n")
+			privateGitWrite(t, filepath.Join(project, "same.txt"), "aaaa\n")
 			privateGitCommand(t, source, "init", "--quiet")
 			privateGitCommand(t, source, "add", ".")
 			privateGitCommand(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "Seed")
@@ -91,7 +97,7 @@ func TestPrivateGitWorkspaceCloneMatchesTheCheckout(t *testing.T) {
 
 			db := testdb.Open(t)
 			seedMinimumGraph(t, db)
-			for _, attempt := range []string{"1", "2", "3"} {
+			for _, attempt := range []string{"1", "2", "3", "4"} {
 				mustExec(t, db, `INSERT INTO attempt_executions (attempt_id,run_id,node_run_id,state,execution_mode,completion_mode,created_at,updated_at) VALUES ('run_1:inspection:`+attempt+`','run_1','nr_1','queued','provider_backed','server_response','2026-09-30T12:00:00Z','2026-09-30T12:00:00Z')`)
 			}
 			store, err := runtimefs.NewStore(db, filepath.Join(parent, "runtime"))
@@ -103,15 +109,39 @@ func TestPrivateGitWorkspaceCloneMatchesTheCheckout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The run worktree's index as it looks minutes later: its entries are
+			// older than the index itself, so Git trusts them without reading.
+			hourAgo := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(builder.ProjectRoot, "same.txt"), hourAgo, hourAgo); err != nil {
+				t.Fatal(err)
+			}
+			privateGitCommand(t, builder.ProjectRoot, "update-index", "--refresh")
+			// As when the run's target is made: the seed, as the run worktree holds it.
+			if _, err := store.CaptureSnapshot(ctx, runtimefs.CaptureSnapshotRequest{SnapshotID: "seed", RunID: "run_1", SnapshotKind: "baseline", RootPath: builder.ProjectRoot, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}); err != nil {
+				t.Fatal(err)
+			}
 			privateGitWrite(t, filepath.Join(builder.ProjectRoot, "README.md"), "reviewed implementation\n")
 			privateGitWrite(t, filepath.Join(builder.ProjectRoot, "deliverable.txt"), "new deliverable\n")
 			privateGitWrite(t, filepath.Join(builder.ProjectRoot, "node_modules", "pkg", "index.js"), "builder dependency\n")
+			if err := os.Remove(filepath.Join(builder.ProjectRoot, "removed.txt")); err != nil {
+				t.Fatal(err)
+			}
+			// Same size, modification time put back: only the change time moves.
+			same := filepath.Join(builder.ProjectRoot, "same.txt")
+			info, err := os.Stat(same)
+			if err != nil {
+				t.Fatal(err)
+			}
+			privateGitWrite(t, same, "bbbb\n")
+			if err := os.Chtimes(same, info.ModTime(), info.ModTime()); err != nil {
+				t.Fatal(err)
+			}
 			time.Sleep(30 * time.Millisecond) // So the capture records every file.
 			at := time.Now().UTC().Format(time.RFC3339Nano)
 			if _, err := store.CaptureSnapshot(ctx, runtimefs.CaptureSnapshotRequest{SnapshotID: "review-input", RunID: "run_1", SnapshotKind: "attempt_result", RootPath: builder.ProjectRoot, CreatedAt: at, Record: store.RunFolderRecord("run_1")}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.EnsureExecutionTarget(ctx, runtimefs.EnsureExecutionTargetRequest{RunID: "run_1", TargetMode: PublishModeGitWorktree, SourceRoot: project, ExecutionRoot: builder.ProjectRoot, PublishRoot: builder.ProjectRoot, SourceSnapshotID: "review-input", TrustedSnapshotID: "review-input", PublishedSnapshotID: "review-input", State: "trusted", CreatedAt: at, UpdatedAt: at}); err != nil {
+			if _, err := store.EnsureExecutionTarget(ctx, runtimefs.EnsureExecutionTargetRequest{RunID: "run_1", TargetMode: PublishModeGitWorktree, SourceRoot: project, ExecutionRoot: builder.ProjectRoot, PublishRoot: builder.ProjectRoot, SourceSnapshotID: "seed", TrustedSnapshotID: "review-input", PublishedSnapshotID: "seed", State: "trusted", CreatedAt: at, UpdatedAt: at}); err != nil {
 				t.Fatal(err)
 			}
 			prepare := func(attempt string) (string, bool) {
@@ -163,6 +193,12 @@ func TestPrivateGitWorkspaceCloneMatchesTheCheckout(t *testing.T) {
 			privateGitCommand(t, builder.ProjectRoot, "add", "README.md")
 			if _, cloned := prepare("3"); cloned {
 				t.Fatal("cloned with the run worktree's staged index")
+			}
+			// An entry Git skips would hide its file from the reviewer's view.
+			privateGitCommand(t, builder.ProjectRoot, "reset", "--quiet", "--", "README.md")
+			privateGitCommand(t, builder.ProjectRoot, "update-index", "--skip-worktree", "--", "same.txt")
+			if _, cloned := prepare("4"); cloned {
+				t.Fatal("cloned with an index that skips entries")
 			}
 		})
 	}
