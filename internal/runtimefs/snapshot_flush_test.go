@@ -74,7 +74,7 @@ func TestRestoreSnapshotFlushesOnceAfterItsLastChange(t *testing.T) {
 	}
 }
 
-func TestRecoverMissingSnapshotBlobsFlushesRecoveredBlobs(t *testing.T) {
+func TestRecoverMissingSnapshotBlobsStoresEachBlobDurably(t *testing.T) {
 	store, snapshotID := captureRestoreSecurityFixture(t, "run_recover_flush", "snap_recover_flush", "file.txt")
 	source := t.TempDir()
 	if err := store.RestoreSnapshot(context.Background(), snapshotID, source, FileRecord{}); err != nil {
@@ -91,14 +91,24 @@ func TestRecoverMissingSnapshotBlobsFlushesRecoveredBlobs(t *testing.T) {
 	if err := os.Remove(blob); err != nil {
 		t.Fatal(err)
 	}
-	errFlush := errors.New("injected flush failure")
+	// A snapshot already holds the blob, so no crash may leave it unwritten
+	// under its name: each recovered blob is durable before recovery goes on.
 	store.flushBatch = func(*securefs.Root) error {
-		if _, err := os.Stat(blob); err != nil {
-			t.Fatalf("flush came before the blob was recovered: %v", err)
-		}
-		return errFlush
+		t.Fatal("recovery flushed a batch instead of storing each blob durably")
+		return nil
 	}
-	if err := store.RecoverMissingSnapshotBlobs(context.Background(), snapshotID, source); !errors.Is(err, errFlush) {
-		t.Fatalf("recovery error=%v, want the flush failure", err)
+	durableSyncs := 0
+	store.syncBlobDir = func(blobID string, level blobDurability) error {
+		if level != blobDurable {
+			t.Fatalf("recovered blob %s synced as %v, want durable", blobID, level)
+		}
+		if _, err := os.Stat(blob); err != nil {
+			t.Fatalf("blob directory synced before the blob was recovered: %v", err)
+		}
+		durableSyncs++
+		return store.syncBlobDirectoryOnDisk(blobID, level)
+	}
+	if err := store.RecoverMissingSnapshotBlobs(context.Background(), snapshotID, source); err != nil || durableSyncs != 1 {
+		t.Fatalf("recovery error=%v with %d durable blob directory syncs, want none and one", err, durableSyncs)
 	}
 }

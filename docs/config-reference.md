@@ -79,7 +79,7 @@ Every managed shell command requires native isolation. A failed capability check
 
 | Platform | Prerequisites |
 | --- | --- |
-| Linux | On AMD64 or ARM64, install Bubblewrap 0.12.0 or later in a system executable directory. The kernel must allow user, PID, and network namespaces and support PID file descriptors. |
+| Linux | On AMD64 or ARM64, install Bubblewrap 0.12.0 or later in a system executable directory. The kernel must be Linux 5.8 or later, so that a failed write is reported when Kingdom flushes a batch of files, allow user, PID, and network namespaces, and support PID file descriptors. |
 | macOS | The OS must provide Seatbelt through `/usr/bin/sandbox-exec`. Kingdom checks that it can find and stop every process a command starts. This uses a macOS function that Apple does not document. If a macOS release changes it, Kingdom refuses shell commands. The shipped macOS policy runs shells offline. Explicit HTTPS grants require Seatbelt to enforce an exact IPv4 loopback endpoint and a reachable non-loopback local IPv4 address to test that restriction. macOS 15.7.4 rejects the exact endpoint, so use offline shell steps on that release. A command cannot open a local server or connect to one, so tests that start a web server fail. |
 | Windows | Use a serviced Windows 11 build with native ProcessContainer support. Approved HTTPS access requires Kingdom's Windows package identity and its broker firewall authorization. See [Windows Shell Sandbox](windows-sandbox.md). |
 

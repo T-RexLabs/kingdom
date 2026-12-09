@@ -4,6 +4,7 @@ package securefs
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -36,3 +37,12 @@ func (r *Root) FlushBatch() error {
 	}
 	return errors.Join(directory.Sync(), directory.Close())
 }
+
+// EnsureDirInBatch is EnsureDir for a folder of a batch.
+func (r *Root) EnsureDirInBatch(path string, mode fs.FileMode) error { return r.EnsureDir(path, mode) }
+
+// SyncDirInBatch is SyncDir for a folder of a batch.
+func (r *Root) SyncDirInBatch(path string) error { return r.SyncDir(path) }
+
+// batchSyncs hands each file of a batch to the drive, and its folders.
+func batchSyncs() (func(*os.File) error, func(int) error) { return SyncFileInBatch, unix.Fsync }

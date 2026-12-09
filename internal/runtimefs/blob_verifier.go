@@ -28,8 +28,9 @@ func (s *Store) newBlobVerifier() (*blobVerifier, error) {
 	return &blobVerifier{store: s, root: root, verified: make(map[string]securefs.FileIdentity)}, nil
 }
 
-// verify reports whether the blob is stored with its digest, and makes its
-// directory entry durable.
+// verify reports whether the blob is stored with bytes that match its name,
+// and makes its directory entry durable with the capture's batch. A blob that
+// does not match is reported as not stored, so it is written again.
 func (v *blobVerifier) verify(ctx context.Context, blobID string, size int64) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -45,8 +46,11 @@ func (v *blobVerifier) verify(ctx context.Context, blobID string, size int64) (b
 	if err != nil {
 		return false, err
 	}
-	if entry.Type != securefs.EntryTypeRegular || entry.SizeBytes != size {
-		return false, fmt.Errorf("blob %q: type or size mismatch", blobID)
+	if entry.Type != securefs.EntryTypeRegular {
+		return false, fmt.Errorf("blob %q: not a regular file", blobID)
+	}
+	if entry.SizeBytes != size {
+		return false, nil
 	}
 	if identity, ok := v.verified[blobID]; ok && identity == entry.Identity {
 		return true, nil
@@ -55,13 +59,10 @@ func (v *blobVerifier) verify(ctx context.Context, blobID string, size int64) (b
 	if err != nil {
 		return false, err
 	}
-	if identity.ContentSHA256 != blobID {
-		return false, fmt.Errorf("blob %q: digest mismatch", blobID)
+	if identity.ContentSHA256 != blobID || identity.SizeBytes != size {
+		return false, nil
 	}
-	if identity.SizeBytes != size {
-		return false, fmt.Errorf("blob %q: size mismatch", blobID)
-	}
-	if err := v.store.syncBlobDirectory(blobID); err != nil {
+	if err := v.store.syncBlobDirectory(blobID, blobInBatch); err != nil {
 		return false, err
 	}
 	if err := ctx.Err(); err != nil {

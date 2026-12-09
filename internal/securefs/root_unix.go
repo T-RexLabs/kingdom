@@ -215,6 +215,12 @@ func syncOSRootDirectory(root *os.Root) error {
 }
 
 func ensureRootDir(root *Root, path string, mode fs.FileMode) error {
+	return ensureRootDirWithSync(root, path, mode, unix.Fsync)
+}
+
+// ensureRootDirWithSync makes each folder it creates durable with syncParent,
+// or leaves that to a batch's flush when syncParent is nil.
+func ensureRootDirWithSync(root *Root, path string, mode fs.FileMode, syncParent func(int) error) error {
 	if root == nil || root.fd < 0 {
 		return fmt.Errorf("secure root is closed")
 	}
@@ -238,9 +244,11 @@ func ensureRootDir(root *Root, path string, mode fs.FileMode) error {
 		} else {
 			relativePath += "/" + component
 		}
-		if err := root.syncDirectoryEntry(fd, childFD, relativePath, unix.Fsync); err != nil {
-			_ = unix.Close(childFD)
-			return fmt.Errorf("sync secure directory component %q: %w", component, err)
+		if syncParent != nil {
+			if err := root.syncDirectoryEntry(fd, childFD, relativePath, syncParent); err != nil {
+				_ = unix.Close(childFD)
+				return fmt.Errorf("sync secure directory component %q: %w", component, err)
+			}
 		}
 		unix.Close(fd)
 		fd = childFD
@@ -325,7 +333,7 @@ func (level durability) syncs() (func(*os.File) error, func(int) error) {
 	case rebuildable:
 		return nil, nil
 	case durableAfterFlush:
-		return SyncFileInBatch, unix.Fsync
+		return batchSyncs()
 	default:
 		return (*os.File).Sync, unix.Fsync
 	}

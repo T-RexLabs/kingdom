@@ -70,7 +70,7 @@ func TestCancelledCapturePublishesNoSnapshotAndRemovesSpool(t *testing.T) {
 	writeTestFile(t, root, "two", "two")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	store.syncBlobDir = func(string) error { cancel(); return nil }
+	store.syncBlobDir = func(string, blobDurability) error { cancel(); return nil }
 	_, err = store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: "snap_cancel_stream", RunID: "run_cancel_stream", SnapshotKind: "baseline", RootPath: root, CreatedAt: "2026-03-01T12:00:00Z"})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("capture=%v", err)
