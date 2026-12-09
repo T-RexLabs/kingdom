@@ -50,6 +50,9 @@ func (s *Service) Execute(ctx context.Context, req ExecuteRequest) (ExecuteRespo
 	prepared.mu.Unlock()
 	defer func() {
 		s.requests.registry.remove(prepared)
+		if err := s.releaseScratch(prepared); err != nil {
+			slog.Warn("OpenCode request scratch cleanup deferred", "profile_id", prepared.profile.id, "error", err)
+		}
 		close(prepared.done)
 	}()
 
@@ -97,7 +100,7 @@ func (e *execution) execute(ctx context.Context) (response ExecuteResponse, err 
 		return e.abandon(ctx, err)
 	}
 	if e.req.OnCommandGuardianOwnership != nil {
-		registration := &commandRegistration{workspace: e.request.directory, ownership: e.req.OnCommandGuardianOwnership, quiescence: e.req.OnCommandGuardianQuiescence}
+		registration := &commandRegistration{workspace: e.request.directory, scratch: e.request.scratch, ownership: e.req.OnCommandGuardianOwnership, quiescence: e.req.OnCommandGuardianQuiescence}
 		if err := runtime.commands.register(e.identity(), registration); err != nil {
 			return ExecuteResponse{}, err
 		}

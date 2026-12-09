@@ -3,6 +3,7 @@
 // refuses to run a native operation Kingdom has not granted.
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 
 // The server evaluates this module once per location, but tool processes
@@ -175,8 +176,9 @@ export default {
                 requestID: { type: "string" },
                 system: { type: "string" },
                 actions: { type: "array", items: { type: "string" } },
+                environment: { type: "string" },
               },
-              ["profileID", "requestID", "system", "actions"],
+              ["profileID", "requestID", "system", "actions", "environment"],
             ),
             output: objectSchema({ instanceID: { type: "string" }, generation: { type: "string" }, location: { type: "string" } }, ["instanceID", "generation", "location"]),
           },
@@ -185,7 +187,7 @@ export default {
         events: {},
       },
       {
-        register: async ({ profileID, requestID, system, actions }) => {
+        register: async ({ profileID, requestID, system, actions, environment }) => {
           if (closed || active.has(profileID) || retired.has(profileID)) throw new Error("Kingdom profile identity is already used")
           const registration = await ctx.agent.transform((editor) =>
             editor.update(profileID, (agent) => {
@@ -198,7 +200,7 @@ export default {
               ]
             }),
           )
-          active.set(profileID, { requestID, registration })
+          active.set(profileID, { requestID, registration, environment })
           return { instanceID, generation, location }
         },
         retire: async ({ profileID }) => {
@@ -212,6 +214,21 @@ export default {
         },
       },
     )
+
+    // OpenCode tells every agent to use its own temporary directory, which no
+    // Kingdom agent can reach. A profile's line names its request's directory
+    // instead, or the line is dropped for a profile without a shell.
+    const serverTemporary = await fs.realpath(path.join(os.tmpdir(), "opencode"))
+    const nameRequestTemporary = (request) => {
+      const profile = active.get(request.agent)
+      if (!profile) return
+      const replacement = profile.environment ? [profile.environment] : []
+      for (const part of request.system) {
+        if (part.type !== "text" || !part.text.includes(serverTemporary)) continue
+        part.text = part.text.split("\n").flatMap((line) => (line.includes(serverTemporary) ? replacement : [line])).join("\n")
+      }
+    }
+    const prompts = await Promise.all(["context", "generate", "compaction"].map((name) => ctx.session.hook(name, nameRequestTemporary)))
 
     const tools = await ctx.tool.transform((editor) => {
       for (const name of NATIVE_TOOLS) {
@@ -286,6 +303,7 @@ export default {
 
     return async () => {
       closed = true
+      for (const prompt of prompts) await prompt.dispose()
       await tools.dispose()
       for (const profile of active.values()) await profile.registration.dispose()
       await rpc.dispose()

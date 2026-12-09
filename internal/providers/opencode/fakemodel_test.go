@@ -45,6 +45,7 @@ var (
 	fakeSearch         = regexp.MustCompile(`SEARCH:(glob|grep)`)
 	fakeRead           = regexp.MustCompile(`READ:(\S+)`)
 	fakeTools          = regexp.MustCompile(`TOOLS64:(\S+)`)
+	fakeTurns          = regexp.MustCompile(`TURNS64:(\S+)`)
 )
 
 // fakeToolCall is one scripted call. All calls of a script go into one message.
@@ -56,6 +57,13 @@ type fakeToolCall struct {
 func fakeToolScript(calls ...fakeToolCall) string {
 	raw, _ := json.Marshal(calls)
 	return "TOOLS64:" + base64.StdEncoding.EncodeToString(raw)
+}
+
+// fakeTurnScript scripts one message of tool calls per turn: each turn starts
+// after the previous turn's results arrive.
+func fakeTurnScript(turns ...[]fakeToolCall) string {
+	raw, _ := json.Marshal(turns)
+	return "TURNS64:" + base64.StdEncoding.EncodeToString(raw)
 }
 
 func newFakeModel(t *testing.T) *fakeModel {
@@ -110,7 +118,11 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		call.Tools = append(call.Tools, tool.Function.Name)
 	}
 	toolResults := map[string]bool{}
+	turn := 0
 	for _, message := range body.Messages {
+		if _, calls := message["tool_calls"]; calls && message["role"] == "assistant" {
+			turn++
+		}
 		call.Text += fakeMessageText(message) + "\n"
 		switch message["role"] {
 		case "system":
@@ -142,7 +154,22 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var chunks []map[string]any
-	if script := fakeTools.FindStringSubmatch(call.LastUser); script != nil && len(toolResults) == 0 {
+	var turns [][]fakeToolCall
+	if script := fakeTurns.FindStringSubmatch(call.LastUser); script != nil {
+		raw, _ := base64.StdEncoding.DecodeString(script[1])
+		_ = json.Unmarshal(raw, &turns)
+	}
+	if turn < len(turns) {
+		var toolCalls []any
+		for i, tool := range turns[turn] {
+			arguments, _ := json.Marshal(tool.Input)
+			toolCalls = append(toolCalls, map[string]any{"index": i, "id": fmt.Sprintf("turn%d_call%d", turn, i), "type": "function", "function": map[string]any{"name": tool.Name, "arguments": string(arguments)}})
+		}
+		chunks = []map[string]any{
+			{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": toolCalls}}}},
+			{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}}},
+		}
+	} else if script := fakeTools.FindStringSubmatch(call.LastUser); script != nil && len(toolResults) == 0 {
 		raw, _ := base64.StdEncoding.DecodeString(script[1])
 		var scripted []fakeToolCall
 		_ = json.Unmarshal(raw, &scripted)

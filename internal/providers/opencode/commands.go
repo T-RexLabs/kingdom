@@ -48,7 +48,10 @@ type commandResult struct {
 // commandRegistration binds a request to the canonical callbacks that persist
 // its command guardians.
 type commandRegistration struct {
-	workspace  string
+	workspace string
+	// scratch is the request's private home and temporary directory, shared by
+	// all of its commands.
+	scratch    string
 	ownership  func(context.Context, CommandGuardianOwnership) error
 	quiescence func(context.Context, CommandGuardianQuiescence) error
 	calls      map[string]*commandCall
@@ -285,7 +288,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 			registration.turns.abandon()
 		}
 	}()
-	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim)
+	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim, registration.scratch)
 	if err == nil {
 		defer func() { sandbox.close(result) }()
 		command := shellCommand(in.Command, in.Cwd, b.env)

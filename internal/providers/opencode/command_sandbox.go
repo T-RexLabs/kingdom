@@ -14,7 +14,6 @@ import (
 	"kingdom/internal/commandsandbox"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
-	"kingdom/internal/securefs"
 )
 
 type commandSandboxConfig struct {
@@ -74,7 +73,9 @@ type commandSandbox struct {
 	runtimeRoot string
 }
 
-func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim) (*commandSandbox, error) {
+// prepare sets up one command's sandbox in the request's shared scratch
+// directory, which the request created and releases.
+func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim, scratch string) (*commandSandbox, error) {
 	root, err := resolveCommandDirectory(workspace, ".")
 	if err != nil {
 		return nil, err
@@ -121,21 +122,11 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 			configuredProtected = append(configuredProtected, path)
 		}
 	}
-	scratch, err := os.MkdirTemp("", "kingdom-shell-")
-	if err != nil {
-		return nil, fmt.Errorf("create private shell scratch directory: %w", err)
-	}
-	resolvedScratch, err := filepath.EvalSymlinks(scratch)
-	if err != nil || pathWithin(root, resolvedScratch) {
-		_ = os.Remove(scratch)
+	if scratch == "" || pathWithin(root, scratch) || pathWithin(scratch, root) {
 		return nil, fmt.Errorf("private shell scratch directory must be outside the workspace")
 	}
-	if err := securefs.ProtectCurrentUserOnlyPath(resolvedScratch); err != nil {
-		_ = os.Remove(scratch)
-		return nil, fmt.Errorf("protect private shell scratch directory: %w", err)
-	}
 	sandbox := &commandSandbox{runtimeRoot: cfg.runtimeRoot, spec: processguardian.SandboxSpec{
-		Workspace: root, ScratchDir: resolvedScratch, TrackScratch: cfg.runtimeRoot != "",
+		Workspace: root, ScratchDir: scratch, TrackScratch: true,
 		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: cfg.toolchains,
 	}}
 	if runtime.GOOS == "linux" {
@@ -187,12 +178,10 @@ func (s *commandSandbox) close(result processguardian.Result) {
 			}(s.spec.BrokerReservation, result.Ownership)
 		}
 	}
-	if result.Quiescent {
-		if s.spec.TrackScratch && result.GuardID != "" {
-			_ = processguardian.RemoveCommandScratch(context.Background(), s.runtimeRoot, result.GuardID)
-		} else {
-			_ = os.RemoveAll(s.spec.ScratchDir)
-		}
+	// The request releases the directory; a proven stopped command only
+	// releases its own hold on it.
+	if result.Quiescent && result.GuardID != "" {
+		_ = processguardian.ReleaseCommandScratch(context.Background(), s.runtimeRoot, result.GuardID)
 	}
 }
 

@@ -1,9 +1,23 @@
 package processguardian
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 )
+
+// SandboxTemporaryDirectory is how a sandboxed command finds the temporary
+// directory in its scratch: the variable that names it and the path it sees.
+func SandboxTemporaryDirectory(scratch string) (variable, path string) {
+	switch runtime.GOOS {
+	case "linux":
+		return "$TMPDIR", "/tmp"
+	case "windows":
+		return "%TEMP%", scratch
+	default:
+		return "$TMPDIR", filepath.Join(scratch, "tmp")
+	}
+}
 
 // ShellLocaleEnvironment is the only host environment inherited by a
 // sandboxed shell. Backends set paths, directories and proxy variables from

@@ -17,14 +17,20 @@ import (
 
 func newTestBridge(t *testing.T, bound *boundRun) (*commandBridge, *[]int) {
 	t.Helper()
-	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: t.TempDir(), CancelGrace: 100 * time.Millisecond, CancelForce: 2 * time.Second})
+	runtimeRoot := t.TempDir()
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: runtimeRoot, CancelGrace: 100 * time.Millisecond, CancelForce: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridge := newCommandBridge(bound.authority, testCommandGuardian{t, runner}, os.Environ(), commandSandboxConfig{})
+	scratch, err := processguardian.CreateShellScratch(runtimeRoot, bound.identity.ProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = processguardian.ReleaseShellScratch(context.Background(), runtimeRoot, bound.identity.ProfileID) })
+	bridge := newCommandBridge(bound.authority, testCommandGuardian{t, runner}, os.Environ(), commandSandboxConfig{runtimeRoot: runtimeRoot})
 	req := ExecuteRequest{}
 	ordinals := bound.guardianRecorder(&req, bound.attempt, bound.invoke)
-	if err := bridge.register(bound.identity, &commandRegistration{workspace: bound.workspace, ownership: req.OnCommandGuardianOwnership, quiescence: req.OnCommandGuardianQuiescence}); err != nil {
+	if err := bridge.register(bound.identity, &commandRegistration{workspace: bound.workspace, scratch: scratch, ownership: req.OnCommandGuardianOwnership, quiescence: req.OnCommandGuardianQuiescence}); err != nil {
 		t.Fatal(err)
 	}
 	return bridge, ordinals

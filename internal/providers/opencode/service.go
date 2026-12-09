@@ -177,6 +177,11 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize OpenCode service guardian: %w", err)
 	}
+	// Requests end with the process that prepared them, so the scratch
+	// directories an earlier process left are no longer held by any request.
+	if err := processguardian.ReleaseStaleShellScratch(context.Background(), cfg.RuntimeRoot); err != nil {
+		slog.Warn("stale shell scratch cleanup deferred", "error", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {

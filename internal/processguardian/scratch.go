@@ -7,14 +7,27 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"kingdom/internal/securefs"
 )
 
-const commandScratchRecords = "provider-process-guards/scratch"
+// A shell scratch directory is shared by the commands of one agent request.
+// Each user holds a durable record of it: the request from creation until it
+// ends, and every command from before its release until it is proven stopped.
+// The directory is removed with its last record.
+const (
+	commandScratchRecords = "provider-process-guards/scratch"
+	shellScratchHolds     = commandScratchRecords + "/holds"
+)
+
+// scratchRecords serializes reference changes, so a release never removes a
+// directory that a record written at the same moment still names.
+var scratchRecords sync.Mutex
 
 type commandScratchRecord struct {
 	Path   string
@@ -26,13 +39,94 @@ func commandScratchRecordPath(guardID string) string {
 	return fmt.Sprintf("%s/%x.json", commandScratchRecords, sha256.Sum256([]byte(guardID)))
 }
 
+func shellScratchHoldPath(owner string) string {
+	return fmt.Sprintf("%s/%x.json", shellScratchHolds, sha256.Sum256([]byte(owner)))
+}
+
 func validCommandScratchPath(path string) bool {
 	leaf, ok := strings.CutPrefix(filepath.Base(path), "kingdom-shell-")
 	_, err := strconv.ParseUint(leaf, 10, 64)
 	return ok && err == nil && filepath.IsAbs(path) && filepath.Clean(path) == path
 }
 
+// CreateShellScratch creates the private scratch directory that every command
+// of one agent request shares, held for owner until ReleaseShellScratch.
+func CreateShellScratch(runtimeRoot, owner string) (string, error) {
+	if runtimeRoot == "" || owner == "" {
+		return "", fmt.Errorf("runtime root and scratch owner are required")
+	}
+	created, err := os.MkdirTemp("", "kingdom-shell-")
+	if err != nil {
+		return "", fmt.Errorf("create shell scratch directory: %w", err)
+	}
+	path, err := filepath.EvalSymlinks(created)
+	if err == nil {
+		err = securefs.ProtectCurrentUserOnlyPath(path)
+	}
+	if err == nil {
+		scratchRecords.Lock()
+		err = writeScratchRecord(runtimeRoot, shellScratchHoldPath(owner), path)
+		scratchRecords.Unlock()
+	}
+	if err != nil {
+		_ = os.Remove(created)
+		return "", fmt.Errorf("prepare shell scratch directory: %w", err)
+	}
+	return path, nil
+}
+
+// ReleaseShellScratch ends the request's hold on its scratch directory, and
+// removes the directory unless a command not yet proven stopped still holds it.
+func ReleaseShellScratch(ctx context.Context, runtimeRoot, owner string) error {
+	if runtimeRoot == "" || owner == "" {
+		return fmt.Errorf("runtime root and scratch owner are required")
+	}
+	return releaseScratchRecord(ctx, runtimeRoot, shellScratchHoldPath(owner))
+}
+
+// ReleaseCommandScratch ends a proven stopped command's hold on its scratch
+// directory, and removes the directory if nothing else holds it. Recovery must
+// select the guard from its durable ownership records.
+func ReleaseCommandScratch(ctx context.Context, runtimeRoot, guardID string) error {
+	if runtimeRoot == "" || guardID == "" {
+		return fmt.Errorf("runtime root and guard id are required")
+	}
+	return releaseScratchRecord(ctx, runtimeRoot, commandScratchRecordPath(guardID))
+}
+
+// ReleaseStaleShellScratch releases the holds of requests that ended with an
+// earlier process: no request outlives the service that prepared it. A
+// directory that an unproven command still holds stays until recovery proves
+// that command stopped.
+func ReleaseStaleShellScratch(ctx context.Context, runtimeRoot string) error {
+	root, err := securefs.OpenRoot(runtimeRoot)
+	if err != nil {
+		return err
+	}
+	holds, err := root.ReadDir(shellScratchHolds)
+	root.Close()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var releaseErr error
+	for _, hold := range holds {
+		if hold.Type().IsRegular() {
+			releaseErr = errors.Join(releaseErr, releaseScratchRecord(ctx, runtimeRoot, shellScratchHolds+"/"+hold.Name()))
+		}
+	}
+	return releaseErr
+}
+
 func recordCommandScratch(runtimeRoot, guardID, path string) error {
+	scratchRecords.Lock()
+	defer scratchRecords.Unlock()
+	return writeScratchRecord(runtimeRoot, commandScratchRecordPath(guardID), path)
+}
+
+func writeScratchRecord(runtimeRoot, recordPath, path string) error {
 	if !validCommandScratchPath(path) {
 		return fmt.Errorf("invalid managed shell scratch path")
 	}
@@ -57,42 +151,85 @@ func recordCommandScratch(runtimeRoot, guardID, path string) error {
 		return err
 	}
 	defer root.Close()
-	if _, err := root.CreateRegularExact(commandScratchRecordPath(guardID), data, 0o600, 0o700); err != nil {
+	if _, err := root.CreateRegularExact(recordPath, data, 0o600, 0o700); err != nil {
 		return err
 	}
-	return root.SyncDir(commandScratchRecords)
+	return root.SyncDir(filepath.Dir(recordPath))
 }
 
-// RemoveCommandScratch removes the recorded directory of a proven stopped
-// command. Recovery must select the guard from its durable ownership records.
-func RemoveCommandScratch(ctx context.Context, runtimeRoot, guardID string) error {
-	if runtimeRoot == "" || guardID == "" {
-		return fmt.Errorf("runtime root and guard id are required")
-	}
+// releaseScratchRecord removes one record, and first the directory it names
+// when no other record holds it. A failed removal keeps the record to retry.
+func releaseScratchRecord(ctx context.Context, runtimeRoot, recordPath string) error {
+	scratchRecords.Lock()
+	defer scratchRecords.Unlock()
 	root, err := securefs.OpenRoot(runtimeRoot)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	path := commandScratchRecordPath(guardID)
-	data, receipt, err := root.ReadRegularIdentified(path, 64<<10)
+	record, receipt, err := readScratchRecord(root, recordPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var record commandScratchRecord
-	if err := json.Unmarshal(data, &record); err != nil || !validCommandScratchPath(record.Path) {
-		return fmt.Errorf("invalid managed shell scratch record")
-	}
-	if err := removeRecordedScratch(ctx, record); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	held, err := scratchHeldElsewhere(root, record, recordPath)
+	if err != nil {
 		return err
 	}
-	if err := root.RemoveRegularIfIdentity(path, receipt); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if !held {
+		if err := removeRecordedScratch(ctx, record); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if err := root.RemoveRegularIfIdentity(recordPath, receipt); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+func readScratchRecord(root *securefs.Root, recordPath string) (commandScratchRecord, securefs.FileIdentity, error) {
+	data, receipt, err := root.ReadRegularIdentified(recordPath, 64<<10)
+	if err != nil {
+		return commandScratchRecord{}, securefs.FileIdentity{}, err
+	}
+	var record commandScratchRecord
+	if err := json.Unmarshal(data, &record); err != nil || !validCommandScratchPath(record.Path) {
+		return commandScratchRecord{}, securefs.FileIdentity{}, fmt.Errorf("invalid managed shell scratch record")
+	}
+	return record, receipt, nil
+}
+
+// scratchHeldElsewhere reports whether a record other than except names the
+// same directory.
+func scratchHeldElsewhere(root *securefs.Root, record commandScratchRecord, except string) (bool, error) {
+	for _, directory := range []string{commandScratchRecords, shellScratchHolds} {
+		entries, err := root.ReadDir(directory)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		for _, entry := range entries {
+			path := directory + "/" + entry.Name()
+			if !entry.Type().IsRegular() || path == except {
+				continue
+			}
+			other, _, err := readScratchRecord(root, path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return false, err
+			}
+			if other.Device == record.Device && other.Inode == record.Inode {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func removeRecordedScratch(ctx context.Context, record commandScratchRecord) error {

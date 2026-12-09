@@ -213,7 +213,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 				result, cleanupErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, retainGuardian, nil)
 				closeFiles(stdoutReader, stderrReader)
 				// The failed scratch record kept the managed payload gated.
-				// The bridge can remove its unpublished scratch directory.
+				// The request still holds and later releases its scratch directory.
 				result.Ownership = Ownership{}
 				return nil, &LaunchError{Cause: errors.Join(fmt.Errorf("record managed shell scratch: %w", err), cleanupErr), Result: result}
 			}
@@ -223,7 +223,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 			result, resultErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, retainGuardian, nil)
 			closeFiles(stdoutReader, stderrReader)
 			if command.Sandbox != nil && command.Sandbox.TrackScratch && result.Quiescent {
-				resultErr = errors.Join(resultErr, RemoveCommandScratch(context.Background(), r.runtimeRoot, guardID))
+				resultErr = errors.Join(resultErr, ReleaseCommandScratch(context.Background(), r.runtimeRoot, guardID))
 			}
 			return nil, &LaunchError{Cause: errors.Join(fmt.Errorf("persist guardian ownership: %w", err), resultErr), Result: result, OwnershipPersisted: false}
 		}

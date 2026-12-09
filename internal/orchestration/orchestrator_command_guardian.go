@@ -162,7 +162,7 @@ func (o *orchestrationLoop) markProviderCommandGuardianEvidenceCleaned(ctx conte
 }
 
 func (o *orchestrationLoop) cleanupProviderCommandScratch(ctx context.Context, guardID string) bool {
-	if err := processguardian.RemoveCommandScratch(ctx, o.guardianRuntimeRoot, guardID); err != nil {
+	if err := processguardian.ReleaseCommandScratch(ctx, o.guardianRuntimeRoot, guardID); err != nil {
 		slog.Warn("provider command scratch cleanup deferred", "guard_id", guardID, "error", err)
 		return false
 	}

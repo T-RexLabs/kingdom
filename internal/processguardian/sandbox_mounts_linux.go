@@ -79,6 +79,20 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap workspace overlaps reserved runtime path %q", guarded)
 		}
 	}
+	scratch, err := canonicalLinuxDirectory(spec.ScratchDir)
+	if err != nil || scratch != filepath.Clean(spec.ScratchDir) {
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch directory must use its canonical path")
+	}
+	if withinLinuxRoot(workspace, scratch) || withinLinuxRoot(scratch, workspace) {
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch directory overlaps its workspace")
+	}
+	// The request's commands share its scratch: what one leaves in /tmp or its
+	// home, the next one finds.
+	for _, leaf := range []string{"tmp", "home"} {
+		if err := os.Mkdir(filepath.Join(scratch, leaf), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("prepare Bubblewrap scratch %s: %w", leaf, err)
+		}
+	}
 	workspaceFile, err := pinLinuxSandboxWorkspace(workspace)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
@@ -93,7 +107,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net",
 		"--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--as-pid-1",
 		"--proc", "/proc", "--dev", "/dev",
-		"--perms", "01777", "--tmpfs", "/tmp", "--perms", "0700", "--tmpfs", linuxSandboxHome,
+		"--bind", filepath.Join(scratch, "tmp"), "/tmp", "--bind", filepath.Join(scratch, "home"), linuxSandboxHome,
 		"--clearenv", "--info-fd", "6", "--seccomp", "8", "--chdir", directory,
 	}
 	for _, path := range linuxRuntimeDirectories {

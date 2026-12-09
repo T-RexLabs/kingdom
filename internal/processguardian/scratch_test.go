@@ -25,13 +25,13 @@ func TestCommandScratchRecoveryUsesRecordedDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, "output"), []byte("fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveCommandScratch(t.Context(), runtimeRoot, guardID); err != nil {
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, guardID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("scratch directory survived recovery: %v", err)
 	}
-	if err := RemoveCommandScratch(t.Context(), runtimeRoot, guardID); err != nil {
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, guardID); err != nil {
 		t.Fatalf("scratch cleanup retry: %v", err)
 	}
 }
@@ -56,10 +56,95 @@ func TestCommandScratchRecoveryLeavesReplacementUntouched(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveCommandScratch(t.Context(), runtimeRoot, guardID); err == nil {
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, guardID); err == nil {
 		t.Fatal("scratch cleanup accepted a different directory identity")
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("replacement directory was removed: %v", err)
 	}
+}
+
+func requireScratch(t *testing.T, path string, exists bool) {
+	t.Helper()
+	_, err := os.Stat(path)
+	if exists && err != nil {
+		t.Fatalf("scratch directory was removed: %v", err)
+	}
+	if !exists && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("scratch directory survived its last release: %v", err)
+	}
+}
+
+func TestShellScratchLastsUntilTheRequestAndItsCommandsRelease(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	runtimeRoot := t.TempDir()
+	path, err := CreateShellScratch(runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, guardID := range []string{"first", "second"} {
+		if err := recordCommandScratch(runtimeRoot, guardID, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(path, "kept"), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, "first"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, path, true)
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	// A command not yet proven stopped keeps the directory after its request.
+	requireScratch(t, path, true)
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, "second"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, path, false)
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatalf("scratch release retry: %v", err)
+	}
+}
+
+func TestShellScratchWithoutCommandsIsRemovedWithItsRequest(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	runtimeRoot := t.TempDir()
+	path, err := CreateShellScratch(runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateShellScratch(runtimeRoot, "request"); err == nil {
+		t.Fatal("a request was given a second scratch directory")
+	}
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, path, false)
+}
+
+func TestStaleShellScratchIsReleasedExceptWhatCommandsStillHold(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	runtimeRoot := t.TempDir()
+	idle, err := CreateShellScratch(runtimeRoot, "idle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy, err := CreateShellScratch(runtimeRoot, "busy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recordCommandScratch(runtimeRoot, "unproven", busy); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseStaleShellScratch(t.Context(), runtimeRoot); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, idle, false)
+	requireScratch(t, busy, true)
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, "unproven"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, busy, false)
 }

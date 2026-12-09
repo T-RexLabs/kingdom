@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -343,9 +344,15 @@ func probeSandbox(ctx context.Context, executable string) error {
 		return err
 	}
 	defer os.RemoveAll(root)
+	workspace, scratch := filepath.Join(root, "workspace"), filepath.Join(root, "scratch")
+	for _, directory := range []string{workspace, scratch} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			return err
+		}
+	}
 	command := Command{
 		Path: "/bin/sh", Args: []string{"-c", "test -n \"$HOME\" && echo probe > workspace-probe && echo probe > \"$HOME/probe\""},
-		Dir: root, Sandbox: &SandboxSpec{Workspace: root},
+		Dir: workspace, Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch},
 	}
 	return runLinuxSandboxProbe(ctx, executable, command)
 }

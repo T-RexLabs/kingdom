@@ -119,7 +119,8 @@ func TestSandboxPreflightUsesApprovedDestinationsForCanonicalNode(t *testing.T) 
 	}
 }
 
-func TestShellSandboxProtectsNestedRuntimePathsAndUsesPrivateScratch(t *testing.T) {
+func TestShellSandboxProtectsNestedRuntimePathsAndUsesTheRequestScratch(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -128,12 +129,15 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesPrivateScratch(t *testing.
 	if err := os.MkdirAll(nestedGit, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := commandSandboxConfig{}
-	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{})
+	cfg := commandSandboxConfig{runtimeRoot: t.TempDir()}
+	scratch, err := processguardian.CreateShellScratch(cfg.runtimeRoot, "request")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sandbox.close(processguardian.Result{Quiescent: true})
+	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Contains(sandbox.spec.ProtectedPaths, filepath.Join(workspace, ".kingdom")) {
 		t.Fatalf("missing reserved paths: %v", sandbox.spec.ProtectedPaths)
 	}
@@ -144,14 +148,23 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesPrivateScratch(t *testing.
 	} else if !slices.Contains(sandbox.spec.ProtectedPaths, nestedGit) {
 		t.Fatalf("missing nested reserved path: %v", sandbox.spec.ProtectedPaths)
 	}
-	if pathWithin(workspace, sandbox.spec.ScratchDir) || sandbox.spec.ProxyURL != "" {
+	if sandbox.spec.ScratchDir != scratch || !sandbox.spec.TrackScratch || sandbox.spec.ProxyURL != "" {
 		t.Fatalf("unexpected scratch or proxy configuration: %+v", sandbox.spec)
 	}
-	if _, err := cfg.prepare(context.Background(), workspace, nestedGit, providerrequest.CommandClaim{}); err == nil {
+	if _, err := cfg.prepare(context.Background(), workspace, nestedGit, providerrequest.CommandClaim{}, scratch); err == nil {
 		t.Fatal("admitted a working directory inside protected Git state")
 	}
+	if _, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, filepath.Join(workspace, "nested")); err == nil {
+		t.Fatal("admitted a scratch directory inside the workspace")
+	}
 	sandbox.close(processguardian.Result{Quiescent: true})
-	if _, err := os.Stat(sandbox.spec.ScratchDir); !os.IsNotExist(err) {
-		t.Fatalf("private scratch stayed after quiescence: %v", err)
+	if _, err := os.Stat(scratch); err != nil {
+		t.Fatalf("a finished command removed its request's scratch: %v", err)
+	}
+	if err := processguardian.ReleaseShellScratch(context.Background(), cfg.runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+		t.Fatalf("request scratch stayed after its release: %v", err)
 	}
 }
