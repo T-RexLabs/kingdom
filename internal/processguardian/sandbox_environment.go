@@ -6,12 +6,16 @@ import (
 	"strings"
 )
 
+// linuxSandboxTemporary is where a Linux command finds its request's temporary
+// directory.
+const linuxSandboxTemporary = "/run/kingdom-sandbox/tmp"
+
 // SandboxTemporaryDirectory is how a sandboxed command finds the temporary
 // directory in its scratch: the variable that names it and the path it sees.
 func SandboxTemporaryDirectory(scratch string) (variable, path string) {
 	switch runtime.GOOS {
 	case "linux":
-		return "$TMPDIR", "/tmp"
+		return "$TMPDIR", linuxSandboxTemporary
 	case "windows":
 		return "%TEMP%", scratch
 	default:

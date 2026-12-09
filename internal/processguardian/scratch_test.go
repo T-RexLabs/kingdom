@@ -148,3 +148,32 @@ func TestStaleShellScratchIsReleasedExceptWhatCommandsStillHold(t *testing.T) {
 	}
 	requireScratch(t, busy, false)
 }
+
+func TestShellScratchReleaseIgnoresFilesThatAreNotRecords(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	runtimeRoot := t.TempDir()
+	path, err := CreateShellScratch(runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recordCommandScratch(runtimeRoot, "command", path); err != nil {
+		t.Fatal(err)
+	}
+	// A write that a crash interrupted leaves its staging file beside the records.
+	for _, stray := range []string{commandScratchRecords + "/.kingdom-restore-0a1b", shellScratchHolds + "/notes.json"} {
+		if err := os.WriteFile(filepath.Join(runtimeRoot, stray), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, path, true)
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, "command"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, path, false)
+	if err := ReleaseStaleShellScratch(t.Context(), runtimeRoot); err != nil {
+		t.Fatal(err)
+	}
+}

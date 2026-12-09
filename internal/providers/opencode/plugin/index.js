@@ -217,16 +217,21 @@ export default {
 
     // OpenCode tells every agent to use its own temporary directory, which no
     // Kingdom agent can reach. A profile's line names its request's directory
-    // instead, or the line is dropped for a profile without a shell.
-    const serverTemporary = await fs.realpath(path.join(os.tmpdir(), "opencode"))
+    // instead, or the line is dropped for a profile without a shell. A shell
+    // profile gets its line even when OpenCode names no directory.
+    const opencodeTemporary = path.join(os.tmpdir(), "opencode")
+    const serverTemporary = await fs.realpath(opencodeTemporary).catch(() => opencodeTemporary)
     const nameRequestTemporary = (request) => {
       const profile = active.get(request.agent)
       if (!profile) return
       const replacement = profile.environment ? [profile.environment] : []
+      let named = false
       for (const part of request.system) {
         if (part.type !== "text" || !part.text.includes(serverTemporary)) continue
         part.text = part.text.split("\n").flatMap((line) => (line.includes(serverTemporary) ? replacement : [line])).join("\n")
+        named = true
       }
+      if (!named && profile.environment) request.system.push({ type: "text", text: profile.environment.trim() })
     }
     const prompts = await Promise.all(["context", "generate", "compaction"].map((name) => ctx.session.hook(name, nameRequestTemporary)))
 

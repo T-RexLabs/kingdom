@@ -3,6 +3,7 @@ package processguardian
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,9 +26,40 @@ const (
 	shellScratchHolds     = commandScratchRecords + "/holds"
 )
 
-// scratchRecords serializes reference changes, so a release never removes a
-// directory that a record written at the same moment still names.
-var scratchRecords sync.Mutex
+// scratchLocks serializes the records of one scratch directory, so a release
+// never removes a directory that a record written at the same moment names.
+// Directories are independent: removing a large one delays no other request.
+var scratchLocks = directoryLocks{held: map[string]*directoryLock{}}
+
+type directoryLocks struct {
+	mu   sync.Mutex
+	held map[string]*directoryLock
+}
+
+type directoryLock struct {
+	sync.Mutex
+	users int
+}
+
+func (l *directoryLocks) lock(path string) (unlock func()) {
+	l.mu.Lock()
+	held := l.held[path]
+	if held == nil {
+		held = &directoryLock{}
+		l.held[path] = held
+	}
+	held.users++
+	l.mu.Unlock()
+	held.Lock()
+	return func() {
+		held.Unlock()
+		l.mu.Lock()
+		if held.users--; held.users == 0 {
+			delete(l.held, path)
+		}
+		l.mu.Unlock()
+	}
+}
 
 type commandScratchRecord struct {
 	Path   string
@@ -41,6 +73,14 @@ func commandScratchRecordPath(guardID string) string {
 
 func shellScratchHoldPath(owner string) string {
 	return fmt.Sprintf("%s/%x.json", shellScratchHolds, sha256.Sum256([]byte(owner)))
+}
+
+// scratchRecordName matches the files records are written as. Anything else in
+// a records directory, such as a write that a crash interrupted, is not one.
+func scratchRecordName(name string) bool {
+	digest, ok := strings.CutSuffix(name, ".json")
+	_, err := hex.DecodeString(digest)
+	return ok && len(digest) == 2*sha256.Size && err == nil
 }
 
 func validCommandScratchPath(path string) bool {
@@ -64,9 +104,7 @@ func CreateShellScratch(runtimeRoot, owner string) (string, error) {
 		err = securefs.ProtectCurrentUserOnlyPath(path)
 	}
 	if err == nil {
-		scratchRecords.Lock()
 		err = writeScratchRecord(runtimeRoot, shellScratchHoldPath(owner), path)
-		scratchRecords.Unlock()
 	}
 	if err != nil {
 		_ = os.Remove(created)
@@ -113,7 +151,7 @@ func ReleaseStaleShellScratch(ctx context.Context, runtimeRoot string) error {
 	}
 	var releaseErr error
 	for _, hold := range holds {
-		if hold.Type().IsRegular() {
+		if hold.Type().IsRegular() && scratchRecordName(hold.Name()) {
 			releaseErr = errors.Join(releaseErr, releaseScratchRecord(ctx, runtimeRoot, shellScratchHolds+"/"+hold.Name()))
 		}
 	}
@@ -121,8 +159,6 @@ func ReleaseStaleShellScratch(ctx context.Context, runtimeRoot string) error {
 }
 
 func recordCommandScratch(runtimeRoot, guardID, path string) error {
-	scratchRecords.Lock()
-	defer scratchRecords.Unlock()
 	return writeScratchRecord(runtimeRoot, commandScratchRecordPath(guardID), path)
 }
 
@@ -130,6 +166,7 @@ func writeScratchRecord(runtimeRoot, recordPath, path string) error {
 	if !validCommandScratchPath(path) {
 		return fmt.Errorf("invalid managed shell scratch path")
 	}
+	defer scratchLocks.lock(path)()
 	parent, err := securefs.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
@@ -160,13 +197,20 @@ func writeScratchRecord(runtimeRoot, recordPath, path string) error {
 // releaseScratchRecord removes one record, and first the directory it names
 // when no other record holds it. A failed removal keeps the record to retry.
 func releaseScratchRecord(ctx context.Context, runtimeRoot, recordPath string) error {
-	scratchRecords.Lock()
-	defer scratchRecords.Unlock()
 	root, err := securefs.OpenRoot(runtimeRoot)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	record, _, err := readScratchRecord(root, recordPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer scratchLocks.lock(record.Path)()
+	// Records never change, but another release of this one may have won.
 	record, receipt, err := readScratchRecord(root, recordPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -214,7 +258,7 @@ func scratchHeldElsewhere(root *securefs.Root, record commandScratchRecord, exce
 		}
 		for _, entry := range entries {
 			path := directory + "/" + entry.Name()
-			if !entry.Type().IsRegular() || path == except {
+			if !entry.Type().IsRegular() || !scratchRecordName(entry.Name()) || path == except {
 				continue
 			}
 			other, _, err := readScratchRecord(root, path)

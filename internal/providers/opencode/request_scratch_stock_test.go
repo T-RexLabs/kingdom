@@ -130,3 +130,27 @@ func TestStockPlanningPromptHasNoTemporaryDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestStockParallelCommandsShareTheirRequestScratch(t *testing.T) {
+	h := newStockHarness(t)
+	both := []fakeToolCall{scriptedShell(`echo first > "$TMPDIR/first"`), scriptedShell(`echo second > "$TMPDIR/second"`)}
+	req, scratch := h.prepareShellRequest("attempt-parallel", "inv-parallel", fakeTurnScript(both, []fakeToolCall{scriptedShell(`cat "$TMPDIR/first" "$TMPDIR/second"`)}))
+	if _, err := h.service.Execute(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	calls := h.model.Calls()
+	results := calls[len(calls)-1].ToolResults
+	if len(results) != 3 || !strings.Contains(results[2], "first\nsecond") {
+		t.Fatalf("parallel commands did not share their request's scratch: %q", results)
+	}
+	requireGone(t, scratch)
+}
+
+func TestStockServiceStartReleasesTheScratchOfEndedRequests(t *testing.T) {
+	h := newStockHarness(t)
+	_, scratch := h.prepareShellRequest("attempt-crashed", "inv-crashed", "TEXT:unused")
+	// A request never outlives its process: the next service start releases
+	// what a crash left held.
+	h.startService(t)
+	requireGone(t, scratch)
+}
