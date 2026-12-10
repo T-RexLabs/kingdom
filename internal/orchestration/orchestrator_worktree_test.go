@@ -474,8 +474,8 @@ func TestResolveExecutionWorkspaceContextForModeNestedProjectScopesToProjectSubd
 	if err := loop.prepareExecutionWorkspaceContext(context.Background(), workspaceRoot, ctxInfo); err != nil {
 		t.Fatalf("prepare execution workspace: %v", err)
 	}
-	if marker, err := os.Lstat(filepath.Join(workspaceRoot, ".git")); err != nil || !marker.Mode().IsRegular() {
-		t.Fatalf("expected exact-root OpenCode Git metadata pointer file, marker=%v err=%v", marker, err)
+	if _, err := os.Lstat(filepath.Join(workspaceRoot, ".git")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the scoped project root keeps Git metadata of its own: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(workspaceRoot, "README.md")); err != nil {
 		t.Fatalf("expected nested project file to be seeded: %v", err)

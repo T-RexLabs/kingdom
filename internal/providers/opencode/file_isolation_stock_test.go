@@ -275,11 +275,12 @@ func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
 
 // A project scoped below a Git checkout has no Git metadata of its own, so
 // OpenCode takes the whole checkout as its project. It must still load only the
-// instructions inside the workspace, never the checkout root's.
+// instructions inside the workspace, never those of the folders above it.
 func TestStockScopedCheckoutProjectLoadsOnlyItsOwnInstructions(t *testing.T) {
 	h := newStockHarness(t)
 	checkout := realTempDir(t)
 	writeFile(t, "NEEDLE-CHECKOUT-ROOT\n", checkout, "AGENTS.md")
+	writeFile(t, "NEEDLE-BETWEEN\n", checkout, "apps", "AGENTS.md")
 	writeFile(t, "SERVICE-INSTRUCTIONS\n", checkout, "apps", "service", "src", "AGENTS.md")
 	writeFile(t, "content\n", checkout, "apps", "service", "src", "main.txt")
 	gitInit(t, checkout)
@@ -298,7 +299,7 @@ func TestStockScopedCheckoutProjectLoadsOnlyItsOwnInstructions(t *testing.T) {
 	}
 	for _, call := range calls {
 		if strings.Contains(call.Text, "NEEDLE") {
-			t.Fatalf("the checkout root's AGENTS.md reached the model: %q", call.Text)
+			t.Fatalf("an AGENTS.md above the scoped project reached the model: %q", call.Text)
 		}
 	}
 }
