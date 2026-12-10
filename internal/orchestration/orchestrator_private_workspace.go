@@ -297,11 +297,6 @@ func (o *orchestrationLoop) preparePrivateGitWorkspace(ctx context.Context, runI
 	if err := git("clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", record.MainWorktreeRoot, checkout); err != nil {
 		return "", "", err
 	}
-	// A scoped .git pointer must retain the clone's full index/worktree root.
-	// Ordinary clones have no linked-worktree backpointer for Git to infer it.
-	if err := git("-C", checkout, "config", "core.worktree", checkout); err != nil {
-		return "", "", err
-	}
 	project := filepath.Join(checkout, filepath.FromSlash(record.ProjectRelPath))
 	if snapshotID == "" {
 		target, targetErr := o.fsStore.GetExecutionTarget(ctx, runID)
