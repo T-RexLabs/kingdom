@@ -3517,7 +3517,7 @@ export interface components {
             failure_code?: string;
             failure_text?: string;
             /** @enum {string} */
-            handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "guardian_evidence_lost" | "guardian_evidence_recovery_requested" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
+            handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
         };
         RunExecutionDetail: components["schemas"]["RunExecution"] & {
@@ -3689,7 +3689,7 @@ export interface components {
             failure_code?: string;
             failure_text?: string;
             /** @enum {string} */
-            handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "guardian_evidence_lost" | "guardian_evidence_recovery_requested" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
+            handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
             superseded: boolean;
             /** Format: date-time */

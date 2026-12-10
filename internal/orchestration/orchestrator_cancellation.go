@@ -31,16 +31,6 @@ func (o *orchestrationLoop) requestAttemptCancelStop(ctx context.Context, rec *e
 	if quiescent || rec.ExecutionMode != executionstore.ExecutionModeProviderBacked || strings.TrimSpace(rec.SessionID) == "" {
 		return true, nil
 	}
-	if rec.HandoffState == "guardian_evidence_recovery_requested" {
-		quarantined, err := o.executionStore.AttemptCommandGuardianEvidenceQuarantined(ctx, rec.AttemptID)
-		if err != nil {
-			return false, err
-		}
-		if !quarantined {
-			return false, fmt.Errorf("guardian evidence recovery for attempt %q no longer has a durable absence quarantine", rec.AttemptID)
-		}
-		return true, nil
-	}
 	if rec.HandoffState == "awaiting_workspace_quiescence" || rec.HandoffState == "workspace_restore_failed" {
 		return false, o.recordAttemptCancelFailure(ctx, *rec, publishedAt)
 	}
@@ -87,11 +77,7 @@ func (o *orchestrationLoop) completeAttemptCancelHandoff(ctx context.Context, re
 	// Execute can have persisted process proof before the outer worker finishes
 	// its lease and terminal bookkeeping. This applies to response-only work too.
 	if o.executionAttemptInflight(rec.AttemptID) {
-		handoffState := "awaiting_workspace_quiescence"
-		if rec.HandoffState == "guardian_evidence_recovery_requested" {
-			handoffState = rec.HandoffState
-		}
-		return false, o.recordAttemptCancelFailureMessage(ctx, rec, "Kingdom is waiting for the provider worker to finish before completing cancellation.", handoffState, publishedAt)
+		return false, o.recordAttemptCancelFailureMessage(ctx, rec, "Kingdom is waiting for the provider worker to finish before completing cancellation.", "awaiting_workspace_quiescence", publishedAt)
 	}
 	if restoreErr := o.restoreTrustedWorkspaceAfterCancellation(ctx, rec, publishedAt); restoreErr != nil {
 		if errors.Is(restoreErr, providerrequest.ErrResourcesOpen) {
@@ -101,13 +87,7 @@ func (o *orchestrationLoop) completeAttemptCancelHandoff(ctx context.Context, re
 		slog.Warn("failed to restore trusted workspace after cancellation", "attempt_id", rec.AttemptID, "run_id", rec.RunID, "error", restoreErr)
 		var blocked workspaceHandoffBlockedError
 		if errors.As(restoreErr, &blocked) {
-			if rec.HandoffState == "guardian_evidence_recovery_requested" {
-				return false, o.recordAttemptCancelFailureMessage(ctx, rec, "Kingdom is waiting for another active step to release the shared workspace.", "guardian_evidence_recovery_requested", publishedAt)
-			}
 			return false, o.recordAttemptWorkspaceQuiescenceFailure(ctx, rec, publishedAt)
-		}
-		if rec.HandoffState == "guardian_evidence_recovery_requested" {
-			return false, o.recordAttemptCancelFailureMessage(ctx, rec, "Kingdom could not restore the trusted workspace after cancellation.", "guardian_evidence_recovery_requested", publishedAt)
 		}
 		return false, o.recordAttemptWorkspaceRestoreFailure(ctx, rec, publishedAt)
 	}

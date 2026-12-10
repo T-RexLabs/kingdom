@@ -17,7 +17,7 @@ func publishEvidence(spec wireSpec, result Result) (string, string, error) {
 	if spec.RuntimeRoot == "" {
 		return "", "", fmt.Errorf("runtime root is required for durable command guardian")
 	}
-	raw, err := json.Marshal(wireStatus{Type: "result", Result: result})
+	sum, raw, err := encodeEvidence(result)
 	if err != nil {
 		return "", "", err
 	}
@@ -32,10 +32,19 @@ func publishEvidence(spec wireSpec, result Result) (string, string, error) {
 	}
 	name := sha256.Sum256([]byte(spec.GuardID))
 	path := fmt.Sprintf("%s/%x.json", directory, name[:])
-	if _, err := root.CreateRegularExact(path, raw, 0o600, 0o700); err != nil {
+	if _, err := root.CreateRegularExact(path, []byte(raw), 0o600, 0o700); err != nil {
 		return "", "", err
 	}
 	if err := root.SyncDir(directory); err != nil {
+		return "", "", err
+	}
+	return sum, raw, nil
+}
+
+// encodeEvidence returns a result's evidence record and its SHA-256.
+func encodeEvidence(result Result) (string, string, error) {
+	raw, err := json.Marshal(wireStatus{Type: "result", Result: result})
+	if err != nil {
 		return "", "", err
 	}
 	sum := sha256.Sum256(raw)

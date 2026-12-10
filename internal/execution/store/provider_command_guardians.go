@@ -326,98 +326,80 @@ func (s *Store) RunProviderCommandGuardiansQuiescent(ctx context.Context, runID 
 	return pending == 0, nil
 }
 
-// QuarantineProviderCommandGuardianEvidence records that process absence was
-// proven without the capability-bound guardian evidence required for
-// quiescence. The guard deliberately remains acknowledged and non-quiescent.
-func (s *Store) QuarantineProviderCommandGuardianEvidence(ctx context.Context, guardID, observedAt string) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store database is required")
-	}
-	guardID = strings.TrimSpace(guardID)
-	observedAt = strings.TrimSpace(observedAt)
-	if guardID == "" || observedAt == "" {
-		return false, fmt.Errorf("guard id and observed at are required")
-	}
-	if _, err := time.Parse(time.RFC3339Nano, observedAt); err != nil {
-		return false, fmt.Errorf("parse guardian evidence quarantine time: %w", err)
-	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("begin guardian evidence quarantine transaction: %w", err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
-
-	var attemptID, lifecycle string
-	var quarantinedAt sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT attempt_id, lifecycle, quiescence_evidence_lost_at
-		FROM provider_process_guards WHERE guard_id = ?`, guardID).Scan(&attemptID, &lifecycle, &quarantinedAt); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, fmt.Errorf("provider command guardian %q not found", guardID)
-		}
-		return false, fmt.Errorf("load provider command guardian %q for evidence quarantine: %w", guardID, err)
-	}
-	if lifecycle != string(ProviderCommandGuardianLifecycleAcknowledged) {
-		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("commit unchanged guardian evidence quarantine transaction: %w", err)
-		}
-		committed = true
-		return false, nil
-	}
-	if !quarantinedAt.Valid {
-		if _, err := tx.ExecContext(ctx, `UPDATE provider_process_guards
-			SET quiescence_evidence_lost_at = ?, updated_at = ?
-			WHERE guard_id = ? AND lifecycle = 'acknowledged' AND quiescence_evidence_lost_at IS NULL`, observedAt, observedAt, guardID); err != nil {
-			return false, fmt.Errorf("quarantine provider command guardian %q evidence: %w", guardID, err)
-		}
-	}
-	var unresolved, unquarantined int
-	if err := tx.QueryRowContext(ctx, `SELECT
-		COALESCE(SUM(CASE WHEN lifecycle <> 'quiescent' THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN lifecycle <> 'quiescent' AND quiescence_evidence_lost_at IS NULL THEN 1 ELSE 0 END), 0)
-		FROM provider_process_guards
-		WHERE attempt_id = ?`, attemptID).Scan(&unresolved, &unquarantined); err != nil {
-		return false, fmt.Errorf("load attempt evidence quarantine for guard %q: %w", guardID, err)
-	}
-	if unresolved > 0 && unquarantined == 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE attempt_cancel_outbox
-			SET handoff_state = 'guardian_evidence_lost',
-			    last_error = 'Kingdom proved the managed provider process is absent, but guardian quiescence evidence is missing or invalid.',
-			    publish_attempts = CASE WHEN handoff_state = 'guardian_evidence_lost' THEN publish_attempts ELSE publish_attempts + 1 END,
-			    updated_at = CASE WHEN handoff_state = 'guardian_evidence_lost' THEN updated_at ELSE ? END
-			WHERE attempt_id = ? AND status = 'pending'
-			  AND handoff_state <> 'guardian_evidence_recovery_requested'`, observedAt, attemptID); err != nil {
-			return false, fmt.Errorf("quarantine attempt cancellation handoff for guard %q: %w", guardID, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit guardian evidence quarantine transaction: %w", err)
-	}
-	committed = true
-	return true, nil
+// CloseOrphanedProviderCommandGuardianRequest is Kingdom's own proof that a
+// command whose guardian was lost has stopped. Kingdom observed the stop itself,
+// so no guardian capability is involved.
+type CloseOrphanedProviderCommandGuardianRequest struct {
+	GuardID           string
+	QuiescentAt       string
+	TerminationForced bool
+	FailureCode       string
+	FailureText       string
+	EvidenceSHA256    string
+	EvidenceJSON      string
 }
 
-// AttemptCommandGuardianEvidenceQuarantined reports whether every unresolved
-// command guardian has a durable process-absence proof but lacks guardian
-// quiescence evidence. It is intentionally distinct from quiescence.
-func (s *Store) AttemptCommandGuardianEvidenceQuarantined(ctx context.Context, attemptID string) (bool, error) {
+// CloseOrphanedProviderCommandGuardian marks a guard quiescent from Kingdom's
+// own proof and completes its command's claim. A guard that is already
+// quiescent keeps the proof that closed it. The exit status stays unknown.
+func (s *Store) CloseOrphanedProviderCommandGuardian(ctx context.Context, req CloseOrphanedProviderCommandGuardianRequest) error {
 	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store database is required")
+		return fmt.Errorf("store database is required")
 	}
-	var unresolved, unquarantined int
-	if err := s.db.QueryRowContext(ctx, `SELECT
-		COALESCE(SUM(CASE WHEN lifecycle <> 'quiescent' THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN lifecycle <> 'quiescent' AND quiescence_evidence_lost_at IS NULL THEN 1 ELSE 0 END), 0)
-		FROM provider_process_guards
-		WHERE attempt_id = ?`, strings.TrimSpace(attemptID)).Scan(&unresolved, &unquarantined); err != nil {
-		return false, fmt.Errorf("load attempt command guardian evidence quarantine: %w", err)
+	req.GuardID = strings.TrimSpace(req.GuardID)
+	if req.GuardID == "" || req.EvidenceJSON == "" || len(req.EvidenceJSON) > maxProviderCommandGuardianEvidenceBytes || sha256Hex(req.EvidenceJSON) != req.EvidenceSHA256 {
+		return fmt.Errorf("orphaned provider command guardian proof is incomplete or invalid")
 	}
-	return unresolved > 0 && unquarantined == 0, nil
+	if _, err := time.Parse(time.RFC3339Nano, req.QuiescentAt); err != nil {
+		return fmt.Errorf("parse orphaned guard quiescent_at: %w", err)
+	}
+	_, err := sqlitex.Retry(ctx, func() error { return s.closeOrphanedProviderCommandGuardianOnce(ctx, req) }, sqlitex.Options{})
+	return err
+}
+
+func (s *Store) closeOrphanedProviderCommandGuardianOnce(ctx context.Context, req CloseOrphanedProviderCommandGuardianRequest) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin orphaned provider command guardian transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	guard, found, err := loadProviderCommandGuardianTx(ctx, tx, req.GuardID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("provider command guardian %q not found", req.GuardID)
+	}
+	if guard.Lifecycle == ProviderCommandGuardianLifecycleQuiescent {
+		return nil
+	}
+	proof := normalizedIngestProviderCommandGuardianQuiescenceRequest{IngestProviderCommandGuardianQuiescenceRequest: IngestProviderCommandGuardianQuiescenceRequest{
+		GuardID: guard.GuardID, Platform: guard.Platform, ChildPID: guard.ChildPID, TreeID: guard.TreeID, QuiescentAt: req.QuiescentAt,
+		TerminationForced: req.TerminationForced, FailureCode: req.FailureCode, FailureText: req.FailureText, EvidenceJSON: req.EvidenceJSON,
+	}}
+	if !providerCommandGuardianQuiescenceTimesValid(guard, proof) || validateProviderCommandGuardianEvidence(proof) != nil {
+		return fmt.Errorf("orphaned provider command guardian %q proof does not match its acknowledgement", guard.GuardID)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE provider_process_guards
+		SET lifecycle = 'quiescent', quiescent_at = ?, termination_forced = ?, failure_code = ?, failure_text = ?,
+		    quiescence_evidence_sha256 = ?, quiescence_evidence_json = ?, updated_at = ?
+		WHERE guard_id = ? AND lifecycle = 'acknowledged'`,
+		req.QuiescentAt, boolToSQLiteInt(req.TerminationForced), req.FailureCode, req.FailureText,
+		req.EvidenceSHA256, req.EvidenceJSON, req.QuiescentAt, guard.GuardID,
+	); err != nil {
+		return fmt.Errorf("close orphaned provider command guardian %q: %w", guard.GuardID, err)
+	}
+	quiescentAt, _ := time.Parse(time.RFC3339Nano, req.QuiescentAt)
+	if err := providerrequest.CompleteOrphanedCommandTx(ctx, tx, guard.GuardID, quiescentAt); err != nil {
+		return fmt.Errorf("complete the claim of orphaned provider command %q: %w", guard.GuardID, err)
+	}
+	if err := resumeQuiescentAttemptCancellation(ctx, tx, guard.AttemptID, req.QuiescentAt); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit orphaned provider command guardian transaction: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) IngestProviderCommandGuardianQuiescence(ctx context.Context, req IngestProviderCommandGuardianQuiescenceRequest) (IngestProviderCommandGuardianQuiescenceResult, error) {
@@ -519,7 +501,7 @@ func resumeQuiescentAttemptCancellation(ctx context.Context, tx *sql.Tx, attempt
 	_, err := tx.ExecContext(ctx, `UPDATE attempt_cancel_outbox
 		SET handoff_state = 'awaiting_workspace_quiescence', last_error = '', updated_at = ?
 		WHERE attempt_id = ? AND status = 'pending'
-		  AND handoff_state IN ('cancellation_requested', 'cancellation_dispatched', 'stop_retry_requested', 'stop_retry_dispatched', 'awaiting_quiescence', 'guardian_evidence_lost', 'guardian_evidence_recovery_requested')
+		  AND handoff_state IN ('cancellation_requested', 'cancellation_dispatched', 'stop_retry_requested', 'stop_retry_dispatched', 'awaiting_quiescence')
 		  AND NOT EXISTS (
 			SELECT 1 FROM provider_process_guards unresolved
 			WHERE unresolved.attempt_id = attempt_cancel_outbox.attempt_id

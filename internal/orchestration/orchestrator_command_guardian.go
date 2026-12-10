@@ -92,20 +92,16 @@ func (o *orchestrationLoop) ingestPendingProviderCommandGuardiansPass(ctx contex
 				slog.Warn("provider command guardian evidence cleanup deferred", "guard_id", guard.GuardID, "error", err)
 			}
 			if guard.Lifecycle == executionstore.ProviderCommandGuardianLifecycleAcknowledged {
-				if o.pendingProviderCommandGuardianAbsent(guard) {
-					if _, quarantineErr := o.executionStore.QuarantineProviderCommandGuardianEvidence(ctx, guard.GuardID, o.now().UTC().Format(time.RFC3339Nano)); quarantineErr != nil {
-						return pass, quarantineErr
-					}
-					// Scratch deletion needs proof of absence. Quarantine keeps
-					// the missing settlement evidence discoverable separately.
-					o.cleanupProviderCommandScratch(ctx, guard.GuardID)
-				} else if blockOnLiveGuard {
+				closed, closeErr := o.closeOrphanedProviderCommand(ctx, guard)
+				if closeErr != nil {
+					return pass, closeErr
+				}
+				if !closed && blockOnLiveGuard {
 					return providerCommandGuardianPassResult{NextCursor: pass.NextCursor, Visited: pass.Visited, Blocked: true}, nil
 				}
 			}
-			// Missing or invalid evidence never advances an acknowledged guard.
-			// Proven process absence is retained only as an operator-recoverable
-			// quarantine until a guardian proof is available.
+			// Without its guardian's evidence, a guard closes only once Kingdom
+			// itself has proven its command stopped.
 			pass.NextCursor = guard.GuardID
 			pass.Visited++
 			continue
@@ -169,11 +165,39 @@ func (o *orchestrationLoop) cleanupProviderCommandScratch(ctx context.Context, g
 	return true
 }
 
-func (o *orchestrationLoop) pendingProviderCommandGuardianAbsent(guard executionstore.ProviderCommandGuardian) bool {
-	if o != nil && o.commandGuardianAbsent != nil {
-		return o.commandGuardianAbsent(guard)
+// closeOrphanedProviderCommand stops a command whose guardian is gone and that
+// no worker of this process owns, then closes its guard with Kingdom's own
+// proof. That happens when Kingdom and the guardian were stopped together. A
+// command whose guardian still runs is left to it. The attempt then settles
+// like any provider request whose answer was lost.
+func (o *orchestrationLoop) closeOrphanedProviderCommand(ctx context.Context, guard executionstore.ProviderCommandGuardian) (bool, error) {
+	if o.executionAttemptInflight(guard.AttemptID) {
+		return false, nil
 	}
-	return processguardian.ManagedProcessAbsent(int(guard.ChildPID), parseTreeID(guard.TreeID), guard.ChildIdentityToken, guard.TreeIdentityToken)
+	stop := processguardian.StopOrphanedCommand
+	if o.stopOrphanedCommand != nil {
+		stop = o.stopOrphanedCommand
+	}
+	result, stopped, err := stop(processguardian.Ownership{
+		GuardID: guard.GuardID, GuardianPID: int(guard.GuardianPID), GuardianIdentityToken: guard.GuardianIdentityToken,
+		ChildPID: int(guard.ChildPID), ChildIdentityToken: guard.ChildIdentityToken,
+		TreeID: parseTreeID(guard.TreeID), TreeIdentityToken: guard.TreeIdentityToken, Platform: guard.Platform,
+	}, o.cancelGrace, o.cancelForce)
+	if err != nil {
+		slog.Warn("orphaned provider command stop deferred", "guard_id", guard.GuardID, "attempt_id", guard.AttemptID, "error", err)
+		return false, nil
+	}
+	if !stopped {
+		return false, nil
+	}
+	if err := o.executionStore.CloseOrphanedProviderCommandGuardian(ctx, executionstore.CloseOrphanedProviderCommandGuardianRequest{
+		GuardID: guard.GuardID, QuiescentAt: o.now().UTC().Format(time.RFC3339Nano), TerminationForced: result.Forced,
+		FailureCode: result.FailureCode, FailureText: result.FailureText, EvidenceSHA256: result.EvidenceSHA256, EvidenceJSON: result.EvidenceJSON,
+	}); err != nil {
+		return false, err
+	}
+	slog.Info("closed a command whose guardian was lost", "guard_id", guard.GuardID, "attempt_id", guard.AttemptID, "stopped_running_processes", result.Forced)
+	return true, nil
 }
 
 func parseTreeID(value string) int { parsed, _ := strconv.Atoi(value); return parsed }

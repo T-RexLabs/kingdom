@@ -19,6 +19,7 @@ import (
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
+	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
@@ -101,8 +102,9 @@ type orchestrationLoop struct {
 	closeMode                          *runtimeCloseMode
 	guardianRuntimeRoot                string
 	// serverAbsent replaces the real process-identity check in tests.
-	serverAbsent          func(pid, treeID int, childToken, treeToken string) bool
-	commandGuardianAbsent func(executionstore.ProviderCommandGuardian) bool
+	serverAbsent func(pid, treeID int, childToken, treeToken string) bool
+	// stopOrphanedCommand replaces processguardian.StopOrphanedCommand in tests.
+	stopOrphanedCommand func(processguardian.Ownership, time.Duration, time.Duration) (processguardian.Result, bool, error)
 }
 
 type keyedLockEntry struct {

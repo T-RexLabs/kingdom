@@ -2,8 +2,10 @@ package processguardian
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -224,9 +226,12 @@ func TestSeatbeltUnreleasedCommandCountsAsRunning(t *testing.T) {
 	}
 }
 
-// A command must be recognizable from its saved ownership alone, after both
-// Kingdom and its guardian were killed.
-func TestSeatbeltCommandIsFoundAfterCrash(t *testing.T) {
+// ownSeatbeltCommand starts a command with a detached child from another test
+// process, which stands in for Kingdom. It returns the command's ownership and
+// a crash function that kills that owner and the guardian together, so neither
+// can clean up.
+func ownSeatbeltCommand(t *testing.T) (Ownership, func()) {
+	t.Helper()
 	const ownerFlag = "KINGDOM_TEST_SEATBELT_OWNER"
 	if os.Getenv(ownerFlag) == "1" {
 		started := startSeatbeltCommand(t, `/usr/bin/perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); sleep 60' >/dev/null 2>&1; echo $$; exec sleep 60`)
@@ -240,7 +245,7 @@ func TestSeatbeltCommandIsFoundAfterCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := exec.Command(executable, "-test.run=^TestSeatbeltCommandIsFoundAfterCrash$")
+	owner := exec.Command(executable, "-test.run=^"+t.Name()+"$")
 	owner.Env = append(os.Environ(), ownerFlag+"=1")
 	output, err := owner.StdoutPipe()
 	if err != nil {
@@ -250,21 +255,44 @@ func TestSeatbeltCommandIsFoundAfterCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ownership Ownership
-	decodeErr := json.NewDecoder(output).Decode(&ownership)
-	if decodeErr == nil {
-		// A stopped guardian cannot clean up when its owner dies.
+	if err := json.NewDecoder(output).Decode(&ownership); err != nil {
+		_ = owner.Process.Kill()
+		_ = owner.Wait()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = owner.Process.Kill()
+		_ = owner.Wait()
+		_ = syscall.Kill(ownership.GuardianPID, syscall.SIGKILL)
+		_ = terminateAcknowledgedTree(ownership, time.Second, time.Second)
+	})
+	crash := func() {
+		t.Helper()
+		// A paused guardian cannot clean up when its owner dies. The kernel
+		// may end it first, with the SIGHUP for its orphaned process group.
 		if err := syscall.Kill(ownership.GuardianPID, syscall.SIGSTOP); err != nil {
-			t.Error(err)
+			t.Fatal(err)
 		}
+		_ = owner.Process.Kill()
+		_ = owner.Wait()
+		if err := syscall.Kill(ownership.GuardianPID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, 0, func() error {
+			if alive, err := ProcessIdentityMatches(ownership.GuardianPID, ownership.GuardianIdentityToken); err != nil || alive {
+				return fmt.Errorf("the guardian still runs: %v", err)
+			}
+			return nil
+		})
 	}
-	_ = owner.Process.Kill()
-	_ = owner.Wait()
-	if decodeErr != nil {
-		t.Fatal(decodeErr)
-	}
-	if err := syscall.Kill(ownership.GuardianPID, syscall.SIGKILL); err != nil {
-		t.Error(err)
-	}
+	return ownership, crash
+}
+
+// A command must be recognizable from its saved ownership alone, after both
+// Kingdom and its guardian were killed.
+func TestSeatbeltCommandIsFoundAfterCrash(t *testing.T) {
+	ownership, crash := ownSeatbeltCommand(t)
+	crash()
 	absent := func() bool {
 		return ManagedProcessAbsent(ownership.ChildPID, ownership.TreeID, ownership.ChildIdentityToken, ownership.TreeIdentityToken)
 	}
@@ -288,6 +316,35 @@ func TestSeatbeltCommandIsFoundAfterCrash(t *testing.T) {
 	}
 	if !absent() {
 		t.Fatal("a stopped command was reported as running")
+	}
+}
+
+// After Kingdom and the guardian are killed, nothing stops a macOS command, so
+// Kingdom stops it when it starts again. While the guardian still runs, the
+// command is the guardian's to stop.
+func TestSeatbeltOrphanedCommandIsStoppedOnceItsGuardianIsGone(t *testing.T) {
+	ownership, crash := ownSeatbeltCommand(t)
+	absent := func() bool {
+		return ManagedProcessAbsent(ownership.ChildPID, ownership.TreeID, ownership.ChildIdentityToken, ownership.TreeIdentityToken)
+	}
+	if _, stopped, err := StopOrphanedCommand(ownership, time.Second, time.Second); err != nil || stopped || absent() {
+		t.Fatalf("a command whose guardian still runs was stopped: stopped=%t absent=%t err=%v", stopped, absent(), err)
+	}
+	crash()
+	if absent() {
+		t.Fatal("the command ended with its guardian")
+	}
+	result, stopped, err := StopOrphanedCommand(ownership, time.Second, time.Second)
+	if err != nil || !stopped || !result.Forced || !absent() {
+		t.Fatalf("orphaned command: stopped=%t forced=%t absent=%t err=%v", stopped, result.Forced, absent(), err)
+	}
+	evidence, err := json.Marshal(wireStatus{Type: "result", Result: Result{Ownership: ownership, Forced: true, Quiescent: true, FailureCode: FailureGuardianLost, FailureText: result.FailureText}})
+	if err != nil || result.EvidenceJSON != string(evidence) || result.EvidenceSHA256 != fmt.Sprintf("%x", sha256.Sum256(evidence)) {
+		t.Fatalf("proof %s (%s), want %s: %v", result.EvidenceJSON, result.EvidenceSHA256, evidence, err)
+	}
+	// Proving it again signals nothing.
+	if result, stopped, err := StopOrphanedCommand(ownership, time.Second, time.Second); err != nil || !stopped || result.Forced {
+		t.Fatalf("a stopped command: stopped=%t forced=%t err=%v", stopped, result.Forced, err)
 	}
 }
 

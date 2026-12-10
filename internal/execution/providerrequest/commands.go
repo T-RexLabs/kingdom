@@ -122,6 +122,25 @@ func CompleteCommandTx(ctx context.Context, tx *sql.Tx, id, digest, guardID stri
 	return err
 }
 
+// CompleteOrphanedCommandTx completes the claim of a command whose guardian was
+// lost with Kingdom, once Kingdom has closed that guard with its own proof. The
+// bridge that completes a claim was lost too. A claim already completed, or a
+// guard without a claim, leaves nothing to do.
+func CompleteOrphanedCommandTx(ctx context.Context, tx *sql.Tx, guardID string, now time.Time) error {
+	var claimID, digest string
+	err := tx.QueryRowContext(ctx, `SELECT c.claim_id, c.identity_digest FROM provider_command_calls c
+		JOIN provider_requests pr ON pr.binding_id = c.binding_id
+		JOIN provider_process_guards g ON g.provider_invocation_id = pr.run_invocation_id AND g.command_ordinal = c.command_ordinal
+		WHERE g.guard_id = ? AND c.guard_id IS NULL AND c.aborted_at IS NULL`, guardID).Scan(&claimID, &digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return CompleteCommandTx(ctx, tx, claimID, digest, guardID, now)
+}
+
 // AbortCommandTx closes a claim whose launch ended before the guardian released
 // the command. The caller establishes that fact from the guardian's own launch
 // protocol; a started command can only be completed by its quiescent guardian.
