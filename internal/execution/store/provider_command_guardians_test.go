@@ -215,6 +215,25 @@ func TestStoreListPendingProviderCommandGuardiansUsesKeyset(t *testing.T) {
 	}
 }
 
+// After only Kingdom was killed, its command bridge cannot complete the claim,
+// so recording the guardian's proof does.
+func TestStoreGuardianProofCompletesTheCommandsClaim(t *testing.T) {
+	t.Parallel()
+	s, db, req := providerCommandGuardianFixture(t)
+	ctx := context.Background()
+	ack := providerCommandGuardianAcknowledgement(t, s, req, "guard_after_restart", 1)
+	if _, err := s.AcknowledgeProviderCommandGuardian(ctx, ack); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.IngestProviderCommandGuardianQuiescence(ctx, providerCommandGuardianQuiescenceProof(ack)); err != nil {
+		t.Fatal(err)
+	}
+	var claimGuard string
+	if err := db.QueryRow(`SELECT COALESCE(guard_id, '') FROM provider_command_calls WHERE command_ordinal = 1 AND completed_at IS NOT NULL`).Scan(&claimGuard); err != nil || claimGuard != ack.GuardID {
+		t.Fatalf("the command's claim was not completed with its guard: guard=%q err=%v", claimGuard, err)
+	}
+}
+
 // orphanedGuardProof is Kingdom's own proof for a guard whose guardian was lost.
 func orphanedGuardProof(ack AcknowledgeProviderCommandGuardianRequest) CloseOrphanedProviderCommandGuardianRequest {
 	proof := providerCommandGuardianQuiescenceProof(ack)

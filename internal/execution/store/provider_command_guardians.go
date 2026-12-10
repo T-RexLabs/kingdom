@@ -340,8 +340,9 @@ type CloseOrphanedProviderCommandGuardianRequest struct {
 }
 
 // CloseOrphanedProviderCommandGuardian marks a guard quiescent from Kingdom's
-// own proof and completes its command's claim. A guard that is already
-// quiescent keeps the proof that closed it. The exit status stays unknown.
+// own proof and, as any recorded proof does, completes its command's claim. A
+// guard that is already quiescent keeps the proof that closed it. The exit
+// status stays unknown.
 func (s *Store) CloseOrphanedProviderCommandGuardian(ctx context.Context, req CloseOrphanedProviderCommandGuardianRequest) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("store database is required")
@@ -389,11 +390,7 @@ func (s *Store) closeOrphanedProviderCommandGuardianOnce(ctx context.Context, re
 	); err != nil {
 		return fmt.Errorf("close orphaned provider command guardian %q: %w", guard.GuardID, err)
 	}
-	quiescentAt, _ := time.Parse(time.RFC3339Nano, req.QuiescentAt)
-	if err := providerrequest.CompleteOrphanedCommandTx(ctx, tx, guard.GuardID, quiescentAt); err != nil {
-		return fmt.Errorf("complete the claim of orphaned provider command %q: %w", guard.GuardID, err)
-	}
-	if err := resumeQuiescentAttemptCancellation(ctx, tx, guard.AttemptID, req.QuiescentAt); err != nil {
+	if err := completeGuardedCommandAndResumeCancellation(ctx, tx, guard, req.QuiescentAt); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -454,7 +451,7 @@ func (s *Store) ingestProviderCommandGuardianQuiescenceOnce(ctx context.Context,
 		if !sameProviderCommandGuardianQuiescence(guard, normalized) {
 			return result, providerSettlementError("ingest_provider_process_guard_quiescence", "quiescence_conflict", guard.ProviderInvocationID, guard.AttemptID, string(guard.Lifecycle))
 		}
-		if err := resumeQuiescentAttemptCancellation(ctx, tx, guard.AttemptID, normalized.QuiescentAt); err != nil {
+		if err := completeGuardedCommandAndResumeCancellation(ctx, tx, guard, normalized.QuiescentAt); err != nil {
 			return result, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -475,7 +472,7 @@ func (s *Store) ingestProviderCommandGuardianQuiescenceOnce(ctx context.Context,
 	); err != nil {
 		return result, fmt.Errorf("mark provider command guardian %q quiescent: %w", guard.GuardID, err)
 	}
-	if err := resumeQuiescentAttemptCancellation(ctx, tx, guard.AttemptID, normalized.QuiescentAt); err != nil {
+	if err := completeGuardedCommandAndResumeCancellation(ctx, tx, guard, normalized.QuiescentAt); err != nil {
 		return result, err
 	}
 	guard, found, err = loadProviderCommandGuardianTx(ctx, tx, guard.GuardID)
@@ -490,6 +487,19 @@ func (s *Store) ingestProviderCommandGuardianQuiescenceOnce(ctx context.Context,
 	}
 	committed = true
 	return IngestProviderCommandGuardianQuiescenceResult{Guard: guard}, nil
+}
+
+// completeGuardedCommandAndResumeCancellation is what recording a guard's proof
+// settles: the claim of the command it ran, and a cancellation that waited for it.
+func completeGuardedCommandAndResumeCancellation(ctx context.Context, tx *sql.Tx, guard ProviderCommandGuardian, quiescentAt string) error {
+	completedAt, err := time.Parse(time.RFC3339Nano, quiescentAt)
+	if err != nil {
+		return fmt.Errorf("parse guard quiescent_at: %w", err)
+	}
+	if err := providerrequest.CompleteGuardedCommandTx(ctx, tx, guard.GuardID, completedAt); err != nil {
+		return fmt.Errorf("complete the claim of provider command %q: %w", guard.GuardID, err)
+	}
+	return resumeQuiescentAttemptCancellation(ctx, tx, guard.AttemptID, quiescentAt)
 }
 
 // Persist the handoff wakeup alongside proof, including when a proof is replayed

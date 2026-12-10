@@ -28,9 +28,10 @@ func StopOrphanedCommand(ownership Ownership, grace, force time.Duration) (Resul
 			return Result{}, false, nil
 		}
 	}
-	result := Result{
-		Ownership: ownership, Forced: running, Quiescent: true, FailureCode: FailureGuardianLost,
-		FailureText: "the command's guardian was lost with Kingdom, so Kingdom stopped the command when it started again",
+	result := Result{Ownership: ownership, Forced: running, Quiescent: true, FailureCode: FailureGuardianLost,
+		FailureText: "the command's guardian was lost with Kingdom, and the command had already ended"}
+	if running {
+		result.FailureText = "the command's guardian was lost with Kingdom, so Kingdom stopped the command"
 	}
 	var err error
 	result.EvidenceSHA256, result.EvidenceJSON, err = encodeEvidence(result)

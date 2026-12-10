@@ -122,11 +122,12 @@ func CompleteCommandTx(ctx context.Context, tx *sql.Tx, id, digest, guardID stri
 	return err
 }
 
-// CompleteOrphanedCommandTx completes the claim of a command whose guardian was
-// lost with Kingdom, once Kingdom has closed that guard with its own proof. The
-// bridge that completes a claim was lost too. A claim already completed, or a
-// guard without a claim, leaves nothing to do.
-func CompleteOrphanedCommandTx(ctx context.Context, tx *sql.Tx, guardID string, now time.Time) error {
+// CompleteGuardedCommandTx completes the claim of the command a quiescent guard
+// ran, in the transaction that records the guard's proof. The command bridge
+// completes it too while Kingdom runs, but a proof taken after a restart has no
+// bridge left. A claim already completed, or a guard without a claim, leaves
+// nothing to do.
+func CompleteGuardedCommandTx(ctx context.Context, tx *sql.Tx, guardID string, now time.Time) error {
 	var claimID, digest string
 	err := tx.QueryRowContext(ctx, `SELECT c.claim_id, c.identity_digest FROM provider_command_calls c
 		JOIN provider_requests pr ON pr.binding_id = c.binding_id
