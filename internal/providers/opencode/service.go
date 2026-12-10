@@ -25,12 +25,11 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
-
-	"github.com/tailscale/hujson"
 )
 
-// ServiceConfig describes Kingdom's dedicated OpenCode server. Provider and
-// account configuration stays in OpenCode's inherited environment and stores.
+// ServiceConfig describes Kingdom's dedicated OpenCode server. It uses the
+// user's OpenCode logins and provider settings and none of their other
+// OpenCode configuration.
 type ServiceConfig struct {
 	BinaryPath  string
 	WorkDir     string
@@ -127,15 +126,17 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve OpenCode service working directory symlinks: %w", err)
 	}
-	env := cfg.Env
-	if env == nil {
-		env = os.Environ()
+	inherited := cfg.Env
+	if inherited == nil {
+		inherited = os.Environ()
 	}
-	pluginDir := filepath.Join(cfg.RuntimeRoot, "plugin")
-	if err := installPlugin(pluginDir); err != nil {
+	if err := installPlugin(servicePluginDirectory(cfg.RuntimeRoot)); err != nil {
 		return nil, err
 	}
-	env, err = serviceEnvironment(env, pluginDir)
+	if err := os.MkdirAll(serviceConfigDirectory(cfg.RuntimeRoot), 0o700); err != nil {
+		return nil, fmt.Errorf("create OpenCode service configuration directory: %w", err)
+	}
+	env, err := serviceEnvironment(inherited, workDir, cfg.RuntimeRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +148,9 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if path, err := exec.LookPath(binaryPath); err == nil {
 		trustedPaths = append(trustedPaths, path)
 	}
-	servicePaths, err := openCodeGlobalPaths(env, workDir)
+	// The server no longer reads the user's own OpenCode folders, but shells
+	// must still not reach them.
+	servicePaths, err := openCodeGlobalPaths(inherited, workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -522,50 +525,55 @@ func serviceEndpoint(line string) (string, bool) {
 	return address, true
 }
 
-// serviceEnvironment fixes the inline configuration and prevents the trusted
-// service from executing configuration or plugins from an agent workspace.
-// Kingdom's plugin loads alongside the operator's configured plugins.
-func serviceEnvironment(inherited []string, pluginDir string) ([]string, error) {
-	var inline string
-	for _, variable := range inherited {
-		if name, value, ok := strings.Cut(variable, "="); ok && serviceEnvNameMatches(name, "OPENCODE_CONFIG_CONTENT") {
-			inline = value
-		}
-	}
-	config := make(map[string]json.RawMessage)
-	if strings.TrimSpace(inline) != "" {
-		standard, err := hujson.Standardize([]byte(inline))
-		if err != nil {
-			return nil, fmt.Errorf("OpenCode inline configuration must be a valid JSONC object")
-		}
-		if err := json.Unmarshal(standard, &config); err != nil || config == nil {
-			return nil, fmt.Errorf("OpenCode inline configuration must be a valid JSONC object")
-		}
+// serviceEnvironment gives the trusted server Kingdom's own configuration. It
+// keeps the user's OpenCode logins, which live in OpenCode's database, and
+// their provider settings, so the server offers the models their OpenCode
+// does. It leaves out the rest of the user's configuration, which would start
+// their plugins and MCP servers and add their instructions to every prompt,
+// and every configuration and Claude file in an agent workspace.
+func serviceEnvironment(inherited []string, workDir, runtimeRoot string) ([]string, error) {
+	config, err := userProviderConfig(inherited, workDir)
+	if err != nil {
+		return nil, err
 	}
 	config["formatter"] = json.RawMessage("false")
 	// Kingdom keeps its own snapshots. OpenCode's would copy every new workspace.
 	config["snapshots"] = json.RawMessage("false")
-	if err := withPlugin(config, pluginDir); err != nil {
+	plugins, err := json.Marshal([]string{servicePluginDirectory(runtimeRoot)})
+	if err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(config)
+	config["plugins"] = plugins
+	encoded, err := encodeConfigJSON(config)
 	if err != nil {
 		return nil, fmt.Errorf("encode OpenCode service configuration: %w", err)
 	}
-	env := replaceServiceEnv(inherited, "OPENCODE_CONFIG_CONTENT", string(encoded))
+	env := removeServiceEnv(inherited, "OPENCODE_CONFIG")
+	env = replaceServiceEnv(env, "OPENCODE_CONFIG_CONTENT", string(encoded))
+	env = replaceServiceEnv(env, "OPENCODE_CONFIG_DIR", serviceConfigDirectory(runtimeRoot))
+	// OpenCode would read CLAUDE.md beside files an agent reads, which Kingdom
+	// does not check, and the user's ~/.claude instructions and skills.
+	env = replaceServiceEnv(env, "OPENCODE_DISABLE_CLAUDE_CODE", "1")
 	// OpenCode V2 consults the canonical name before the older alias.
 	env = replaceServiceEnv(env, "OPENCODE_CONFIG_PROJECT_DISABLE", "1")
 	return replaceServiceEnv(env, "OPENCODE_DISABLE_PROJECT_CONFIG", "1"), nil
 }
 
+// servicePluginDirectory holds Kingdom's plugin, and serviceConfigDirectory is
+// the server's empty global configuration folder in place of the user's.
+func servicePluginDirectory(runtimeRoot string) string { return filepath.Join(runtimeRoot, "plugin") }
+
+func serviceConfigDirectory(runtimeRoot string) string { return filepath.Join(runtimeRoot, "config") }
+
+func removeServiceEnv(env []string, name string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(variable string) bool {
+		key, _, ok := strings.Cut(variable, "=")
+		return ok && serviceEnvNameMatches(key, name)
+	})
+}
+
 func replaceServiceEnv(env []string, name, value string) []string {
-	result := make([]string, 0, len(env)+1)
-	for _, variable := range env {
-		if key, _, ok := strings.Cut(variable, "="); !ok || !serviceEnvNameMatches(key, name) {
-			result = append(result, variable)
-		}
-	}
-	return append(result, name+"="+value)
+	return append(removeServiceEnv(env, name), name+"="+value)
 }
 
 func serviceEnvNameMatches(a, b string) bool {

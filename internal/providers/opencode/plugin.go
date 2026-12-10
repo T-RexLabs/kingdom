@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -88,28 +87,6 @@ func recoverReceipts(ctx context.Context, outbox string, authority *providerrequ
 		}
 	}
 	return errors.Join(failures...)
-}
-
-// withPlugin adds the Kingdom plugin to the inline configuration's plugin list,
-// preserving the user's own plugins.
-func withPlugin(config map[string]json.RawMessage, directory string) error {
-	var plugins []string
-	if raw, ok := config["plugins"]; ok {
-		if err := json.Unmarshal(raw, &plugins); err != nil {
-			return fmt.Errorf("OpenCode inline configuration plugins must be a list of paths")
-		}
-	}
-	for _, existing := range plugins {
-		if existing == directory {
-			return nil
-		}
-	}
-	encoded, err := json.Marshal(append(plugins, directory))
-	if err != nil {
-		return err
-	}
-	config["plugins"] = encoded
-	return nil
 }
 
 const pluginID = "kingdom.runtime"

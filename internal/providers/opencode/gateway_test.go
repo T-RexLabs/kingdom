@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"kingdom/internal/execution/providerrequest"
@@ -170,8 +171,10 @@ func TestRecoverReceiptsKeepsReceiptsItCannotDeliver(t *testing.T) {
 	}
 }
 
-func TestPluginIsInstalledAsALocalPackageAndPreservesUserPlugins(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "plugin")
+func TestPluginIsInstalledAsALocalPackageAndIsTheOnlyPlugin(t *testing.T) {
+	root := t.TempDir()
+	runtimeRoot := filepath.Join(root, "runtime")
+	directory := filepath.Join(runtimeRoot, "plugin")
 	for range 2 {
 		if err := installPlugin(directory); err != nil {
 			t.Fatal(err)
@@ -182,7 +185,7 @@ func TestPluginIsInstalledAsALocalPackageAndPreservesUserPlugins(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	env, err := serviceEnvironment([]string{`OPENCODE_CONFIG_CONTENT={"plugins":["/user/plugin"],"providers":{}}`}, directory)
+	env, err := serviceEnvironment([]string{"XDG_CONFIG_HOME=" + root, `OPENCODE_CONFIG_CONTENT={"plugins":["/user/plugin"],"providers":{}}`}, root, runtimeRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,14 +194,10 @@ func TestPluginIsInstalledAsALocalPackageAndPreservesUserPlugins(t *testing.T) {
 		Formatter bool            `json:"formatter"`
 		Providers json.RawMessage `json:"providers"`
 	}
-	for _, entry := range env {
-		if raw, ok := bytes.CutPrefix([]byte(entry), []byte("OPENCODE_CONFIG_CONTENT=")); ok {
-			if err := json.Unmarshal(raw, &config); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if err := json.Unmarshal([]byte(serviceEnvValue(env, "OPENCODE_CONFIG_CONTENT")), &config); err != nil {
+		t.Fatal(err)
 	}
-	if len(config.Plugins) != 2 || config.Plugins[0] != "/user/plugin" || config.Plugins[1] != directory || config.Formatter || string(config.Providers) != "{}" {
+	if !slices.Equal(config.Plugins, []string{directory}) || config.Formatter || string(config.Providers) != "{}" {
 		t.Fatalf("effective configuration %#v", config)
 	}
 }

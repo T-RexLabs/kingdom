@@ -32,6 +32,20 @@ type stockHarness struct {
 
 func newStockHarness(t *testing.T) *stockHarness {
 	t.Helper()
+	return newStockHarnessWith(t, nil)
+}
+
+// stockHome is the isolated account a stock server runs as.
+type stockHome struct {
+	home string
+	// config is the user's global OpenCode configuration folder.
+	config string
+}
+
+// newStockHarnessWith lets a test shape the account's home and environment
+// before the server starts.
+func newStockHarnessWith(t *testing.T, prepare func(h *stockHarness, account stockHome)) *stockHarness {
+	t.Helper()
 	binary := os.Getenv("KINGDOM_OPENCODE_V2_TEST_BINARY")
 	if binary == "" {
 		t.Skip("set KINGDOM_OPENCODE_V2_TEST_BINARY for isolated stock verification")
@@ -66,6 +80,9 @@ func newStockHarness(t *testing.T) *stockHarness {
 	h.config = ServiceConfig{
 		BinaryPath: binary, WorkDir: h.workspace, RuntimeRoot: filepath.Join(root, "runtime"), Env: env,
 		Requests: providerrequest.NewAuthority(h.db, func() time.Time { return time.Now().UTC() }),
+	}
+	if prepare != nil {
+		prepare(h, stockHome{home: filepath.Join(root, "home"), config: filepath.Join(root, "xdg-config", "opencode")})
 	}
 	h.startService(t)
 	return h
