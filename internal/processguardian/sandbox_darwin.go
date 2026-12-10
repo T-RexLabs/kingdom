@@ -23,7 +23,9 @@ const seatbeltExecutable = "/usr/bin/sandbox-exec"
 
 // Directory and executable filters use parameters so host paths are never
 // evaluated as profile source. The kernel denies Mach services, host sockets,
-// and process inspection or signals across sandbox boundaries by default.
+// and process inspection or signals across sandbox boundaries by default. The
+// one exception is Rosetta's translation service, com.apple.oahd, which macOS
+// grants every Intel program on Apple silicon whatever its profile says.
 const seatbeltBaseProfile = `(version 1)
 (deny default)
 (allow process-fork)
@@ -52,7 +54,7 @@ const seatbeltBaseProfile = `(version 1)
 (allow file-read* (subpath "/usr/share") (subpath "/private/var/db/timezone"))
 ; Rosetta's runtime, which Intel programs load on Apple silicon. Its cache of
 ; translations, which covers the user's other programs, stays hidden.
-(allow file-read* file-map-executable (subpath "/Library/Apple/usr/libexec/oah"))
+(allow file-read* (literal "/Library/Apple/usr/libexec/oah/libRosettaRuntime"))
 (allow file-read*
   (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime" "/private/etc/hosts"
            "/private/etc/ssl/cert.pem" "/private/etc/ssl/openssl.cnf" "/private/var/select/sh"))

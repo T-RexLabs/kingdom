@@ -233,7 +233,7 @@ int main(void) {
 		{name: "make and the C compiler work", script: "/usr/bin/make -s >/dev/null"},
 		{name: "git starts", script: "/usr/bin/git --version >/dev/null"},
 		{name: "system programs resolve", script: "/bin/realpath /usr/bin/uname /System/Library >/dev/null && /usr/bin/arch " + nativeArch + " /usr/bin/true"},
-		{name: "Intel programs run and know they are translated", skip: noIntel, script: `cc -arch x86_64 translated.c -o translated &&
+		{name: "Intel programs run and report whether they are translated", skip: noIntel, script: `cc -arch x86_64 translated.c -o translated &&
 test "$(./translated)" = ` + intelRuns + ` && test "$(/usr/bin/arch -x86_64 ./translated)" = ` + intelRuns},
 		{name: "Python runs child processes and pools", script: `/usr/bin/python3 -c 'import multiprocessing, subprocess
 subprocess.check_call(["/usr/bin/true"])
@@ -245,7 +245,10 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 		{name: "curl starts and stays offline", script: "/usr/bin/curl -s --max-time 5 https://kingdom.invalid", exit: 6},
 		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
 		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
-		{name: "system folders cannot be listed and Rosetta's cache stays hidden", script: "/bin/ls /usr 2>/dev/null || /bin/ls /System 2>/dev/null || /usr/bin/stat /private/var/db/oah 2>/dev/null", exit: 1},
+		{name: "the usr folder cannot be listed", script: "/bin/ls /usr 2>/dev/null", exit: 1},
+		{name: "the System folder cannot be listed", script: "/bin/ls /System 2>/dev/null", exit: 1},
+		{name: "Rosetta's folder cannot be listed", script: "/bin/ls /Library/Apple/usr/libexec/oah 2>/dev/null", exit: 1},
+		{name: "Rosetta's translation cache stays hidden", script: "/usr/bin/stat /private/var/db/oah 2>/dev/null", exit: 1},
 		{name: "parents cannot be listed", script: "/bin/ls " + strconv.Quote(filepath.Dir(workspace)) + " 2>/dev/null", exit: 1},
 		{name: "siblings stay hidden", script: "/usr/bin/stat " + strconv.Quote(sibling) + " 2>/dev/null", exit: 1},
 		{name: "protected paths stay hidden", script: "/usr/bin/stat .git 2>/dev/null", exit: 1},
