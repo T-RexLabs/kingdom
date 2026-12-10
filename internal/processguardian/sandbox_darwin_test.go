@@ -204,15 +204,37 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace, "Makefile"), []byte("all:\n\tcc main.c -o main && ./main\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(workspace, "translated.c"), []byte(`#include <stdio.h>
+#include <sys/sysctl.h>
+int main(void) {
+	int translated = 0;
+	size_t size = sizeof translated;
+	if (sysctlbyname("sysctl.proc_translated", &translated, &size, NULL, 0) != 0) return 1;
+	return puts(translated ? "translated" : "native") < 0;
+}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nativeArch, intelRuns := "-x86_64", "native"
+	if appleSilicon, err := unix.SysctlUint32("hw.optional.arm64"); err == nil && appleSilicon == 1 {
+		nativeArch, intelRuns = "-arm64", "translated"
+	}
+	var noIntel string
+	if exec.Command("/usr/bin/arch", "-x86_64", "/usr/bin/true").Run() != nil {
+		noIntel = "Rosetta is not installed"
+	}
 	for _, test := range []struct {
-		name, script string
-		exit         int
+		name, script, skip string
+		exit               int
 	}{
 		{name: "shell starts without diagnostics", script: "/bin/sh -c :"},
 		{name: "kernel version is readable", script: "/usr/bin/uname -v >/dev/null"},
 		{name: "programs start other programs", script: "echo text | /usr/bin/xargs /bin/echo >/dev/null"},
 		{name: "make and the C compiler work", script: "/usr/bin/make -s >/dev/null"},
 		{name: "git starts", script: "/usr/bin/git --version >/dev/null"},
+		{name: "system programs resolve", script: "/bin/realpath /usr/bin/uname /System/Library >/dev/null && /usr/bin/arch " + nativeArch + " /usr/bin/true"},
+		{name: "Intel programs run and report whether they are translated", skip: noIntel, script: `cc -arch x86_64 translated.c -o translated &&
+test "$(./translated)" = ` + intelRuns + ` && test "$(/usr/bin/arch -x86_64 ./translated)" = ` + intelRuns},
 		{name: "Python runs child processes and pools", script: `/usr/bin/python3 -c 'import multiprocessing, subprocess
 subprocess.check_call(["/usr/bin/true"])
 multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
@@ -223,11 +245,18 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 		{name: "curl starts and stays offline", script: "/usr/bin/curl -s --max-time 5 https://kingdom.invalid", exit: 6},
 		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
 		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
+		{name: "the usr folder cannot be listed", script: "/bin/ls /usr 2>/dev/null", exit: 1},
+		{name: "the System folder cannot be listed", script: "/bin/ls /System 2>/dev/null", exit: 1},
+		{name: "Rosetta's folder cannot be listed", script: "/bin/ls /Library/Apple/usr/libexec/oah 2>/dev/null", exit: 1},
+		{name: "Rosetta's translation cache stays hidden", script: "/usr/bin/stat /private/var/db/oah 2>/dev/null", exit: 1},
 		{name: "parents cannot be listed", script: "/bin/ls " + strconv.Quote(filepath.Dir(workspace)) + " 2>/dev/null", exit: 1},
 		{name: "siblings stay hidden", script: "/usr/bin/stat " + strconv.Quote(sibling) + " 2>/dev/null", exit: 1},
 		{name: "protected paths stay hidden", script: "/usr/bin/stat .git 2>/dev/null", exit: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.skip != "" {
+				t.Skip(test.skip)
+			}
 			handle, err := runner.Start(t.Context(), Command{
 				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
 				Sandbox: &SandboxSpec{

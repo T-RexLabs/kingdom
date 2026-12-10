@@ -23,7 +23,9 @@ const seatbeltExecutable = "/usr/bin/sandbox-exec"
 
 // Directory and executable filters use parameters so host paths are never
 // evaluated as profile source. The kernel denies Mach services, host sockets,
-// and process inspection or signals across sandbox boundaries by default.
+// and process inspection or signals across sandbox boundaries by default. The
+// one exception is Rosetta's translation service, com.apple.oahd, which macOS
+// grants every Intel program on Apple silicon whatever its profile says.
 const seatbeltBaseProfile = `(version 1)
 (deny default)
 (allow process-fork)
@@ -36,7 +38,8 @@ const seatbeltBaseProfile = `(version 1)
 (allow sysctl-read
   (sysctl-name-prefix "hw.")
   (sysctl-name "kern.osrelease" "kern.ostype" "kern.osversion"
-               "kern.osproductversion" "kern.version" "kern.argmax" "kern.hostname" "kern.maxfilesperproc"))
+               "kern.osproductversion" "kern.version" "kern.argmax" "kern.hostname" "kern.maxfilesperproc"
+               "sysctl.proc_translated"))
 ; dyld reads the root directory during shared-cache lookup.
 (allow file-read-data (literal "/"))
 (allow file-read* file-map-executable
@@ -49,6 +52,9 @@ const seatbeltBaseProfile = `(version 1)
   (subpath "/System/Library/Frameworks"))
 (deny process-exec (literal "/sbin/launchd"))
 (allow file-read* (subpath "/usr/share") (subpath "/private/var/db/timezone"))
+; Rosetta's runtime, which Intel programs load on Apple silicon. Its cache of
+; translations, which covers the user's other programs, stays hidden.
+(allow file-read* (literal "/Library/Apple/usr/libexec/oah/libRosettaRuntime"))
 (allow file-read*
   (literal "/dev/null" "/dev/random" "/dev/urandom" "/private/etc/localtime" "/private/etc/hosts"
            "/private/etc/ssl/cert.pem" "/private/etc/ssl/openssl.cnf" "/private/var/select/sh"))
@@ -59,7 +65,7 @@ const seatbeltBaseProfile = `(version 1)
   (subpath "/Library/Developer/CommandLineTools") (subpath "/Applications/Xcode.app"))
 (allow file-read-metadata
   (path-ancestors "/Library/Developer/CommandLineTools") (path-ancestors "/Applications/Xcode.app")
-  (literal "/var" "/etc" "/dev" "/dev/stdin" "/dev/stdout" "/dev/stderr"))
+  (literal "/usr" "/System" "/var" "/etc" "/dev" "/dev/stdin" "/dev/stdout" "/dev/stderr"))
 ; A path in /dev/fd names a file the process has already opened.
 (allow file-read* file-write-data (subpath "/dev/fd"))
 ; Python's multiprocessing synchronizes its workers with these. Python chooses
