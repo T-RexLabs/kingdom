@@ -89,82 +89,76 @@ func TestEnsureOpenCodeProjectBoundaryShadowsAncestorCheckout(t *testing.T) {
 	}
 }
 
-func TestNestedManagedWorktreeProjectBoundaryKeepsParentGitMetadata(t *testing.T) {
+// A project scoped below a run worktree is an ordinary folder of the checkout:
+// Git run inside it sees the whole checkout, as a person picking up the run's
+// result expects, and staging there touches only what changed.
+func TestScopedWorktreeProjectUsesTheCheckoutsGitView(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("Git is required for nested managed-worktree boundary verification")
+		t.Skip("Git is required to verify the project boundary")
 	}
 	runGit := func(directory string, args ...string) string {
 		t.Helper()
-		commandArgs := append([]string{"-C", directory}, args...)
-		output, err := exec.Command("git", commandArgs...).CombinedOutput()
+		output, err := exec.Command("git", append([]string{"-C", directory}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git -C %s %s: %v: %s", directory, strings.Join(args, " "), err, output)
 		}
 		return strings.TrimSpace(string(output))
 	}
-
 	repositoryRoot := t.TempDir()
 	runGit(repositoryRoot, "init", "--quiet")
-	runGit(repositoryRoot, "config", "user.name", "Kingdom Test")
-	runGit(repositoryRoot, "config", "user.email", "kingdom-test@example.invalid")
-	projectRoot := filepath.Join(repositoryRoot, "apps", "service")
-	if err := os.MkdirAll(projectRoot, 0o755); err != nil {
-		t.Fatalf("create nested repository project: %v", err)
+	for path, content := range map[string]string{"apps/service/README.md": "service\n", "apps/other/README.md": "other\n", "README.md": "root\n"} {
+		if err := os.MkdirAll(filepath.Join(repositoryRoot, filepath.Dir(path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repositoryRoot, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(projectRoot, "README.md"), []byte("nested project\n"), 0o644); err != nil {
-		t.Fatalf("write nested repository project seed: %v", err)
-	}
-	runGit(repositoryRoot, "add", "apps/service/README.md")
-	runGit(repositoryRoot, "commit", "--quiet", "-m", "seed")
+	runGit(repositoryRoot, "add", "-A")
+	runGit(repositoryRoot, "-c", "user.name=Kingdom Test", "-c", "user.email=kingdom-test@example.invalid", "commit", "--quiet", "-m", "seed")
 	worktreeRoot := filepath.Join(t.TempDir(), "run-worktree")
 	runGit(repositoryRoot, "worktree", "add", "--quiet", "--detach", worktreeRoot, "HEAD")
-	defer func() {
+	t.Cleanup(func() {
 		_ = exec.Command("git", "-C", repositoryRoot, "worktree", "remove", "--force", worktreeRoot).Run()
-	}()
+	})
 	scopedRoot := filepath.Join(worktreeRoot, "apps", "service")
-	// A repository made at the scoped root, for example by an agent, is
-	// replaced by the pointer.
-	runGit(scopedRoot, "init", "--quiet")
-
-	loop := orchestrationLoop{}
-	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, worktreeRoot); err != nil {
-		t.Fatalf("ensure nested managed-worktree project boundary: %v", err)
-	}
-	marker, err := os.Lstat(filepath.Join(scopedRoot, ".git"))
-	if err != nil || !marker.Mode().IsRegular() {
-		t.Fatalf("nested exact-root marker=%v err=%v, want a Git metadata pointer file", marker, err)
-	}
-	parentGitDir := runGit(worktreeRoot, "rev-parse", "--absolute-git-dir")
-	if got := runGit(scopedRoot, "rev-parse", "--absolute-git-dir"); !sameOpenCodeProjectRoot(got, parentGitDir) {
-		t.Fatalf("nested project uses Git directory %q, want managed worktree metadata %q", got, parentGitDir)
-	}
 	unrelatedRepository := t.TempDir()
 	runGit(unrelatedRepository, "init", "--quiet")
 	unrelatedGitDir := runGit(unrelatedRepository, "rev-parse", "--absolute-git-dir")
-	if err := os.WriteFile(filepath.Join(scopedRoot, ".git"), []byte("gitdir: "+unrelatedGitDir+"\n"), 0o600); err != nil {
-		t.Fatalf("replace nested Git metadata pointer: %v", err)
+	loop := orchestrationLoop{}
+	for name, seed := range map[string]func(marker string) error{
+		"new":               func(string) error { return nil },
+		"repository":        func(string) error { runGit(scopedRoot, "init", "--quiet"); return nil },
+		"unrelated pointer": func(marker string) error { return os.WriteFile(marker, []byte("gitdir: "+unrelatedGitDir+"\n"), 0o600) },
+		"checkout's pointer": func(marker string) error {
+			return os.WriteFile(marker, []byte("gitdir: "+runGit(worktreeRoot, "rev-parse", "--absolute-git-dir")+"\n"), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := seed(filepath.Join(scopedRoot, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, worktreeRoot); err != nil {
+				t.Fatalf("ensure scoped project boundary: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(scopedRoot, ".git")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the scoped folder keeps Git metadata of its own: %v", err)
+			}
+			if top := runGit(scopedRoot, "rev-parse", "--show-toplevel"); !sameOpenCodeProjectRoot(top, worktreeRoot) {
+				t.Fatalf("Git in the scoped folder sees %q as the top, want the run worktree %q", top, worktreeRoot)
+			}
+		})
 	}
-	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scopedRoot, worktreeRoot); err != nil {
-		t.Fatalf("replace unrelated nested Git metadata pointer: %v", err)
+	if err := os.WriteFile(filepath.Join(scopedRoot, "README.md"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if got := runGit(scopedRoot, "rev-parse", "--absolute-git-dir"); !sameOpenCodeProjectRoot(got, parentGitDir) {
-		t.Fatalf("nested Git file escaped the managed worktree metadata: got=%q want=%q", got, parentGitDir)
+	if status := runGit(scopedRoot, "status", "--short"); status != "M README.md" {
+		t.Fatalf("Git status in the scoped folder = %q, want only the scoped change", status)
 	}
-	if err := os.WriteFile(filepath.Join(scopedRoot, "BOUNDARY-SMOKE.md"), []byte("workspace-root-ok"), 0o600); err != nil {
-		t.Fatalf("write scoped deliverable: %v", err)
-	}
-	status := runGit(worktreeRoot, "status", "--short", "--untracked-files=all")
-	if !strings.Contains(status, "apps/service/BOUNDARY-SMOKE.md") {
-		t.Fatalf("managed worktree status does not expose scoped deliverable: %q", status)
-	}
-	runGit(worktreeRoot, "add", "apps/service/BOUNDARY-SMOKE.md")
-	staged := runGit(worktreeRoot, "diff", "--cached", "--name-only")
-	if staged != "apps/service/BOUNDARY-SMOKE.md" {
-		t.Fatalf("managed worktree staged paths=%q, want scoped deliverable path", staged)
-	}
-	if output, err := exec.Command("git", "-C", repositoryRoot, "worktree", "remove", "--force", worktreeRoot).CombinedOutput(); err != nil {
-		t.Fatalf("remove managed worktree containing a nested Git root: %v: %s", err, output)
+	runGit(scopedRoot, "add", "-A")
+	if staged := runGit(worktreeRoot, "diff", "--cached", "--name-status"); staged != "M\tapps/service/README.md" {
+		t.Fatalf("staging in the scoped folder staged %q, want only the scoped change", staged)
 	}
 }
 
@@ -2163,7 +2157,7 @@ func TestRunWorktreeInsideAnotherRepositoryKeepsItsOwnGitMetadata(t *testing.T) 
 	}
 }
 
-func TestCheckoutProjectBoundaryReplacesLinksAndRefusesOutsideRoots(t *testing.T) {
+func TestCheckoutProjectBoundaryRemovesLinksAndRefusesOutsideRoots(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("Git is required to verify the project boundary")
@@ -2185,11 +2179,11 @@ func TestCheckoutProjectBoundaryReplacesLinksAndRefusesOutsideRoots(t *testing.T
 	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), scoped, checkout); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Lstat(filepath.Join(scoped, ".git")); err != nil || !info.Mode().IsRegular() {
-		t.Fatalf("scoped marker = %v, %v; want a pointer file", info, err)
+	if _, err := os.Lstat(filepath.Join(scoped, ".git")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the link at the scoped root is still there: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(elsewhere, "keep")); err != nil || string(data) != "not Kingdom's\n" {
-		t.Fatalf("replacing the link touched its target: %q, %v", data, err)
+		t.Fatalf("removing the link touched its target: %q, %v", data, err)
 	}
 	if err := loop.ensureOpenCodeProjectBoundary(context.Background(), t.TempDir(), checkout); err == nil || !strings.Contains(err.Error(), "outside its Git checkout") {
 		t.Fatalf("accepted a project root outside its checkout: %v", err)

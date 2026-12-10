@@ -400,10 +400,10 @@ func (o *orchestrationLoop) prepareExecutionWorkspaceContext(ctx context.Context
 //
 // A direct target gets an empty repository of its own. A checkout's own root
 // keeps its Git metadata, once it is proven to be the checkout's own. A project
-// scoped below a checkout's root gets a pointer to the checkout's Git
-// directory, replacing whatever else is there, such as a repository an agent
-// made. The checkout is never guessed from the folders around it, which may
-// belong to another repository.
+// scoped below a checkout's root is an ordinary folder of the checkout: any Git
+// metadata there is removed, so Git run in it sees the whole checkout. The
+// checkout is never guessed from the folders around it, which may belong to
+// another repository.
 func (o *orchestrationLoop) ensureOpenCodeProjectBoundary(ctx context.Context, root, checkoutRoot string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -451,8 +451,7 @@ func (o *orchestrationLoop) ensureCheckoutProjectBoundary(ctx context.Context, r
 	if err := gitRunner.LookPath(); err != nil {
 		return fmt.Errorf("resolve Git for the checkout's project boundary: %w", err)
 	}
-	gitDir, err := checkoutGitDir(gitRunner, checkoutRoot)
-	if err != nil {
+	if _, err := checkoutGitDir(gitRunner, checkoutRoot); err != nil {
 		return err
 	}
 	if sameOpenCodeProjectRoot(root, checkoutRoot) {
@@ -462,15 +461,9 @@ func (o *orchestrationLoop) ensureCheckoutProjectBoundary(ctx context.Context, r
 	info, err := os.Lstat(marker)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		return nil
 	case err != nil:
-		return fmt.Errorf("inspect OpenCode project marker %q: %w", marker, err)
-	case info.Mode().IsRegular():
-		if current, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir"); err == nil && sameOpenCodeProjectRoot(strings.TrimSpace(current), gitDir) {
-			return nil
-		}
-		if err := os.Remove(marker); err != nil {
-			return fmt.Errorf("remove stale OpenCode project marker: %w", err)
-		}
+		return fmt.Errorf("inspect Git metadata in the scoped project root %q: %w", marker, err)
 	case info.IsDir():
 		secureRoot, err := securefs.OpenRoot(root)
 		if err != nil {
@@ -483,24 +476,8 @@ func (o *orchestrationLoop) ensureCheckoutProjectBoundary(ctx context.Context, r
 		}
 	default:
 		if err := os.Remove(marker); err != nil {
-			return fmt.Errorf("remove stale OpenCode project marker: %w", err)
+			return fmt.Errorf("remove Git metadata from the scoped project root: %w", err)
 		}
-	}
-	file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("create scoped project marker %q: %w", marker, err)
-	}
-	_, writeErr := fmt.Fprintf(file, "gitdir: %s\n", gitDir)
-	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
-		_ = os.Remove(marker)
-		return fmt.Errorf("write scoped project marker %q: %w", marker, err)
-	}
-	verified, err := gitRunner.Run(root, "rev-parse", "--path-format=absolute", "--git-dir")
-	if err != nil {
-		return fmt.Errorf("verify scoped project boundary: %w", err)
-	}
-	if !sameOpenCodeProjectRoot(strings.TrimSpace(verified), gitDir) {
-		return fmt.Errorf("scoped project Git metadata %q does not match the checkout's %q", verified, gitDir)
 	}
 	return nil
 }

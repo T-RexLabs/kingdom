@@ -273,6 +273,36 @@ func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
 	}
 }
 
+// A project scoped below a Git checkout has no Git metadata of its own, so
+// OpenCode takes the whole checkout as its project. It must still load only the
+// instructions inside the workspace, never the checkout root's.
+func TestStockScopedCheckoutProjectLoadsOnlyItsOwnInstructions(t *testing.T) {
+	h := newStockHarness(t)
+	checkout := realTempDir(t)
+	writeFile(t, "NEEDLE-CHECKOUT-ROOT\n", checkout, "AGENTS.md")
+	writeFile(t, "SERVICE-INSTRUCTIONS\n", checkout, "apps", "service", "src", "AGENTS.md")
+	writeFile(t, "content\n", checkout, "apps", "service", "src", "main.txt")
+	gitInit(t, checkout)
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "Seed"}} {
+		if output, err := exec.Command("git", append([]string{"-C", checkout}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	files := &scriptedTools{stockHarness: h, workspace: filepath.Join(checkout, "apps", "service")}
+	if result := files.call(t, fakeToolCall{"read", map[string]any{"path": "src/main.txt"}})[0]; !strings.Contains(result, "1: content") {
+		t.Fatalf("read in the scoped project: %q", result)
+	}
+	calls := h.model.Calls()
+	if text := calls[len(calls)-1].Text; !strings.Contains(text, "SERVICE-INSTRUCTIONS") {
+		t.Fatal("instructions inside the scoped project were lost")
+	}
+	for _, call := range calls {
+		if strings.Contains(call.Text, "NEEDLE") {
+			t.Fatalf("the checkout root's AGENTS.md reached the model: %q", call.Text)
+		}
+	}
+}
+
 // A project's own AGENTS.md or ignore file can link to one outside. Kingdom
 // refuses calls that would follow it, so agents get a folder without it. What a
 // snapshot keeps must therefore never be something the file tools refuse.
