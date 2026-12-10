@@ -2127,7 +2127,7 @@ func (s *Store) ListPendingOutboxAfter(ctx context.Context, after, through Outbo
 
 // Waiting provider requests stay discoverable so their handoff can finish once
 // disposal is proven. Eligibility does not authorize another external stop.
-const pendingAttemptCancelStates = `('cancellation_requested', 'cancellation_dispatched', 'stop_retry_requested', 'stop_retry_dispatched', 'guardian_evidence_recovery_requested', 'awaiting_quiescence', 'awaiting_workspace_quiescence', 'workspace_restore_failed')`
+const pendingAttemptCancelStates = `('cancellation_requested', 'cancellation_dispatched', 'stop_retry_requested', 'stop_retry_dispatched', 'awaiting_quiescence', 'awaiting_workspace_quiescence', 'workspace_restore_failed')`
 
 // PendingAttemptCancelHighWatermark fixes the end of one finite scan cycle.
 // New cancellations wait for the next cycle instead of delaying revisits.
@@ -2469,7 +2469,7 @@ func (s *Store) RecordAttemptCancelFailure(ctx context.Context, req RecordAttemp
 	if lastError == "" {
 		lastError = "attempt cancel failed"
 	}
-	if handoffState != "awaiting_quiescence" && handoffState != "guardian_evidence_recovery_requested" && handoffState != "awaiting_workspace_quiescence" && handoffState != "workspace_restore_failed" {
+	if handoffState != "awaiting_quiescence" && handoffState != "awaiting_workspace_quiescence" && handoffState != "workspace_restore_failed" {
 		return false, fmt.Errorf("invalid pending attempt cancellation handoff state %q", handoffState)
 	}
 	if updatedAt == "" {

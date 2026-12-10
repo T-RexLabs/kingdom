@@ -150,7 +150,7 @@ func TestMigrationBaselineSchema(t *testing.T) {
 	if !indexExists(t, db, "idx_provider_terminal_handoffs_pending") {
 		t.Fatal("expected pending provider terminal handoff index after up migration")
 	}
-	for _, column := range []string{"guard_id", "provider_invocation_id", "attempt_id", "run_id", "node_run_id", "command_ordinal", "lifecycle", "platform", "guardian_pid", "guardian_identity_token", "child_pid", "child_identity_token", "tree_id", "tree_identity_token", "quiescence_capability_hash", "lease_owner", "lease_version", "started_at", "acknowledged_at", "termination_requested_at", "exited_at", "quiescent_at", "exit_code", "exit_signal", "termination_forced", "failure_code", "failure_text", "quiescence_evidence_sha256", "quiescence_evidence_json", "quiescence_evidence_lost_at", "created_at", "updated_at"} {
+	for _, column := range []string{"guard_id", "provider_invocation_id", "attempt_id", "run_id", "node_run_id", "command_ordinal", "lifecycle", "platform", "guardian_pid", "guardian_identity_token", "child_pid", "child_identity_token", "tree_id", "tree_identity_token", "quiescence_capability_hash", "lease_owner", "lease_version", "started_at", "acknowledged_at", "termination_requested_at", "exited_at", "quiescent_at", "exit_code", "exit_signal", "termination_forced", "failure_code", "failure_text", "quiescence_evidence_sha256", "quiescence_evidence_json", "created_at", "updated_at"} {
 		if !columnExists(t, db, "provider_process_guards", column) {
 			t.Fatalf("expected provider_process_guards.%s column to exist after up migration", column)
 		}
@@ -840,6 +840,7 @@ func TestBootstrapMigrationScaffoldMatchesCanonicalMigrations(t *testing.T) {
 		"0007_provider_request_ownership.up.sql",
 		"0008_attempt_resume_checkpoints.up.sql",
 		"0009_links.up.sql",
+		"0010_orphaned_command_closure.up.sql",
 	}
 	if strings.Join(canonicalNames, ",") != strings.Join(expectedNames, ",") {
 		t.Fatalf("expected canonical migration sequence %v, got %v", expectedNames, canonicalNames)

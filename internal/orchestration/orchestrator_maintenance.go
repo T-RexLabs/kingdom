@@ -342,7 +342,7 @@ func (o *orchestrationLoop) scheduleAttemptCancellations(ctx context.Context) (i
 		if err != nil {
 			return admitted, err
 		}
-		ready := quiescent || rec.ExecutionMode != executionstore.ExecutionModeProviderBacked || strings.TrimSpace(rec.SessionID) == "" || rec.HandoffState == "guardian_evidence_recovery_requested"
+		ready := quiescent || rec.ExecutionMode != executionstore.ExecutionModeProviderBacked || strings.TrimSpace(rec.SessionID) == ""
 		request := maintenanceRequest{kind: "cancel_stop", attemptID: rec.AttemptID, runID: rec.RunID, allowExecuting: true}
 		if ready {
 			request.kind = "cancel_finish"
@@ -356,15 +356,6 @@ func (o *orchestrationLoop) scheduleAttemptCancellations(ctx context.Context) (i
 		if (ready || stopRequested) && o.tryScheduleMaintenance(ctx, request, func(ctx context.Context) error {
 			now := o.now().UTC().Format(time.RFC3339Nano)
 			if ready {
-				if rec.HandoffState == "guardian_evidence_recovery_requested" && !quiescent {
-					quarantined, err := o.executionStore.AttemptCommandGuardianEvidenceQuarantined(ctx, rec.AttemptID)
-					if err != nil {
-						return err
-					}
-					if !quarantined {
-						return errors.New("guardian evidence recovery no longer has a durable absence quarantine")
-					}
-				}
 				_, err := o.completeAttemptCancelHandoff(ctx, rec, now)
 				return err
 			}

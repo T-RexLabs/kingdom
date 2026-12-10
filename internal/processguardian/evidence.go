@@ -17,7 +17,7 @@ func publishEvidence(spec wireSpec, result Result) (string, string, error) {
 	if spec.RuntimeRoot == "" {
 		return "", "", fmt.Errorf("runtime root is required for durable command guardian")
 	}
-	raw, err := json.Marshal(wireStatus{Type: "result", Result: result})
+	sum, raw, err := encodeEvidence(result)
 	if err != nil {
 		return "", "", err
 	}
@@ -32,10 +32,19 @@ func publishEvidence(spec wireSpec, result Result) (string, string, error) {
 	}
 	name := sha256.Sum256([]byte(spec.GuardID))
 	path := fmt.Sprintf("%s/%x.json", directory, name[:])
-	if _, err := root.CreateRegularExact(path, raw, 0o600, 0o700); err != nil {
+	if _, err := root.CreateRegularExact(path, []byte(raw), 0o600, 0o700); err != nil {
 		return "", "", err
 	}
 	if err := root.SyncDir(directory); err != nil {
+		return "", "", err
+	}
+	return sum, raw, nil
+}
+
+// encodeEvidence returns a result's evidence record and its SHA-256.
+func encodeEvidence(result Result) (string, string, error) {
+	raw, err := json.Marshal(wireStatus{Type: "result", Result: result})
+	if err != nil {
 		return "", "", err
 	}
 	sum := sha256.Sum256(raw)
@@ -79,8 +88,27 @@ func ReadQuiescenceEvidence(runtimeRoot, guardID string) (Result, string, string
 // RemoveQuiescenceEvidence removes only the exact record whose bytes were
 // accepted transactionally. A replacement by name is left for later recovery.
 func RemoveQuiescenceEvidence(runtimeRoot, guardID, evidence string) error {
-	if runtimeRoot == "" || guardID == "" || evidence == "" {
-		return fmt.Errorf("runtime root, guard id, and evidence are required")
+	if evidence == "" {
+		return fmt.Errorf("evidence is required")
+	}
+	return removeQuiescenceEvidence(runtimeRoot, guardID, func(raw []byte) error {
+		if !bytes.Equal(raw, []byte(evidence)) {
+			return fmt.Errorf("guardian quiescence record changed before cleanup")
+		}
+		return nil
+	})
+}
+
+// DiscardQuiescenceEvidence removes whatever record is left under the guard ID
+// of a command that Kingdom closed with its own proof: a guardian's proof that
+// arrived too late, or a damaged one. Neither can close the command any more.
+func DiscardQuiescenceEvidence(runtimeRoot, guardID string) error {
+	return removeQuiescenceEvidence(runtimeRoot, guardID, func([]byte) error { return nil })
+}
+
+func removeQuiescenceEvidence(runtimeRoot, guardID string, accept func([]byte) error) error {
+	if runtimeRoot == "" || guardID == "" {
+		return fmt.Errorf("runtime root and guard id are required")
 	}
 	nameSum := sha256.Sum256([]byte(guardID))
 	relativePath := fmt.Sprintf("provider-process-guards/quiescence/%x.json", nameSum[:])
@@ -93,8 +121,8 @@ func RemoveQuiescenceEvidence(runtimeRoot, guardID, evidence string) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(raw, []byte(evidence)) {
-		return fmt.Errorf("guardian quiescence record changed before cleanup")
+	if err := accept(raw); err != nil {
+		return err
 	}
 	return root.RemoveRegularIfIdentity(relativePath, identity)
 }

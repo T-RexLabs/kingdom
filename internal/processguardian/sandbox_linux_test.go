@@ -3,6 +3,7 @@ package processguardian
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"kingdom/internal/testutil"
 )
 
 func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
@@ -407,6 +410,81 @@ func TestLinuxBubblewrapCancellation(t *testing.T) {
 				t.Fatalf("cleanup marker check returned %v, want present %t, sandbox result %+v", err, test.cleanup, result)
 			}
 		})
+	}
+}
+
+// Linux ends a command with its guardian. After Kingdom and the guardian are
+// killed there is nothing left to stop, and Kingdom only proves it.
+func TestLinuxOrphanedCommandEndsWithItsGuardian(t *testing.T) {
+	const ownerFlag = "KINGDOM_TEST_LINUX_OWNER"
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, t.Context(), runner)
+	if os.Getenv(ownerFlag) == "1" {
+		workspace := t.TempDir()
+		h, err := runner.Start(t.Context(), Command{
+			Path: "/bin/sh", Dir: workspace, Args: []string{"-c", "echo ready; (setsid sleep 60 &); exec sleep 60"},
+			Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+		}, func(context.Context, Ownership) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ready, err := bufio.NewReader(h.Stdout()).ReadString('\n'); err != nil || ready != "ready\n" {
+			t.Fatalf("workload readiness %q, error %v", ready, err)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(h.(*handle).ownership); err != nil {
+			t.Fatal(err)
+		}
+		select {}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := exec.Command(executable, "-test.run=^"+t.Name()+"$")
+	owner.Env = append(os.Environ(), ownerFlag+"=1")
+	output, err := owner.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Process.Kill(); _ = owner.Wait() }()
+	var ownership Ownership
+	if err := json.NewDecoder(output).Decode(&ownership); err != nil {
+		t.Fatal(err)
+	}
+	absent := func() bool {
+		return ManagedProcessAbsent(ownership.ChildPID, ownership.TreeID, ownership.ChildIdentityToken, ownership.TreeIdentityToken)
+	}
+	if _, stopped, err := StopOrphanedCommand(ownership, time.Second, time.Second); err != nil || stopped || absent() {
+		t.Fatalf("a command whose guardian still runs was stopped: stopped=%t err=%v", stopped, err)
+	}
+	// A paused owner cannot stop the command when its guardian dies. Killing
+	// the owner afterwards lets init reap the guardian, as after a crash.
+	if err := unix.Kill(owner.Process.Pid, unix.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Kill(ownership.GuardianPID, unix.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = owner.Process.Kill()
+	_ = owner.Wait()
+	testutil.Eventually(t, 0, func() error {
+		if alive, err := ProcessIdentityMatches(ownership.GuardianPID, ownership.GuardianIdentityToken); err != nil || alive {
+			return fmt.Errorf("the guardian still exists: %v", err)
+		}
+		if !absent() {
+			return fmt.Errorf("the command outlived its guardian")
+		}
+		return nil
+	})
+	result, stopped, err := StopOrphanedCommand(ownership, time.Second, time.Second)
+	if err != nil || !stopped || result.Forced || result.FailureCode != FailureGuardianLost || result.EvidenceJSON == "" {
+		t.Fatalf("orphaned command: %+v stopped=%t err=%v", result, stopped, err)
 	}
 }
 

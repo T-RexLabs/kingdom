@@ -356,7 +356,7 @@ func TestCommandReplayAndGuardianLineage(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An extra quiescent guard still lacks its admitted command identity.
-	execSQL(t, db, `INSERT INTO provider_process_guards SELECT 'orphan',provider_invocation_id,attempt_id,run_id,node_run_id,2,lifecycle,platform,guardian_pid,guardian_identity_token,child_pid,child_identity_token,tree_id,tree_identity_token,quiescence_capability_hash,lease_owner,lease_version,started_at,acknowledged_at,termination_requested_at,exited_at,quiescent_at,exit_code,exit_signal,termination_forced,failure_code,failure_text,quiescence_evidence_sha256,quiescence_evidence_json,quiescence_evidence_lost_at,evidence_cleaned_at,created_at,updated_at FROM provider_process_guards WHERE guard_id='guard'`)
+	execSQL(t, db, `INSERT INTO provider_process_guards SELECT 'orphan',provider_invocation_id,attempt_id,run_id,node_run_id,2,lifecycle,platform,guardian_pid,guardian_identity_token,child_pid,child_identity_token,tree_id,tree_identity_token,quiescence_capability_hash,lease_owner,lease_version,started_at,acknowledged_at,termination_requested_at,exited_at,quiescent_at,exit_code,exit_signal,termination_forced,failure_code,failure_text,quiescence_evidence_sha256,quiescence_evidence_json,evidence_cleaned_at,created_at,updated_at FROM provider_process_guards WHERE guard_id='guard'`)
 	if err := RequireResourcesClosedTx(ctx, db, b.ID); err == nil {
 		t.Fatal("unclaimed guardian accepted as closed")
 	}

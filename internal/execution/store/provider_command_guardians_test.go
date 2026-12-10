@@ -142,7 +142,7 @@ func TestStoreProviderCommandGuardianQuiescenceIsIdempotentAndRejectsConflicts(t
 }
 
 func TestStoreProviderQuiescenceResumesCancellationPhases(t *testing.T) {
-	for _, phase := range []string{"cancellation_requested", "cancellation_dispatched", "stop_retry_requested", "stop_retry_dispatched", "awaiting_quiescence", "guardian_evidence_lost", "guardian_evidence_recovery_requested"} {
+	for _, phase := range []string{"cancellation_requested", "cancellation_dispatched", "stop_retry_requested", "stop_retry_dispatched", "awaiting_quiescence"} {
 		for _, replay := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/replay=%t", phase, replay), func(t *testing.T) {
 				t.Parallel()
@@ -215,52 +215,112 @@ func TestStoreListPendingProviderCommandGuardiansUsesKeyset(t *testing.T) {
 	}
 }
 
-func TestStoreQuarantinesMissingGuardianEvidenceWithoutProvingQuiescence(t *testing.T) {
+// After only Kingdom was killed, its command bridge cannot complete the claim,
+// so recording the guardian's proof does.
+func TestStoreGuardianProofCompletesTheCommandsClaim(t *testing.T) {
 	t.Parallel()
-
 	s, db, req := providerCommandGuardianFixture(t)
-	ack := providerCommandGuardianAcknowledgement(t, s, req, "guard_evidence_lost", 1)
-	if _, err := s.AcknowledgeProviderCommandGuardian(context.Background(), ack); err != nil {
-		t.Fatalf("acknowledge guard: %v", err)
+	ctx := context.Background()
+	ack := providerCommandGuardianAcknowledgement(t, s, req, "guard_after_restart", 1)
+	if _, err := s.AcknowledgeProviderCommandGuardian(ctx, ack); err != nil {
+		t.Fatal(err)
 	}
-	quarantined, err := s.QuarantineProviderCommandGuardianEvidence(context.Background(), ack.GuardID, "2026-03-01T12:00:04Z")
-	if err != nil || !quarantined {
-		t.Fatalf("quarantine missing guardian evidence: quarantined=%t err=%v", quarantined, err)
+	if _, err := s.IngestProviderCommandGuardianQuiescence(ctx, providerCommandGuardianQuiescenceProof(ack)); err != nil {
+		t.Fatal(err)
 	}
+	var claimGuard string
+	if err := db.QueryRow(`SELECT COALESCE(guard_id, '') FROM provider_command_calls WHERE command_ordinal = 1 AND completed_at IS NOT NULL`).Scan(&claimGuard); err != nil || claimGuard != ack.GuardID {
+		t.Fatalf("the command's claim was not completed with its guard: guard=%q err=%v", claimGuard, err)
+	}
+}
 
-	var lifecycle string
-	var quarantinedAt sql.NullString
-	if err := db.QueryRow(`SELECT lifecycle, quiescence_evidence_lost_at FROM provider_process_guards WHERE guard_id = ?`, ack.GuardID).Scan(&lifecycle, &quarantinedAt); err != nil {
-		t.Fatalf("load quarantined guard: %v", err)
+// orphanedGuardProof is Kingdom's own proof for a guard whose guardian was lost.
+func orphanedGuardProof(ack AcknowledgeProviderCommandGuardianRequest) CloseOrphanedProviderCommandGuardianRequest {
+	proof := providerCommandGuardianQuiescenceProof(ack)
+	proof.FailureCode, proof.FailureText = "guardian_lost", "the command's guardian was lost"
+	evidence := providerCommandGuardianEvidenceJSON(proof, true)
+	return CloseOrphanedProviderCommandGuardianRequest{
+		GuardID: ack.GuardID, QuiescentAt: "2026-03-01T12:00:04Z", TerminationForced: true,
+		FailureCode: proof.FailureCode, FailureText: proof.FailureText, EvidenceSHA256: sha256Hex(evidence), EvidenceJSON: evidence,
 	}
-	if lifecycle != string(ProviderCommandGuardianLifecycleAcknowledged) || !quarantinedAt.Valid {
-		t.Fatalf("evidence loss must remain non-quiescent: lifecycle=%q quarantined_at=%#v", lifecycle, quarantinedAt)
-	}
-	quiescent, err := s.AttemptCommandGuardiansQuiescent(context.Background(), ack.AttemptID)
-	if err != nil || quiescent {
-		t.Fatalf("evidence-loss quarantine authorized quiescence: quiescent=%t err=%v", quiescent, err)
-	}
-	recoverable, err := s.AttemptCommandGuardianEvidenceQuarantined(context.Background(), ack.AttemptID)
-	if err != nil || !recoverable {
-		t.Fatalf("expected durable evidence-loss quarantine: recoverable=%t err=%v", recoverable, err)
-	}
-	if err := s.QueueAttemptCancel(context.Background(), QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_evidence_lost", AttemptID: ack.AttemptID, RunID: ack.RunID, NodeRunID: ack.NodeRunID, ReasonCode: "agent_unresponsive", RequestedAt: "2026-03-01T12:00:04Z", CreatedAt: "2026-03-01T12:00:04Z",
-	}); err != nil {
-		t.Fatalf("queue cancellation handoff: %v", err)
+}
+
+func TestStoreClosesOrphanedGuardWithKingdomsProofAndResumesCancellation(t *testing.T) {
+	t.Parallel()
+	s, db, req := providerCommandGuardianFixture(t)
+	ctx := context.Background()
+	ack := providerCommandGuardianAcknowledgement(t, s, req, "guard_orphaned", 1)
+	if _, err := s.AcknowledgeProviderCommandGuardian(ctx, ack); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE attempt_executions SET state='committed_cancelled', lease_owner='', lease_expires_at=NULL WHERE attempt_id=?`, ack.AttemptID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.QuarantineProviderCommandGuardianEvidence(context.Background(), ack.GuardID, "2026-03-01T12:00:04Z"); err != nil {
-		t.Fatalf("quarantine cancellation handoff: %v", err)
+	if err := s.QueueAttemptCancel(ctx, QueueAttemptCancelRequest{
+		CancelOutboxID: "cancel_orphaned", AttemptID: ack.AttemptID, RunID: ack.RunID, NodeRunID: ack.NodeRunID,
+		RequestedAt: "2026-03-01T12:00:04Z", CreatedAt: "2026-03-01T12:00:04Z",
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.IngestProviderCommandGuardianQuiescence(context.Background(), providerCommandGuardianQuiescenceProof(ack)); err != nil {
-		t.Fatalf("ingest delayed valid guardian evidence: %v", err)
+	if _, err := db.Exec(`UPDATE attempt_cancel_outbox SET handoff_state='awaiting_quiescence' WHERE cancel_outbox_id='cancel_orphaned'`); err != nil {
+		t.Fatal(err)
+	}
+	proof := orphanedGuardProof(ack)
+	for range 2 {
+		if err := s.CloseOrphanedProviderCommandGuardian(ctx, proof); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lifecycle, failureCode, evidence string
+	var forced int
+	var exitCode sql.NullInt64
+	if err := db.QueryRow(`SELECT lifecycle, failure_code, termination_forced, exit_code, quiescence_evidence_json FROM provider_process_guards WHERE guard_id=?`, ack.GuardID).
+		Scan(&lifecycle, &failureCode, &forced, &exitCode, &evidence); err != nil {
+		t.Fatal(err)
+	}
+	if lifecycle != "quiescent" || failureCode != "guardian_lost" || forced != 1 || exitCode.Valid || evidence != proof.EvidenceJSON {
+		t.Fatalf("closed guard: lifecycle=%q failure=%q forced=%d exit=%#v evidence=%s", lifecycle, failureCode, forced, exitCode, evidence)
+	}
+	var claimGuard string
+	if err := db.QueryRow(`SELECT COALESCE(guard_id, '') FROM provider_command_calls WHERE command_ordinal = 1 AND completed_at IS NOT NULL`).Scan(&claimGuard); err != nil || claimGuard != ack.GuardID {
+		t.Fatalf("the command's claim was not completed with its guard: guard=%q err=%v", claimGuard, err)
 	}
 	var handoffState string
-	if err := db.QueryRow(`SELECT handoff_state FROM attempt_cancel_outbox WHERE cancel_outbox_id = 'cancel_evidence_lost'`).Scan(&handoffState); err != nil || handoffState != "awaiting_workspace_quiescence" {
-		t.Fatalf("valid guardian evidence did not resume cancellation handoff: state=%q err=%v", handoffState, err)
+	if err := db.QueryRow(`SELECT handoff_state FROM attempt_cancel_outbox WHERE cancel_outbox_id='cancel_orphaned'`).Scan(&handoffState); err != nil || handoffState != "awaiting_workspace_quiescence" {
+		t.Fatalf("the closed guard did not resume its cancellation: state=%q err=%v", handoffState, err)
+	}
+	// A guardian proof that arrives later does not replace Kingdom's.
+	if _, err := s.IngestProviderCommandGuardianQuiescence(ctx, providerCommandGuardianQuiescenceProof(ack)); err == nil {
+		t.Fatal("a later guardian proof replaced Kingdom's proof")
+	}
+}
+
+func TestStoreRefusesOrphanedGuardProofThatIsNotItsOwn(t *testing.T) {
+	t.Parallel()
+	s, db, req := providerCommandGuardianFixture(t)
+	ctx := context.Background()
+	ack := providerCommandGuardianAcknowledgement(t, s, req, "guard_orphaned", 1)
+	if _, err := s.AcknowledgeProviderCommandGuardian(ctx, ack); err != nil {
+		t.Fatal(err)
+	}
+	other := ack
+	other.GuardID, other.ChildPID = "guard_other", ack.ChildPID+1
+	wrongGuard := orphanedGuardProof(other)
+	wrongGuard.GuardID = ack.GuardID
+	wrongDigest := orphanedGuardProof(ack)
+	wrongDigest.EvidenceSHA256 = sha256Hex("other")
+	beforeAcknowledgement := orphanedGuardProof(ack)
+	beforeAcknowledgement.QuiescentAt = "2026-03-01T12:00:01Z"
+	for name, proof := range map[string]CloseOrphanedProviderCommandGuardianRequest{
+		"another command's evidence": wrongGuard, "a digest of other bytes": wrongDigest, "a stop before the command started": beforeAcknowledgement,
+	} {
+		if err := s.CloseOrphanedProviderCommandGuardian(ctx, proof); err == nil {
+			t.Errorf("%s closed the guard", name)
+		}
+	}
+	var lifecycle string
+	if err := db.QueryRow(`SELECT lifecycle FROM provider_process_guards WHERE guard_id=?`, ack.GuardID).Scan(&lifecycle); err != nil || lifecycle != "acknowledged" {
+		t.Fatalf("lifecycle=%q err=%v", lifecycle, err)
 	}
 }
 

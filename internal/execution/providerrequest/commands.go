@@ -122,6 +122,26 @@ func CompleteCommandTx(ctx context.Context, tx *sql.Tx, id, digest, guardID stri
 	return err
 }
 
+// CompleteGuardedCommandTx completes the claim of the command a quiescent guard
+// ran, in the transaction that records the guard's proof. The command bridge
+// completes it too while Kingdom runs, but a proof taken after a restart has no
+// bridge left. A claim already completed, or a guard without a claim, leaves
+// nothing to do.
+func CompleteGuardedCommandTx(ctx context.Context, tx *sql.Tx, guardID string, now time.Time) error {
+	var claimID, digest string
+	err := tx.QueryRowContext(ctx, `SELECT c.claim_id, c.identity_digest FROM provider_command_calls c
+		JOIN provider_requests pr ON pr.binding_id = c.binding_id
+		JOIN provider_process_guards g ON g.provider_invocation_id = pr.run_invocation_id AND g.command_ordinal = c.command_ordinal
+		WHERE g.guard_id = ? AND c.guard_id IS NULL AND c.aborted_at IS NULL`, guardID).Scan(&claimID, &digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return CompleteCommandTx(ctx, tx, claimID, digest, guardID, now)
+}
+
 // AbortCommandTx closes a claim whose launch ended before the guardian released
 // the command. The caller establishes that fact from the guardian's own launch
 // protocol; a started command can only be completed by its quiescent guardian.

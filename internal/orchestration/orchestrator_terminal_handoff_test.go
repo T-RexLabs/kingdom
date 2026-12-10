@@ -581,82 +581,6 @@ func TestAttemptCancellationClosesAdmissionToFurtherCommandGuardians(t *testing.
 	}
 }
 
-func TestGuardianRecoveryCancellationWaitsForInflightProviderWorkerAndNeverFabricatesClosure(t *testing.T) {
-	t.Parallel()
-	h := newTerminalHandoffHarness(t)
-	h.loop.guardianRuntimeRoot = h.runtimeDir
-	h.addPendingGuardEvidence(t, 1)
-	invocation, found, err := h.store.GetProviderInvocation(context.Background(), "pinv_terminal_handoff_001")
-	if err != nil || !found {
-		t.Fatalf("load guardian recovery invocation: found=%t err=%v", found, err)
-	}
-	const attemptID = "run_terminal_handoff:implementation:1"
-	mustExec(t, h.db, `UPDATE node_runs SET node_status = 'blocked', finished_at = '2026-03-01T12:00:02Z' WHERE node_run_id = '`+invocation.NodeRunID+`'`)
-	mustExec(t, h.db, `UPDATE attempt_executions SET state = 'committed_cancelled', committed_at = '2026-03-01T12:00:02Z', failure_code = 'agent_unresponsive' WHERE attempt_id = '`+attemptID+`'`)
-	if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_guardian_recovery_inflight",
-		AttemptID:      attemptID,
-		RunID:          invocation.RunID,
-		NodeRunID:      invocation.NodeRunID,
-		SessionID:      invocation.LogicalSessionID,
-		ReasonCode:     "agent_unresponsive",
-		ReasonText:     "provider did not stop",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue cancellation handoff: %v", err)
-	}
-	const guardID = "guard_terminal_handoff_001"
-	if err := os.Remove(providerGuardEvidencePath(h.runtimeDir, guardID)); err != nil {
-		t.Fatalf("remove guardian evidence: %v", err)
-	}
-	h.loop.commandGuardianAbsent = func(executionstore.ProviderCommandGuardian) bool { return true }
-	if result, err := h.loop.ingestPendingProviderCommandGuardiansPass(context.Background(), "", 1, true); err != nil || result.Visited != 1 || result.Blocked {
-		t.Fatalf("quarantine absent guardian evidence: result=%#v err=%v", result, err)
-	}
-	if err := h.loop.transitionService().RequestAttemptStopRetry(context.Background(), state.AttemptStopRetryRequest{
-		RunID:      invocation.RunID,
-		AttemptID:  attemptID,
-		ActorID:    "local-operator",
-		RoleID:     "operator",
-		OccurredAt: "2026-03-01T12:00:03Z",
-		GenerateID: func(prefix string) string { return prefix + "_guardian_recovery" },
-	}); err != nil {
-		t.Fatalf("authorize guardian-evidence recovery: %v", err)
-	}
-	adapter := &timeoutCancelObserverAdapter{}
-	h.requests.respondWith(adapter)
-	h.loop.inflightExec = map[string]struct{}{attemptID: {}}
-	h.loop.inflightRunIDs = map[string]string{attemptID: invocation.RunID}
-
-	if _, err := h.loop.drainAttemptCancelOutbox(context.Background()); err != nil {
-		t.Fatalf("drain cancellation with active provider worker: %v", err)
-	}
-	if got := adapter.cancelCalls(); got != 0 {
-		t.Fatalf("guardian recovery unexpectedly sent an additional stop while worker was active: calls=%d", got)
-	}
-	var status, handoffState string
-	if err := h.db.QueryRow(`SELECT status, handoff_state FROM attempt_cancel_outbox WHERE cancel_outbox_id = 'cancel_guardian_recovery_inflight'`).Scan(&status, &handoffState); err != nil {
-		t.Fatalf("load pending guardian recovery handoff: %v", err)
-	}
-	if status != "pending" || handoffState != "guardian_evidence_recovery_requested" {
-		t.Fatalf("in-flight guardian recovery released cancellation: status=%q handoff_state=%q", status, handoffState)
-	}
-	h.loop.clearExecutionInflight(attemptID)
-	// Operator authorization cannot close the request: its admitted command has
-	// no guardian proof, and the request is not disposed without it.
-	if processed, err := h.loop.drainAttemptCancelOutbox(context.Background()); !errors.Is(err, providerrequest.ErrResourcesOpen) || processed != 0 {
-		t.Fatalf("authorized recovery released a request with an unproven command: processed=%d err=%v", processed, err)
-	}
-	assertCancellationHandoff(t, h, attemptID, "pending", "guardian_evidence_recovery_requested")
-	if quiescent, err := h.store.AttemptCommandGuardiansQuiescent(context.Background(), attemptID); err != nil || quiescent {
-		t.Fatalf("operator recovery fabricated process proof: quiescent=%t err=%v", quiescent, err)
-	}
-	if got := adapter.cancelCalls(); got != 0 {
-		t.Fatalf("authorized recovery repeated stop: calls=%d", got)
-	}
-}
-
 func (h terminalHandoffHarness) persistHandoffFileOnly(t *testing.T, invocation executionstore.ProviderInvocation, index int, createdAt string) asyncExecutionResult {
 	t.Helper()
 	job := h.runningHandoffJob(t, invocation, index)
@@ -1204,7 +1128,34 @@ func TestProviderCommandGuardianCleanupMarkerFailureIsRetryable(t *testing.T) {
 	assertProviderGuardCleanupState(t, h, guardID, "quiescent", false)
 }
 
-func TestPendingGuardianEvidenceAbsenceQuarantinesCancelledAttemptWithoutProvingQuiescence(t *testing.T) {
+// stopOrphanedCommandStub stands in for processguardian.StopOrphanedCommand.
+// When stopped says the guardian is gone and the command stopped, it returns a
+// proof shaped like the real one. It counts its calls.
+func stopOrphanedCommandStub(t *testing.T, stopped func(processguardian.Ownership) bool) (func(processguardian.Ownership, time.Duration, time.Duration) (processguardian.Result, bool, error), *int) {
+	calls := 0
+	return func(ownership processguardian.Ownership, _, _ time.Duration) (processguardian.Result, bool, error) {
+		calls++
+		if !stopped(ownership) {
+			return processguardian.Result{}, false, nil
+		}
+		result := processguardian.Result{Ownership: ownership, Forced: true, Quiescent: true, FailureCode: processguardian.FailureGuardianLost, FailureText: "guardian lost"}
+		evidence, err := json.Marshal(struct {
+			Type   string                 `json:"type"`
+			Result processguardian.Result `json:"result"`
+		}{Type: "result", Result: result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(evidence)
+		result.EvidenceSHA256, result.EvidenceJSON = hex.EncodeToString(sum[:]), string(evidence)
+		return result, true, nil
+	}, &calls
+}
+
+// A command whose guardian was lost together with Kingdom is stopped by Kingdom
+// when it starts again. Kingdom's own proof then closes the guard and the
+// command's claim, and a pending cancellation goes on to its workspace step.
+func TestOrphanedCommandIsClosedWithKingdomsProof(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*testing.T, string)
@@ -1227,39 +1178,171 @@ func TestPendingGuardianEvidenceAbsenceQuarantinesCancelledAttemptWithoutProving
 			h.loop.guardianRuntimeRoot = h.runtimeDir
 			h.addPendingGuardEvidence(t, 1)
 			const attemptID = "run_terminal_handoff:implementation:1"
-			mustExec(t, h.db, `UPDATE attempt_executions SET launch_started_at = '2026-03-01T12:00:01Z' WHERE attempt_id = 'run_terminal_handoff:implementation:1'`)
 			const guardID = "guard_terminal_handoff_001"
-			tc.mutate(t, providerGuardEvidencePath(h.runtimeDir, guardID))
+			evidencePath := providerGuardEvidencePath(h.runtimeDir, guardID)
+			guardianProof, err := os.ReadFile(evidencePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(t, evidencePath)
 			if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-				CancelOutboxID: "cancel_guardian_evidence_lost", AttemptID: attemptID, RunID: "run_terminal_handoff", NodeRunID: "nr_terminal_handoff_001", ReasonCode: "agent_unresponsive", RequestedAt: "2026-03-01T12:00:02Z", CreatedAt: "2026-03-01T12:00:02Z",
+				CancelOutboxID: "cancel_orphaned", AttemptID: attemptID, RunID: "run_terminal_handoff", NodeRunID: "nr_terminal_handoff_001", ReasonCode: "agent_unresponsive", RequestedAt: "2026-03-01T12:00:02Z", CreatedAt: "2026-03-01T12:00:02Z",
 			}); err != nil {
 				t.Fatalf("queue cancelled attempt handoff: %v", err)
 			}
-			h.loop.commandGuardianAbsent = func(executionstore.ProviderCommandGuardian) bool { return true }
+			mustExec(t, h.db, `UPDATE attempt_cancel_outbox SET handoff_state = 'awaiting_quiescence' WHERE cancel_outbox_id = 'cancel_orphaned'`)
+			var stops *int
+			h.loop.stopOrphanedCommand, stops = stopOrphanedCommandStub(t, func(processguardian.Ownership) bool { return true })
 
 			result, err := h.loop.ingestPendingProviderCommandGuardiansPass(context.Background(), "", 1, true)
-			if err != nil || result.Blocked || result.Visited != 1 {
-				t.Fatalf("ingest absent guardian evidence: result=%#v err=%v", result, err)
+			if err != nil || result.Blocked || result.Visited != 1 || *stops != 1 {
+				t.Fatalf("recover orphaned command: result=%#v stops=%d err=%v", result, *stops, err)
 			}
-			var lifecycle string
-			var quarantinedAt sql.NullString
-			if err := h.db.QueryRow(`SELECT lifecycle, quiescence_evidence_lost_at FROM provider_process_guards WHERE guard_id = ?`, guardID).Scan(&lifecycle, &quarantinedAt); err != nil {
-				t.Fatalf("load quarantined guard: %v", err)
+			var lifecycle, failureCode string
+			if err := h.db.QueryRow(`SELECT lifecycle, failure_code FROM provider_process_guards WHERE guard_id = ?`, guardID).Scan(&lifecycle, &failureCode); err != nil {
+				t.Fatal(err)
 			}
-			if lifecycle != "acknowledged" || !quarantinedAt.Valid {
-				t.Fatalf("missing guardian evidence authorized quiescence: lifecycle=%q quarantined_at=%#v", lifecycle, quarantinedAt)
+			if lifecycle != "quiescent" || failureCode != processguardian.FailureGuardianLost {
+				t.Fatalf("orphaned guard: lifecycle=%q failure=%q", lifecycle, failureCode)
 			}
-			quiescent, err := h.store.AttemptCommandGuardiansQuiescent(context.Background(), attemptID)
-			if err != nil || quiescent {
-				t.Fatalf("quarantined guardian evidence authorized attempt quiescence: quiescent=%t err=%v", quiescent, err)
+			if pending := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_command_calls WHERE guard_id IS NULL AND completed_at IS NULL AND aborted_at IS NULL`); pending != 0 {
+				t.Fatalf("the orphaned command's claim is still open: %d", pending)
 			}
-			var handoffState string
-			if err := h.db.QueryRow(`SELECT handoff_state FROM attempt_cancel_outbox WHERE cancel_outbox_id = 'cancel_guardian_evidence_lost'`).Scan(&handoffState); err != nil {
-				t.Fatalf("load cancellation quarantine: %v", err)
+			assertCancellationHandoff(t, h, attemptID, "pending", "awaiting_workspace_quiescence")
+
+			// A guardian's proof that arrives after Kingdom closed the command,
+			// like a damaged one, can no longer close it and is cleaned up.
+			if _, err := os.Stat(evidencePath); os.IsNotExist(err) {
+				if err := os.WriteFile(evidencePath, guardianProof, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if handoffState != "guardian_evidence_lost" {
-				t.Fatalf("expected durable guardian evidence quarantine, got %q", handoffState)
+			if _, err := h.loop.ingestPendingProviderCommandGuardiansPass(context.Background(), "", 1, false); err != nil {
+				t.Fatal(err)
 			}
+			assertProviderGuardCleanupState(t, h, guardID, "quiescent", false)
+			if _, err := os.Stat(evidencePath); !os.IsNotExist(err) {
+				t.Fatalf("the stale evidence file is still there: %v", err)
+			}
+		})
+	}
+}
+
+// When only Kingdom was killed, the guardian stopped the command and left its
+// proof. The restart takes it, which also completes the command's claim that
+// Kingdom's bridge could not, so the attempt is released.
+func TestGuardianProofTakenAfterRestartReleasesItsLostAttempt(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	h.loop.guardianRuntimeRoot = h.runtimeDir
+	h.addPendingGuardEvidence(t, 1)
+	h.loop.stopOrphanedCommand, _ = stopOrphanedCommandStub(t, func(processguardian.Ownership) bool {
+		t.Fatal("a command with its guardian's proof was stopped")
+		return false
+	})
+	ctx := context.Background()
+	if result, err := h.loop.ingestPendingProviderCommandGuardiansPass(ctx, "", 1, true); err != nil || result.Blocked {
+		t.Fatalf("take the guardian's proof: result=%#v err=%v", result, err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatalf("settle the lost attempt: %v", err)
+	}
+	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, "pinv_terminal_handoff_001")
+	if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeFailed {
+		t.Fatalf("lost attempt settlement: found=%t settlement=%#v err=%v", found, settlement, err)
+	}
+}
+
+// A guardian publishes its proof before it exits. If it did so while Kingdom
+// was making sure it was gone, its own proof closes the command.
+func TestGuardianProofPublishedDuringOrphanCheckWins(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	h.loop.guardianRuntimeRoot = h.runtimeDir
+	h.addPendingGuardEvidence(t, 1)
+	const guardID = "guard_terminal_handoff_001"
+	evidencePath := providerGuardEvidencePath(h.runtimeDir, guardID)
+	guardianProof, err := os.ReadFile(evidencePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(evidencePath); err != nil {
+		t.Fatal(err)
+	}
+	stop, _ := stopOrphanedCommandStub(t, func(processguardian.Ownership) bool { return true })
+	h.loop.stopOrphanedCommand = func(ownership processguardian.Ownership, grace, force time.Duration) (processguardian.Result, bool, error) {
+		if err := os.WriteFile(evidencePath, guardianProof, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return stop(ownership, grace, force)
+	}
+	ctx := context.Background()
+	if result, err := h.loop.ingestPendingProviderCommandGuardiansPass(ctx, "", 1, true); err != nil || !result.Blocked {
+		t.Fatalf("first pass: result=%#v err=%v", result, err)
+	}
+	if result, err := h.loop.ingestPendingProviderCommandGuardiansPass(ctx, "", 1, true); err != nil || result.Blocked {
+		t.Fatalf("second pass: result=%#v err=%v", result, err)
+	}
+	var failureCode string
+	if err := h.db.QueryRow(`SELECT failure_code FROM provider_process_guards WHERE guard_id = ? AND lifecycle = 'quiescent'`, guardID).Scan(&failureCode); err != nil || failureCode == processguardian.FailureGuardianLost {
+		t.Fatalf("the guardian's own proof did not close the command: failure=%q err=%v", failureCode, err)
+	}
+	assertProviderGuardCleanupState(t, h, guardID, "quiescent", false)
+}
+
+// After both Kingdom and the guardian were killed, the attempt settles like
+// any request whose answer was lost, instead of staying blocked for good.
+func TestOrphanedCommandReleasesItsLostAttempt(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	h.loop.guardianRuntimeRoot = h.runtimeDir
+	h.addPendingGuardEvidence(t, 1)
+	if err := os.Remove(providerGuardEvidencePath(h.runtimeDir, "guard_terminal_handoff_001")); err != nil {
+		t.Fatal(err)
+	}
+	h.loop.stopOrphanedCommand, _ = stopOrphanedCommandStub(t, func(processguardian.Ownership) bool { return true })
+	ctx := context.Background()
+	if _, err := h.loop.ingestPendingProviderCommandGuardiansPass(ctx, "", 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatalf("settle the lost attempt: %v", err)
+	}
+	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, "pinv_terminal_handoff_001")
+	if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeFailed {
+		t.Fatalf("lost attempt settlement: found=%t settlement=%#v err=%v", found, settlement, err)
+	}
+}
+
+// Kingdom stops only commands that nobody else owns: not one whose guardian
+// still runs, which stops it and leaves its own proof, and not one whose
+// guardian dies under the running Kingdom, which the runner stops itself.
+func TestOrphanedCommandRecoveryLeavesOwnedCommandsAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		startup     bool
+		wantBlocked bool
+		wantStops   int
+	}{
+		{name: "guardian still running at startup", startup: true, wantBlocked: true, wantStops: 1},
+		{name: "pass after startup", wantStops: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTerminalHandoffHarness(t)
+			h.loop.guardianRuntimeRoot = h.runtimeDir
+			h.addPendingGuardEvidence(t, 1)
+			const guardID = "guard_terminal_handoff_001"
+			if err := os.Remove(providerGuardEvidencePath(h.runtimeDir, guardID)); err != nil {
+				t.Fatal(err)
+			}
+			var stops *int
+			h.loop.stopOrphanedCommand, stops = stopOrphanedCommandStub(t, func(processguardian.Ownership) bool { return !tc.startup })
+			result, err := h.loop.ingestPendingProviderCommandGuardiansPass(context.Background(), "", 1, tc.startup)
+			if err != nil || result.Blocked != tc.wantBlocked || *stops != tc.wantStops {
+				t.Fatalf("owned command: result=%#v stops=%d err=%v", result, *stops, err)
+			}
+			assertProviderGuardCleanupState(t, h, guardID, "acknowledged", true)
 		})
 	}
 }
