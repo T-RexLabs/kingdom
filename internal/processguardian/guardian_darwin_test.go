@@ -3,6 +3,7 @@ package processguardian
 import (
 	"errors"
 	"os/exec"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -22,12 +23,19 @@ func TestTerminateGroupWaitsForAnExitedLeaderToBeReaped(t *testing.T) {
 	if err := leader.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pid := leader.Process.Pid
-	reaped := make(chan struct{})
+	reap, reaped := make(chan struct{}), make(chan struct{})
+	startReap := sync.OnceFunc(func() { close(reap) })
+	go func() {
+		defer close(reaped)
+		<-reap
+		_ = leader.Wait()
+	}()
 	t.Cleanup(func() {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = leader.Process.Kill()
+		startReap()
 		<-reaped
 	})
+	pid := leader.Process.Pid
 	identity, err := processIdentityToken(pid)
 	if err != nil {
 		t.Fatal(err)
@@ -40,11 +48,10 @@ func TestTerminateGroupWaitsForAnExitedLeaderToBeReaped(t *testing.T) {
 		}
 		return nil
 	})
-	go func() {
-		defer close(reaped)
-		time.Sleep(200 * time.Millisecond)
-		_ = leader.Wait()
-	}()
+	if refused, err := signalGroup(pid, syscall.SIGTERM); refused == nil || err != nil {
+		t.Fatalf("signal a group whose leader exited: refused %v, error %v", refused, err)
+	}
+	time.AfterFunc(200*time.Millisecond, startReap)
 	if err := terminateGroup(ownership, 100*time.Millisecond, time.Second); err != nil {
 		t.Fatalf("stop a group whose leader exited: %v", err)
 	}
