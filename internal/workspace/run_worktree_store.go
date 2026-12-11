@@ -397,10 +397,6 @@ WHERE run_id = ? AND cleanup_owner = ? AND cleanup_fence = ? AND `+stateClause+`
 	return updated == 1, nil
 }
 
-func (s *RunWorktreeStore) ListDueForCleanup(ctx context.Context, dueAt string, limit int) ([]RunWorktreeRecord, error) {
-	return s.ListDueForCleanupAfter(ctx, dueAt, "", "", limit)
-}
-
 func (s *RunWorktreeStore) ListDueForCleanupAfter(ctx context.Context, dueAt, afterCleanupAt, afterRunID string, limit int) ([]RunWorktreeRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("run worktree store is required")

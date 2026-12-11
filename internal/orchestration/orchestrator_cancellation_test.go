@@ -123,79 +123,77 @@ func TestResponseOnlyCancellationWaitsForWorker(t *testing.T) {
 	assertCancellationHandoff(t, h, invocation.AttemptID, "published", "released")
 }
 
-func TestCancellationPassAdvancesBeyondWaitingBatch(t *testing.T) {
-	t.Parallel()
-	testCancellationBatchFairness(t, 0)
-}
-
-func TestCancellationPassRevisitsWaitingRowsDespiteNewArrivals(t *testing.T) {
-	t.Parallel()
-	testCancellationBatchFairness(t, 65)
-}
-
-func testCancellationBatchFairness(t *testing.T, arrivalsDuringScan int) {
-	t.Helper()
-	h := newTerminalHandoffHarness(t)
-	ctx := context.Background()
-	// Independent runs with persistent restoration failures must not hide a
-	// later cancellation whose workspace handoff can finish.
-	queueCancellation := func(index int) {
-		runID := fmt.Sprintf("run_cancel_batch_%03d", index)
-		nodeRunID := fmt.Sprintf("nr_cancel_batch_%03d", index)
-		attemptID := fmt.Sprintf("%s:implementation:1", runID)
-		// These attempts already owned a snapshot, but their targets are
-		// missing. A genuinely unprepared cancellation now safely needs no
-		// restoration, so it cannot serve as persistent cleanup debt.
-		baseSnapshotID := h.baselineSnapshotID
-		if index == 64 {
-			runID = "run_terminal_handoff"
-			attemptID = runID + ":implementation:1"
-		} else {
-			mustExec(t, h.db, fmt.Sprintf(`INSERT INTO workflow_runs(run_id,work_order_id,workflow_definition_id,run_status,plan_state,row_version,created_at,updated_at) VALUES(%q,'work_order_terminal_handoff','wfdef_terminal_handoff','cancelled','approved',1,'2026-03-01T12:00:00Z','2026-03-01T12:00:00Z')`, runID))
-		}
-		mustExec(t, h.db, fmt.Sprintf(`INSERT INTO node_runs(node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) VALUES(%q,%q,'implementation',1,1,'cancelled','builder','agent_terminal_handoff',1)`, nodeRunID, runID))
-		mustExec(t, h.db, fmt.Sprintf(`INSERT INTO attempt_executions(attempt_id,run_id,node_run_id,state,execution_mode,completion_mode,base_snapshot_id,created_at,updated_at) VALUES(%q,%q,%q,'committed_cancelled','provider_backed','server_response',%q,'2026-03-01T12:00:00Z','2026-03-01T12:00:00Z')`, attemptID, runID, nodeRunID, baseSnapshotID))
-		if err := h.store.QueueAttemptCancel(ctx, executionstore.QueueAttemptCancelRequest{
-			CancelOutboxID: fmt.Sprintf("cancel_batch_%03d", index), AttemptID: attemptID, RunID: runID, NodeRunID: nodeRunID,
-			ReasonCode: "run_terminalized", RequestedAt: "2026-03-01T12:00:01Z", CreatedAt: "2026-03-01T12:00:01Z",
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for index := 0; index < 65; index++ {
-		queueCancellation(index)
-	}
-	if processed, err := h.loop.drainAttemptCancelOutbox(ctx); err != nil || processed != 0 {
-		t.Fatalf("first bounded pass: processed=%d err=%v", processed, err)
-	}
-	// Arrivals beyond the cycle's original end must not postpone revisiting
-	// earlier waiting rows. More than one batch reproduces indefinite drift.
-	for index := 65; index < 65+arrivalsDuringScan; index++ {
-		queueCancellation(index)
-	}
-	if processed, err := h.loop.drainAttemptCancelOutbox(ctx); err != nil || processed != 1 {
-		t.Fatalf("later eligible cancellation starved: processed=%d err=%v", processed, err)
-	}
-	assertCancellationHandoff(t, h, "run_terminal_handoff:implementation:1", "published", "released")
-	// Once the scan wraps, a previously waiting row can converge. Repeated
-	// identical waits should not grow publish_attempts or rewrite bookkeeping.
-	if _, err := h.fsStore.EnsureExecutionTarget(ctx, runtimefs.EnsureExecutionTargetRequest{
-		RunID: "run_cancel_batch_000", TargetMode: PublishModeDirect, SourceRoot: h.projectRoot,
-		ExecutionRoot: h.fsStore.RunTargetRoot("run_cancel_batch_000"), PublishRoot: h.projectRoot,
-		SourceSnapshotID: h.baselineSnapshotID, TrustedSnapshotID: h.baselineSnapshotID, PublishedSnapshotID: h.baselineSnapshotID,
-		State: "trusted", CreatedAt: terminalHandoffFixtureNow, UpdatedAt: terminalHandoffFixtureNow,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.db.Exec(`UPDATE attempt_executions SET base_snapshot_id=? WHERE run_id='run_cancel_batch_000'`, h.baselineSnapshotID); err != nil {
-		t.Fatal(err)
-	}
-	if processed, err := h.loop.drainAttemptCancelOutbox(ctx); err != nil || processed != 1 {
-		t.Fatalf("scan did not wrap to previously waiting cancellation: processed=%d err=%v", processed, err)
-	}
-	var writeCount int
-	if err := h.db.QueryRow(`SELECT publish_attempts FROM attempt_cancel_outbox WHERE cancel_outbox_id='cancel_batch_001'`).Scan(&writeCount); err != nil || writeCount != 1 {
-		t.Fatalf("unchanged workspace wait rewrote bookkeeping: writes=%d err=%v", writeCount, err)
+// The production cancellation scan must reach an eligible row beyond a full
+// page of rows waiting on restoration, including when new rows arrive during
+// the cycle, and then wrap back to the waiting rows.
+func TestCancellationScanAdvancesBeyondWaitingPageAndWraps(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		arrivalsDuringScan int
+	}{
+		{name: "no arrivals"},
+		{name: "arrivals beyond one page", arrivalsDuringScan: attemptCancelPassLimit + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTerminalHandoffHarness(t)
+			// Every row on a page gets a worker, so rows are passed because
+			// they wait on restoration, not for lack of capacity.
+			h.loop.maintenance.limit = attemptCancelPassLimit
+			ctx := context.Background()
+			const eligible = "run_terminal_handoff:implementation:1"
+			// These attempts already owned a snapshot, but their targets are
+			// missing, so each cancellation waits on restoration. The row after
+			// the first page belongs to the harness run, whose target exists.
+			queueCancellation := func(index int) {
+				runID := fmt.Sprintf("run_cancel_batch_%03d", index)
+				nodeRunID := fmt.Sprintf("nr_cancel_batch_%03d", index)
+				attemptID := fmt.Sprintf("%s:implementation:1", runID)
+				if index == attemptCancelPassLimit {
+					runID = "run_terminal_handoff"
+					attemptID = eligible
+				} else {
+					mustExec(t, h.db, fmt.Sprintf(`INSERT INTO workflow_runs(run_id,work_order_id,workflow_definition_id,run_status,plan_state,row_version,created_at,updated_at) VALUES(%q,'work_order_terminal_handoff','wfdef_terminal_handoff','cancelled','approved',1,'2026-03-01T12:00:00Z','2026-03-01T12:00:00Z')`, runID))
+				}
+				mustExec(t, h.db, fmt.Sprintf(`INSERT INTO node_runs(node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) VALUES(%q,%q,'implementation',1,1,'cancelled','builder','agent_terminal_handoff',1)`, nodeRunID, runID))
+				mustExec(t, h.db, fmt.Sprintf(`INSERT INTO attempt_executions(attempt_id,run_id,node_run_id,state,execution_mode,completion_mode,base_snapshot_id,created_at,updated_at) VALUES(%q,%q,%q,'committed_cancelled','provider_backed','server_response',%q,'2026-03-01T12:00:00Z','2026-03-01T12:00:00Z')`, attemptID, runID, nodeRunID, h.baselineSnapshotID))
+				if err := h.store.QueueAttemptCancel(ctx, executionstore.QueueAttemptCancelRequest{
+					CancelOutboxID: fmt.Sprintf("cancel_batch_%03d", index), AttemptID: attemptID, RunID: runID, NodeRunID: nodeRunID,
+					ReasonCode: "run_terminalized", RequestedAt: "2026-03-01T12:00:01Z", CreatedAt: "2026-03-01T12:00:01Z",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for index := 0; index <= attemptCancelPassLimit; index++ {
+				queueCancellation(index)
+			}
+			runMaintenanceScan(t, h.loop, h.loop.scheduleAttemptCancellations)
+			assertCancellationHandoff(t, h, eligible, "pending", "cancellation_requested")
+			// Arrivals beyond the cycle's original end must not postpone the
+			// row after the waiting page.
+			for index := attemptCancelPassLimit + 1; index <= attemptCancelPassLimit+tc.arrivalsDuringScan; index++ {
+				queueCancellation(index)
+			}
+			runMaintenanceScan(t, h.loop, h.loop.scheduleAttemptCancellations)
+			assertCancellationHandoff(t, h, eligible, "published", "released")
+			// Once the cycle ends, the scan wraps, so a previously waiting row
+			// whose target now exists converges.
+			if _, err := h.fsStore.EnsureExecutionTarget(ctx, runtimefs.EnsureExecutionTargetRequest{
+				RunID: "run_cancel_batch_000", TargetMode: PublishModeDirect, SourceRoot: h.projectRoot,
+				ExecutionRoot: h.fsStore.RunTargetRoot("run_cancel_batch_000"), PublishRoot: h.projectRoot,
+				SourceSnapshotID: h.baselineSnapshotID, TrustedSnapshotID: h.baselineSnapshotID, PublishedSnapshotID: h.baselineSnapshotID,
+				State: "trusted", CreatedAt: terminalHandoffFixtureNow, UpdatedAt: terminalHandoffFixtureNow,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			runMaintenanceScan(t, h.loop, h.loop.scheduleAttemptCancellations)
+			assertCancellationHandoff(t, h, "run_cancel_batch_000:implementation:1", "published", "released")
+			// Repeated identical waits do not grow publish_attempts.
+			var writeCount int
+			if err := h.db.QueryRow(`SELECT publish_attempts FROM attempt_cancel_outbox WHERE cancel_outbox_id='cancel_batch_001'`).Scan(&writeCount); err != nil || writeCount != 1 {
+				t.Fatalf("unchanged workspace wait rewrote bookkeeping: writes=%d err=%v", writeCount, err)
+			}
+		})
 	}
 }
 

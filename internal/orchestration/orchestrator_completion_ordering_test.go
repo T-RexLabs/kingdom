@@ -134,9 +134,7 @@ func TestPrivateCleanupFollowsCancellationHandoff(t *testing.T) {
 	defer cancel()
 	// The request is disposed once its canonical settlement exists; the attempt
 	// is then fenced as cancelled before its result is projected.
-	if _, err := h.loop.convergeProviderTerminalHandoffsWithLimit(ctx, 8); err != nil {
-		t.Fatal(err)
-	}
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 	mustExec(t, h.db, `UPDATE attempt_outbox SET status='published', published_at=created_at`)
 	mustExec(t, h.db, `UPDATE attempt_executions SET state='committed_cancelled',lease_owner='',lease_expires_at=NULL`)
 	mustExec(t, h.db, `UPDATE node_runs SET node_status='cancelled'`)

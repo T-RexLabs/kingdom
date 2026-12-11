@@ -14,6 +14,9 @@ import (
 
 const defaultMaintenanceLimit = 4
 
+// attemptCancelPassLimit is how many pending cancellations one scan visits.
+const attemptCancelPassLimit = 64
+
 // Durable handoffs, outboxes and cleanup markers own the work. This state only
 // bounds local workers and prevents two consumers from using the same attempt.
 // All fields are protected by execMu.
@@ -323,7 +326,6 @@ func (o *orchestrationLoop) scheduleAttemptCancellations(ctx context.Context) (i
 	}
 	o.attemptCancelMu.Lock()
 	defer o.attemptCancelMu.Unlock()
-	const limit = 64
 	if o.attemptCancelHighWatermark.CancelOutboxID == "" {
 		end, err := o.executionStore.PendingAttemptCancelHighWatermark(ctx)
 		if err != nil || end.CancelOutboxID == "" {
@@ -331,7 +333,7 @@ func (o *orchestrationLoop) scheduleAttemptCancellations(ctx context.Context) (i
 		}
 		o.attemptCancelHighWatermark = end
 	}
-	records, err := o.executionStore.ListPendingAttemptCancels(ctx, o.attemptCancelCursor, o.attemptCancelHighWatermark, limit)
+	records, err := o.executionStore.ListPendingAttemptCancels(ctx, o.attemptCancelCursor, o.attemptCancelHighWatermark, attemptCancelPassLimit)
 	if err != nil {
 		return 0, err
 	}
@@ -371,7 +373,7 @@ func (o *orchestrationLoop) scheduleAttemptCancellations(ctx context.Context) (i
 		}
 		o.attemptCancelCursor = executionstore.AttemptCancelCursor{CreatedAt: rec.CreatedAt, CancelOutboxID: rec.CancelOutboxID}
 	}
-	if len(records) < limit || o.attemptCancelCursor == o.attemptCancelHighWatermark {
+	if len(records) < attemptCancelPassLimit || o.attemptCancelCursor == o.attemptCancelHighWatermark {
 		o.attemptCancelCursor = executionstore.AttemptCancelCursor{}
 		o.attemptCancelHighWatermark = executionstore.AttemptCancelCursor{}
 	}

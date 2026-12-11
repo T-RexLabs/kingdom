@@ -367,8 +367,10 @@ func TestAttemptCancellationInterruptsProviderRequestAndSettlesInterrupted(t *te
 		t.Fatalf("drain the interrupted request: %v", err)
 	}
 	testutil.Eventually(t, 10*time.Millisecond, func() error {
-		_, err := loop.convergeProviderTerminalHandoffsWithLimit(ctx, 8)
-		if err != nil {
+		if _, err := loop.scheduleProviderTerminalFinalization(ctx); err != nil {
+			return err
+		}
+		if err := loop.waitForMaintenance(ctx); err != nil {
 			return err
 		}
 		var settlements int
