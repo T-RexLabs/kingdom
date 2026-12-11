@@ -8,11 +8,6 @@ import (
 
 const DefaultPollInterval = 10 * time.Millisecond
 
-// HangTimeout is how long a test waits for something that should happen before
-// it gives up. It only exists to stop a test that hangs, so it is the same
-// everywhere and long enough for a busy machine.
-const HangTimeout = time.Minute
-
 // Eventually retries condition until it succeeds or HangTimeout elapses.
 func Eventually(t testing.TB, interval time.Duration, condition func() error) {
 	t.Helper()

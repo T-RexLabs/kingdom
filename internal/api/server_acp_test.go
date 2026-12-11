@@ -124,7 +124,7 @@ func TestServerPlanningClockRetainsNanosecondPrecision(t *testing.T) {
 	res := performJSONRequest(t, handler, requestSpec{
 		method:         http.MethodPost,
 		path:           "/api/v1/planning-sessions",
-		idempotencyKey: "idem-planning-clock-precision",
+		idempotencyKey: testIdempotencyKey(t, "idem-planning-clock-precision", now),
 		body:           map[string]any{"model_selection": map[string]any{"model": "gpt-5.4"}},
 	})
 	if res.Code != http.StatusCreated {

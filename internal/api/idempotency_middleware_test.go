@@ -912,9 +912,5 @@ func assertZeroedBytes(t *testing.T, name string, value []byte) {
 
 func newIdempotencyStoreForAPITest(t *testing.T) *state.IdempotencyStore {
 	t.Helper()
-	db := testdb.Open(t)
-	if _, err := db.Exec(`UPDATE idempotency_retention_clock SET high_water_unix = 0 WHERE singleton = 1`); err != nil {
-		t.Fatalf("reset idempotency retention clock: %v", err)
-	}
-	return state.NewIdempotencyStore(db)
+	return state.NewIdempotencyStore(testdb.Open(t))
 }

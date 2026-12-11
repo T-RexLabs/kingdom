@@ -83,6 +83,11 @@ func buildSchema() ([]byte, error) {
 	if err := dbmigrations.ApplyAll(context.Background(), scratch, time.Now().UTC()); err != nil {
 		return nil, err
 	}
+	// The migration starts the idempotency retention clock at the time it runs. This image is used later, by tests
+	// whose server clocks may be pinned anywhere, so each test's own clock starts it instead.
+	if _, err := scratch.Exec(`UPDATE idempotency_retention_clock SET high_water_unix = 0`); err != nil {
+		return nil, fmt.Errorf("reset idempotency retention clock: %w", err)
+	}
 
 	image := filepath.Join(dir, "schema.db")
 	if _, err := scratch.Exec(`VACUUM INTO ?`, image); err != nil {

@@ -21,7 +21,7 @@ func TestAnalyticsCalendarRangeBoundsEveryAggregate(t *testing.T) {
 	stamps := []string{"2024-04-01T10:00:00.1Z", "2024-04-01T12:00:00.25+02:00", "2024-04-01T11:00:00.5Z", "2024-04-01T12:00:00.75Z", "2024-04-01T12:00:00.9Z"}
 	runIDs := make([]string, len(stamps))
 	for i, stamp := range stamps {
-		runID := seedMetricsRun(t, handler, fmt.Sprintf("calendar-%d", i), "Calendar range")
+		runID := seedMetricsRun(t, handler, time.Now(), fmt.Sprintf("calendar-%d", i), "Calendar range")
 		runIDs[i] = runID
 		status := "failed"
 		if i == 1 {
