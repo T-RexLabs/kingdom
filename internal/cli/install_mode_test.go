@@ -327,16 +327,27 @@ func TestRunSummonStopDoesNotSignalAReusedPIDFromThePIDFile(t *testing.T) {
 	}
 }
 
+// unreadySummonListen returns the address of a server, owned by the test, that never reports ready. A fixed "unused"
+// port would not do: the OS may give that port to another test's server, which would then get these probes.
+func unreadySummonListen(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	return server.Listener.Addr().String()
+}
+
 func TestWaitForSummonReadyTimesOut(t *testing.T) {
 	t.Parallel()
 
 	cfg := defaultInstallConfig(filepath.Join(t.TempDir(), ".kingdom"))
-	cfg.Server.Listen = "127.0.0.1:65534"
+	cfg.Server.Listen = unreadySummonListen(t)
 
 	start := time.Now()
 	err := waitForSummonReady(cfg, 250*time.Millisecond, nil, "")
-	if err == nil {
-		t.Fatalf("expected readiness timeout error")
+	if err == nil || !strings.Contains(err.Error(), "summon readiness timeout") {
+		t.Fatalf("expected readiness timeout error, got %v", err)
 	}
 	if time.Since(start) < 200*time.Millisecond {
 		t.Fatalf("readiness timeout returned too early")
@@ -347,7 +358,7 @@ func TestWaitForSummonReadyWithProcessReturnsExitErrorEarly(t *testing.T) {
 	t.Parallel()
 
 	cfg := defaultInstallConfig(filepath.Join(t.TempDir(), ".kingdom"))
-	cfg.Server.Listen = "127.0.0.1:65534"
+	cfg.Server.Listen = unreadySummonListen(t)
 
 	processDone := make(chan error, 1)
 	processDone <- fmt.Errorf("exit status 3")
@@ -390,8 +401,8 @@ func TestRunSummonReturnsBindErrorBeforeReadinessTimeout(t *testing.T) {
 		t.Fatalf("write install config: %v", err)
 	}
 
-	start := time.Now()
-	err = runSummon(context.Background(), io.Discard, io.Discard, []string{"--config", configPath, "--ready-timeout", "5s"})
+	// Waiting for readiness instead would end in a readiness timeout, not this bind error.
+	err = runSummon(context.Background(), io.Discard, io.Discard, []string{"--config", configPath, "--ready-timeout", testutil.HangTimeout.String()})
 	if err == nil {
 		t.Fatal("expected summon to fail when listen address is already in use")
 	}
@@ -404,9 +415,6 @@ func TestRunSummonReturnsBindErrorBeforeReadinessTimeout(t *testing.T) {
 	if !strings.Contains(err.Error(), "another summon or another process") {
 		t.Fatalf("expected non-biased bind error guidance, got %v", err)
 	}
-	if time.Since(start) > 2*time.Second {
-		t.Fatalf("expected bind failure before readiness timeout, got duration %s", time.Since(start))
-	}
 }
 
 func TestWaitForSummonReadyWithProcessReturnsStartupLogDetail(t *testing.T) {
@@ -418,7 +426,7 @@ func TestWaitForSummonReadyWithProcessReturnsStartupLogDetail(t *testing.T) {
 	}
 
 	cfg := defaultInstallConfig(filepath.Join(t.TempDir(), ".kingdom"))
-	cfg.Server.Listen = "127.0.0.1:65534"
+	cfg.Server.Listen = unreadySummonListen(t)
 
 	processDone := make(chan error, 1)
 	processDone <- fmt.Errorf("exit status 3")
