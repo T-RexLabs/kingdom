@@ -1281,7 +1281,7 @@ func TestExecuteTimelineFollowStreamsEvents(t *testing.T) {
 	}))
 	defer server.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 
 	stdout := &bytes.Buffer{}
