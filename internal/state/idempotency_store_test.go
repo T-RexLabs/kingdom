@@ -3,22 +3,38 @@ package state
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"testing"
 	"time"
 
+	"kingdom/internal/dbmigrations"
 	"kingdom/internal/idempotency"
 	"kingdom/internal/testutil/testdb"
 )
+
+// A new database's retention clock starts when it is created. Test databases
+// start it at zero instead (testdb), so this is checked on a real migration.
+func TestMigrationStartsRetentionClockWhenTheDatabaseIsCreated(t *testing.T) {
+	t.Parallel()
+
+	db := testdb.Empty(t)
+	before := time.Now().Unix()
+	if err := dbmigrations.ApplyAll(context.Background(), db, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	after := time.Now().Unix()
+	var highWater int64
+	if err := db.QueryRow(`SELECT high_water_unix FROM idempotency_retention_clock WHERE singleton = 1`).Scan(&highWater); err != nil {
+		t.Fatal(err)
+	}
+	if highWater < before || highWater > after {
+		t.Fatalf("retention clock starts at %d, want between %d and %d", highWater, before, after)
+	}
+}
 
 func TestIdempotencyStoreReserveFinalizeAndLookup(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
-	// The retention clock is seeded from real time and only moves forward, so a
-	// fixed test clock must start from zero or the test expires with age.
-	resetIdempotencyRetentionClock(t, db)
-
 	store := NewIdempotencyStore(db)
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
 	rawKey, err := idempotency.GenerateWithReader("run-start", now, idempotency.DefaultTTL, bytes.NewReader(make([]byte, 16)))
@@ -72,10 +88,6 @@ func TestIdempotencyStoreDuplicateScopeDoesNotTakeOwnership(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
-	// The retention clock is seeded from real time and only moves forward, so a
-	// fixed test clock must start from zero or the test expires with age.
-	resetIdempotencyRetentionClock(t, db)
-
 	store := NewIdempotencyStore(db)
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
 	rawKey, err := idempotency.GenerateWithReader("run-start", now, idempotency.DefaultTTL, bytes.NewReader(make([]byte, 16)))
@@ -120,9 +132,6 @@ func TestIdempotencyStoreRetentionClockDoesNotMoveBackwardAndPrunesOnlyCompleted
 	t.Parallel()
 
 	db := testdb.Open(t)
-	if _, err := db.Exec(`UPDATE idempotency_retention_clock SET high_water_unix = 0 WHERE singleton = 1`); err != nil {
-		t.Fatal(err)
-	}
 	store := NewIdempotencyStore(db)
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
 	insert := func(id, status string, expiresAt time.Time) {
@@ -194,9 +203,6 @@ func TestIdempotencyStoreExpiredPendingReservationPastFormerGraceReturnsPending(
 	t.Parallel()
 
 	db := testdb.Open(t)
-	if _, err := db.Exec(`UPDATE idempotency_retention_clock SET high_water_unix = 0 WHERE singleton = 1`); err != nil {
-		t.Fatal(err)
-	}
 
 	store := NewIdempotencyStore(db)
 	issuedAt := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
@@ -241,12 +247,5 @@ func TestIdempotencyStoreExpiredPendingReservationPastFormerGraceReturnsPending(
 	}
 	if !found || got.Status != IdempotencyStatusPending {
 		t.Fatalf("pending reservation found=%v status=%q", found, got.Status)
-	}
-}
-
-func resetIdempotencyRetentionClock(t *testing.T, db *sql.DB) {
-	t.Helper()
-	if _, err := db.Exec(`UPDATE idempotency_retention_clock SET high_water_unix = 0 WHERE singleton = 1`); err != nil {
-		t.Fatalf("reset idempotency retention clock: %v", err)
 	}
 }
