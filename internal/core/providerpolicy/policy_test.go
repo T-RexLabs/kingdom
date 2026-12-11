@@ -26,116 +26,10 @@ func TestLoadPolicyFromFileValidPolicy(t *testing.T) {
 	}
 }
 
-func TestLoadPolicyFromFileRejectsFallbackEnabled(t *testing.T) {
+func TestLoadPolicyFromFileRejectsInvalidPolicies(t *testing.T) {
 	t.Parallel()
 
-	policyPath := writeTempProviderPolicy(t, `
-version: v2
-policy_id: provider-policy-test
-model_policy:
-  fallback_enabled: true
-  fallback_strategy: disabled_for_mvp
-agent_policy:
-  default_agent: advisor
-  role_agents:
-    governance: governance
-timeouts:
-  first_event_timeout: 20s
-  stream_inactivity_timeout: 45s
-  cancel_grace_timeout: 5s
-  cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
-escalation:
-  retry_exhausted_target_role: coordinator
-  unresolved_strategic_target_role: governance
-  dead_letter_required: true
-`)
-
-	_, err := LoadPolicyFromFile(policyPath)
-	if err == nil {
-		t.Fatal("expected fallback enabled policy to fail")
-	}
-	if !strings.Contains(err.Error(), "validate provider policy") {
-		t.Fatalf("expected validation context in error, got: %v", err)
-	}
-}
-
-func TestLoadPolicyFromFileRejectsInvalidDuration(t *testing.T) {
-	t.Parallel()
-
-	policyPath := writeTempProviderPolicy(t, `
-version: v2
-policy_id: provider-policy-test
-model_policy:
-  fallback_enabled: false
-  fallback_strategy: disabled_for_mvp
-agent_policy:
-  default_agent: advisor
-  role_agents:
-    governance: governance
-timeouts:
-  first_event_timeout: nope
-  stream_inactivity_timeout: 45s
-  cancel_grace_timeout: 5s
-  cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
-escalation:
-  retry_exhausted_target_role: coordinator
-  unresolved_strategic_target_role: governance
-  dead_letter_required: true
-`)
-
-	_, err := LoadPolicyFromFile(policyPath)
-	if err == nil {
-		t.Fatal("expected invalid duration policy to fail")
-	}
-	if !strings.Contains(err.Error(), "duration") {
-		t.Fatalf("expected duration validation error, got: %v", err)
-	}
-}
-
-func TestLoadPolicyFromFileRejectsLegacySessionStartTimeoutField(t *testing.T) {
-	t.Parallel()
-
-	policyPath := writeTempProviderPolicy(t, `
-version: v2
-policy_id: provider-policy-test
-model_policy:
-  fallback_enabled: false
-  fallback_strategy: disabled_for_mvp
-agent_policy:
-  default_agent: advisor
-  role_agents:
-    governance: governance
-timeouts:
-  session_start_timeout: 30s
-  first_event_timeout: 20s
-  stream_inactivity_timeout: 45s
-  cancel_grace_timeout: 5s
-  cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
-escalation:
-  retry_exhausted_target_role: coordinator
-  unresolved_strategic_target_role: governance
-  dead_letter_required: true
-`)
-
-	_, err := LoadPolicyFromFile(policyPath)
-	if err == nil {
-		t.Fatal("expected legacy session_start_timeout field to fail schema validation")
-	}
-	if !strings.Contains(err.Error(), "session_start_timeout") {
-		t.Fatalf("expected schema error to mention legacy field, got: %v", err)
-	}
-}
-
-func TestLoadPolicyFromFileRejectsDeadLetterDisabled(t *testing.T) {
-	t.Parallel()
-
-	policyPath := writeTempProviderPolicy(t, `
+	const valid = `
 version: v2
 policy_id: provider-policy-test
 model_policy:
@@ -155,44 +49,31 @@ timeouts:
 escalation:
   retry_exhausted_target_role: coordinator
   unresolved_strategic_target_role: governance
-  dead_letter_required: false
-`)
-
-	_, err := LoadPolicyFromFile(policyPath)
-	if err == nil {
-		t.Fatal("expected dead_letter_required=false policy to fail")
-	}
-}
-
-func TestLoadPolicyFromFileRejectsFallbackStrategyMismatch(t *testing.T) {
-	t.Parallel()
-
-	policyPath := writeTempProviderPolicy(t, `
-version: v2
-policy_id: provider-policy-test
-model_policy:
-  fallback_enabled: false
-  fallback_strategy: any_other_strategy
-agent_policy:
-  default_agent: advisor
-  role_agents:
-    governance: governance
-timeouts:
-  first_event_timeout: 20s
-  stream_inactivity_timeout: 45s
-  cancel_grace_timeout: 5s
-  cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
-escalation:
-  retry_exhausted_target_role: coordinator
-  unresolved_strategic_target_role: governance
   dead_letter_required: true
-`)
-
-	_, err := LoadPolicyFromFile(policyPath)
-	if err == nil {
-		t.Fatal("expected fallback_strategy mismatch to fail")
+`
+	if _, err := LoadPolicyFromFile(writeTempProviderPolicy(t, valid)); err != nil {
+		t.Fatalf("the base policy must load: %v", err)
+	}
+	for _, tc := range []struct {
+		name, from, to, wantErr string
+	}{
+		{name: "fallback enabled", from: "fallback_enabled: false", to: "fallback_enabled: true", wantErr: "/model_policy/fallback_enabled"},
+		{name: "other fallback strategy", from: "fallback_strategy: disabled_for_mvp", to: "fallback_strategy: any_other_strategy", wantErr: "/model_policy/fallback_strategy"},
+		{name: "invalid duration", from: "first_event_timeout: 20s", to: "first_event_timeout: nope", wantErr: "duration"},
+		{name: "dead letter not required", from: "dead_letter_required: true", to: "dead_letter_required: false", wantErr: "/escalation/dead_letter_required"},
+		{name: "unknown timeout field", from: "timeouts:\n", to: "timeouts:\n  session_start_timeout: 30s\n", wantErr: "session_start_timeout"},
+		{name: "unknown model policy field", from: "model_policy:\n", to: "model_policy:\n  preferred_models:\n    governance: github-copilot/gpt-5.4-mini\n", wantErr: "preferred_models"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if !strings.Contains(valid, tc.from) {
+				t.Fatalf("the base policy has no %q", tc.from)
+			}
+			_, err := LoadPolicyFromFile(writeTempProviderPolicy(t, strings.Replace(valid, tc.from, tc.to, 1)))
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected an error containing %q, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }
 
@@ -347,44 +228,6 @@ func TestPolicyAgentForRoleUsesRoleOverrideThenDefault(t *testing.T) {
 	if got := policy.AgentForRole("unknown-role"); got != "advisor" {
 		t.Fatalf("expected unknown role to fall back to advisor agent, got %q", got)
 	}
-}
-
-func TestLoadPolicyFromFileRejectsLegacyPreferredModelsField(t *testing.T) {
-	t.Parallel()
-
-	policyPath := writeTempProviderPolicy(t, `
-version: v2
-policy_id: provider-policy-test
-model_policy:
-  fallback_enabled: false
-  fallback_strategy: disabled_for_mvp
-  preferred_models:
-    governance: github-copilot/gpt-5.4-mini
-agent_policy:
-  default_agent: advisor
-  role_agents:
-    governance: governance
-timeouts:
-  first_event_timeout: 20s
-  stream_inactivity_timeout: 45s
-  cancel_grace_timeout: 5s
-  cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
-escalation:
-  retry_exhausted_target_role: coordinator
-  unresolved_strategic_target_role: governance
-  dead_letter_required: true
-`)
-
-	_, err := LoadPolicyFromFile(policyPath)
-	if err != nil {
-		if !strings.Contains(err.Error(), "preferred_models") {
-			t.Fatalf("expected legacy preferred_models field error, got %v", err)
-		}
-		return
-	}
-	t.Fatal("expected provider policy with legacy preferred_models field to fail")
 }
 
 func writeTempProviderPolicy(t *testing.T, content string) string {

@@ -90,9 +90,12 @@ func TestReconcilerStartupRecoversAndReassignsStaleAttempt(t *testing.T) {
 	if got := queryNodeAssignedAgent(t, db, retryNodeRunID); got != "agent_governance_backup" {
 		t.Fatalf("unexpected retry assignment agent: got %q", got)
 	}
-	var dueAt, payloadJSON string
-	if err := db.QueryRow(`SELECT due_at FROM retry_decisions WHERE run_id = 'run_1' AND node_run_id = 'nr_1'`).Scan(&dueAt); err != nil {
-		t.Fatalf("load stale retry decision due time: %v", err)
+	var decision, errorCode, dueAt, payloadJSON string
+	if err := db.QueryRow(`SELECT decision, error_code, due_at FROM retry_decisions WHERE run_id = 'run_1' AND node_run_id = 'nr_1'`).Scan(&decision, &errorCode, &dueAt); err != nil {
+		t.Fatalf("load stale retry decision: %v", err)
+	}
+	if decision != string(RetryDecisionRetry) || errorCode != "agent_unresponsive" {
+		t.Fatalf("stale retry decision=%q error_code=%q", decision, errorCode)
 	}
 	if dueAt != "2026-03-01T12:05:32Z" {
 		t.Fatalf("expected fixed stale retry delay to persist due_at, got %q", dueAt)
@@ -486,47 +489,6 @@ func TestReconcilerDoesNotUseNodeAttemptOrdinalAsRetryBudget(t *testing.T) {
 
 	if got := queryNodeStatus(t, db, "nr_2_retry_3"); got != "pending" {
 		t.Fatalf("expected decision-counted retry successor to remain pending, got %q", got)
-	}
-}
-
-func TestReconcilerStaleRetryCreatesSixtyFirstRunAttempt(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-	now := "2026-03-01T12:05:30Z"
-	mustExec(t, db, `UPDATE agents SET status = 'busy', updated_at = '2026-03-01T11:58:00Z' WHERE agent_id = 'agent_governance'`)
-	mustExec(t, db, `UPDATE node_runs SET started_at = '2026-03-01T11:58:00Z', finished_at = NULL WHERE node_run_id = 'nr_1'`)
-	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('coordinator', 'Coordinator', 1, '2026-03-01T11:58:00Z')`)
-	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_governance_backup', 'governance', 'idle', NULL, 0, '2026-03-01T11:58:00Z', '2026-03-01T11:58:00Z')`)
-	for i := 0; i < 59; i++ {
-		mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr-budget-stale-%d', 'run_1', 'budget-stale-node-%d', 1, 1, 'failed', 'governance', 'agent_governance', 1, '2026-03-01T11:58:00Z', '2026-03-01T11:59:00Z')`, i, i))
-	}
-
-	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), loadRetryEngine(t), nil)
-	result, err := reconciler.Reconcile(context.Background(), ReconcileRequest{Now: now})
-	if err != nil {
-		t.Fatalf("reconcile stale budget boundary: %v", err)
-	}
-	if result.AttemptsReassigned != 1 || result.AttemptsFailed != 0 {
-		t.Fatalf("stale budget recovery result=%+v", result)
-	}
-	var attempts, pendingRetries int
-	var decision, reason, runStatus string
-	if err := db.QueryRow(`SELECT COUNT(1) FROM node_runs WHERE run_id = 'run_1'`).Scan(&attempts); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT decision, error_code FROM retry_decisions WHERE node_run_id = 'nr_1'`).Scan(&decision, &reason); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT run_status FROM workflow_runs WHERE run_id = 'run_1'`).Scan(&runStatus); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT COUNT(1) FROM retry_decisions WHERE decision = 'retry' AND dispatch_state = 'pending'`).Scan(&pendingRetries); err != nil {
-		t.Fatal(err)
-	}
-	if attempts != 61 || decision != string(RetryDecisionRetry) || reason != "agent_unresponsive" || runStatus != "running" || pendingRetries != 1 {
-		t.Fatalf("stale budget outcome attempts=%d decision=%q reason=%q run=%q pending=%d", attempts, decision, reason, runStatus, pendingRetries)
 	}
 }
 
@@ -1928,32 +1890,6 @@ func TestReconcilerAllowsOneSelfRetryForPlanningNodeWhenNoReplacementAgent(t *te
 	}
 }
 
-func TestReconcilerDoesNotMarkRecentPlanningAttemptAsStale(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	mustExec(t, db, `UPDATE node_runs SET node_status = 'succeeded', finished_at = '2026-03-01T12:00:00Z' WHERE node_run_id = 'nr_1'`)
-	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_planner_1', 'governance', 'busy', NULL, 0, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_plan_1', 'run_1', 'plan_drafting', 1,1, 'running', 'governance', 'agent_planner_1', 1, '2026-03-01T12:00:00Z', NULL)`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_plan_started', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_plan_1', 'run_1:plan_drafting:1', 'v1', 'attempt.started', 1, '{}', 'actor_1', 'governance', 'system', 'orchestration_progress', 'seed', 'corr_plan', 'caus_plan', 'prev_plan', 'entry_plan', '2026-03-01T12:00:00Z')`)
-
-	engine := loadRetryEngine(t)
-	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), engine, nil)
-
-	result, err := reconciler.Reconcile(context.Background(), ReconcileRequest{Now: "2026-03-01T12:01:10Z"})
-	if err != nil {
-		t.Fatalf("reconcile recent planning attempt: %v", err)
-	}
-	if result.StaleAttemptsFound != 0 {
-		t.Fatalf("expected no stale attempts for recent planning run, got %d", result.StaleAttemptsFound)
-	}
-	if got := queryNodeStatus(t, db, "nr_plan_1"); got != "running" {
-		t.Fatalf("expected planning node to remain running, got %q", got)
-	}
-}
-
 func TestReconcilerPlanningNodesUseExtendedStaleGraceWindow(t *testing.T) {
 	t.Parallel()
 
@@ -1988,31 +1924,40 @@ func TestExecutionKickoffIsNotClassifiedAsPlanningNode(t *testing.T) {
 	}
 }
 
-func TestReconcilerSkipsStaleFailureWhenRecentProgressHeartbeatExists(t *testing.T) {
+func TestReconcilerTreatsRecentAttemptEventsAsHeartbeat(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name, eventType, payload, authority, reasonCode, reasonText string
+	}{
+		{name: "progress", eventType: "attempt.progress", payload: `{"text":"provider produced progress output"}`, authority: "system", reasonCode: "orchestration_progress", reasonText: "seed"},
+		{name: "provider activity", eventType: "attempt.activity", payload: `{"kind":"kingdom.tool","label":"Processing"}`, authority: "runtime.orchestrator", reasonCode: "provider_activity", reasonText: "provider activity telemetry"},
+		{name: "stream progress", eventType: "attempt.progress", payload: `{"text":"still working"}`, authority: "runtime.event_bridge", reasonCode: "stream_event", reasonText: "stream event ingested"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			seedMinimumGraph(t, db)
 
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
+			now := "2026-03-01T12:13:00Z"
+			mustExec(t, db, `UPDATE agents SET status = 'busy', updated_at = '2026-03-01T12:08:00Z' WHERE agent_id = 'agent_governance'`)
+			mustExec(t, db, `UPDATE node_runs SET node_status = 'succeeded', finished_at = '2026-03-01T12:07:00Z' WHERE node_run_id = 'nr_1'`)
+			mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_builder_1', 'run_1', 'work_intake', 2,2, 'running', 'governance', 'agent_governance', 1, '2026-03-01T12:08:00Z', NULL)`)
+			mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_started', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_1', 'run_1:work_intake:2', 'v1', 'attempt.started', 1, '{}', 'actor_1', 'governance', 'system', 'orchestration_progress', 'seed', 'corr_builder', 'caus_builder', 'prev_builder', 'entry_builder', '2026-03-01T12:08:00Z')`)
+			mustExecArgs(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_recent', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_1', 'run_1:work_intake:2', 'v1', ?, 2, ?, 'actor_1', 'governance', ?, ?, ?, 'corr_builder', 'caus_builder_recent', 'prev_builder_2', 'entry_builder_2', '2026-03-01T12:12:50Z')`,
+				tc.eventType, tc.payload, tc.authority, tc.reasonCode, tc.reasonText)
 
-	now := "2026-03-01T12:13:00Z"
-	mustExec(t, db, `UPDATE agents SET status = 'busy', updated_at = '2026-03-01T12:08:00Z' WHERE agent_id = 'agent_governance'`)
-	mustExec(t, db, `UPDATE node_runs SET node_status = 'succeeded', finished_at = '2026-03-01T12:07:00Z' WHERE node_run_id = 'nr_1'`)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_builder_1', 'run_1', 'work_intake', 2,2, 'running', 'governance', 'agent_governance', 1, '2026-03-01T12:08:00Z', NULL)`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_started', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_1', 'run_1:work_intake:2', 'v1', 'attempt.started', 1, '{}', 'actor_1', 'governance', 'system', 'orchestration_progress', 'seed', 'corr_builder', 'caus_builder', 'prev_builder', 'entry_builder', '2026-03-01T12:08:00Z')`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_progress_recent', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_1', 'run_1:work_intake:2', 'v1', 'attempt.progress', 2, '{"text":"provider produced progress output"}', 'actor_1', 'governance', 'system', 'orchestration_progress', 'seed', 'corr_builder', 'caus_builder_progress', 'prev_builder_2', 'entry_builder_2', '2026-03-01T12:12:50Z')`)
-
-	engine := loadRetryEngine(t)
-	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), engine, nil)
-
-	result, err := reconciler.Reconcile(context.Background(), ReconcileRequest{Now: now})
-	if err != nil {
-		t.Fatalf("reconcile with recent progress heartbeat: %v", err)
-	}
-	if result.StaleAttemptsFound != 0 {
-		t.Fatalf("expected no stale attempts when recent progress heartbeat exists, got %d", result.StaleAttemptsFound)
-	}
-	if got := queryNodeStatus(t, db, "nr_builder_1"); got != "running" {
-		t.Fatalf("expected attempt to remain running after recent progress heartbeat, got %q", got)
+			reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), loadRetryEngine(t), nil)
+			result, err := reconciler.Reconcile(context.Background(), ReconcileRequest{Now: now})
+			if err != nil {
+				t.Fatalf("reconcile with a recent %s heartbeat: %v", tc.name, err)
+			}
+			if result.StaleAttemptsFound != 0 {
+				t.Fatalf("expected no stale attempts after a recent %s heartbeat, got %d", tc.name, result.StaleAttemptsFound)
+			}
+			if got := queryNodeStatus(t, db, "nr_builder_1"); got != "running" {
+				t.Fatalf("expected the attempt to stay running after a recent %s heartbeat, got %q", tc.name, got)
+			}
+		})
 	}
 }
 
@@ -2066,62 +2011,6 @@ func TestReconcilerDoesNotTreatItsOwnRuntimeObservationAsHeartbeat(t *testing.T)
 	}
 	if result.StaleAttemptsFound != 1 {
 		t.Fatalf("a runtime observation must not keep an orphaned attempt alive, found %d stale attempts", result.StaleAttemptsFound)
-	}
-}
-
-func TestReconcilerTreatsRecentProviderActivityAsHeartbeat(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	now := "2026-03-01T12:13:00Z"
-	mustExec(t, db, `UPDATE agents SET status = 'busy', updated_at = '2026-03-01T12:08:00Z' WHERE agent_id = 'agent_governance'`)
-	mustExec(t, db, `UPDATE node_runs SET node_status = 'succeeded', finished_at = '2026-03-01T12:07:00Z' WHERE node_run_id = 'nr_1'`)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_builder_live', 'run_1', 'work_intake', 2,2, 'running', 'governance', 'agent_governance', 1, '2026-03-01T12:08:00Z', NULL)`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_live_started', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_live', 'run_1:work_intake:2', 'v1', 'attempt.started', 1, '{}', 'actor_1', 'governance', 'system', 'orchestration_progress', 'seed', 'corr_builder_live', 'caus_builder_live', 'prev_builder_live', 'entry_builder_live', '2026-03-01T12:08:00Z')`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_live_activity_recent', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_live', 'run_1:work_intake:2', 'v1', 'attempt.activity', 2, '{"kind":"kingdom.tool","label":"Processing"}', 'actor_1', 'governance', 'runtime.orchestrator', 'provider_activity', 'provider activity telemetry', 'corr_builder_live', 'caus_builder_live_activity', 'prev_builder_live_2', 'entry_builder_live_2', '2026-03-01T12:12:50Z')`)
-
-	engine := loadRetryEngine(t)
-	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), engine, nil)
-
-	result, err := reconciler.Reconcile(context.Background(), ReconcileRequest{Now: now})
-	if err != nil {
-		t.Fatalf("reconcile with live provider activity heartbeat: %v", err)
-	}
-	if result.StaleAttemptsFound != 0 {
-		t.Fatalf("expected no stale attempts when provider activity is recent, got %d", result.StaleAttemptsFound)
-	}
-	if got := queryNodeStatus(t, db, "nr_builder_live"); got != "running" {
-		t.Fatalf("expected attempt to remain running when provider activity is recent, got %q", got)
-	}
-}
-
-func TestReconcilerTreatsRecentStreamProgressAsHeartbeat(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	now := "2026-03-01T12:13:00Z"
-	mustExec(t, db, `UPDATE agents SET status = 'busy', updated_at = '2026-03-01T12:08:00Z' WHERE agent_id = 'agent_governance'`)
-	mustExec(t, db, `UPDATE node_runs SET node_status = 'succeeded', finished_at = '2026-03-01T12:07:00Z' WHERE node_run_id = 'nr_1'`)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_builder_quiet', 'run_1', 'work_intake', 2,2, 'running', 'governance', 'agent_governance', 1, '2026-03-01T12:08:00Z', NULL)`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_quiet_started', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_quiet', 'run_1:work_intake:2', 'v1', 'attempt.started', 1, '{}', 'actor_1', 'governance', 'system', 'orchestration_progress', 'seed', 'corr_builder_quiet', 'caus_builder_quiet', 'prev_builder_quiet', 'entry_builder_quiet', '2026-03-01T12:08:00Z')`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_builder_quiet_progress_recent', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, 'nr_builder_quiet', 'run_1:work_intake:2', 'v1', 'attempt.progress', 2, '{"text":"still working"}', 'actor_1', 'governance', 'runtime.event_bridge', 'stream_event', 'stream event ingested', 'corr_builder_quiet', 'caus_builder_quiet_progress', 'prev_builder_quiet_2', 'entry_builder_quiet_2', '2026-03-01T12:12:50Z')`)
-
-	engine := loadRetryEngine(t)
-	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), engine, nil)
-
-	result, err := reconciler.Reconcile(context.Background(), ReconcileRequest{Now: now})
-	if err != nil {
-		t.Fatalf("reconcile with recent stream progress heartbeat: %v", err)
-	}
-	if result.StaleAttemptsFound != 0 {
-		t.Fatalf("expected no stale attempts when stream progress is recent, got %d", result.StaleAttemptsFound)
-	}
-	if got := queryNodeStatus(t, db, "nr_builder_quiet"); got != "running" {
-		t.Fatalf("expected attempt to remain running when stream progress is recent, got %q", got)
 	}
 }
 

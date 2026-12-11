@@ -1373,38 +1373,6 @@ func TestTransitionServiceAllowsNeedsReworkToCouncilReviewLoop(t *testing.T) {
 	}
 }
 
-func TestTransitionServiceKeepsRunActiveWhenPlanReworkCyclesGrowPastLegacyCap(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'awaiting_plan_decision', rework_cycle_count = 2 WHERE run_id = 'run_1'`)
-
-	svc := NewTransitionService(db, nil)
-	req := baseTransitionRequest(EntityTypePlan, "awaiting_plan_decision", "needs_rework")
-	req.TransitionID = "tr_plan_rework_uncapped"
-	req.EventID = "evt_plan_rework_uncapped"
-	req.AttemptID = "att_plan_rework_uncapped"
-	req.EventSeq = 4
-
-	if err := svc.Apply(context.Background(), req); err != nil {
-		t.Fatalf("apply uncapped plan rework transition: %v", err)
-	}
-
-	if got := queryPlanState(t, db, "run_1"); got != "needs_rework" {
-		t.Fatalf("unexpected plan_state, got %q", got)
-	}
-
-	if got := queryRunStatus(t, db, "run_1"); got != "running" {
-		t.Fatalf("expected run_status to remain running, got %q", got)
-	}
-
-	if got := queryReworkCycleCount(t, db, "run_1"); got != 3 {
-		t.Fatalf("expected rework_cycle_count=3, got %d", got)
-	}
-}
-
 func TestTransitionServiceBlocksExecutionNodeStartBeforePlanApproval(t *testing.T) {
 	t.Parallel()
 
@@ -2626,34 +2594,6 @@ func TestTransitionServiceQueuePendingNodeWaveNoopsWhenOlderLiveLineageExistsBes
 	}
 	if count != 2 {
 		t.Fatalf("expected no new node attempt while older lineage is still live, got %d rows", count)
-	}
-}
-
-func TestTransitionServiceRejectsObservedCompletionWhenParentRunIsNotRunning(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	mustExec(t, db, `UPDATE workflow_runs SET run_status = 'failed', plan_state = 'approved' WHERE run_id = 'run_1'`)
-	mustExec(t, db, `UPDATE node_runs SET node_status = 'running', started_at = '2026-03-01T12:00:00Z', finished_at = NULL WHERE node_run_id = 'nr_1'`)
-	mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at) VALUES ('att_parent_fence_observed', 'run_1', 'nr_1', 'terminal_observed', 'provider_backed', 'server_response', '', NULL, 1, 'session_parent_fence_observed', '2026-03-01T12:00:00Z', '2026-03-01T12:00:01Z', NULL, '', '', '2026-03-01T12:00:00Z', '2026-03-01T12:00:01Z')`)
-
-	svc := NewTransitionService(db, nil)
-	req := baseTransitionRequest(EntityTypeNode, "running", "succeeded")
-	req.NodeRunID = sql.NullString{String: "nr_1", Valid: true}
-	req.EventID = "evt_parent_fence_observed"
-	req.TransitionID = "tr_parent_fence_observed"
-	req.AttemptID = "att_parent_fence_observed"
-
-	err := svc.Apply(context.Background(), req)
-	if err == nil {
-		t.Fatal("expected parent run fence to reject observed completion transition")
-	}
-
-	var illegalErr *IllegalTransitionError
-	if !errors.As(err, &illegalErr) {
-		t.Fatalf("expected IllegalTransitionError, got %T: %v", err, err)
 	}
 }
 

@@ -199,7 +199,7 @@ func TestIdempotencyStoreRetentionClockDoesNotMoveBackwardAndPrunesOnlyCompleted
 	}
 }
 
-func TestIdempotencyStoreExpiredPendingReservationPastFormerGraceReturnsPending(t *testing.T) {
+func TestIdempotencyStoreExpiredPendingReservationStaysPending(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -228,7 +228,7 @@ func TestIdempotencyStoreExpiredPendingReservationPastFormerGraceReturnsPending(
 		t.Fatalf("reserve pending record: owner=%v err=%v", owner, err)
 	}
 
-	// Retry two hours after expiry, beyond the former one-hour pending grace.
+	// An unresolved mutation stays pending however long after expiry the key is retried.
 	now := key.ExpiresAt.Add(2 * time.Hour)
 	owner, highWater, err := store.ReserveVersioned(context.Background(), record, key, now)
 	if err != nil {

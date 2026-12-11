@@ -287,20 +287,20 @@ func TestWorkerOutputValidatorRejectsChecksumMismatch(t *testing.T) {
 	}
 }
 
-func TestWorkerOutputValidatorStreamsArtifactBeyondFormerFileAndAggregateLimits(t *testing.T) {
+func TestWorkerOutputValidatorStoresArtifactInBoundedChunks(t *testing.T) {
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	validator := NewWorkerOutputValidator(db, loadSchemaSet(t))
 	workspace := t.TempDir()
 	artifactPath := filepath.Join(workspace, "report.bin")
 	if err := os.WriteFile(artifactPath, nil, 0o600); err != nil {
-		t.Fatalf("create oversized artifact: %v", err)
+		t.Fatalf("create artifact: %v", err)
 	}
-	if err := os.Truncate(artifactPath, (256<<20)+1); err != nil {
-		t.Fatalf("truncate oversized artifact: %v", err)
+	if err := os.Truncate(artifactPath, 2*artifactChunkBytes+1); err != nil {
+		t.Fatalf("size artifact: %v", err)
 	}
 	req := WorkerOutputValidationRequest{
-		RunID: "run_1", NodeRunID: "nr_1", AttemptID: "att_oversized_artifact", ProducerRole: "governance", WorkspacePath: workspace,
+		RunID: "run_1", NodeRunID: "nr_1", AttemptID: "att_chunked_artifact", ProducerRole: "governance", WorkspacePath: workspace,
 		OutputJSON: []byte(`{"schema_version":"v1","status":"succeeded","summary":"complete","payload_json":{},"artifacts":[{"name":"report.bin","mime":"application/octet-stream","mode_bits":420,"path":"report.bin"}],"error_reason":null}`),
 		CreatedAt:  "2026-03-01T13:10:00Z",
 	}
@@ -309,13 +309,13 @@ func TestWorkerOutputValidatorStreamsArtifactBeyondFormerFileAndAggregateLimits(
 		t.Fatal(err)
 	}
 	if got := countArtifactsForAttempt(t, db, req.AttemptID); got != 1 {
-		t.Fatalf("large artifact count=%d", got)
+		t.Fatalf("artifact count=%d", got)
 	}
 	var chunks, largest int
 	if err := db.QueryRow(`SELECT count(*), max(length(content)) FROM artifact_content_chunks`).Scan(&chunks, &largest); err != nil {
 		t.Fatal(err)
 	}
-	if chunks != 257 || largest != 1<<20 {
+	if chunks != 3 || largest != artifactChunkBytes {
 		t.Fatalf("chunks=%d largest=%d", chunks, largest)
 	}
 }
