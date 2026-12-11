@@ -19,6 +19,10 @@ GOLANG_MIGRATE_VERSION ?= v4.18.2
 OPENAPI_SPEC ?= contracts/openapi/openapi.yaml
 OPENAPI_GENERATED ?= internal/apigen/types.gen.go
 WEB_OPENAPI_GENERATED ?= web/src/api/schema.ts
+# Core package coverage counts every test that runs core code, not only the core packages' own tests: much of the core
+# is exercised through the API, planning and orchestration. `make test` records it as it runs.
+CORE_COVERAGE_PACKAGES := ./internal/core/workflow,./internal/state,./internal/core/policyguard,./internal/core/schemas
+CORE_COVERAGE_PROFILE := .tmp/core.cover.out
 CORE_COVERAGE_MIN ?= 72.0
 
 WORKDIR_ID := $(shell printf '%s' '$(CURDIR)' | cksum | awk '{print $$1}')
@@ -50,8 +54,9 @@ dev-web: $(WEB_NODE_MODULES_STAMP) ## Start the web app in Vite dev mode
 	$(WEB_PNPM) dev
 
 ##@ Verification
-test: $(WEB_DIST_INDEX) ## Run `go test ./...`
-	$(GO) test ./...
+test: $(WEB_DIST_INDEX) ## Run `go test ./...` and record core package coverage
+	@mkdir -p $(dir $(CORE_COVERAGE_PROFILE))
+	$(GO) test -coverpkg=$(CORE_COVERAGE_PACKAGES) -coverprofile=$(CORE_COVERAGE_PROFILE) ./...
 
 test-web: $(WEB_NODE_MODULES_STAMP) ## Run the frontend unit test suite
 	$(WEB_PNPM) test
@@ -86,8 +91,14 @@ test-sandbox: ## Run the shell sandbox tests and require native isolation on Lin
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...
 
-coverage-core: ## Check the core coverage gate
-	./scripts/check_core_coverage.sh $(CORE_COVERAGE_MIN)
+coverage-core: test ## Check the core coverage gate
+	@$(GO) tool cover -func=$(CORE_COVERAGE_PROFILE) | awk -v min=$(CORE_COVERAGE_MIN) ' \
+		/^total:/ { total = $$3; sub(/%/, "", total) } \
+		END { \
+			if (total == "") { print "core coverage: no total in $(CORE_COVERAGE_PROFILE)"; exit 1 } \
+			if (total + 0 < min + 0) { printf "core coverage %s%% is below the %s%% minimum\n", total, min; exit 1 } \
+			printf "core coverage %s%% (minimum %s%%)\n", total, min \
+		}'
 
 scripts-check: ## Run lightweight script verification checks
 	bash -n scripts/*.sh
