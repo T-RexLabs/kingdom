@@ -32,9 +32,10 @@ func TestLargeContentFileOnlyHandoffReplaysAfterCrashAndLeaseExpiry(t *testing.T
 	h := newTerminalHandoffHarness(t)
 	invocation := h.addInvocation(t, 1)
 	job := h.runningHandoffJob(t, invocation, 1)
-	text := strings.Repeat("terminal response\n", 2000000)
-	if len(text) <= 32*1024*1024 {
-		t.Fatal("fixture must cross old handoff ceiling")
+	// Too large to keep inline, and larger than the 64 KiB the handoff file may hold.
+	text := strings.Repeat("terminal response\n", 256*1024/len("terminal response\n"))
+	if len(text) <= max(providerContentInlineBytes, 64*1024) {
+		t.Fatal("fixture must be stored as content, not inline")
 	}
 	h.configureSuccessfulHandoff(t, &job, text)
 	if err := h.loop.markProviderTerminalHandoffPending(context.Background(), job); err != nil {

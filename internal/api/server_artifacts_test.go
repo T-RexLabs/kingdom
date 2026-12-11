@@ -490,14 +490,16 @@ func TestServerGetRunArtifactsArchiveMixedWriteAndDelete(t *testing.T) {
 	}
 }
 
-func TestServerGetRunArtifactsArchiveExportsBeyondFormerEntryLimit(t *testing.T) {
+func TestServerGetRunArtifactsArchiveExportsEveryInventoryPage(t *testing.T) {
 	t.Parallel()
 
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
 	seedArtifact(t, db, runID)
 	now := time.Now().UTC().Format(time.RFC3339)
-	for i := 0; i < 1000; i++ {
+	// The export reads its inventory 128 entries at a time.
+	const extra = 2*128 + 1
+	for i := 0; i < extra; i++ {
 		if _, err := db.Exec(`INSERT INTO artifacts (mode_bits, artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, sha256, size_bytes, producer_role, created_at) VALUES (420, ?, ?, 'node-run-1', 'attempt-seed', 'deliverable', 'write', ?, 'text/plain', ?, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 0, 'plan-author', ?)`, "artifact-limit-"+strconv.Itoa(i), runID, "file-"+strconv.Itoa(i)+".txt", "artifacts/file-"+strconv.Itoa(i)+".txt", now); err != nil {
 			t.Fatalf("seed artifact %d: %v", i, err)
 		}
@@ -514,7 +516,7 @@ func TestServerGetRunArtifactsArchiveExportsBeyondFormerEntryLimit(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(archive.File) != 1001 {
+	if len(archive.File) != extra+1 {
 		t.Fatalf("entries=%d", len(archive.File))
 	}
 }

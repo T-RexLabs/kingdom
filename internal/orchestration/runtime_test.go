@@ -1986,7 +1986,7 @@ func TestDrainExecutionOutboxPreservesProviderFailureReasonCode(t *testing.T) {
 	}
 }
 
-func TestProviderFailureBeyondFormerWorkspaceLimitPreservesFailureAndRestoresTarget(t *testing.T) {
+func TestProviderFailureInDirtyWorkspacePreservesFailureAndRestoresTarget(t *testing.T) {
 	db := testdb.Open(t)
 
 	const now = "2026-03-01T12:00:00Z"
@@ -2016,9 +2016,10 @@ func TestProviderFailureBeyondFormerWorkspaceLimitPreservesFailureAndRestoresTar
 	if _, err := fsStore.EnsureExecutionTarget(context.Background(), runtimefs.EnsureExecutionTargetRequest{RunID: "run_workspace_limit", TargetMode: "direct", SourceRoot: workspaceRoot, ExecutionRoot: workspaceRoot, PublishRoot: workspaceRoot, SourceSnapshotID: baseSnapshot.SnapshotID, TrustedSnapshotID: baseSnapshot.SnapshotID, PublishedSnapshotID: baseSnapshot.SnapshotID, State: "attempt_dirty", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatalf("create dirty execution target: %v", err)
 	}
-	for index := 0; index <= 10000; index++ {
+	// Enough entries for the restore to take several of runtimefs's 128-entry batches.
+	for index := range 300 {
 		if err := os.Mkdir(filepath.Join(workspaceRoot, fmt.Sprintf("generated-%05d", index)), 0o700); err != nil {
-			t.Fatalf("create excessive workspace directory %d: %v", index, err)
+			t.Fatalf("create workspace directory %d: %v", index, err)
 		}
 	}
 
