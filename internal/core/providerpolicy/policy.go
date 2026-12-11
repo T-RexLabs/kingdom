@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
+
+	"kingdom/internal/core/schemas"
 )
 
 type Policy struct {
@@ -45,13 +45,13 @@ type Escalation struct {
 	DeadLetterRequired            bool   `yaml:"dead_letter_required" json:"dead_letter_required"`
 }
 
-func LoadPolicyFromFile(policyPath string, schemaPath string) (Policy, error) {
+func LoadPolicyFromFile(policyPath string) (Policy, error) {
 	raw, err := os.ReadFile(policyPath)
 	if err != nil {
 		return Policy{}, fmt.Errorf("read provider policy %q: %w", policyPath, err)
 	}
 
-	if err := validatePolicySchema(raw, schemaPath); err != nil {
+	if err := validatePolicySchema(raw); err != nil {
 		return Policy{}, err
 	}
 
@@ -193,11 +193,7 @@ func parseDuration(raw, field string) (time.Duration, error) {
 	return parsed, nil
 }
 
-func validatePolicySchema(rawYAML []byte, schemaPath string) error {
-	if strings.TrimSpace(schemaPath) == "" {
-		return fmt.Errorf("provider policy schema path is required")
-	}
-
+func validatePolicySchema(rawYAML []byte) error {
 	var value any
 	if err := yaml.Unmarshal(rawYAML, &value); err != nil {
 		return fmt.Errorf("decode provider policy for schema validation: %w", err)
@@ -208,18 +204,12 @@ func validatePolicySchema(rawYAML []byte, schemaPath string) error {
 		return fmt.Errorf("normalize provider policy for schema validation: %w", err)
 	}
 
-	compiler := jsonschema.NewCompiler()
-	absSchemaPath, err := filepath.Abs(schemaPath)
+	schema, err := schemas.Compile("opencode_provider_policy.schema.json")
 	if err != nil {
-		return fmt.Errorf("resolve provider policy schema path %q: %w", schemaPath, err)
+		return err
 	}
-	schema, err := compiler.Compile("file://" + filepath.ToSlash(absSchemaPath))
-	if err != nil {
-		return fmt.Errorf("compile provider policy schema %q: %w", schemaPath, err)
-	}
-
 	if err := schema.Validate(jsonValue); err != nil {
-		return fmt.Errorf("validate provider policy against schema %q: %w", schemaPath, err)
+		return fmt.Errorf("validate provider policy against its schema: %w", err)
 	}
 
 	return nil

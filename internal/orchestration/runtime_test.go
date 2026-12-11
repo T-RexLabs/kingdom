@@ -2028,7 +2028,7 @@ func TestProviderFailureBeyondFormerWorkspaceLimitPreservesFailureAndRestoresTar
 		Outcome:    opencode.ExecutionOutcome{State: "failed", ReasonCode: "transient_transport", FailureText: "provider transport failed", EvidenceSource: "stream"},
 	}, providerErr)
 
-	policy, err := retryengine.LoadPolicyFromFile(filepath.Join(repoRoot(t), "policies", "retry_policy.yaml"), filepath.Join(repoRoot(t), "contracts", "schemas", "retry_policy.schema.json"))
+	policy, err := retryengine.LoadPolicyFromFile(filepath.Join(repoRoot(t), "policies", "retry_policy.yaml"))
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)
 	}
@@ -12816,7 +12816,7 @@ func seedApprovalClosureRunWithoutValidation(t *testing.T, db *sql.DB) {
 func loadOrchestrationSchemaSet(t *testing.T) *coreschemas.Set {
 	t.Helper()
 
-	schemaSet, err := coreschemas.Load(filepath.Join("..", "..", "contracts", "schemas"))
+	schemaSet, err := coreschemas.Load()
 	if err != nil {
 		t.Fatalf("load orchestration schema set: %v", err)
 	}

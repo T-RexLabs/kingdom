@@ -1,11 +1,15 @@
 package schemas
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	schemacontract "kingdom/contracts/schemas"
 )
 
 func TestFixtureCorpus(t *testing.T) {
@@ -93,27 +97,17 @@ func TestVersionFieldsAreRequiredAndValidated(t *testing.T) {
 func TestLoadFailsDeterministicallyOnInvalidSchemaSet(t *testing.T) {
 	t.Parallel()
 
-	originalSchemaDir := repoRootPath(t, "contracts", "schemas")
-	tempSchemaDir := t.TempDir()
-
+	files := fstest.MapFS{}
 	for _, descriptor := range Required {
-		sourcePath := filepath.Join(originalSchemaDir, descriptor.FileName)
-		destinationPath := filepath.Join(tempSchemaDir, descriptor.FileName)
-		contents, err := os.ReadFile(sourcePath)
+		contents, err := fs.ReadFile(schemacontract.Files, descriptor.FileName)
 		if err != nil {
-			t.Fatalf("read schema %s: %v", sourcePath, err)
+			t.Fatalf("read schema %s: %v", descriptor.FileName, err)
 		}
-		if err := os.WriteFile(destinationPath, contents, 0o644); err != nil {
-			t.Fatalf("write schema %s: %v", destinationPath, err)
-		}
+		files[descriptor.FileName] = &fstest.MapFile{Data: contents}
 	}
+	files["event_v1.schema.json"] = &fstest.MapFile{Data: []byte("{ invalid json")}
 
-	brokenFile := filepath.Join(tempSchemaDir, "event_v1.schema.json")
-	if err := os.WriteFile(brokenFile, []byte("{ invalid json"), 0o644); err != nil {
-		t.Fatalf("write broken schema: %v", err)
-	}
-
-	_, err := Load(tempSchemaDir)
+	_, err := LoadFS(files)
 	if err == nil {
 		t.Fatal("expected schema loading to fail")
 	}
@@ -168,7 +162,7 @@ func runFixtureGroup(t *testing.T, set *Set, schemaName string, fixtureDir strin
 func loadDefaultSchemaSet(t *testing.T) *Set {
 	t.Helper()
 
-	set, err := Load(repoRootPath(t, "contracts", "schemas"))
+	set, err := Load()
 	if err != nil {
 		t.Fatalf("load schemas: %v", err)
 	}

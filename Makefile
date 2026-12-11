@@ -30,8 +30,8 @@ THEME_INPUTS := $(shell find contracts/theme -type f)
 WEB_BUILD_INPUTS := $(shell find web/src web/public -type f) \
 	$(shell find web -maxdepth 1 -type f \( -name '*.html' -o -name '*.json' -o -name '*.js' -o -name '*.ts' \)) \
 	$(THEME_INPUTS) Makefile
-KD_GO_SOURCES := $(shell find cmd internal web -type f -name '*.go' ! -name '*_test.go')
-BOOTSTRAP_ASSETS := $(shell find internal/bootstrapassets/files -type f)
+KD_GO_SOURCES := $(shell find cmd internal web contracts policies -type f -name '*.go' ! -name '*_test.go')
+BOOTSTRAP_ASSETS := $(shell find internal/bootstrapassets/files -type f) $(wildcard contracts/schemas/*.json policies/*.yaml)
 DB_MIGRATIONS := $(shell find internal/dbmigrations -maxdepth 1 -type f -name '*.sql')
 
 .PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions

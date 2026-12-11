@@ -2259,7 +2259,6 @@ func loadRetryEngine(t *testing.T) *retryengine.Engine {
 
 	policy, err := retryengine.LoadPolicyFromFile(
 		repoRootPath(t, "policies", "retry_policy.yaml"),
-		repoRootPath(t, "contracts", "schemas", "retry_policy.schema.json"),
 	)
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)

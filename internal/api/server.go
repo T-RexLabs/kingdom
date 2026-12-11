@@ -15,9 +15,7 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -62,25 +60,23 @@ type ServerConfig struct {
 	ProviderEngine             string
 	// ProviderService runs planner requests. It is shared with run execution and
 	// model discovery, and is closed by the process that created it.
-	ProviderService          *opencode.Service
-	ProviderModelCatalog     ProviderModelCatalog
-	ProviderPolicyPath       string
-	ProviderPolicySchemaPath string
-	SchemaDir                string
-	ProjectRoot              string
-	RuntimeRoot              string
-	DefaultPublishMode       string
-	Now                      func() time.Time
-	IDGenerator              func(prefix string) string
-	PlannerAgent             planning.Agent
-	RetryEngine              *retryengine.Engine
-	ExternalAdapter          external.Adapter
-	GitHubKeyStore           *githubexternal.KeyStore
-	GitHubUserTokenStore     *githubexternal.UserTokenStore
-	GitHubSetupClient        *githubexternal.SetupClient
-	GitHubDeviceOAuthClient  *githubexternal.DeviceOAuthClient
-	GitHubSharedAppSlug      string
-	GitHubSharedAppClientID  string
+	ProviderService         *opencode.Service
+	ProviderModelCatalog    ProviderModelCatalog
+	ProviderPolicyPath      string
+	ProjectRoot             string
+	RuntimeRoot             string
+	DefaultPublishMode      string
+	Now                     func() time.Time
+	IDGenerator             func(prefix string) string
+	PlannerAgent            planning.Agent
+	RetryEngine             *retryengine.Engine
+	ExternalAdapter         external.Adapter
+	GitHubKeyStore          *githubexternal.KeyStore
+	GitHubUserTokenStore    *githubexternal.UserTokenStore
+	GitHubSetupClient       *githubexternal.SetupClient
+	GitHubDeviceOAuthClient *githubexternal.DeviceOAuthClient
+	GitHubSharedAppSlug     string
+	GitHubSharedAppClientID string
 	// OperatorCredential is the local bearer credential read from a protected
 	// file by the process entrypoint. It is never persisted by the API.
 	OperatorCredential []byte
@@ -255,12 +251,7 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		return nil, fmt.Errorf("provider model catalog is required")
 	}
 
-	schemaDir, err := resolveSchemaDir(cfg.SchemaDir)
-	if err != nil {
-		return nil, err
-	}
-
-	schemaSet, err := schemas.Load(schemaDir)
+	schemaSet, err := schemas.Load()
 	if err != nil {
 		return nil, fmt.Errorf("load workflow schemas: %w", err)
 	}
@@ -445,10 +436,10 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		if cfg.ProviderService == nil {
 			return nil, fmt.Errorf("provider service is required for the OpenCode planner")
 		}
-		if strings.TrimSpace(cfg.ProviderPolicyPath) == "" || strings.TrimSpace(cfg.ProviderPolicySchemaPath) == "" {
-			return nil, fmt.Errorf("provider policy and schema paths must both be set for the OpenCode planner")
+		if strings.TrimSpace(cfg.ProviderPolicyPath) == "" {
+			return nil, fmt.Errorf("provider policy path is required for the OpenCode planner")
 		}
-		providerPolicy, loadErr := providerpolicy.LoadPolicyFromFile(cfg.ProviderPolicyPath, cfg.ProviderPolicySchemaPath)
+		providerPolicy, loadErr := providerpolicy.LoadPolicyFromFile(cfg.ProviderPolicyPath)
 		if loadErr != nil {
 			return nil, loadErr
 		}
@@ -1004,36 +995,4 @@ func isUniqueConstraintError(err error) bool {
 
 func isForeignKeyError(err error) bool {
 	return strings.Contains(err.Error(), "FOREIGN KEY constraint failed")
-}
-
-func resolveSchemaDir(configuredPath string) (string, error) {
-	trimmed := strings.TrimSpace(configuredPath)
-	if trimmed != "" {
-		return trimmed, nil
-	}
-
-	candidates := make([]string, 0, 4)
-	if wd, err := os.Getwd(); err == nil {
-		candidates = append(candidates,
-			filepath.Join(wd, "contracts", "schemas"),
-			filepath.Join(wd, "..", "contracts", "schemas"),
-			filepath.Join(wd, "..", "..", "contracts", "schemas"),
-		)
-	}
-
-	if _, currentFile, _, ok := runtime.Caller(0); ok {
-		candidates = append(candidates, filepath.Join(filepath.Dir(currentFile), "..", "..", "contracts", "schemas"))
-	}
-
-	for _, candidate := range candidates {
-		if candidate == "" {
-			continue
-		}
-		schemaFile := filepath.Join(candidate, "workflow.schema.json")
-		if _, err := os.Stat(schemaFile); err == nil {
-			return candidate, nil
-		}
-	}
-
-	return "", fmt.Errorf("resolve schema directory: contracts/schemas not found")
 }

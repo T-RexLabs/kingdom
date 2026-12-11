@@ -6,20 +6,21 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
-	"runtime"
-	"sort"
 	"strings"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/policies"
 )
 
-//go:embed files/policies/*.yaml files/schemas/*.json files/workflows/*.json
+//go:embed files/workflows/*.json
 var embeddedFiles embed.FS
 
 const (
+	workflowAssetDir = "files/workflows"
+
 	policyDirName    = "policies"
-	schemaDirName    = "schemas"
 	workflowDirName  = "workflows"
 	migrationDirName = "migrations"
 
@@ -28,11 +29,6 @@ const (
 	gitIgnoreFileName = ".gitignore"
 	gitIgnoreContent  = "# Created by Kingdom. This folder holds local secrets and run data.\n*\n"
 )
-
-var canonicalAssetDirs = map[string]string{
-	"files/policies": "policies",
-	"files/schemas":  filepath.Join("contracts", "schemas"),
-}
 
 type WorkflowSeed struct {
 	Name       string
@@ -53,13 +49,10 @@ func WriteScaffold(root string, force bool) error {
 	if err := writeScaffoldFile(filepath.Join(targetRoot, gitIgnoreFileName), []byte(gitIgnoreContent), force); err != nil {
 		return err
 	}
-	if err := writeDir("files/policies", canonicalAssetDirs["files/policies"], filepath.Join(targetRoot, policyDirName), force); err != nil {
+	if err := writeDir(policies.Defaults, ".", filepath.Join(targetRoot, policyDirName), force); err != nil {
 		return err
 	}
-	if err := writeDir("files/schemas", canonicalAssetDirs["files/schemas"], filepath.Join(targetRoot, schemaDirName), force); err != nil {
-		return err
-	}
-	if err := writeDir("files/workflows", "", filepath.Join(targetRoot, workflowDirName), force); err != nil {
+	if err := writeDir(embeddedFiles, workflowAssetDir, filepath.Join(targetRoot, workflowDirName), force); err != nil {
 		return err
 	}
 	if err := writeMigrations(filepath.Join(targetRoot, migrationDirName), force); err != nil {
@@ -75,7 +68,7 @@ func ReadWorkflowSeed(name string) ([]byte, error) {
 		return nil, fmt.Errorf("workflow seed name is required")
 	}
 
-	raw, err := readAssetFile("files/workflows", "", cleanName)
+	raw, err := readAssetFile(cleanName)
 	if err != nil {
 		return nil, fmt.Errorf("read workflow seed %q: %w", cleanName, err)
 	}
@@ -83,14 +76,14 @@ func ReadWorkflowSeed(name string) ([]byte, error) {
 }
 
 func ListWorkflowSeeds() ([]WorkflowSeed, error) {
-	names, err := listAssetFiles("files/workflows", "")
+	names, err := listAssetFiles(embeddedFiles, workflowAssetDir)
 	if err != nil {
 		return nil, fmt.Errorf("list workflow seeds: %w", err)
 	}
 
 	seeds := make([]WorkflowSeed, 0, len(names))
 	for _, name := range names {
-		raw, err := readAssetFile("files/workflows", "", name)
+		raw, err := readAssetFile(name)
 		if err != nil {
 			return nil, fmt.Errorf("read workflow seed %q: %w", name, err)
 		}
@@ -112,8 +105,8 @@ func ListWorkflowSeeds() ([]WorkflowSeed, error) {
 	return seeds, nil
 }
 
-func writeDir(sourceDir string, canonicalDir string, targetDir string, force bool) error {
-	entries, err := listAssetFiles(sourceDir, canonicalDir)
+func writeDir(source fs.FS, sourceDir string, targetDir string, force bool) error {
+	entries, err := listAssetFiles(source, sourceDir)
 	if err != nil {
 		return fmt.Errorf("read asset dir %q: %w", sourceDir, err)
 	}
@@ -122,9 +115,9 @@ func writeDir(sourceDir string, canonicalDir string, targetDir string, force boo
 	}
 
 	for _, name := range entries {
-		content, readErr := readAssetFile(sourceDir, canonicalDir, name)
+		content, readErr := fs.ReadFile(source, path.Join(sourceDir, name))
 		if readErr != nil {
-			return fmt.Errorf("read asset file %q: %w", filepath.Join(sourceDir, name), readErr)
+			return fmt.Errorf("read asset file %q: %w", path.Join(sourceDir, name), readErr)
 		}
 
 		if err := writeScaffoldFile(filepath.Join(targetDir, name), content, force); err != nil {
@@ -175,47 +168,24 @@ func writeScaffoldFile(targetPath string, content []byte, force bool) error {
 	return nil
 }
 
-func readAssetFile(embeddedDir string, canonicalDir string, name string) ([]byte, error) {
+func readAssetFile(name string) ([]byte, error) {
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" {
 		return nil, fmt.Errorf("asset name is required")
 	}
-	if canonicalDir != "" {
-		if path, ok := resolveRepoAssetPath(filepath.Join(canonicalDir, cleanName)); ok {
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return nil, fmt.Errorf("read canonical asset %q: %w", path, err)
-			}
-			return raw, nil
-		}
-	}
-
-	raw, err := fs.ReadFile(embeddedFiles, filepath.ToSlash(filepath.Join(embeddedDir, cleanName)))
+	raw, err := fs.ReadFile(embeddedFiles, path.Join(workflowAssetDir, cleanName))
 	if err != nil {
-		return nil, fmt.Errorf("read embedded asset %q: %w", filepath.Join(embeddedDir, cleanName), err)
+		return nil, fmt.Errorf("read embedded asset %q: %w", path.Join(workflowAssetDir, cleanName), err)
 	}
 	return raw, nil
 }
 
-func listAssetFiles(embeddedDir string, canonicalDir string) ([]string, error) {
-	if canonicalDir != "" {
-		if dir, ok := resolveRepoAssetDir(canonicalDir); ok {
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				return nil, fmt.Errorf("read canonical asset dir %q: %w", dir, err)
-			}
-			return fileNames(entries), nil
-		}
-	}
-
-	entries, err := fs.ReadDir(embeddedFiles, embeddedDir)
+// listAssetFiles returns the file names in dir, sorted, as fs.ReadDir gives them.
+func listAssetFiles(source fs.FS, dir string) ([]string, error) {
+	entries, err := fs.ReadDir(source, dir)
 	if err != nil {
-		return nil, fmt.Errorf("read embedded asset dir %q: %w", embeddedDir, err)
+		return nil, fmt.Errorf("read embedded asset dir %q: %w", dir, err)
 	}
-	return fileNames(entries), nil
-}
-
-func fileNames(entries []fs.DirEntry) []string {
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() {
@@ -223,54 +193,5 @@ func fileNames(entries []fs.DirEntry) []string {
 		}
 		names = append(names, entry.Name())
 	}
-	sort.Strings(names)
-	return names
-}
-
-func resolveRepoAssetPath(relativePath string) (string, bool) {
-	for _, root := range repoRootCandidates() {
-		candidate := filepath.Join(root, relativePath)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, true
-		}
-	}
-	return "", false
-}
-
-func resolveRepoAssetDir(relativePath string) (string, bool) {
-	for _, root := range repoRootCandidates() {
-		candidate := filepath.Join(root, relativePath)
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			return candidate, true
-		}
-	}
-	return "", false
-}
-
-func repoRootCandidates() []string {
-	starts := make([]string, 0, 2)
-	if wd, err := os.Getwd(); err == nil {
-		starts = append(starts, wd)
-	}
-	if _, currentFile, _, ok := runtime.Caller(0); ok {
-		starts = append(starts, filepath.Dir(currentFile))
-	}
-
-	seen := make(map[string]struct{})
-	candidates := make([]string, 0, len(starts))
-	for _, start := range starts {
-		for dir := filepath.Clean(start); ; dir = filepath.Dir(dir) {
-			if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-				if _, ok := seen[dir]; !ok {
-					seen[dir] = struct{}{}
-					candidates = append(candidates, dir)
-				}
-			}
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-		}
-	}
-	return candidates
+	return names, nil
 }

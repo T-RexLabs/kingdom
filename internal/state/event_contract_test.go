@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	coreschemas "kingdom/internal/core/schemas"
@@ -138,7 +137,7 @@ func TestEventSchemaRequiresRunEventSeqForPersistedEnvelope(t *testing.T) {
 func loadStateTestSchemas(t *testing.T) *coreschemas.Set {
 	t.Helper()
 
-	schemaSet, err := coreschemas.Load(filepath.Join("..", "..", "contracts", "schemas"))
+	schemaSet, err := coreschemas.Load()
 	if err != nil {
 		t.Fatalf("load schemas: %v", err)
 	}

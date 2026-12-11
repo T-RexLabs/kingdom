@@ -41,7 +41,7 @@ func TestProviderFailureSchedulesRetryWhileLaunchObservationIsDelayed(t *testing
 		StreamObservation: opencode.InvocationStreamObservation{ProviderErrorPresent: true, ProviderErrorStatus: 429},
 	}, nil)
 
-	policy, err := retryengine.LoadPolicyFromFile(filepath.Join(repoRoot(t), "policies", "retry_policy.yaml"), filepath.Join(repoRoot(t), "contracts", "schemas", "retry_policy.schema.json"))
+	policy, err := retryengine.LoadPolicyFromFile(filepath.Join(repoRoot(t), "policies", "retry_policy.yaml"))
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)
 	}

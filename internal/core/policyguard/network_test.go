@@ -132,33 +132,28 @@ func TestNetworkPolicyRejectsMalformedDestinations(t *testing.T) {
 	}
 }
 
-func TestShippedNetworkPoliciesScopeRegistriesByPlatform(t *testing.T) {
-	rolePath, sourcePath := policyPaths(t)
-	embeddedPath := filepath.Join(filepath.Dir(filepath.Dir(sourcePath)), "internal", "bootstrapassets", "files", "policies", "network_policy.yaml")
-	for _, path := range []string{sourcePath, embeddedPath} {
-		t.Run(path, func(t *testing.T) {
-			guard, err := LoadFromFiles(rolePath, path, nil)
-			if err != nil {
-				t.Fatal(err)
+func TestShippedNetworkPolicyScopesRegistriesByPlatform(t *testing.T) {
+	rolePath, networkPath := policyPaths(t)
+	guard, err := LoadFromFiles(rolePath, networkPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{"linux", "windows", "darwin"} {
+		guard.networkPlatform = platform
+		for role, class := range map[string]string{
+			"builder":              workflow.NodeClassDelegatedExecution,
+			"reviewer":             workflow.NodeClassExecutionReview,
+			"qa-validator":         workflow.NodeClassValidationGates,
+			"security-validator":   workflow.NodeClassValidationGates,
+			"resilience-validator": workflow.NodeClassValidationGates,
+		} {
+			scope := guard.NetworkScope(role, class)
+			if platform == "darwin" && len(scope.AllowedDomains) != 0 {
+				t.Errorf("stock Darwin %s grants = %q, want offline", role, scope.AllowedDomains)
 			}
-			for _, platform := range []string{"linux", "windows", "darwin"} {
-				guard.networkPlatform = platform
-				for role, class := range map[string]string{
-					"builder":              workflow.NodeClassDelegatedExecution,
-					"reviewer":             workflow.NodeClassExecutionReview,
-					"qa-validator":         workflow.NodeClassValidationGates,
-					"security-validator":   workflow.NodeClassValidationGates,
-					"resilience-validator": workflow.NodeClassValidationGates,
-				} {
-					scope := guard.NetworkScope(role, class)
-					if platform == "darwin" && len(scope.AllowedDomains) != 0 {
-						t.Errorf("stock Darwin %s grants = %q, want offline", role, scope.AllowedDomains)
-					}
-					if platform != "darwin" && !scope.AllowsDomain("proxy.golang.org") {
-						t.Errorf("stock %s %s lacks the module proxy: %q", platform, role, scope.AllowedDomains)
-					}
-				}
+			if platform != "darwin" && !scope.AllowsDomain("proxy.golang.org") {
+				t.Errorf("stock %s %s lacks the module proxy: %q", platform, role, scope.AllowedDomains)
 			}
-		})
+		}
 	}
 }

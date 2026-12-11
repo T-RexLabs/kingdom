@@ -659,7 +659,6 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		ProviderService:            providerService,
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
-		ProviderPolicySchemaPath:   bootstrapPaths.ProviderPolicySchemaPath,
 		ProjectRoot:                filepath.Dir(cfg.KingdomHome),
 		RuntimeRoot:                filepath.Join(cfg.KingdomHome, "runtime"),
 		RetryEngine:                runtimeInstance.RetryEngine(),
@@ -2263,13 +2262,10 @@ func newGitWorktreePreflightError(reason string) error {
 
 func bootstrapPathsFromConfig(cfg installConfig) kingdom.BootstrapPaths {
 	return kingdom.BootstrapPaths{
-		SchemaDir:                filepath.Join(cfg.KingdomHome, "schemas"),
-		RetryPolicyPath:          filepath.Join(cfg.KingdomHome, "policies", "retry_policy.yaml"),
-		RetryPolicySchemaPath:    filepath.Join(cfg.KingdomHome, "schemas", "retry_policy.schema.json"),
-		ProviderPolicyPath:       filepath.Join(cfg.KingdomHome, "policies", "opencode_provider_policy.yaml"),
-		ProviderPolicySchemaPath: filepath.Join(cfg.KingdomHome, "schemas", "opencode_provider_policy.schema.json"),
-		RolePolicyPath:           filepath.Join(cfg.KingdomHome, "policies", "role_policy.yaml"),
-		NetworkPolicyPath:        filepath.Join(cfg.KingdomHome, "policies", "network_policy.yaml"),
+		RetryPolicyPath:    filepath.Join(cfg.KingdomHome, "policies", "retry_policy.yaml"),
+		ProviderPolicyPath: filepath.Join(cfg.KingdomHome, "policies", "opencode_provider_policy.yaml"),
+		RolePolicyPath:     filepath.Join(cfg.KingdomHome, "policies", "role_policy.yaml"),
+		NetworkPolicyPath:  filepath.Join(cfg.KingdomHome, "policies", "network_policy.yaml"),
 	}
 }
 

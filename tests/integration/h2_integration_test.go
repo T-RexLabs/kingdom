@@ -390,8 +390,7 @@ func loadRetryEngine(t *testing.T) *retryengine.Engine {
 	t.Helper()
 
 	policyPath := filepath.Join(repoRoot(t), "policies", "retry_policy.yaml")
-	schemaPath := filepath.Join(repoRoot(t), "contracts", "schemas", "retry_policy.schema.json")
-	policy, err := retryengine.LoadPolicyFromFile(policyPath, schemaPath)
+	policy, err := retryengine.LoadPolicyFromFile(policyPath)
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)
 	}
@@ -406,7 +405,7 @@ func loadRetryEngine(t *testing.T) *retryengine.Engine {
 func loadEventSchemas(t *testing.T) *schemas.Set {
 	t.Helper()
 
-	set, err := schemas.Load(filepath.Join(repoRoot(t), "contracts", "schemas"))
+	set, err := schemas.Load()
 	if err != nil {
 		t.Fatalf("load event schemas: %v", err)
 	}

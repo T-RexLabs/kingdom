@@ -205,7 +205,6 @@ func run() (exitCode int) {
 		ProviderService:            providerService,
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
-		ProviderPolicySchemaPath:   bootstrapPaths.ProviderPolicySchemaPath,
 		ProjectRoot:                repoRoot,
 		RuntimeRoot:                filepath.Join(filepath.Dir(dbPath), "runtime"),
 		RetryEngine:                runtime.RetryEngine(),

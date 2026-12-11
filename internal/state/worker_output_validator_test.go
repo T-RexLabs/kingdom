@@ -359,7 +359,7 @@ func countArtifactsForAttempt(t *testing.T, db *sql.DB, attemptID string) int {
 func loadSchemaSet(t *testing.T) *schemas.Set {
 	t.Helper()
 
-	schemaSet, err := schemas.Load(filepath.Join("..", "..", "contracts", "schemas"))
+	schemaSet, err := schemas.Load()
 	if err != nil {
 		t.Fatalf("load schema set: %v", err)
 	}

@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
+	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	schemacontract "kingdom/contracts/schemas"
 	coreschemas "kingdom/internal/core/schemas"
 
 	"kingdom/internal/testutil/testdb"
@@ -439,34 +440,26 @@ func queryMailboxReadAt(t *testing.T, db *sql.DB, messageID string) sql.NullStri
 func loadMailboxSchemaSetWithoutMailboxEvents(t *testing.T) *coreschemas.Set {
 	t.Helper()
 
-	schemaDir := filepath.Join("..", "..", "contracts", "schemas")
-	tempDir := t.TempDir()
-	entries, err := os.ReadDir(schemaDir)
+	files := fstest.MapFS{}
+	entries, err := fs.ReadDir(schemacontract.Files, ".")
 	if err != nil {
-		t.Fatalf("read schema dir: %v", err)
+		t.Fatalf("list schemas: %v", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		sourcePath := filepath.Join(schemaDir, entry.Name())
-		raw, readErr := os.ReadFile(sourcePath)
+		raw, readErr := fs.ReadFile(schemacontract.Files, entry.Name())
 		if readErr != nil {
-			t.Fatalf("read schema file %q: %v", entry.Name(), readErr)
+			t.Fatalf("read schema %q: %v", entry.Name(), readErr)
 		}
-		contents := raw
 		if entry.Name() == "event_v1.schema.json" {
-			contents = []byte(strings.ReplaceAll(string(raw), `,
+			raw = []byte(strings.ReplaceAll(string(raw), `,
         "mailbox.message_recorded"`, ""))
 		}
-		if writeErr := os.WriteFile(filepath.Join(tempDir, entry.Name()), contents, 0o644); writeErr != nil {
-			t.Fatalf("write temp schema file %q: %v", entry.Name(), writeErr)
-		}
+		files[entry.Name()] = &fstest.MapFile{Data: raw}
 	}
 
-	schemaSet, err := coreschemas.Load(tempDir)
+	schemaSet, err := coreschemas.LoadFS(files)
 	if err != nil {
-		t.Fatalf("load temp schema set: %v", err)
+		t.Fatalf("load schema set: %v", err)
 	}
 	return schemaSet
 }

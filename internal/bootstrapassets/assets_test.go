@@ -2,12 +2,15 @@ package bootstrapassets
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kingdom/internal/core/providerpolicy"
 	"kingdom/internal/dbmigrations"
+	"kingdom/policies"
 )
 
 func newScaffoldPaths(t *testing.T) (projectRoot string, kingdomHome string) {
@@ -55,43 +58,7 @@ func TestWriteScaffoldDoesNotOverwriteWithoutForce(t *testing.T) {
 	}
 }
 
-func TestBootstrapCopiesStayInSyncWithCanonicalAssets(t *testing.T) {
-	t.Parallel()
-
-	for bootstrapDir, canonicalDir := range canonicalAssetDirs {
-		bootstrapDir := bootstrapDir
-		canonicalDir := canonicalDir
-		t.Run(bootstrapDir, func(t *testing.T) {
-			t.Parallel()
-			entries, err := listAssetFiles(bootstrapDir, "")
-			if err != nil {
-				t.Fatalf("list asset files: %v", err)
-			}
-			for _, name := range entries {
-				name := name
-				t.Run(name, func(t *testing.T) {
-					t.Parallel()
-					canonicalPath := filepath.Join("..", "..", canonicalDir, name)
-					bootstrapPath := filepath.Join(bootstrapDir, name)
-
-					canonicalRaw, err := os.ReadFile(canonicalPath)
-					if err != nil {
-						t.Fatalf("read canonical asset: %v", err)
-					}
-					bootstrapRaw, err := os.ReadFile(bootstrapPath)
-					if err != nil {
-						t.Fatalf("read bootstrap asset: %v", err)
-					}
-					if !bytes.Equal(canonicalRaw, bootstrapRaw) {
-						t.Fatalf("bootstrap asset %s must stay byte-identical to canonical source %s", bootstrapPath, canonicalPath)
-					}
-				})
-			}
-		})
-	}
-}
-
-func TestScaffoldedProviderPolicyLoadsAgainstScaffoldedSchema(t *testing.T) {
+func TestScaffoldedProviderPolicyLoads(t *testing.T) {
 	t.Parallel()
 
 	_, kingdomHome := newScaffoldPaths(t)
@@ -100,8 +67,7 @@ func TestScaffoldedProviderPolicyLoadsAgainstScaffoldedSchema(t *testing.T) {
 	}
 
 	policyPath := filepath.Join(kingdomHome, "policies", "opencode_provider_policy.yaml")
-	schemaPath := filepath.Join(kingdomHome, "schemas", "opencode_provider_policy.schema.json")
-	if _, err := providerpolicy.LoadPolicyFromFile(policyPath, schemaPath); err != nil {
+	if _, err := providerpolicy.LoadPolicyFromFile(policyPath); err != nil {
 		t.Fatalf("load scaffolded provider policy: %v", err)
 	}
 }
@@ -164,5 +130,56 @@ func TestFreshScaffoldContainsCanonicalMigrations(t *testing.T) {
 		if !bytes.Equal(got, canonical) {
 			t.Fatalf("scaffold migration %s differs from canonical SQL", name)
 		}
+	}
+}
+
+// kd init can start inside any Go project; the files it writes must come
+// from kd itself, never from a policies or contracts folder nearby.
+func TestWriteScaffoldIgnoresProjectFilesWithKingdomNames(t *testing.T) {
+	projectRoot, kingdomHome := newScaffoldPaths(t)
+	for name, content := range map[string]string{
+		"go.mod":                          "module example.com/app\n",
+		"policies/access.yaml":            "allow: everything\n",
+		"contracts/schemas/x.schema.json": "{}\n",
+	} {
+		path := filepath.Join(projectRoot, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(projectRoot)
+
+	if err := WriteScaffold(kingdomHome, false); err != nil {
+		t.Fatalf("scaffold write: %v", err)
+	}
+
+	entries, err := os.ReadDir(filepath.Join(kingdomHome, "policies"))
+	if err != nil {
+		t.Fatalf("read policies: %v", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+		written, err := os.ReadFile(filepath.Join(kingdomHome, "policies", entry.Name()))
+		if err != nil {
+			t.Fatalf("read written policy: %v", err)
+		}
+		builtIn, err := fs.ReadFile(policies.Defaults, entry.Name())
+		if err != nil {
+			t.Fatalf("policy %s is not one of kd's: %v", entry.Name(), err)
+		}
+		if !bytes.Equal(written, builtIn) {
+			t.Fatalf("policy %s differs from kd's built-in copy", entry.Name())
+		}
+	}
+	want := []string{"network_policy.yaml", "opencode_provider_policy.yaml", "retry_policy.yaml", "role_policy.yaml"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("policies = %v, want %v", names, want)
+	}
+	if _, err := os.Stat(filepath.Join(kingdomHome, "schemas")); !os.IsNotExist(err) {
+		t.Fatalf("schemas folder must not be written, stat err = %v", err)
 	}
 }

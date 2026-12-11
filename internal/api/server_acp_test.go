@@ -401,7 +401,7 @@ func TestAcpRunDoesNotAutomaticallyRetryAfterMeaningfulPartialText(t *testing.T)
 	if err := os.WriteFile(filepath.Join(projectRoot, "README.md"), []byte("# Project\n"), 0o644); err != nil {
 		t.Fatalf("write project root seed: %v", err)
 	}
-	policy, err := retryengine.LoadPolicyFromFile(filepath.Join("..", "..", "policies", "retry_policy.yaml"), filepath.Join("..", "..", "contracts", "schemas", "retry_policy.schema.json"))
+	policy, err := retryengine.LoadPolicyFromFile(filepath.Join("..", "..", "policies", "retry_policy.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

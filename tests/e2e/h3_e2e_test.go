@@ -356,16 +356,14 @@ func newE2EEnvWithExternalAdapter(t *testing.T, externalAdapter external.Adapter
 	generator := &testIDGenerator{}
 	bootstrapPaths := kingdom.DefaultBootstrapPaths(repoRoot(t))
 	bootstrapPaths.ProviderPolicyPath = filepath.Join(projectRoot, ".kingdom", "policies", "opencode_provider_policy.yaml")
-	bootstrapPaths.ProviderPolicySchemaPath = filepath.Join(projectRoot, ".kingdom", "schemas", "opencode_provider_policy.schema.json")
 	provider := opencode.NewMemoryAdapter(providerrequest.NewAuthority(db, nil))
 	handler, err := api.NewHandler(api.ServerConfig{
-		DB:                       db,
-		IDGenerator:              generator.Next,
-		ProjectRoot:              projectRoot,
-		ProviderEngine:           "opencode",
-		PlannerAgent:             planning.NewOpenCodeAgent(provider, generator.Next),
-		ProviderPolicyPath:       bootstrapPaths.ProviderPolicyPath,
-		ProviderPolicySchemaPath: bootstrapPaths.ProviderPolicySchemaPath,
+		DB:                 db,
+		IDGenerator:        generator.Next,
+		ProjectRoot:        projectRoot,
+		ProviderEngine:     "opencode",
+		PlannerAgent:       planning.NewOpenCodeAgent(provider, generator.Next),
+		ProviderPolicyPath: bootstrapPaths.ProviderPolicyPath,
 		ProviderModelCatalog: staticProviderModelCatalog{items: []gen.ProviderModel{{
 			Id:                    "github-copilot/gpt-5.3-codex",
 			ProviderId:            "github-copilot",
@@ -590,7 +588,7 @@ func repoRoot(t *testing.T) string {
 func loadEventSchemas(t *testing.T) *schemas.Set {
 	t.Helper()
 
-	set, err := schemas.Load(filepath.Join(repoRoot(t), "contracts", "schemas"))
+	set, err := schemas.Load()
 	if err != nil {
 		t.Fatalf("load event schemas: %v", err)
 	}
