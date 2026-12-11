@@ -579,7 +579,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	if err != nil {
 		return err
 	}
-	bootstrapPaths := bootstrapPathsFromConfig(cfg)
+	bootstrapPaths := kingdom.DefaultBootstrapPaths(cfg.KingdomHome)
 	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
 	if err != nil {
 		return fmt.Errorf("load shell network policy: %w", err)
@@ -2258,15 +2258,6 @@ func newGitWorktreePreflightError(reason string) error {
 		reasonText = "git worktree preflight failed"
 	}
 	return fmt.Errorf("%s. Options: 1) fix git availability/repository validity, 2) set publish.mode=%s, 3) remove publish.mode override to use default direct publishing", reasonText, kingdom.PublishModeDirect)
-}
-
-func bootstrapPathsFromConfig(cfg installConfig) kingdom.BootstrapPaths {
-	return kingdom.BootstrapPaths{
-		RetryPolicyPath:    filepath.Join(cfg.KingdomHome, "policies", "retry_policy.yaml"),
-		ProviderPolicyPath: filepath.Join(cfg.KingdomHome, "policies", "opencode_provider_policy.yaml"),
-		RolePolicyPath:     filepath.Join(cfg.KingdomHome, "policies", "role_policy.yaml"),
-		NetworkPolicyPath:  filepath.Join(cfg.KingdomHome, "policies", "network_policy.yaml"),
-	}
 }
 
 func ensureDatabaseSchema(dbPath string) error {

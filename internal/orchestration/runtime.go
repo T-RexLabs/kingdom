@@ -37,8 +37,10 @@ type BootstrapPaths struct {
 	NetworkPolicyPath  string
 }
 
-func DefaultBootstrapPaths(repoRoot string) BootstrapPaths {
-	cleanRoot := filepath.Clean(strings.TrimSpace(repoRoot))
+// DefaultBootstrapPaths returns the policy files in the policies folder of
+// kingdomHome, where kd init writes them.
+func DefaultBootstrapPaths(kingdomHome string) BootstrapPaths {
+	cleanRoot := filepath.Clean(strings.TrimSpace(kingdomHome))
 
 	return BootstrapPaths{
 		RetryPolicyPath:    filepath.Join(cleanRoot, "policies", "retry_policy.yaml"),

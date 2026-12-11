@@ -31,7 +31,7 @@ WEB_BUILD_INPUTS := $(shell find web/src web/public -type f) \
 	$(shell find web -maxdepth 1 -type f \( -name '*.html' -o -name '*.json' -o -name '*.js' -o -name '*.ts' \)) \
 	$(THEME_INPUTS) Makefile
 KD_GO_SOURCES := $(shell find cmd internal web contracts policies -type f -name '*.go' ! -name '*_test.go')
-BOOTSTRAP_ASSETS := $(shell find internal/bootstrapassets/files -type f) $(wildcard contracts/schemas/*.json policies/*.yaml)
+EMBEDDED_ASSETS := $(shell find internal/bootstrapassets/files -type f) $(wildcard contracts/schemas/*.json policies/*.yaml)
 DB_MIGRATIONS := $(shell find internal/dbmigrations -maxdepth 1 -type f -name '*.sql')
 
 .PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
@@ -127,7 +127,7 @@ $(WEB_NODE_MODULES_STAMP): web/package.json web/pnpm-lock.yaml web/pnpm-workspac
 $(WEB_DIST_INDEX): $(WEB_BUILD_INPUTS) $(WEB_NODE_MODULES_STAMP)
 	$(WEB_PNPM) build
 
-$(KD_BINARY): $(KD_GO_SOURCES) $(BOOTSTRAP_ASSETS) $(DB_MIGRATIONS) $(THEME_INPUTS) go.mod go.sum $(WEB_DIST_INDEX)
+$(KD_BINARY): $(KD_GO_SOURCES) $(EMBEDDED_ASSETS) $(DB_MIGRATIONS) $(THEME_INPUTS) go.mod go.sum $(WEB_DIST_INDEX)
 	mkdir -p bin
 	$(GO) build -o $@ ./cmd/kd
 
