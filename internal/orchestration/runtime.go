@@ -31,26 +31,22 @@ import (
 )
 
 type BootstrapPaths struct {
-	SchemaDir                string
-	RetryPolicyPath          string
-	RetryPolicySchemaPath    string
-	ProviderPolicyPath       string
-	ProviderPolicySchemaPath string
-	RolePolicyPath           string
-	NetworkPolicyPath        string
+	RetryPolicyPath    string
+	ProviderPolicyPath string
+	RolePolicyPath     string
+	NetworkPolicyPath  string
 }
 
-func DefaultBootstrapPaths(repoRoot string) BootstrapPaths {
-	cleanRoot := filepath.Clean(strings.TrimSpace(repoRoot))
+// DefaultBootstrapPaths returns the policy files in the policies folder of
+// kingdomHome, where kd init writes them.
+func DefaultBootstrapPaths(kingdomHome string) BootstrapPaths {
+	cleanRoot := filepath.Clean(strings.TrimSpace(kingdomHome))
 
 	return BootstrapPaths{
-		SchemaDir:                filepath.Join(cleanRoot, "contracts", "schemas"),
-		RetryPolicyPath:          filepath.Join(cleanRoot, "policies", "retry_policy.yaml"),
-		RetryPolicySchemaPath:    filepath.Join(cleanRoot, "contracts", "schemas", "retry_policy.schema.json"),
-		ProviderPolicyPath:       filepath.Join(cleanRoot, "policies", "opencode_provider_policy.yaml"),
-		ProviderPolicySchemaPath: filepath.Join(cleanRoot, "contracts", "schemas", "opencode_provider_policy.schema.json"),
-		RolePolicyPath:           filepath.Join(cleanRoot, "policies", "role_policy.yaml"),
-		NetworkPolicyPath:        filepath.Join(cleanRoot, "policies", "network_policy.yaml"),
+		RetryPolicyPath:    filepath.Join(cleanRoot, "policies", "retry_policy.yaml"),
+		ProviderPolicyPath: filepath.Join(cleanRoot, "policies", "opencode_provider_policy.yaml"),
+		RolePolicyPath:     filepath.Join(cleanRoot, "policies", "role_policy.yaml"),
+		NetworkPolicyPath:  filepath.Join(cleanRoot, "policies", "network_policy.yaml"),
 	}
 }
 
@@ -184,12 +180,12 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 		return nil, err
 	}
 
-	schemaSet, err := schemas.Load(cfg.Paths.SchemaDir)
+	schemaSet, err := schemas.Load()
 	if err != nil {
 		return nil, fmt.Errorf("load runtime schemas: %w", err)
 	}
 
-	retryPolicy, err := retryengine.LoadPolicyFromFile(cfg.Paths.RetryPolicyPath, cfg.Paths.RetryPolicySchemaPath)
+	retryPolicy, err := retryengine.LoadPolicyFromFile(cfg.Paths.RetryPolicyPath)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +194,7 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 		return nil, fmt.Errorf("build retry engine: %w", err)
 	}
 
-	providerCfg, err := providerpolicy.LoadPolicyFromFile(cfg.Paths.ProviderPolicyPath, cfg.Paths.ProviderPolicySchemaPath)
+	providerCfg, err := providerpolicy.LoadPolicyFromFile(cfg.Paths.ProviderPolicyPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1119,20 +1115,11 @@ func (r *Runtime) ProviderEngine() string {
 }
 
 func validatePaths(paths BootstrapPaths) error {
-	if strings.TrimSpace(paths.SchemaDir) == "" {
-		return fmt.Errorf("schema directory path is required")
-	}
 	if strings.TrimSpace(paths.RetryPolicyPath) == "" {
 		return fmt.Errorf("retry policy path is required")
 	}
-	if strings.TrimSpace(paths.RetryPolicySchemaPath) == "" {
-		return fmt.Errorf("retry policy schema path is required")
-	}
 	if strings.TrimSpace(paths.ProviderPolicyPath) == "" {
 		return fmt.Errorf("provider policy path is required")
-	}
-	if strings.TrimSpace(paths.ProviderPolicySchemaPath) == "" {
-		return fmt.Errorf("provider policy schema path is required")
 	}
 	if strings.TrimSpace(paths.RolePolicyPath) == "" {
 		return fmt.Errorf("role policy path is required")

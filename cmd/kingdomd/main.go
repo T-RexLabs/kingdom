@@ -150,7 +150,7 @@ func run() (exitCode int) {
 		return exitFatalStartup
 	}
 
-	bootstrapPaths := kingdom.DefaultBootstrapPaths(repoRoot)
+	bootstrapPaths := kingdom.DefaultBootstrapPaths(filepath.Dir(dbPath))
 	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
 	if err != nil {
 		log.Printf("load shell network policy: %v", err)
@@ -205,7 +205,6 @@ func run() (exitCode int) {
 		ProviderService:            providerService,
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
-		ProviderPolicySchemaPath:   bootstrapPaths.ProviderPolicySchemaPath,
 		ProjectRoot:                repoRoot,
 		RuntimeRoot:                filepath.Join(filepath.Dir(dbPath), "runtime"),
 		RetryEngine:                runtime.RetryEngine(),

@@ -13,7 +13,6 @@ func TestLoadPolicyFromFileValidPolicy(t *testing.T) {
 
 	policy, err := LoadPolicyFromFile(
 		repoRootPath(t, "policies", "opencode_provider_policy.yaml"),
-		repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"),
 	)
 	if err != nil {
 		t.Fatalf("load provider policy: %v", err)
@@ -53,7 +52,7 @@ escalation:
   dead_letter_required: true
 `)
 
-	_, err := LoadPolicyFromFile(policyPath, repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"))
+	_, err := LoadPolicyFromFile(policyPath)
 	if err == nil {
 		t.Fatal("expected fallback enabled policy to fail")
 	}
@@ -88,7 +87,7 @@ escalation:
   dead_letter_required: true
 `)
 
-	_, err := LoadPolicyFromFile(policyPath, repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"))
+	_, err := LoadPolicyFromFile(policyPath)
 	if err == nil {
 		t.Fatal("expected invalid duration policy to fail")
 	}
@@ -124,7 +123,7 @@ escalation:
   dead_letter_required: true
 `)
 
-	_, err := LoadPolicyFromFile(policyPath, repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"))
+	_, err := LoadPolicyFromFile(policyPath)
 	if err == nil {
 		t.Fatal("expected legacy session_start_timeout field to fail schema validation")
 	}
@@ -159,7 +158,7 @@ escalation:
   dead_letter_required: false
 `)
 
-	_, err := LoadPolicyFromFile(policyPath, repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"))
+	_, err := LoadPolicyFromFile(policyPath)
 	if err == nil {
 		t.Fatal("expected dead_letter_required=false policy to fail")
 	}
@@ -191,7 +190,7 @@ escalation:
   dead_letter_required: true
 `)
 
-	_, err := LoadPolicyFromFile(policyPath, repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"))
+	_, err := LoadPolicyFromFile(policyPath)
 	if err == nil {
 		t.Fatal("expected fallback_strategy mismatch to fail")
 	}
@@ -202,7 +201,6 @@ func TestLoadPolicyFromFileCoversTimeoutAndFallbackContract(t *testing.T) {
 
 	policy, err := LoadPolicyFromFile(
 		repoRootPath(t, "policies", "opencode_provider_policy.yaml"),
-		repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"),
 	)
 	if err != nil {
 		t.Fatalf("load provider policy: %v", err)
@@ -323,7 +321,6 @@ func TestPolicyAgentForRoleUsesRoleOverrideThenDefault(t *testing.T) {
 
 	policy, err := LoadPolicyFromFile(
 		repoRootPath(t, "policies", "opencode_provider_policy.yaml"),
-		repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"),
 	)
 	if err != nil {
 		t.Fatalf("load provider policy: %v", err)
@@ -380,7 +377,7 @@ escalation:
   dead_letter_required: true
 `)
 
-	_, err := LoadPolicyFromFile(policyPath, repoRootPath(t, "contracts", "schemas", "opencode_provider_policy.schema.json"))
+	_, err := LoadPolicyFromFile(policyPath)
 	if err != nil {
 		if !strings.Contains(err.Error(), "preferred_models") {
 			t.Fatalf("expected legacy preferred_models field error, got %v", err)

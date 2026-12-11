@@ -90,7 +90,7 @@ func TestBuilderArtifactModeOnlyChangesSurviveCanonicalPublication(t *testing.T)
 			}
 			node := nodeDefinition{NodeID: "implementation", RequiredRole: "builder"}
 			source := loop.builderArtifactSource(node, execution, base.SnapshotID, result.SnapshotID)
-			schemaSet, err := schemas.Load(filepath.Join(repoRoot(t), "contracts", "schemas"))
+			schemaSet, err := schemas.Load()
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -21,7 +21,6 @@ func TestLoadPolicyFromFileValidatesSchemaAndBuildsEngine(t *testing.T) {
 
 	policy, err := LoadPolicyFromFile(
 		repoRootPath(t, "policies", "retry_policy.yaml"),
-		repoRootPath(t, "contracts", "schemas", "retry_policy.schema.json"),
 	)
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)
@@ -240,7 +239,6 @@ func loadEngineWithRandom(t *testing.T, random fixedRandom) *Engine {
 
 	policy, err := LoadPolicyFromFile(
 		repoRootPath(t, "policies", "retry_policy.yaml"),
-		repoRootPath(t, "contracts", "schemas", "retry_policy.schema.json"),
 	)
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)

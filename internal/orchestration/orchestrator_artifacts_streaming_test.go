@@ -160,7 +160,7 @@ func TestBuilderArtifactSourceStagesReplayableMetadataAndCanonicalContent(t *tes
 	if err := os.WriteFile(filepath.Join(root, "file-0000.txt"), []byte("untrusted workspace change"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	schemaSet, err := schemas.Load(filepath.Join(repoRoot(t), "contracts", "schemas"))
+	schemaSet, err := schemas.Load()
 	if err != nil {
 		t.Fatal(err)
 	}

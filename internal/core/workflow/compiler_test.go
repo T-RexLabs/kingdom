@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"io/fs"
 	"reflect"
 	"testing"
 
+	schemacontract "kingdom/contracts/schemas"
 	"kingdom/internal/core/schemas"
 )
 
@@ -210,7 +210,7 @@ edges:
 func TestCanonicalNodeClassesMatchWorkflowSchema(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(filepath.Join(resolveSchemaDir(t), "workflow.schema.json"))
+	raw, err := fs.ReadFile(schemacontract.Files, "workflow.schema.json")
 	if err != nil {
 		t.Fatalf("read workflow schema: %v", err)
 	}
@@ -238,8 +238,7 @@ func TestCanonicalNodeClassesMatchWorkflowSchema(t *testing.T) {
 func newTestCompiler(t *testing.T) *Compiler {
 	t.Helper()
 
-	schemaDir := resolveSchemaDir(t)
-	schemaSet, err := schemas.Load(schemaDir)
+	schemaSet, err := schemas.Load()
 	if err != nil {
 		t.Fatalf("load schema set: %v", err)
 	}
@@ -260,25 +259,6 @@ func newTestCompiler(t *testing.T) *Compiler {
 	})
 
 	return NewCompiler(schemaSet, parser)
-}
-
-func resolveSchemaDir(t *testing.T) string {
-	t.Helper()
-
-	candidates := []string{
-		filepath.Join("contracts", "schemas"),
-		filepath.Join("..", "..", "..", "contracts", "schemas"),
-	}
-
-	for _, candidate := range candidates {
-		info, err := os.Stat(candidate)
-		if err == nil && info.IsDir() {
-			return candidate
-		}
-	}
-
-	t.Fatalf("unable to resolve contracts schema directory from candidates: %v", candidates)
-	return ""
 }
 
 func assertCompileStage(t *testing.T, err error, stage CompileStage) {

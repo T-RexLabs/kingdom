@@ -311,7 +311,7 @@ func newBuilderResultFixture(t *testing.T, project string, edit func(workspace s
 	if _, err := db.Exec(`INSERT INTO attempt_executions(attempt_id,run_id,node_run_id,state,completion_mode,base_snapshot_id,result_snapshot_id,created_at,updated_at) VALUES (?,'run_1','nr_builder_1','committed_success','server_response',?,?,?,?)`, attemptID, base.SnapshotID, result.SnapshotID, at, at); err != nil {
 		t.Fatal(err)
 	}
-	schemaSet, err := schemas.Load(filepath.Join(repoRoot(t), "contracts", "schemas"))
+	schemaSet, err := schemas.Load()
 	if err != nil {
 		t.Fatal(err)
 	}

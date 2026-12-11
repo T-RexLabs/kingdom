@@ -529,7 +529,7 @@ const planningRetryDelay = time.Second
 
 func loadPlanningRetryEngine(t *testing.T) *retryengine.Engine {
 	t.Helper()
-	policy, err := retryengine.LoadPolicyFromFile(filepath.Join("..", "..", "policies", "retry_policy.yaml"), filepath.Join("..", "..", "contracts", "schemas", "retry_policy.schema.json"))
+	policy, err := retryengine.LoadPolicyFromFile(filepath.Join("..", "..", "policies", "retry_policy.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

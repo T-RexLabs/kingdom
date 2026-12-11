@@ -11,8 +11,8 @@ These files define Kingdom's canonical runtime policy. Execution starts with no 
 ## Editing Principles
 
 - Start with least privilege. New roles, tools, command classes, paths, and domains should remain denied until the runtime contract requires them.
-- Change the canonical policy file, not generated or embedded copies. `kd init` scaffolding and bootstrap assets derive from this directory.
-- Keep policy changes aligned across layers. A role or node class change may also require updates to schemas, bootstrap assets, provider policy role mapping, and tests.
+- These files are the only copy. They are built into `kd`, and `kd init` writes them into the project's `.kingdom/policies`.
+- Keep policy changes aligned across layers. A role or node class change may also require updates to schemas, provider policy role mapping, and tests.
 - Remove unsupported policy options instead of leaving inactive configuration behind.
 
 ## Which File to Edit

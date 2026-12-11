@@ -579,7 +579,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	if err != nil {
 		return err
 	}
-	bootstrapPaths := bootstrapPathsFromConfig(cfg)
+	bootstrapPaths := kingdom.DefaultBootstrapPaths(cfg.KingdomHome)
 	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
 	if err != nil {
 		return fmt.Errorf("load shell network policy: %w", err)
@@ -659,7 +659,6 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		ProviderService:            providerService,
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
-		ProviderPolicySchemaPath:   bootstrapPaths.ProviderPolicySchemaPath,
 		ProjectRoot:                filepath.Dir(cfg.KingdomHome),
 		RuntimeRoot:                filepath.Join(cfg.KingdomHome, "runtime"),
 		RetryEngine:                runtimeInstance.RetryEngine(),
@@ -2259,18 +2258,6 @@ func newGitWorktreePreflightError(reason string) error {
 		reasonText = "git worktree preflight failed"
 	}
 	return fmt.Errorf("%s. Options: 1) fix git availability/repository validity, 2) set publish.mode=%s, 3) remove publish.mode override to use default direct publishing", reasonText, kingdom.PublishModeDirect)
-}
-
-func bootstrapPathsFromConfig(cfg installConfig) kingdom.BootstrapPaths {
-	return kingdom.BootstrapPaths{
-		SchemaDir:                filepath.Join(cfg.KingdomHome, "schemas"),
-		RetryPolicyPath:          filepath.Join(cfg.KingdomHome, "policies", "retry_policy.yaml"),
-		RetryPolicySchemaPath:    filepath.Join(cfg.KingdomHome, "schemas", "retry_policy.schema.json"),
-		ProviderPolicyPath:       filepath.Join(cfg.KingdomHome, "policies", "opencode_provider_policy.yaml"),
-		ProviderPolicySchemaPath: filepath.Join(cfg.KingdomHome, "schemas", "opencode_provider_policy.schema.json"),
-		RolePolicyPath:           filepath.Join(cfg.KingdomHome, "policies", "role_policy.yaml"),
-		NetworkPolicyPath:        filepath.Join(cfg.KingdomHome, "policies", "network_policy.yaml"),
-	}
 }
 
 func ensureDatabaseSchema(dbPath string) error {

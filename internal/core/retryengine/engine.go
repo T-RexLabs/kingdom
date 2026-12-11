@@ -6,15 +6,14 @@ import (
 	"math"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	"kingdom/internal/core/errorcatalog"
-
-	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
+
+	"kingdom/internal/core/errorcatalog"
+	"kingdom/internal/core/schemas"
 )
 
 const (
@@ -89,13 +88,13 @@ type PlanResult struct {
 	EscalationReason string
 }
 
-func LoadPolicyFromFile(policyPath string, schemaPath string) (Policy, error) {
+func LoadPolicyFromFile(policyPath string) (Policy, error) {
 	raw, err := os.ReadFile(policyPath)
 	if err != nil {
 		return Policy{}, fmt.Errorf("read retry policy %q: %w", policyPath, err)
 	}
 
-	if err := validatePolicySchema(raw, schemaPath); err != nil {
+	if err := validatePolicySchema(raw); err != nil {
 		return Policy{}, err
 	}
 
@@ -319,11 +318,7 @@ func (e *Engine) nextDelay(backoff planBackoff, retriesAttempted int) time.Durat
 	}
 }
 
-func validatePolicySchema(rawYAML []byte, schemaPath string) error {
-	if strings.TrimSpace(schemaPath) == "" {
-		return fmt.Errorf("retry policy schema path is required")
-	}
-
+func validatePolicySchema(rawYAML []byte) error {
 	var value any
 	if err := yaml.Unmarshal(rawYAML, &value); err != nil {
 		return fmt.Errorf("decode retry policy for schema validation: %w", err)
@@ -334,18 +329,12 @@ func validatePolicySchema(rawYAML []byte, schemaPath string) error {
 		return fmt.Errorf("normalize retry policy for schema validation: %w", err)
 	}
 
-	compiler := jsonschema.NewCompiler()
-	absSchemaPath, err := filepath.Abs(schemaPath)
+	schema, err := schemas.Compile("retry_policy.schema.json")
 	if err != nil {
-		return fmt.Errorf("resolve retry policy schema path %q: %w", schemaPath, err)
+		return err
 	}
-	schema, err := compiler.Compile("file://" + filepath.ToSlash(absSchemaPath))
-	if err != nil {
-		return fmt.Errorf("compile retry policy schema %q: %w", schemaPath, err)
-	}
-
 	if err := schema.Validate(jsonValue); err != nil {
-		return fmt.Errorf("validate retry policy against schema %q: %w", schemaPath, err)
+		return fmt.Errorf("validate retry policy against its schema: %w", err)
 	}
 
 	return nil
