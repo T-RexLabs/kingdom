@@ -206,11 +206,11 @@ func parseTreeID(value string) int { parsed, _ := strconv.Atoi(value); return pa
 
 func (o *orchestrationLoop) settleLostProviderTerminalHandoffs(ctx context.Context, onlyMarked bool) error {
 	for cursor := ""; ; {
-		nextCursor, visited, err := o.settleLostProviderTerminalHandoffsPass(ctx, onlyMarked, cursor, providerTerminalHandoffPassLimit)
+		nextCursor, visited, err := o.settleLostProviderTerminalHandoffsPass(ctx, onlyMarked, cursor, o.terminalHandoffPassLimit())
 		if err != nil {
 			return err
 		}
-		if visited < providerTerminalHandoffPassLimit {
+		if visited < o.terminalHandoffPassLimit() {
 			return nil
 		}
 		cursor = nextCursor

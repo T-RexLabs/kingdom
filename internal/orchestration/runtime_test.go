@@ -59,25 +59,37 @@ func TestNewRuntimeLoadsPoliciesAndCoreServices(t *testing.T) {
 	}
 }
 
+// smallStartupReplayBudget lets a test cross the startup replay budget with a
+// handful of items; the real budget is the same code with bigger numbers.
+var smallStartupReplayBudget = startupReplayBudget{batchItems: 2, maxPasses: 2}
+
+func TestStartupReplayBudgetDefaultsToTheProviderLimits(t *testing.T) {
+	want := startupReplayBudget{batchItems: providerlimits.StartupReplayBatchItems, maxPasses: providerlimits.StartupReplayMaxPasses}
+	if got := (&Runtime{}).startupReplay(); got != want {
+		t.Fatalf("startup replay budget=%+v, want %+v", got, want)
+	}
+}
+
 func TestReplayStartupWorkHonorsExactAndOverflowBudgets(t *testing.T) {
 	t.Parallel()
 
+	budget := smallStartupReplayBudget
 	for _, tc := range []struct {
 		name     string
 		items    int
 		deferred bool
 	}{
-		{name: "exact budget", items: providerlimits.StartupReplayMaxItems, deferred: false},
-		{name: "one item overflow", items: providerlimits.StartupReplayMaxItems + 1, deferred: true},
+		{name: "exact budget", items: budget.maxItems(), deferred: false},
+		{name: "one item overflow", items: budget.maxItems() + 1, deferred: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			remaining := tc.items
 			passes := 0
 			visited := 0
-			deferred, err := replayStartupWork(context.Background(), func(_ context.Context, limit int) (int, error) {
+			deferred, err := replayStartupWork(context.Background(), budget, func(_ context.Context, limit int) (int, error) {
 				passes++
-				if limit != providerlimits.StartupReplayBatchItems {
-					t.Fatalf("replay pass limit=%d, want %d", limit, providerlimits.StartupReplayBatchItems)
+				if limit != budget.batchItems {
+					t.Fatalf("replay pass limit=%d, want %d", limit, budget.batchItems)
 				}
 				count := min(limit, remaining)
 				remaining -= count
@@ -89,7 +101,7 @@ func TestReplayStartupWorkHonorsExactAndOverflowBudgets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("run startup replay: %v", err)
 			}
-			if passes != providerlimits.StartupReplayMaxPasses || visited != providerlimits.StartupReplayMaxItems {
+			if passes != budget.maxPasses || visited != budget.maxItems() {
 				t.Fatalf("startup replay work: passes=%d visited=%d", passes, visited)
 			}
 			if deferred != tc.deferred {
@@ -651,7 +663,8 @@ func TestRuntimeStartRecoversDurableExecutionBeforeStartupReconcile(t *testing.T
 
 func TestRuntimeStartDefersStaleRecoveryUntilHandoffReplayCatchesUp(t *testing.T) {
 	h := newTerminalHandoffHarness(t)
-	for index := 1; index <= providerlimits.StartupReplayMaxItems+1; index++ {
+	deferredIndex := smallStartupReplayBudget.maxItems() + 1
+	for index := 1; index <= deferredIndex; index++ {
 		invocation := h.addInvocation(t, index)
 		h.persistHandoffFileOnly(t, invocation, index, "2026-03-01T12:00:02Z")
 	}
@@ -666,6 +679,7 @@ func TestRuntimeStartDefersStaleRecoveryUntilHandoffReplayCatchesUp(t *testing.T
 		t.Fatalf("new runtime: %v", err)
 	}
 	rt.completionEvery = time.Millisecond
+	rt.replayBudget = smallStartupReplayBudget
 	firstFinishAttempt := make(chan struct{})
 	allowFirstFinishFailure := make(chan struct{})
 	var finishMu sync.Mutex
@@ -715,8 +729,8 @@ func TestRuntimeStartDefersStaleRecoveryUntilHandoffReplayCatchesUp(t *testing.T
 		return nil
 	})
 
-	deferredAttemptID := fmt.Sprintf("run_terminal_handoff:implementation:%d", providerlimits.StartupReplayMaxItems+1)
-	deferredInvocationID := fmt.Sprintf("pinv_terminal_handoff_%03d", providerlimits.StartupReplayMaxItems+1)
+	deferredAttemptID := fmt.Sprintf("run_terminal_handoff:implementation:%d", deferredIndex)
+	deferredInvocationID := fmt.Sprintf("pinv_terminal_handoff_%03d", deferredIndex)
 	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		attempt, found, err := h.store.GetAttempt(context.Background(), deferredAttemptID)
 		if err != nil {
@@ -912,13 +926,13 @@ func TestDeferredStartupRecoveryUsesBoundedGuardianAndLostPasses(t *testing.T) {
 				}
 				return count
 			},
-			wantAfterInitial:    providerlimits.StartupReplayMaxItems,
-			wantAfterFirstCycle: providerlimits.StartupReplayMaxItems + providerlimits.StartupReplayBatchItems,
+			wantAfterInitial:    smallStartupReplayBudget.maxItems(),
+			wantAfterFirstCycle: smallStartupReplayBudget.maxItems() + smallStartupReplayBudget.batchItems,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const extraBatches = 1
-			items := providerlimits.StartupReplayMaxItems + extraBatches*providerlimits.StartupReplayBatchItems + 1
+			items := smallStartupReplayBudget.maxItems() + extraBatches*smallStartupReplayBudget.batchItems + 1
 			h := newTerminalHandoffHarness(t)
 			tc.seed(t, h, items)
 			// These attempts are already terminal, so only guardian replay is under test.
@@ -933,6 +947,7 @@ func TestDeferredStartupRecoveryUsesBoundedGuardianAndLostPasses(t *testing.T) {
 			if err != nil {
 				t.Fatalf("new runtime: %v", err)
 			}
+			rt.replayBudget = smallStartupReplayBudget
 			if tc.commandGuardianRoot {
 				rt.orchestrator.guardianRuntimeRoot = h.runtimeDir
 			} else {
