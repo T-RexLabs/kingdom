@@ -39,7 +39,7 @@ func TestNewRuntimeLoadsPoliciesAndCoreServices(t *testing.T) {
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
-	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: memoryProvider(db)})
+	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: memoryProvider(db), WorkspaceRoot: t.TempDir()})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -199,12 +199,28 @@ func TestNewRuntimeRequiresProvider(t *testing.T) {
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
-	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), ProviderEngine: "opencode"})
+	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), ProviderEngine: "opencode", WorkspaceRoot: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "provider is required") {
 		t.Fatalf("runtime without a provider: err=%v", err)
 	}
 	if rt != nil {
 		t.Fatal("expected no runtime without a provider")
+	}
+}
+
+// A shared default folder would let runtimes in different processes overwrite each other's files.
+func TestNewRuntimeRequiresWorkspaceRoot(t *testing.T) {
+	t.Parallel()
+
+	db := testdb.Open(t)
+	seedMinimumGraph(t, db)
+
+	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: memoryProvider(db)})
+	if err == nil || !strings.Contains(err.Error(), "root is required") {
+		t.Fatalf("runtime without a workspace root: err=%v", err)
+	}
+	if rt != nil {
+		t.Fatal("expected no runtime without a workspace root")
 	}
 }
 
@@ -214,7 +230,7 @@ func TestNewRuntimeRejectsUnsupportedMockProviderEngine(t *testing.T) {
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 
-	_, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: memoryProvider(db), ProviderEngine: "mock_engine"})
+	_, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: memoryProvider(db), ProviderEngine: "mock_engine", WorkspaceRoot: t.TempDir()})
 	if err == nil {
 		t.Fatal("expected runtime bootstrap to reject unsupported mock_engine provider")
 	}
@@ -3108,6 +3124,7 @@ func TestOrchestratorTickDoesNotBlockOnSingleLongExecution(t *testing.T) {
 
 	adapter := newBlockingFirstExecutionAdapter()
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:  t.TempDir(),
 		DB:             db,
 		Paths:          DefaultBootstrapPaths(repoRoot(t)),
 		Provider:       fixtureProvider(db, adapter),
@@ -9618,6 +9635,7 @@ func TestDispatchNodeAttemptProviderBackedLaunchEmitsAttemptStartedOnlyAfterObse
 
 	provider := newDelayedLaunchProvider(memoryProvider(db))
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:  t.TempDir(),
 		DB:             db,
 		Provider:       provider,
 		Paths:          DefaultBootstrapPaths(repoRoot(t)),
@@ -11346,6 +11364,7 @@ func TestRuntimeDoesNotFailTimedOutAttemptWhileProviderActivityRemainsRecent(t *
 
 	adapter := &timeoutCancelObserverAdapter{}
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         fixtureProvider(db, adapter),
@@ -11470,6 +11489,7 @@ func TestRuntimeDoesNotFailTimedOutAttemptWhileSeededStreamProgressRemainsRecent
 
 	adapter := &timeoutCancelObserverAdapter{}
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         fixtureProvider(db, adapter),
@@ -11514,6 +11534,7 @@ func TestRuntimeFailsTimedOutAttemptAfterRecentActivityGoesInactive(t *testing.T
 	adapter := &streamingTimeoutExecutionAdapter{}
 	requests.respondWith(adapter)
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         requests.provider,
@@ -11561,6 +11582,7 @@ func TestRuntimeIgnoresRuntimeObservationAsTimeoutKeepalive(t *testing.T) {
 	adapter := &streamingTimeoutExecutionAdapter{}
 	requests.respondWith(adapter)
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         requests.provider,
@@ -11603,9 +11625,10 @@ func TestRuntimeSkipsTimeoutForTerminalObservedDurableAttempt(t *testing.T) {
 
 	adapter := &timeoutCancelObserverAdapter{}
 	rt, err := NewRuntime(Config{
-		DB:       db,
-		Paths:    DefaultBootstrapPaths(repoRoot(t)),
-		Provider: fixtureProvider(db, adapter),
+		WorkspaceRoot: t.TempDir(),
+		DB:            db,
+		Paths:         DefaultBootstrapPaths(repoRoot(t)),
+		Provider:      fixtureProvider(db, adapter),
 	})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
@@ -11640,9 +11663,10 @@ func TestProviderActivityTimeoutRecencyUsesRuntimeObservationTime(t *testing.T) 
 	seedRunForTimeoutDiagnostics(t, db)
 
 	rt, err := NewRuntime(Config{
-		DB:       db,
-		Paths:    DefaultBootstrapPaths(repoRoot(t)),
-		Provider: fixtureProvider(db, &timeoutCancelObserverAdapter{}),
+		WorkspaceRoot: t.TempDir(),
+		DB:            db,
+		Paths:         DefaultBootstrapPaths(repoRoot(t)),
+		Provider:      fixtureProvider(db, &timeoutCancelObserverAdapter{}),
 	})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
@@ -11693,9 +11717,10 @@ func TestTimeoutWarningSequencesAfterDurableStreamProgress(t *testing.T) {
 	seedRunForTimeoutDiagnostics(t, db)
 
 	rt, err := NewRuntime(Config{
-		DB:       db,
-		Paths:    DefaultBootstrapPaths(repoRoot(t)),
-		Provider: fixtureProvider(db, &timeoutCancelObserverAdapter{}),
+		WorkspaceRoot: t.TempDir(),
+		DB:            db,
+		Paths:         DefaultBootstrapPaths(repoRoot(t)),
+		Provider:      fixtureProvider(db, &timeoutCancelObserverAdapter{}),
 	})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
@@ -11780,6 +11805,7 @@ func TestRuntimeSettlesTimedOutAttemptAtomicallyAfterCancellation(t *testing.T) 
 	adapter := &streamingTimeoutExecutionAdapter{}
 	requests.respondWith(adapter)
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         requests.provider,
@@ -11919,7 +11945,7 @@ func TestTimeoutCancellationRaceCommitsExactlyOneOutcome(t *testing.T) {
 		cancelled: make(chan struct{}),
 	}
 	requests.respondWith(adapter)
-	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: requests.provider})
+	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: requests.provider, WorkspaceRoot: t.TempDir()})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -12012,6 +12038,7 @@ func TestRuntimeKeepsTimedOutAttemptPendingWhenAdapterCannotProveOwnership(t *te
 
 	adapter := &attemptNotFoundTimeoutAdapter{}
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         fixtureProvider(db, adapter),

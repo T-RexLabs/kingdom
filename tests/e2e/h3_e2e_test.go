@@ -385,6 +385,7 @@ func newE2EEnvWithExternalAdapter(t *testing.T, externalAdapter external.Adapter
 	}
 
 	runtimeInstance, err := kingdom.NewRuntime(kingdom.Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            bootstrapPaths,
 		Provider:         provider,

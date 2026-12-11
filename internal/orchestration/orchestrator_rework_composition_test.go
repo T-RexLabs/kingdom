@@ -80,6 +80,7 @@ func TestRuntimeDispatchLoopValidationReworkWaitsForWaveSettlementAndSucceeds(t 
 	})
 
 	rt, err := NewRuntime(Config{
+		WorkspaceRoot:    t.TempDir(),
 		DB:               db,
 		Paths:            DefaultBootstrapPaths(repoRoot(t)),
 		Provider:         fixtureProvider(db, adapter),

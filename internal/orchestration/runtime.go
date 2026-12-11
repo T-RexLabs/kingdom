@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -220,12 +219,7 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 
 	sessionManager := state.NewSessionManager(cfg.DB, state.NewSessionLifecycleMetrics())
 
-	workspaceRoot := strings.TrimSpace(cfg.WorkspaceRoot)
-	if workspaceRoot == "" {
-		workspaceRoot = filepath.Join(os.TempDir(), "kingdom-workspaces")
-	}
-
-	fsStore, err := runtimefs.NewStore(cfg.DB, workspaceRoot)
+	fsStore, err := runtimefs.NewStore(cfg.DB, cfg.WorkspaceRoot)
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap runtime filesystem store: %w", err)
 	}
