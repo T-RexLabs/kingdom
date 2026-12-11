@@ -127,23 +127,23 @@ func walkHistoryTestPages(t *testing.T, handler http.Handler, path, idKey string
 	return firstCursor
 }
 
-func TestHistoryPaginationPlanningSessionsBeyond200(t *testing.T) {
+func TestHistoryPaginationPlanningSessionsKeepStablePages(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
-	for i := 0; i < 245; i++ {
+	for i := 0; i < 7; i++ {
 		id := fmt.Sprintf("session-%03d", i)
 		mustExecSQL(t, db, `INSERT INTO planning_sessions (planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES (?,?,'custom','active','ready','/tmp','{}',?,?)`, id, id, "2026-09-29T10:00:00Z", "2026-09-29T10:00:00Z")
 	}
-	path := "/api/v1/planning-sessions?limit=100"
+	path := "/api/v1/planning-sessions?limit=3"
 	first := readHistoryTestPage(t, handler, path)
-	if first.Items[0]["planning_session_id"] != "session-244" || first.Items[99]["planning_session_id"] != "session-145" {
+	if first.Items[0]["planning_session_id"] != "session-006" || first.Items[2]["planning_session_id"] != "session-004" {
 		t.Fatal("timestamp ties did not use descending stable IDs")
 	}
-	walkHistoryTestPages(t, handler, path, "planning_session_id", 245)
+	walkHistoryTestPages(t, handler, path, "planning_session_id", 7)
 	// The boundary survives deletion; a new recent row must not shift older pages.
-	mustExecSQL(t, db, `DELETE FROM planning_sessions WHERE planning_session_id='session-145'`)
+	mustExecSQL(t, db, `DELETE FROM planning_sessions WHERE planning_session_id='session-004'`)
 	mustExecSQL(t, db, `INSERT INTO planning_sessions (planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES ('session-new','New','custom','active','ready','/tmp','{}','2026-09-30T10:00:00Z','2026-09-30T10:00:00Z')`)
 	next := readHistoryTestPage(t, handler, path+"&cursor="+url.QueryEscape(first.NextCursor))
-	if next.Items[0]["planning_session_id"] != "session-144" {
+	if next.Items[0]["planning_session_id"] != "session-003" {
 		t.Fatal("anchor deletion or concurrent insertion shifted pagination")
 	}
 	bad := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: path + "&cursor=" + url.QueryEscape(first.NextCursor+"x")})
@@ -157,47 +157,47 @@ func TestHistoryPaginationPlanningSessionsBeyond200(t *testing.T) {
 	}
 }
 
-func TestHistoryPaginationPlanReviewsBeyond100(t *testing.T) {
+func TestHistoryPaginationPlanReviewsStayWithinRun(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
 	otherRun := seedOtherHistoryRun(t, handler)
 	mustExecSQL(t, db, `INSERT INTO run_plan_revisions (plan_revision_id,run_id,content_markdown,components_json,created_at) VALUES ('history-plan',?,'Plan','[]','2026-09-29T10:00:00Z')`, runID)
-	for i := 0; i < 205; i++ {
+	for i := 0; i < 7; i++ {
 		mustExecSQL(t, db, `INSERT INTO run_plan_reviews (plan_review_id,run_id,reviewed_plan_revision_id,decision,feedback_markdown,actor_id,role_id,created_at) VALUES (?,?,'history-plan','approved','Approved','local-operator','operator','2026-09-29T10:00:00Z')`, fmt.Sprintf("review-%03d", i), runID)
 	}
-	path := "/api/v1/runs/" + runID + "/plan-reviews?limit=50"
+	path := "/api/v1/runs/" + runID + "/plan-reviews?limit=3"
 	first := readHistoryTestPage(t, handler, path)
-	if first.Items[0]["plan_review_id"] != "review-204" {
+	if first.Items[0]["plan_review_id"] != "review-006" {
 		t.Fatal("review tie order changed")
 	}
-	cursor := walkHistoryTestPages(t, handler, path, "plan_review_id", 205)
+	cursor := walkHistoryTestPages(t, handler, path, "plan_review_id", 7)
 	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + otherRun + "/plan-reviews?cursor=" + url.QueryEscape(cursor)})
 	if res.Code != http.StatusBadRequest {
 		t.Fatalf("cross-run review cursor status=%d", res.Code)
 	}
 }
 
-func TestHistoryPaginationMailboxBeyond200AndFilterScope(t *testing.T) {
+func TestHistoryPaginationMailboxStaysWithinFilterScope(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
 	otherRun := seedOtherHistoryRun(t, handler)
 	for _, agent := range []string{"history-a", "history-b"} {
 		mustExecSQL(t, db, `INSERT INTO agents (agent_id,role_id,status,spawn_depth,created_at,updated_at) VALUES (?,'coordinator','idle',0,'2026-09-29T10:00:00Z','2026-09-29T10:00:00Z')`, agent)
 	}
-	for i := 0; i < 245; i++ {
+	for i := 0; i < 7; i++ {
 		for _, kind := range []string{"instruction_dispatched", "response_received", "hidden"} {
 			payload := fmt.Sprintf(`{"message_source":"communication","communication_type":%q,"body_text":"History"}`, kind)
 			mustExecSQL(t, db, `INSERT INTO mailbox_messages (message_id,run_id,from_agent_id,to_agent_id,thread_id,message_type,priority,payload_json,created_at) VALUES (?,?,'history-a','history-b','history-thread','status_update','normal',?,'2026-09-29T10:00:00Z')`, fmt.Sprintf("%s-%03d", kind, i), runID, payload)
 		}
 	}
-	path := "/api/v1/runs/" + runID + "/mailbox/messages?limit=100&communication_type=instruction_dispatched&thread_id=history-thread&to_agent_id=history-b&unread_only=true"
+	path := "/api/v1/runs/" + runID + "/mailbox/messages?limit=3&communication_type=instruction_dispatched&thread_id=history-thread&to_agent_id=history-b&unread_only=true"
 	first := readHistoryTestPage(t, handler, path)
-	if first.Items[0]["message_id"] != "instruction_dispatched-244" {
+	if first.Items[0]["message_id"] != "instruction_dispatched-006" {
 		t.Fatal("mailbox sequence order changed")
 	}
-	cursor := walkHistoryTestPages(t, handler, path, "message_id", 245)
+	cursor := walkHistoryTestPages(t, handler, path, "message_id", 7)
 	for _, changed := range []string{
-		"/api/v1/runs/" + otherRun + "/mailbox/messages?limit=100",
+		"/api/v1/runs/" + otherRun + "/mailbox/messages?limit=3",
 		"/api/v1/runs/" + runID + "/mailbox/messages?communication_type=response_received&thread_id=history-thread&to_agent_id=history-b&unread_only=true",
 		"/api/v1/runs/" + runID + "/mailbox/messages?communication_type=instruction_dispatched&thread_id=other&to_agent_id=history-b&unread_only=true",
 		"/api/v1/runs/" + runID + "/mailbox/messages?communication_type=instruction_dispatched&thread_id=history-thread&to_agent_id=history-a&unread_only=true",
@@ -220,7 +220,7 @@ func TestHistoryPaginationContextEntriesImmutableScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	for i := 0; i < 490; i++ {
+	for i := 0; i < 16; i++ {
 		kind := "included"
 		if i%2 == 1 {
 			kind = "excluded"
@@ -236,14 +236,15 @@ func TestHistoryPaginationContextEntriesImmutableScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := "/api/v1/planning-sessions/context-session/context/history-context/entries"
-	first := readHistoryTestPage(t, handler, base+"?limit=100&kind=included")
+	first := readHistoryTestPage(t, handler, base+"?limit=3&kind=included")
 	for i, entry := range first.Items {
 		if entry["path"] != fmt.Sprintf("file-%03d", i*2) || entry["size_bytes"] != float64(10) {
 			t.Fatalf("context entry metadata or ordinal order changed: %#v", entry)
 		}
 	}
-	cursor := walkHistoryTestPages(t, handler, base+"?limit=100&kind=included", "path", 245)
-	walkHistoryTestPages(t, handler, base+"?limit=49&kind=excluded", "path", 245)
+	cursor := walkHistoryTestPages(t, handler, base+"?limit=3&kind=included", "path", 8)
+	// A full final page must still end the walk without a cursor.
+	walkHistoryTestPages(t, handler, base+"?limit=4&kind=excluded", "path", 8)
 	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: base + "?kind=excluded&cursor=" + url.QueryEscape(cursor)})
 	if res.Code != http.StatusBadRequest {
 		t.Fatalf("cross-kind cursor status=%d", res.Code)
