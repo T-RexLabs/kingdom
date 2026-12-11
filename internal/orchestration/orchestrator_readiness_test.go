@@ -5,119 +5,63 @@ import (
 	"testing"
 )
 
-func TestIsNodeReadyUsesStoredGovernancePlanDecisionClassForArbitraryNodeID(t *testing.T) {
+// Readiness follows each node's stored class, not its ID, so custom node IDs
+// keep their class's blocking rules.
+func TestIsNodeReadyUsesStoredClassForArbitraryNodeID(t *testing.T) {
 	t.Parallel()
 
-	loop := orchestrationLoop{}
-	nodes := []nodeDefinition{{NodeID: "approval_gate", RequiredRole: "governance", NodeClass: "plan_decision"}}
-	latest := map[string]nodeAttempt{
-		"approval_gate": {
-			NodeID:     "approval_gate",
-			Attempt:    1,
-			NodeStatus: "pending",
+	tests := []struct {
+		name      string
+		planState string
+		nodes     []nodeDefinition
+		status    map[string]string
+		edges     []edgeDefinition
+	}{
+		{
+			name:      "plan decision waits while the decision is pending",
+			planState: "awaiting_plan_decision",
+			nodes:     []nodeDefinition{{NodeID: "approval_gate", RequiredRole: "governance", NodeClass: "plan_decision"}},
+			status:    map[string]string{"approval_gate": "pending"},
+		},
+		{
+			name:      "execution kickoff waits while a plan node is pending",
+			planState: "approved",
+			nodes: []nodeDefinition{
+				{NodeID: "approval_gate", RequiredRole: "governance", NodeClass: "plan_decision"},
+				{NodeID: "council_plan", RequiredRole: "plan-author", NodeClass: "plan_drafting"},
+				{NodeID: "kickoff", RequiredRole: "plan-author", NodeClass: "execution_kickoff"},
+			},
+			status: map[string]string{"approval_gate": "succeeded", "council_plan": "pending", "kickoff": "pending"},
+			edges:  []edgeDefinition{{FromNodeID: "approval_gate", ToNodeID: "kickoff", On: "success"}},
+		},
+		{
+			name:      "completion waits for every validation gate",
+			planState: "approved",
+			nodes: []nodeDefinition{
+				{NodeID: "review_gate", RequiredRole: "reviewer", NodeClass: "execution_review"},
+				{NodeID: "quality_gate", RequiredRole: "qa-validator", NodeClass: "validation_gates"},
+				{NodeID: "final_seal", RequiredRole: "governance", NodeClass: "completion"},
+			},
+			status: map[string]string{"review_gate": "succeeded", "quality_gate": "pending", "final_seal": "pending"},
+			edges:  []edgeDefinition{{FromNodeID: "review_gate", ToNodeID: "final_seal", On: "success"}},
 		},
 	}
-
-	ready, err := loop.isNodeReady(
-		context.Background(),
-		runSnapshot{RunID: "run_custom_governance_decision", PlanState: "awaiting_plan_decision"},
-		nodes[0],
-		buildResolvedNodeClassIndex(nodes),
-		latest,
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("custom governance decision readiness: %v", err)
-	}
-	if ready {
-		t.Fatal("expected arbitrary plan_decision node to remain blocked while the decision is still pending")
-	}
-}
-
-func TestIsNodeReadyUsesStoredExecutionKickoffClassForArbitraryNodeID(t *testing.T) {
-	t.Parallel()
-
-	loop := orchestrationLoop{}
-	nodes := []nodeDefinition{
-		{NodeID: "approval_gate", RequiredRole: "governance", NodeClass: "plan_decision"},
-		{NodeID: "council_plan", RequiredRole: "plan-author", NodeClass: "plan_drafting"},
-		{NodeID: "kickoff", RequiredRole: "plan-author", NodeClass: "execution_kickoff"},
-	}
-	latest := map[string]nodeAttempt{
-		"approval_gate": {
-			NodeID:     "approval_gate",
-			Attempt:    1,
-			NodeStatus: "succeeded",
-		},
-		"council_plan": {
-			NodeID:     "council_plan",
-			Attempt:    1,
-			NodeStatus: "pending",
-		},
-		"kickoff": {
-			NodeID:     "kickoff",
-			Attempt:    1,
-			NodeStatus: "pending",
-		},
-	}
-	edges := []edgeDefinition{{FromNodeID: "approval_gate", ToNodeID: "kickoff", On: "success"}}
-
-	ready, err := loop.isNodeReady(
-		context.Background(),
-		runSnapshot{RunID: "run_custom_kickoff", PlanState: "approved"},
-		nodes[2],
-		buildResolvedNodeClassIndex(nodes),
-		latest,
-		edges,
-	)
-	if err != nil {
-		t.Fatalf("custom execution kickoff readiness: %v", err)
-	}
-	if ready {
-		t.Fatal("expected arbitrary execution_kickoff node to remain blocked until all governance predecessors for the wave have succeeded")
-	}
-}
-
-func TestIsNodeReadyUsesStoredCompletionClassForArbitraryNodeID(t *testing.T) {
-	t.Parallel()
-
-	loop := orchestrationLoop{}
-	nodes := []nodeDefinition{
-		{NodeID: "review_gate", RequiredRole: "reviewer", NodeClass: "execution_review"},
-		{NodeID: "quality_gate", RequiredRole: "qa-validator", NodeClass: "validation_gates"},
-		{NodeID: "final_seal", RequiredRole: "governance", NodeClass: "completion"},
-	}
-	latest := map[string]nodeAttempt{
-		"review_gate": {
-			NodeID:     "review_gate",
-			Attempt:    1,
-			NodeStatus: "succeeded",
-		},
-		"quality_gate": {
-			NodeID:     "quality_gate",
-			Attempt:    1,
-			NodeStatus: "pending",
-		},
-		"final_seal": {
-			NodeID:     "final_seal",
-			Attempt:    1,
-			NodeStatus: "pending",
-		},
-	}
-	edges := []edgeDefinition{{FromNodeID: "review_gate", ToNodeID: "final_seal", On: "success"}}
-
-	ready, err := loop.isNodeReady(
-		context.Background(),
-		runSnapshot{RunID: "run_custom_closure", PlanState: "approved"},
-		nodes[2],
-		buildResolvedNodeClassIndex(nodes),
-		latest,
-		edges,
-	)
-	if err != nil {
-		t.Fatalf("custom royal closure readiness: %v", err)
-	}
-	if ready {
-		t.Fatal("expected arbitrary completion node to remain blocked until every validation gate has succeeded")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			latest := make(map[string]nodeAttempt, len(tt.status))
+			for nodeID, status := range tt.status {
+				latest[nodeID] = nodeAttempt{NodeID: nodeID, Attempt: 1, NodeStatus: status}
+			}
+			loop := orchestrationLoop{}
+			target := tt.nodes[len(tt.nodes)-1]
+			ready, err := loop.isNodeReady(context.Background(), runSnapshot{RunID: "run_custom_class", PlanState: tt.planState}, target, buildResolvedNodeClassIndex(tt.nodes), latest, tt.edges)
+			if err != nil {
+				t.Fatalf("readiness: %v", err)
+			}
+			if ready {
+				t.Fatalf("expected %s node %q to stay blocked", target.NodeClass, target.NodeID)
+			}
+		})
 	}
 }
