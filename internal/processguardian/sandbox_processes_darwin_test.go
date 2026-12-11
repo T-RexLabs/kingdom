@@ -268,16 +268,19 @@ func ownSeatbeltCommand(t *testing.T) (Ownership, func()) {
 	})
 	crash := func() {
 		t.Helper()
-		// A paused guardian cannot clean up when its owner dies. The kernel
-		// may end it first, with the SIGHUP for its orphaned process group.
-		if err := syscall.Kill(ownership.GuardianPID, syscall.SIGSTOP); err != nil {
+		// Each of the two stops the command when the other dies, so the owner
+		// is paused before its guardian is killed. Pausing the guardian instead
+		// does not work: once its owner dies, the kernel wakes it with SIGCONT
+		// for its orphaned process group.
+		if err := syscall.Kill(owner.Process.Pid, syscall.SIGSTOP); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Kill(ownership.GuardianPID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 			t.Fatal(err)
 		}
 		_ = owner.Process.Kill()
 		_ = owner.Wait()
-		if err := syscall.Kill(ownership.GuardianPID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-			t.Fatal(err)
-		}
+		// The guardian is reaped once its owner is gone.
 		testutil.Eventually(t, 0, func() error {
 			if alive, err := ProcessIdentityMatches(ownership.GuardianPID, ownership.GuardianIdentityToken); err != nil || alive {
 				return fmt.Errorf("the guardian still runs: %v", err)
