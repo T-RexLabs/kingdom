@@ -332,7 +332,7 @@ func terminateGroup(ownership Ownership, grace, force time.Duration) error {
 	if absent {
 		return nil
 	}
-	if err := syscall.Kill(-ownership.TreeID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := signalGroup(ownership.TreeID, syscall.SIGTERM); err != nil {
 		return err
 	}
 	absent, err = waitAcknowledgedTreeAbsent(ownership, grace)
@@ -351,7 +351,7 @@ func terminateGroup(ownership Ownership, grace, force time.Duration) error {
 	if absent {
 		return nil
 	}
-	if err := syscall.Kill(-ownership.TreeID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := signalGroup(ownership.TreeID, syscall.SIGKILL); err != nil {
 		return err
 	}
 	absent, err = waitAcknowledgedTreeAbsent(ownership, force)
@@ -360,6 +360,15 @@ func terminateGroup(ownership Ownership, grace, force time.Duration) error {
 	}
 	if !absent {
 		return fmt.Errorf("process group %d did not exit", ownership.TreeID)
+	}
+	return nil
+}
+
+// signalGroup leaves the proof to the absence check. macOS refuses (EPERM) to
+// signal a group whose processes have all exited but are not yet reaped.
+func signalGroup(pgid int, signal syscall.Signal) error {
+	if err := syscall.Kill(-pgid, signal); err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, syscall.EPERM) {
+		return err
 	}
 	return nil
 }
