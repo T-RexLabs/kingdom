@@ -79,7 +79,8 @@ func TestServerRuntimeMetricsEndpointReportsRunningAndStaleNodes(t *testing.T) {
 	}
 }
 
-func seedMetricsRun(t *testing.T, handler http.Handler, suffix string, title string) string {
+// seedMetricsRun dates its idempotency keys from now, the server's clock.
+func seedMetricsRun(t *testing.T, handler http.Handler, now time.Time, suffix string, title string) string {
 	t.Helper()
 
 	workOrderRes := performJSONRequest(t, handler, requestSpec{
@@ -89,7 +90,7 @@ func seedMetricsRun(t *testing.T, handler http.Handler, suffix string, title str
 			"work_order_title": title,
 			"work_order_text":  "Seed text",
 		},
-		idempotencyKey: fmt.Sprintf("idem-metrics-work order-%s", suffix),
+		idempotencyKey: testIdempotencyKey(t, fmt.Sprintf("idem-metrics-work order-%s", suffix), now),
 	})
 	if workOrderRes.Code != http.StatusCreated {
 		t.Fatalf("seed work order expected 201, got %d (%s)", workOrderRes.Code, workOrderRes.Body.String())
@@ -114,7 +115,7 @@ func seedMetricsRun(t *testing.T, handler http.Handler, suffix string, title str
 				"edges":       []map[string]any{},
 			},
 		},
-		idempotencyKey: fmt.Sprintf("idem-metrics-workflow-%s", suffix),
+		idempotencyKey: testIdempotencyKey(t, fmt.Sprintf("idem-metrics-workflow-%s", suffix), now),
 	})
 	if publishRes.Code != http.StatusCreated {
 		t.Fatalf("seed workflow expected 201, got %d (%s)", publishRes.Code, publishRes.Body.String())
@@ -128,7 +129,7 @@ func seedMetricsRun(t *testing.T, handler http.Handler, suffix string, title str
 			"publish_mode":    "direct",
 			"model_selection": defaultTestRunModelSelectionBody(),
 		},
-		idempotencyKey: fmt.Sprintf("idem-metrics-run-%s", suffix),
+		idempotencyKey: testIdempotencyKey(t, fmt.Sprintf("idem-metrics-run-%s", suffix), now),
 	})
 	if runRes.Code != http.StatusCreated {
 		t.Fatalf("seed run expected 201, got %d (%s)", runRes.Code, runRes.Body.String())
@@ -150,16 +151,16 @@ func TestServerDashboardSnapshotAggregatesCurrentStatusAndWindowMetrics(t *testi
 	t.Parallel()
 
 	handler, db := newAPIServerForTest(t)
-	runRunning := seedMetricsRun(t, handler, "running", "Running work order")
-	runSucceeded := seedMetricsRun(t, handler, "succeeded", "Succeeded work order")
-	runFailed := seedMetricsRun(t, handler, "failed", "Failed work order")
+	runRunning := seedMetricsRun(t, handler, time.Now(), "running", "Running work order")
+	runSucceeded := seedMetricsRun(t, handler, time.Now(), "succeeded", "Succeeded work order")
+	runFailed := seedMetricsRun(t, handler, time.Now(), "failed", "Failed work order")
 	now := time.Now().UTC()
 	nowISO := now.Format(time.RFC3339)
 
 	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'running', plan_state = 'awaiting_plan_decision', autonomous_approvals = 0, created_at = ?, updated_at = ? WHERE run_id = ?`, now.Add(-10*time.Minute).Format(time.RFC3339), nowISO, runRunning)
 	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'succeeded', created_at = ?, updated_at = ? WHERE run_id = ?`, now.Add(-2*time.Hour).Format(time.RFC3339), now.Add(-90*time.Minute).Format(time.RFC3339), runSucceeded)
 	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'failed', created_at = ?, updated_at = ? WHERE run_id = ?`, now.Add(-4*time.Hour).Format(time.RFC3339), now.Add(-3*time.Hour).Format(time.RFC3339), runFailed)
-	outsideWindowRun := seedMetricsRun(t, handler, "outside-window", "Outside window work order")
+	outsideWindowRun := seedMetricsRun(t, handler, time.Now(), "outside-window", "Outside window work order")
 	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'succeeded', created_at = ?, updated_at = ? WHERE run_id = ?`, now.Add(-48*time.Hour).Format(time.RFC3339), now.Add(-47*time.Hour).Format(time.RFC3339), outsideWindowRun)
 	syncRunActivityAt(t, db, runRunning, now)
 	syncRunActivityAt(t, db, runSucceeded, now.Add(-90*time.Minute))
@@ -246,7 +247,7 @@ func TestServerDashboardSnapshotUsesSnapshotTimestampForRuntimeStaleCutoff(t *te
 			return snapshotAt.Add(time.Second)
 		},
 	})
-	runID := seedMetricsRun(t, handler, "snapshot-cutoff", "Snapshot cutoff work order")
+	runID := seedMetricsRun(t, handler, snapshotAt, "snapshot-cutoff", "Snapshot cutoff work order")
 	mustExecSQL(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent-snapshot-cutoff', 'plan-author', 'busy', NULL, 0, ?, ?)`, snapshotAt.Format(time.RFC3339), snapshotAt.Format(time.RFC3339))
 	mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr-snapshot-cutoff', ?, 'kickoff', 1,1, 'running', 'plan-author', 'agent-snapshot-cutoff', 1, ?, NULL)`, runID, snapshotAt.Add(-15*time.Minute+time.Second).Format(time.RFC3339))
 	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'running', updated_at = ? WHERE run_id = ?`, snapshotAt.Format(time.RFC3339), runID)
@@ -276,9 +277,9 @@ func TestServerAnalyticsSnapshotSupportsWindowScopedAggregates(t *testing.T) {
 	t.Parallel()
 
 	handler, db := newAPIServerForTest(t)
-	runID := seedMetricsRun(t, handler, "analytics-selected", "Analytics selected work order")
-	inWindowRunningID := seedMetricsRun(t, handler, "analytics-running-window", "Analytics running work order")
-	manualRunID := seedMetricsRun(t, handler, "analytics-manual", "Analytics manual work order")
+	runID := seedMetricsRun(t, handler, time.Now(), "analytics-selected", "Analytics selected work order")
+	inWindowRunningID := seedMetricsRun(t, handler, time.Now(), "analytics-running-window", "Analytics running work order")
+	manualRunID := seedMetricsRun(t, handler, time.Now(), "analytics-manual", "Analytics manual work order")
 	now := time.Now().UTC()
 	var workflowDefinitionID string
 	if err := db.QueryRow(`SELECT workflow_definition_id FROM workflow_runs WHERE run_id = ?`, runID).Scan(&workflowDefinitionID); err != nil {
@@ -353,7 +354,7 @@ func TestServerAnalyticsExecutionDetailSnapshotSupportsWindowAndSelectedRun(t *t
 		{Id: "anthropic/opus-4.6", ProviderId: "anthropic", ProviderName: "Anthropic", ModelName: "Opus 4.6"},
 	}}
 	handler, db := newAPIServerForTestWithConfig(t, ServerConfig{ProviderModelCatalog: mockCatalog})
-	runID := seedMetricsRun(t, handler, "analytics-selected", "Analytics selected work order")
+	runID := seedMetricsRun(t, handler, time.Now(), "analytics-selected", "Analytics selected work order")
 	now := time.Now().UTC()
 	nowISO := now.Format(time.RFC3339)
 	var workflowDefinitionID string

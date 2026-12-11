@@ -300,6 +300,9 @@ func TestE2EDeterministicExternalDiscoveryIntakeIssuanceAndRefresh(t *testing.T)
 	}
 }
 
+// e2eServerTime is the server's clock, which also dates the idempotency keys.
+var e2eServerTime = time.Date(2026, 3, 1, 13, 0, 0, 0, time.UTC)
+
 type e2eEnv struct {
 	handler     http.Handler
 	db          *sql.DB
@@ -372,7 +375,7 @@ func newE2EEnvWithExternalAdapter(t *testing.T, externalAdapter external.Adapter
 			ThinkingEffortOptions: []gen.ThinkingEffortOption{{Value: "low", Label: "Low"}},
 		}}},
 		Now: func() time.Time {
-			return time.Date(2026, 3, 1, 13, 0, 0, 0, time.UTC)
+			return e2eServerTime
 		},
 		OperatorCredential: []byte(e2eOperatorCredential),
 		ExternalAdapter:    externalAdapter,
@@ -427,7 +430,7 @@ func (e *e2eEnv) request(t *testing.T, spec requestSpec) *httptest.ResponseRecor
 	}
 	if spec.idempotencyKey != "" {
 		digest := sha256.Sum256([]byte(spec.idempotencyKey))
-		key, err := idempotency.GenerateWithReader("test", time.Now().UTC().Truncate(time.Hour), idempotency.DefaultTTL, bytes.NewReader(digest[:]))
+		key, err := idempotency.GenerateWithReader("test", e2eServerTime, idempotency.DefaultTTL, bytes.NewReader(digest[:]))
 		if err != nil {
 			t.Fatalf("generate idempotency key: %v", err)
 		}

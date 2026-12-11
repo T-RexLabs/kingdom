@@ -1274,6 +1274,7 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder(t *testing.T) {
 	base := time.Date(2026, time.August, 12, 10, 0, 0, 0, time.UTC)
 	now := base
+	key := func(name string) string { return testIdempotencyKey(t, name, base) }
 	adapter := &externalAPITestAdapter{result: external.IssueResult{
 		NativeID:     "issue-fixed-timestamp",
 		RepositoryID: "200",
@@ -1285,7 +1286,7 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 	}}
 	handler, db := newAPIServerForTestWithConfig(t, ServerConfig{ExternalAdapter: adapter, Now: func() time.Time { return now }})
 
-	connectionResponse := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections", idempotencyKey: "fixed-timestamp-connection", body: map[string]any{"provider": "github", "credential_strategy": "app_private_key", "display_name": "Fixed Timestamp", "app_id": "1", "client_id": "Iv1", "app_slug": "app", "installation_id": "2"}})
+	connectionResponse := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections", idempotencyKey: key("fixed-timestamp-connection"), body: map[string]any{"provider": "github", "credential_strategy": "app_private_key", "display_name": "Fixed Timestamp", "app_id": "1", "client_id": "Iv1", "app_slug": "app", "installation_id": "2"}})
 	if connectionResponse.Code != http.StatusCreated {
 		t.Fatalf("create connection status=%d body=%s", connectionResponse.Code, connectionResponse.Body.String())
 	}
@@ -1294,11 +1295,11 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 		t.Fatal(err)
 	}
 	publishExternalTestCredential(t, db, connection.ConnectionId, "audit-fixed-timestamp-credential", base.Format(fixedUTCTimestampLayout))
-	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections/" + connection.ConnectionId + "/health-checks", idempotencyKey: "fixed-timestamp-health"}); response.Code != http.StatusOK {
+	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections/" + connection.ConnectionId + "/health-checks", idempotencyKey: key("fixed-timestamp-health")}); response.Code != http.StatusOK {
 		t.Fatalf("health status=%d body=%s", response.Code, response.Body.String())
 	}
 
-	sessionResponse := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/planning-sessions", idempotencyKey: "fixed-timestamp-session", body: map[string]any{"title": "Fixed Timestamp"}})
+	sessionResponse := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/planning-sessions", idempotencyKey: key("fixed-timestamp-session"), body: map[string]any{"title": "Fixed Timestamp"}})
 	if sessionResponse.Code != http.StatusCreated {
 		t.Fatalf("create planning session status=%d body=%s", sessionResponse.Code, sessionResponse.Body.String())
 	}
@@ -1308,7 +1309,7 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 	}
 
 	intake := map[string]any{"connection_id": connection.ConnectionId, "repository_id": "200", "issue_number": 7, "include_comments": false}
-	attached := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/planning-sessions/" + session.Session.PlanningSessionId + "/external-sources", idempotencyKey: "fixed-timestamp-attach", body: intake})
+	attached := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/planning-sessions/" + session.Session.PlanningSessionId + "/external-sources", idempotencyKey: key("fixed-timestamp-attach"), body: intake})
 	if attached.Code != http.StatusCreated {
 		t.Fatalf("initial attach status=%d body=%s", attached.Code, attached.Body.String())
 	}
@@ -1322,18 +1323,18 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 	adapter.result.Issue.Body = "reattached body"
 	adapter.result.Issue.UpdatedAt = base.Add(time.Minute).Format(fixedUTCTimestampLayout)
 	adapter.mu.Unlock()
-	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/external-source-links/" + initial.LinkId + "/refreshes", idempotencyKey: "fixed-timestamp-refresh"}); response.Code != http.StatusOK {
+	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/external-source-links/" + initial.LinkId + "/refreshes", idempotencyKey: key("fixed-timestamp-refresh")}); response.Code != http.StatusOK {
 		t.Fatalf("refresh status=%d body=%s", response.Code, response.Body.String())
 	}
-	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/external-source-links/" + initial.LinkId + "/adoptions", idempotencyKey: "fixed-timestamp-adopt"}); response.Code != http.StatusCreated {
+	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/external-source-links/" + initial.LinkId + "/adoptions", idempotencyKey: key("fixed-timestamp-adopt")}); response.Code != http.StatusCreated {
 		t.Fatalf("adopt status=%d body=%s", response.Code, response.Body.String())
 	}
-	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/external-source-links/" + initial.LinkId + "/detachments", idempotencyKey: "fixed-timestamp-detach"}); response.Code != http.StatusCreated {
+	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/external-source-links/" + initial.LinkId + "/detachments", idempotencyKey: key("fixed-timestamp-detach")}); response.Code != http.StatusCreated {
 		t.Fatalf("detach status=%d body=%s", response.Code, response.Body.String())
 	}
 
 	now = base.Add(time.Nanosecond)
-	reattached := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/planning-sessions/" + session.Session.PlanningSessionId + "/external-sources", idempotencyKey: "fixed-timestamp-reattach", body: intake})
+	reattached := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/planning-sessions/" + session.Session.PlanningSessionId + "/external-sources", idempotencyKey: key("fixed-timestamp-reattach"), body: intake})
 	if reattached.Code != http.StatusCreated {
 		t.Fatalf("reattach status=%d body=%s", reattached.Code, reattached.Body.String())
 	}
@@ -1391,7 +1392,7 @@ func TestPlanningExternalProvenanceTimestampsPreserveNanosecondReattachmentOrder
 		t.Fatalf("latest active snapshot was not reattached: active=%q latest=%q fresh=%q", activeSnapshotID, latestSnapshotID, fresh.LatestSnapshotId)
 	}
 
-	operation := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/acp/runs", idempotencyKey: "fixed-timestamp-operation", body: map[string]any{"agent_name": "planner-formalize", "planning_session_id": session.Session.PlanningSessionId}})
+	operation := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/acp/runs", idempotencyKey: key("fixed-timestamp-operation"), body: map[string]any{"agent_name": "planner-formalize", "planning_session_id": session.Session.PlanningSessionId}})
 	if operation.Code != http.StatusCreated {
 		t.Fatalf("create ACP run status=%d body=%s", operation.Code, operation.Body.String())
 	}
@@ -1831,11 +1832,15 @@ func TestDelayedHealthCheckDoesNotForkExternalAuditChain(t *testing.T) {
 
 	responseA := make(chan int, 1)
 	go func() {
-		responseA <- performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections/conn-a/health-checks", idempotencyKey: "health-a"}).Code
+		responseA <- performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections/conn-a/health-checks", idempotencyKey: testIdempotencyKey(t, "health-a", clock())}).Code
 	}()
-	<-adapter.started
+	select {
+	case <-adapter.started:
+	case status := <-responseA:
+		t.Fatalf("connection A health answered before its check started: status=%d", status)
+	}
 	setClock(time.Date(2026, 8, 12, 11, 0, 0, 0, time.UTC))
-	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections/conn-b/health-checks", idempotencyKey: "health-b"}); response.Code != http.StatusOK {
+	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/connections/conn-b/health-checks", idempotencyKey: testIdempotencyKey(t, "health-b", clock())}); response.Code != http.StatusOK {
 		t.Fatalf("connection B health status=%d body=%s", response.Code, response.Body.String())
 	}
 	close(adapter.release)
@@ -1843,7 +1848,7 @@ func TestDelayedHealthCheckDoesNotForkExternalAuditChain(t *testing.T) {
 		t.Fatalf("connection A health status=%d", status)
 	}
 	setClock(time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC))
-	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPatch, path: "/api/v1/connections/conn-b", idempotencyKey: "edit-b", body: map[string]any{"display_name": "B edited"}}); response.Code != http.StatusOK {
+	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodPatch, path: "/api/v1/connections/conn-b", idempotencyKey: testIdempotencyKey(t, "edit-b", clock()), body: map[string]any{"display_name": "B edited"}}); response.Code != http.StatusOK {
 		t.Fatalf("follow-up mutation status=%d body=%s", response.Code, response.Body.String())
 	}
 	if err := state.NewAuditIntegrityVerifier(db).VerifyOrError(ctx); err != nil {
