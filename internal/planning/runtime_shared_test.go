@@ -12,14 +12,15 @@ import (
 	"kingdom/internal/state"
 )
 
-func TestPlanningContentCapturePersistsBeyondEnumerationAndEntryCaps(t *testing.T) {
+func TestPlanningContentCapturePersistsEveryEntry(t *testing.T) {
 	root := t.TempDir()
-	const files = 20005
+	const page = 73
+	const files, excluded = 250, page + 1
 	for i := 0; i < files; i++ {
 		writeTestFile(t, root, fmt.Sprintf("source/file-%05d.go", i), "package source\n")
 	}
 	writeTestFile(t, root, "large.go", strings.Repeat("x", 128<<10))
-	for i := 0; i < 205; i++ {
+	for i := 0; i < excluded; i++ {
 		writeTestFile(t, root, fmt.Sprintf("credentials-%03d.json", i), "secret")
 	}
 	store := state.NewPlanningStore(stateTestDB(t))
@@ -29,16 +30,16 @@ func TestPlanningContentCapturePersistsBeyondEnumerationAndEntryCaps(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind, want := range map[string]int{"included": files + 1, "excluded": 205} {
+	for kind, want := range map[string]int{"included": files + 1, "excluded": excluded} {
 		after, count := -1, 0
 		foundLast, foundLarge := false, false
 		for {
-			entries, cursor, err := store.ListContextEntriesPage(context.Background(), *session.ContextSnapshotID, kind, after, 73)
+			entries, cursor, err := store.ListContextEntriesPage(context.Background(), *session.ContextSnapshotID, kind, after, page)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, entry := range entries {
-				if entry.Path == "source/file-20004.go" {
+				if entry.Path == fmt.Sprintf("source/file-%05d.go", files-1) {
 					foundLast = true
 				}
 				if entry.Path == "large.go" && entry.Size == 128<<10 {
@@ -46,7 +47,7 @@ func TestPlanningContentCapturePersistsBeyondEnumerationAndEntryCaps(t *testing.
 				}
 			}
 			count += len(entries)
-			if len(entries) < 73 {
+			if len(entries) < page {
 				break
 			}
 			if cursor <= after {

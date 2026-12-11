@@ -20,6 +20,15 @@ import (
 const providerTerminalHandoffPassLimit = 128
 const providerTerminalHandoffWireVersion = "v2"
 
+// terminalHandoffPassLimit is how many handoffs one maintenance pass visits:
+// providerTerminalHandoffPassLimit, unless a test set a smaller one.
+func (o *orchestrationLoop) terminalHandoffPassLimit() int {
+	if o == nil || o.handoffPassLimit <= 0 {
+		return providerTerminalHandoffPassLimit
+	}
+	return o.handoffPassLimit
+}
+
 func (o *orchestrationLoop) lockProviderTerminalHandoffFile(providerInvocationID string) func() {
 	if o == nil {
 		return func() {}

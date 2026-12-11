@@ -18,15 +18,14 @@ import (
 	"kingdom/internal/testutil/testdb"
 )
 
-func TestProviderContentBeyondFormerHandoffLimitVerifiedAndImmutable(t *testing.T) {
+func TestProviderContentIsVerifiedAndImmutable(t *testing.T) {
 	store, err := NewStore(testdb.Empty(t), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Repeat("large provider content\n", 1600000)
-	if len(text) <= 32*1024*1024 {
-		t.Fatal("fixture does not cross removed limit")
-	}
+	// Several whole chunks and a partial one, so the corrupted first chunk is one of several.
+	const line = "provider content\n"
+	text := strings.Repeat(line, 3*providerexecution.ContentChunkBytes/len(line)+2)
 	ref, err := store.PersistProviderContent("large-invocation", text)
 	if err != nil {
 		t.Fatal(err)

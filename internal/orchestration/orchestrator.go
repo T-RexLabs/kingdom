@@ -79,6 +79,7 @@ type orchestrationLoop struct {
 	providerLeaseHeartbeatInterval     time.Duration
 	newProviderLeaseTicker             func(time.Duration) providerLeaseTicker
 	preparationLimit                   int
+	handoffPassLimit                   int
 	preparations                       map[string]*providerAttemptPreparation
 	lastPreparationRunID               string
 	maintenance                        maintenanceState

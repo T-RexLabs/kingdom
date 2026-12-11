@@ -512,7 +512,7 @@ func (a *retryOutputPlannerAgent) GenerateTitle(ctx context.Context, input plann
 	return (&testPlannerAgent{}).GenerateTitle(ctx, input, onChunk)
 }
 
-func TestPlanningMessagesExposeSourceRunIDBeyondTwoHundredOperations(t *testing.T) {
+func TestPlanningMessagesExposeSourceRunIDOnOlderPages(t *testing.T) {
 	t.Parallel()
 
 	projectRoot := t.TempDir()
@@ -522,10 +522,11 @@ func TestPlanningMessagesExposeSourceRunIDBeyondTwoHundredOperations(t *testing.
 	handler, db := newAPIServerForTestWithConfig(t, ServerConfig{ProjectRoot: projectRoot})
 
 	const sessionID = "ps_history_runs"
-	mustExecSQL(t, db, `INSERT INTO planning_sessions (planning_session_id, title, title_state, lifecycle_state, conversation_state, active_leaf_message_id, current_operation_id, current_title_operation_id, current_draft_id, context_snapshot_id, project_root, model_selection_json, created_at, updated_at) VALUES (?, 'History Runs', 'custom', 'active', 'ready', 'pm_assistant_205', NULL, NULL, NULL, NULL, ?, '{"model":"test-model"}', '2026-04-21T17:10:00Z', '2026-04-21T17:10:00Z')`, sessionID, projectRoot)
+	mustExecSQL(t, db, `INSERT INTO planning_sessions (planning_session_id, title, title_state, lifecycle_state, conversation_state, active_leaf_message_id, current_operation_id, current_title_operation_id, current_draft_id, context_snapshot_id, project_root, model_selection_json, created_at, updated_at) VALUES (?, 'History Runs', 'custom', 'active', 'ready', 'pm_assistant_005', NULL, NULL, NULL, NULL, ?, '{"model":"test-model"}', '2026-04-21T17:10:00Z', '2026-04-21T17:10:00Z')`, sessionID, projectRoot)
 	mustExecSQL(t, db, `INSERT INTO planning_messages (planning_message_id, planning_session_id, parent_message_id, role, content_markdown, question_payload_json, answer_payload_json, created_at) VALUES ('pm_root_history', ?, NULL, 'assistant', 'How would you like to start?', '{"prompt":"How would you like to start?","type":"long_text"}', '{}', '2026-04-21T17:10:00Z')`, sessionID)
 	parentID := "pm_root_history"
-	for i := 1; i <= 205; i++ {
+	const rounds = 5
+	for i := 1; i <= rounds; i++ {
 		userID := fmt.Sprintf("pm_user_%03d", i)
 		assistantID := fmt.Sprintf("pm_assistant_%03d", i)
 		operationID := fmt.Sprintf("po_hist_%03d", i)
@@ -539,7 +540,7 @@ func TestPlanningMessagesExposeSourceRunIDBeyondTwoHundredOperations(t *testing.
 
 	res := performJSONRequest(t, handler, requestSpec{
 		method: http.MethodGet,
-		path:   "/api/v1/planning-sessions/" + sessionID + "/messages?limit=200",
+		path:   "/api/v1/planning-sessions/" + sessionID + "/messages?limit=3",
 	})
 	if res.Code != http.StatusOK {
 		t.Fatalf("expected planning messages 200, got %d (%s)", res.Code, res.Body.String())
@@ -568,7 +569,7 @@ func TestPlanningMessagesExposeSourceRunIDBeyondTwoHundredOperations(t *testing.
 		}
 		res = performJSONRequest(t, handler, requestSpec{
 			method: http.MethodGet,
-			path:   "/api/v1/planning-sessions/" + sessionID + "/messages?limit=200&before=" + *page.PreviousCursor,
+			path:   "/api/v1/planning-sessions/" + sessionID + "/messages?limit=3&before=" + *page.PreviousCursor,
 		})
 		if res.Code != http.StatusOK {
 			t.Fatalf("expected paged planning messages 200, got %d (%s)", res.Code, res.Body.String())

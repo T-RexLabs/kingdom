@@ -127,7 +127,7 @@ func (o *orchestrationLoop) recoverProviderTerminalHandoffFilesWithLimit(ctx con
 }
 
 func (o *orchestrationLoop) convergeProviderTerminalHandoffs(ctx context.Context) (int, error) {
-	return o.convergeProviderTerminalHandoffsWithLimit(ctx, providerTerminalHandoffPassLimit)
+	return o.convergeProviderTerminalHandoffsWithLimit(ctx, o.terminalHandoffPassLimit())
 }
 
 func (o *orchestrationLoop) convergeProviderTerminalHandoffsWithLimit(ctx context.Context, limit int) (int, error) {

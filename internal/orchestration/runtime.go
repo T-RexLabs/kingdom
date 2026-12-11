@@ -108,6 +108,7 @@ type Runtime struct {
 	orchestrator    *orchestrationLoop
 	dispatchEvery   time.Duration
 	completionEvery time.Duration
+	replayBudget    startupReplayBudget
 	fsStore         *runtimefs.Store
 	closeMode       *runtimeCloseMode
 
@@ -488,7 +489,7 @@ func (r *Runtime) runCompletionLoop(ctx context.Context, interval time.Duration)
 				}
 				slog.Warn("provider command guardian ingestion loop failed", "error", guardErr)
 			} else {
-				_, caughtUp, err := r.orchestrator.scheduleProviderTerminalHandoffFiles(ctx, providerTerminalHandoffPassLimit)
+				_, caughtUp, err := r.orchestrator.scheduleProviderTerminalHandoffFiles(ctx, r.orchestrator.terminalHandoffPassLimit())
 				if err != nil {
 					slog.Warn("provider terminal handoff file admission failed", "error", err)
 				} else {
@@ -539,11 +540,11 @@ func (r *Runtime) replayPendingStartupRecovery(ctx context.Context) (bool, error
 		if result.Blocked {
 			return false, nil
 		}
-		if result.Visited < providerlimits.StartupReplayBatchItems {
+		if result.Visited < r.startupReplay().batchItems {
 			return r.completeStartupRecoveryStage(startupRecoveryStageGuards), nil
 		}
 	case startupRecoveryStageHandoffs:
-		_, caughtUp, err := r.orchestrator.scheduleProviderTerminalHandoffFiles(ctx, providerlimits.StartupReplayBatchItems)
+		_, caughtUp, err := r.orchestrator.scheduleProviderTerminalHandoffFiles(ctx, r.startupReplay().batchItems)
 		if err != nil {
 			return false, fmt.Errorf("admit provider terminal handoff files: %w", err)
 		}
@@ -555,7 +556,7 @@ func (r *Runtime) replayPendingStartupRecovery(ctx context.Context) (bool, error
 		if err != nil {
 			return false, fmt.Errorf("settle lost provider terminal handoffs: %w", err)
 		}
-		if visited < providerlimits.StartupReplayBatchItems {
+		if visited < r.startupReplay().batchItems {
 			return r.completeStartupRecoveryStage(startupRecoveryStageLostHandoffs), nil
 		}
 	case startupRecoveryStageComplete:
@@ -564,12 +565,30 @@ func (r *Runtime) replayPendingStartupRecovery(ctx context.Context) (bool, error
 	return false, nil
 }
 
+// startupReplayBudget bounds how much durable work startup recovery replays
+// before it leaves the rest to the completion loop.
+type startupReplayBudget struct {
+	batchItems int
+	maxPasses  int
+}
+
+func (b startupReplayBudget) maxItems() int { return b.batchItems * b.maxPasses }
+
+// startupReplay is the runtime's budget: the provider limits, unless a test set
+// a smaller one.
+func (r *Runtime) startupReplay() startupReplayBudget {
+	if r == nil || r.replayBudget.batchItems <= 0 || r.replayBudget.maxPasses <= 0 {
+		return startupReplayBudget{batchItems: providerlimits.StartupReplayBatchItems, maxPasses: providerlimits.StartupReplayMaxPasses}
+	}
+	return r.replayBudget
+}
+
 // replayStartupWork bounds one startup recovery category. Deferred durable work
 // is left untouched for the normal completion loop.
-func replayStartupWork(ctx context.Context, replay func(context.Context, int) (int, error), pending func(context.Context) (bool, error)) (bool, error) {
+func replayStartupWork(ctx context.Context, budget startupReplayBudget, replay func(context.Context, int) (int, error), pending func(context.Context) (bool, error)) (bool, error) {
 	visitedItems := 0
-	for pass := 0; pass < providerlimits.StartupReplayMaxPasses && visitedItems < providerlimits.StartupReplayMaxItems; pass++ {
-		limit := min(providerlimits.StartupReplayBatchItems, providerlimits.StartupReplayMaxItems-visitedItems)
+	for pass := 0; pass < budget.maxPasses && visitedItems < budget.maxItems(); pass++ {
+		limit := min(budget.batchItems, budget.maxItems()-visitedItems)
 		visited, err := replay(ctx, limit)
 		if err != nil {
 			return false, err
@@ -586,9 +605,10 @@ func (r *Runtime) replayStartupProviderCommandGuardians(ctx context.Context) (bo
 	if r == nil || r.orchestrator == nil || r.orchestrator.executionStore == nil || strings.TrimSpace(r.orchestrator.guardianRuntimeRoot) == "" {
 		return false, nil
 	}
+	budget := r.startupReplay()
 	visitedItems := 0
-	for pass := 0; pass < providerlimits.StartupReplayMaxPasses && visitedItems < providerlimits.StartupReplayMaxItems; pass++ {
-		limit := min(providerlimits.StartupReplayBatchItems, providerlimits.StartupReplayMaxItems-visitedItems)
+	for pass := 0; pass < budget.maxPasses && visitedItems < budget.maxItems(); pass++ {
+		limit := min(budget.batchItems, budget.maxItems()-visitedItems)
 		result, err := r.replayPendingProviderCommandGuardiansWithLimit(ctx, limit)
 		if err != nil {
 			return false, err
@@ -612,7 +632,7 @@ func (r *Runtime) replayStartupProviderTerminalHandoffs(ctx context.Context) (bo
 	if r == nil || r.orchestrator == nil || r.orchestrator.executionStore == nil {
 		return false, nil
 	}
-	_, caughtUp, err := r.orchestrator.scheduleProviderTerminalHandoffFiles(ctx, providerlimits.StartupReplayBatchItems)
+	_, caughtUp, err := r.orchestrator.scheduleProviderTerminalHandoffFiles(ctx, r.startupReplay().batchItems)
 	return !caughtUp, err
 }
 
@@ -620,13 +640,13 @@ func (r *Runtime) replayStartupLostProviderTerminalHandoffs(ctx context.Context)
 	if r == nil || r.orchestrator == nil || r.orchestrator.db == nil {
 		return false, nil
 	}
-	return replayStartupWork(ctx, func(ctx context.Context, limit int) (int, error) {
+	return replayStartupWork(ctx, r.startupReplay(), func(ctx context.Context, limit int) (int, error) {
 		return r.replayPendingLostProviderTerminalHandoffsWithLimit(ctx, limit)
 	}, r.orchestrator.hasLostProviderTerminalHandoffs)
 }
 
 func (r *Runtime) replayPendingProviderCommandGuardians(ctx context.Context) (providerCommandGuardianPassResult, error) {
-	return r.replayPendingProviderCommandGuardiansWithLimit(ctx, providerlimits.StartupReplayBatchItems)
+	return r.replayPendingProviderCommandGuardiansWithLimit(ctx, r.startupReplay().batchItems)
 }
 
 func (r *Runtime) replayPendingProviderCommandGuardiansWithLimit(ctx context.Context, limit int) (providerCommandGuardianPassResult, error) {
@@ -641,7 +661,7 @@ func (r *Runtime) replayPendingProviderCommandGuardiansWithLimit(ctx context.Con
 }
 
 func (r *Runtime) replayPendingLostProviderTerminalHandoffs(ctx context.Context) (int, error) {
-	return r.replayPendingLostProviderTerminalHandoffsWithLimit(ctx, providerlimits.StartupReplayBatchItems)
+	return r.replayPendingLostProviderTerminalHandoffsWithLimit(ctx, r.startupReplay().batchItems)
 }
 
 func (r *Runtime) replayPendingLostProviderTerminalHandoffsWithLimit(ctx context.Context, limit int) (int, error) {
@@ -665,8 +685,9 @@ func (r *Runtime) replayStartupExecutionOutbox(ctx context.Context) (bool, error
 	return r.hasPendingExecutionOutbox(ctx)
 }
 
-func logDeferredStartupReplay(resource string) {
-	slog.Warn("startup recovery deferred; completion loop will continue", "resource", resource, "max_passes", providerlimits.StartupReplayMaxPasses, "max_items", providerlimits.StartupReplayMaxItems)
+func (r *Runtime) logDeferredStartupReplay(resource string) {
+	budget := r.startupReplay()
+	slog.Warn("startup recovery deferred; completion loop will continue", "resource", resource, "max_passes", budget.maxPasses, "max_items", budget.maxItems())
 }
 
 func (r *Runtime) hasPendingExecutionOutbox(ctx context.Context) (bool, error) {
@@ -849,7 +870,7 @@ func (r *Runtime) recoverDurableExecutionState(ctx context.Context) error {
 		return fmt.Errorf("replay provider command guardians: %w", err)
 	}
 	if guardsDeferred {
-		logDeferredStartupReplay("provider_process_guards")
+		r.logDeferredStartupReplay("provider_process_guards")
 		// Guard evidence must settle before terminal handoffs can authorize
 		// recovery, so defer each later stage to the completion loop.
 		r.setStartupRecoveryPending(true, true, true)
@@ -860,7 +881,7 @@ func (r *Runtime) recoverDurableExecutionState(ctx context.Context) error {
 		return fmt.Errorf("converge provider terminal handoffs: %w", err)
 	}
 	if handoffsDeferred {
-		logDeferredStartupReplay("provider_terminal_handoffs")
+		r.logDeferredStartupReplay("provider_terminal_handoffs")
 		r.setStartupRecoveryPending(false, true, true)
 		return nil
 	}
@@ -869,7 +890,7 @@ func (r *Runtime) recoverDurableExecutionState(ctx context.Context) error {
 		return fmt.Errorf("settle lost provider terminal handoffs: %w", err)
 	}
 	if lostHandoffsDeferred {
-		logDeferredStartupReplay("lost_provider_terminal_handoffs")
+		r.logDeferredStartupReplay("lost_provider_terminal_handoffs")
 		r.setStartupRecoveryPending(false, false, true)
 		return nil
 	}
@@ -1009,7 +1030,7 @@ func (r *Runtime) recoverExecutionOutboxStartup(ctx context.Context) error {
 		return err
 	}
 	if deferred {
-		logDeferredStartupReplay("execution_outbox")
+		r.logDeferredStartupReplay("execution_outbox")
 	}
 	return nil
 }

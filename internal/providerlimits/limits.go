@@ -12,7 +12,6 @@ const (
 	SnapshotLineageDepth    = 64
 	StartupReplayBatchItems = 64
 	StartupReplayMaxPasses  = 4
-	StartupReplayMaxItems   = StartupReplayBatchItems * StartupReplayMaxPasses
 )
 
 // DepthExceededError reports a snapshot lineage that exceeds its control bound.

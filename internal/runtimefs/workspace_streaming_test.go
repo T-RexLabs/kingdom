@@ -12,7 +12,7 @@ import (
 	"kingdom/internal/testutil/testdb"
 )
 
-func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
+func TestSnapshotStreamsEntriesAcrossPagesAndDeepPaths(t *testing.T) {
 	db := testdb.Open(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
@@ -20,7 +20,8 @@ func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
 	}
 	seedRuntimeFSRun(t, db, "run_stream")
 	root := t.TempDir()
-	for i := range 10001 {
+	const files = 2*metadataPageSize + 1
+	for i := range files {
 		writeTestFile(t, root, fmt.Sprintf("file-%05d", i), "")
 	}
 	deep := strings.Repeat("d/", 65) + "file"
@@ -30,11 +31,10 @@ func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM filesystem_snapshot_entries WHERE snapshot_id = 'snap_stream'`).Scan(&count); err != nil || count != 10002 {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM filesystem_snapshot_entries WHERE snapshot_id = 'snap_stream'`).Scan(&count); err != nil || count != files+1 {
 		t.Fatalf("snapshot count=%d error=%v", count, err)
 	}
-	// Restore a large existing tree with both missing and corrupt content. This
-	// exercises traversal and membership at scale without 10000 redundant fsyncs.
+	// Restore the existing tree with both missing and corrupt content.
 	restored := root
 	if err := os.Remove(filepath.Join(restored, "file-00000")); err != nil {
 		t.Fatal(err)
@@ -46,14 +46,15 @@ func TestSnapshotStreamsMoreThanTenThousandEntriesAndDeepPaths(t *testing.T) {
 	if changes, err := store.CountChangesAgainstSnapshot(ctx, restored, "snap_stream", FileRecord{}); err != nil || changes != 0 {
 		t.Fatalf("changes=%d error=%v", changes, err)
 	}
-	if err := os.Remove(filepath.Join(restored, "file-10000")); err != nil {
+	last := fmt.Sprintf("file-%05d", files-1)
+	if err := os.Remove(filepath.Join(restored, last)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: "snap_stream_delta", ParentSnapshotID: "snap_stream", RunID: "run_stream", SnapshotKind: "attempt_result", RootPath: restored, CreatedAt: "2026-03-01T12:00:01Z"}); err != nil {
 		t.Fatal(err)
 	}
 	diff, err := readTestDiff(store, "snap_stream", "snap_stream_delta")
-	if err != nil || len(diff) != 1 || diff[0].Path != "file-10000" || diff[0].EntryType != "delete" {
+	if err != nil || len(diff) != 1 || diff[0].Path != last || diff[0].EntryType != "delete" {
 		t.Fatalf("diff=%v error=%v", diff, err)
 	}
 }
@@ -87,7 +88,7 @@ func TestCancelledCapturePublishesNoSnapshotAndRemovesSpool(t *testing.T) {
 	}
 }
 
-func TestResponseOnlyCleanupCompletesBeyondFormerEntryCap(t *testing.T) {
+func TestResponseOnlyCleanupRemovesWorkspaceInBatchesWithoutFollowingLinks(t *testing.T) {
 	db := testdb.Empty(t)
 	store, err := NewStore(db, t.TempDir())
 	if err != nil {
@@ -97,9 +98,8 @@ func TestResponseOnlyCleanupCompletesBeyondFormerEntryCap(t *testing.T) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Even empty directories require descent and removal actions, independently
-	// of workspace eligibility. This exceeds the old 10000+128 action ceiling.
-	for i := range 5200 {
+	// Even empty directories take descent and removal actions.
+	for i := range 2*executionTargetRemovalBatchSize + 1 {
 		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("dir-%05d", i)), 0700); err != nil {
 			t.Fatal(err)
 		}

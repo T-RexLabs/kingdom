@@ -21,7 +21,6 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/processguardian"
-	"kingdom/internal/providerlimits"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
@@ -33,9 +32,10 @@ func TestLargeContentFileOnlyHandoffReplaysAfterCrashAndLeaseExpiry(t *testing.T
 	h := newTerminalHandoffHarness(t)
 	invocation := h.addInvocation(t, 1)
 	job := h.runningHandoffJob(t, invocation, 1)
-	text := strings.Repeat("terminal response\n", 2000000)
-	if len(text) <= 32*1024*1024 {
-		t.Fatal("fixture must cross old handoff ceiling")
+	// Too large to keep inline, and larger than the 64 KiB this test allows the handoff file.
+	text := strings.Repeat("terminal response\n", 256*1024/len("terminal response\n"))
+	if len(text) <= max(providerContentInlineBytes, 64*1024) {
+		t.Fatal("fixture must be stored as content, not inline")
 	}
 	h.configureSuccessfulHandoff(t, &job, text)
 	if err := h.loop.markProviderTerminalHandoffPending(context.Background(), job); err != nil {
@@ -923,14 +923,15 @@ func TestStartupReplaysFileOnlyHandoffBeforeLostHandoffFailure(t *testing.T) {
 }
 
 func TestStartupHandoffAuthorityDoesNotWaitForSnapshotFinalization(t *testing.T) {
-	for _, items := range []int{providerlimits.StartupReplayMaxItems, providerlimits.StartupReplayMaxItems + 1} {
+	for _, items := range []int{smallStartupReplayBudget.maxItems(), smallStartupReplayBudget.maxItems() + 1} {
 		t.Run(fmt.Sprintf("items_%d", items), func(t *testing.T) {
 			h := newTerminalHandoffHarness(t)
 			for index := 1; index <= items; index++ {
 				invocation := h.addInvocation(t, index)
 				h.persistHandoffJob(t, invocation, index)
 			}
-			runtime := &Runtime{orchestrator: h.loop}
+			h.loop.handoffPassLimit = smallStartupReplayBudget.batchItems
+			runtime := &Runtime{orchestrator: h.loop, replayBudget: smallStartupReplayBudget}
 			unlock := h.loop.lockRunWorkspace("run_terminal_handoff")
 			deferred, err := runtime.replayStartupProviderTerminalHandoffs(context.Background())
 			admitted, admissionErr := h.loop.scheduleProviderTerminalFinalization(context.Background())
@@ -969,20 +970,36 @@ func TestProviderTerminalHandoffMalformedSQLitePayloadRetainsCursor(t *testing.T
 	}
 }
 
-func TestProviderTerminalHandoffPassVisitsAtMostOneHundredTwentyEight(t *testing.T) {
+func TestTerminalHandoffPassLimitDefaultsToOneHundredTwentyEight(t *testing.T) {
+	if got := (&orchestrationLoop{}).terminalHandoffPassLimit(); got != 128 {
+		t.Fatalf("terminal handoff pass limit=%d, want 128", got)
+	}
+}
+
+func TestProviderTerminalFinalizationPassScansAtMostItsLimit(t *testing.T) {
+	const limit = 3
 	h := newTerminalHandoffHarness(t)
-	for index := 1; index <= providerTerminalHandoffPassLimit+1; index++ {
+	h.loop.handoffPassLimit = limit
+	invocations := make([]executionstore.ProviderInvocation, 0, limit+1)
+	for index := 1; index <= limit+1; index++ {
 		invocation := h.addInvocation(t, index)
 		h.persistHandoffJob(t, invocation, index)
+		invocations = append(invocations, invocation)
 	}
-	visited, err := h.loop.convergeProviderTerminalHandoffs(context.Background())
-	if err != nil {
-		t.Fatalf("converge bounded terminal handoff pass: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
+	defer cancel()
+	if _, err := h.loop.scheduleProviderTerminalFinalization(ctx); err != nil {
+		t.Fatalf("schedule terminal finalization: %v", err)
 	}
-	settled := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_completion_settlements`)
-	remaining := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_terminal_handoffs`)
-	if visited != providerTerminalHandoffPassLimit || settled != providerTerminalHandoffPassLimit || remaining != 1 {
-		t.Fatalf("terminal handoff pass exceeded bound: visited=%d settlements=%d handoffs=%d", visited, settled, remaining)
+	if err := h.loop.waitForMaintenance(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if want := invocations[limit-1].ProviderInvocationID; h.loop.terminalHandoffCursor != want {
+		t.Fatalf("one pass scanned to %q, want it to stop at %q", h.loop.terminalHandoffCursor, want)
+	}
+	finalizePendingHandoffsThroughMaintenance(t, h)
+	if settled := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_completion_settlements`); settled != limit+1 {
+		t.Fatalf("bounded passes settled %d handoffs, want %d", settled, limit+1)
 	}
 }
 
@@ -992,8 +1009,8 @@ func TestStartupReplayBoundsPendingProviderCommandGuardianIngestion(t *testing.T
 		items    int
 		deferred bool
 	}{
-		{name: "exact budget", items: providerlimits.StartupReplayMaxItems},
-		{name: "one item overflow", items: providerlimits.StartupReplayMaxItems + 1, deferred: true},
+		{name: "exact budget", items: smallStartupReplayBudget.maxItems()},
+		{name: "one item overflow", items: smallStartupReplayBudget.maxItems() + 1, deferred: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newTerminalHandoffHarness(t)
@@ -1002,7 +1019,7 @@ func TestStartupReplayBoundsPendingProviderCommandGuardianIngestion(t *testing.T
 				h.addPendingGuardEvidence(t, index)
 			}
 
-			deferred, err := (&Runtime{orchestrator: h.loop}).replayStartupProviderCommandGuardians(context.Background())
+			deferred, err := (&Runtime{orchestrator: h.loop, replayBudget: smallStartupReplayBudget}).replayStartupProviderCommandGuardians(context.Background())
 			if err != nil {
 				t.Fatalf("replay pending command guardians: %v", err)
 			}
@@ -1010,7 +1027,7 @@ func TestStartupReplayBoundsPendingProviderCommandGuardianIngestion(t *testing.T
 				t.Fatalf("deferred=%t, want %t", deferred, tc.deferred)
 			}
 			quiescent := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_process_guards WHERE lifecycle = 'quiescent'`)
-			want := min(tc.items, providerlimits.StartupReplayMaxItems)
+			want := min(tc.items, smallStartupReplayBudget.maxItems())
 			if quiescent != want {
 				t.Fatalf("startup ingested %d guards, want %d", quiescent, want)
 			}

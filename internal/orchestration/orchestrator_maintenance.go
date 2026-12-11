@@ -186,7 +186,7 @@ func (o *orchestrationLoop) scheduleProviderTerminalFinalization(ctx context.Con
 	}
 	o.maintenance.scanMu.Lock()
 	defer o.maintenance.scanMu.Unlock()
-	handoffs, err := o.executionStore.ListPendingProviderTerminalHandoffs(ctx, o.terminalHandoffCursor, providerTerminalHandoffPassLimit)
+	handoffs, err := o.executionStore.ListPendingProviderTerminalHandoffs(ctx, o.terminalHandoffCursor, o.terminalHandoffPassLimit())
 	if err != nil {
 		return 0, err
 	}
@@ -201,7 +201,7 @@ func (o *orchestrationLoop) scheduleProviderTerminalFinalization(ctx context.Con
 		}
 		o.terminalHandoffCursor = handoff.ProviderInvocationID
 	}
-	if len(handoffs) < providerTerminalHandoffPassLimit {
+	if len(handoffs) < o.terminalHandoffPassLimit() {
 		o.terminalHandoffCursor = ""
 	}
 	return admitted, nil
@@ -265,7 +265,7 @@ func (o *orchestrationLoop) schedulePrivateWorkspaceCleanups(ctx context.Context
 	}
 	o.maintenance.scanMu.Lock()
 	defer o.maintenance.scanMu.Unlock()
-	candidates, err := o.fsStore.ListPendingResponseOnlyWorkspaceCleanups(ctx, o.responseOnlyWorkspaceCleanupCursor, providerTerminalHandoffPassLimit)
+	candidates, err := o.fsStore.ListPendingResponseOnlyWorkspaceCleanups(ctx, o.responseOnlyWorkspaceCleanupCursor, o.terminalHandoffPassLimit())
 	if err != nil {
 		return 0, err
 	}
@@ -282,7 +282,7 @@ func (o *orchestrationLoop) schedulePrivateWorkspaceCleanups(ctx context.Context
 		}
 		o.responseOnlyWorkspaceCleanupCursor = candidate.AttemptID
 	}
-	if len(candidates) < providerTerminalHandoffPassLimit {
+	if len(candidates) < o.terminalHandoffPassLimit() {
 		o.responseOnlyWorkspaceCleanupCursor = ""
 	}
 	return admitted, nil
@@ -294,7 +294,7 @@ func (o *orchestrationLoop) scheduleProviderContentCleanups(ctx context.Context)
 	}
 	o.maintenance.scanMu.Lock()
 	defer o.maintenance.scanMu.Unlock()
-	candidates, err := o.executionStore.ListProviderTerminalHandoffFileCleanupCandidates(ctx, o.terminalHandoffCleanupCursor, providerTerminalHandoffPassLimit)
+	candidates, err := o.executionStore.ListProviderTerminalHandoffFileCleanupCandidates(ctx, o.terminalHandoffCleanupCursor, o.terminalHandoffPassLimit())
 	if err != nil {
 		return 0, err
 	}
@@ -311,7 +311,7 @@ func (o *orchestrationLoop) scheduleProviderContentCleanups(ctx context.Context)
 		}
 		o.terminalHandoffCleanupCursor = candidate.ProviderInvocationID
 	}
-	if len(candidates) < providerTerminalHandoffPassLimit {
+	if len(candidates) < o.terminalHandoffPassLimit() {
 		o.terminalHandoffCleanupCursor = ""
 	}
 	return admitted, nil
@@ -502,7 +502,7 @@ func (r *Runtime) drainMaintenance(ctx context.Context) error {
 		if drainErr != nil {
 			return drainErr
 		}
-		_, filesCaughtUp, err := o.scheduleProviderTerminalHandoffFiles(ctx, providerTerminalHandoffPassLimit)
+		_, filesCaughtUp, err := o.scheduleProviderTerminalHandoffFiles(ctx, o.terminalHandoffPassLimit())
 		if err != nil {
 			return err
 		}
