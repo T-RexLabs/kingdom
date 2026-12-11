@@ -24,7 +24,6 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/processguardian"
-	"kingdom/internal/providerlimits"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
@@ -64,7 +63,7 @@ func TestNewRuntimeLoadsPoliciesAndCoreServices(t *testing.T) {
 var smallStartupReplayBudget = startupReplayBudget{batchItems: 2, maxPasses: 2}
 
 func TestStartupReplayBudgetDefaultsToTheProviderLimits(t *testing.T) {
-	want := startupReplayBudget{batchItems: providerlimits.StartupReplayBatchItems, maxPasses: providerlimits.StartupReplayMaxPasses}
+	want := startupReplayBudget{batchItems: 64, maxPasses: 4}
 	if got := (&Runtime{}).startupReplay(); got != want {
 		t.Fatalf("startup replay budget=%+v, want %+v", got, want)
 	}

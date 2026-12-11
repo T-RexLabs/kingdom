@@ -14,7 +14,8 @@ import (
 
 func TestPlanningContentCapturePersistsEveryEntry(t *testing.T) {
 	root := t.TempDir()
-	const files, excluded, page = 250, 5, 73
+	const page = 73
+	const files, excluded = 250, page + 1
 	for i := 0; i < files; i++ {
 		writeTestFile(t, root, fmt.Sprintf("source/file-%05d.go", i), "package source\n")
 	}

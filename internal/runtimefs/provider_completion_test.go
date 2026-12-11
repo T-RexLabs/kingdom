@@ -23,7 +23,7 @@ func TestProviderContentIsVerifiedAndImmutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Several whole chunks and a partial one, unlike the corrupt chunk written below.
+	// Several whole chunks and a partial one, so the corrupted first chunk is one of several.
 	const line = "provider content\n"
 	text := strings.Repeat(line, 3*providerexecution.ContentChunkBytes/len(line)+2)
 	ref, err := store.PersistProviderContent("large-invocation", text)

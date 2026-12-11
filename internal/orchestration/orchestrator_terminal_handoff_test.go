@@ -32,7 +32,7 @@ func TestLargeContentFileOnlyHandoffReplaysAfterCrashAndLeaseExpiry(t *testing.T
 	h := newTerminalHandoffHarness(t)
 	invocation := h.addInvocation(t, 1)
 	job := h.runningHandoffJob(t, invocation, 1)
-	// Too large to keep inline, and larger than the 64 KiB the handoff file may hold.
+	// Too large to keep inline, and larger than the 64 KiB this test allows the handoff file.
 	text := strings.Repeat("terminal response\n", 256*1024/len("terminal response\n"))
 	if len(text) <= max(providerContentInlineBytes, 64*1024) {
 		t.Fatal("fixture must be stored as content, not inline")
