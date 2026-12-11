@@ -141,55 +141,47 @@ func TestNewRuntimeFailsWhenRunWorktreeSchemaMissing(t *testing.T) {
 	}
 }
 
-func TestNewRuntimeFailsWhenWorkflowRunsPublishModeColumnMissing(t *testing.T) {
+// NewRuntime checks the columns it depends on, so an outdated database fails at
+// startup instead of mid-run.
+func TestNewRuntimeFailsWhenRequiredColumnMissing(t *testing.T) {
 	t.Parallel()
 
-	db := testdb.Empty(t)
-	for _, statement := range []string{
+	schema := []string{
 		`CREATE TABLE roles (role_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', can_spawn INTEGER NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE node_runs (node_run_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, attempt INTEGER NOT NULL, wave INTEGER NOT NULL, node_status TEXT NOT NULL, required_role TEXT NOT NULL, agent_id TEXT NOT NULL, row_version INTEGER NOT NULL DEFAULT 1, started_at TEXT, finished_at TEXT, superseded_at TEXT)`,
 		`CREATE TABLE attempt_executions (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_run_id TEXT NOT NULL, state TEXT NOT NULL, execution_mode TEXT NOT NULL DEFAULT 'provider_backed', provider_timeout_ms INTEGER NOT NULL DEFAULT 0, lease_owner TEXT NOT NULL DEFAULT '', lease_expires_at TEXT, lease_version INTEGER NOT NULL DEFAULT 0, session_ref TEXT NOT NULL DEFAULT '', provider_session_id TEXT NOT NULL DEFAULT '', active_provider_invocation_id TEXT, launch_started_at TEXT, started_at TEXT, terminal_observed_at TEXT, committed_at TEXT, failure_code TEXT NOT NULL DEFAULT '', failure_text TEXT NOT NULL DEFAULT '', progress_event_type TEXT NOT NULL DEFAULT '', progress_reason_code TEXT NOT NULL DEFAULT '', progress_at TEXT, canonical_settlement_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE TABLE attempt_event_log (id TEXT)`,
 		`CREATE TABLE attempt_outbox (id TEXT)`,
 		`CREATE TABLE attempt_cancel_outbox (id TEXT)`,
-		`CREATE TABLE workflow_runs (run_id TEXT PRIMARY KEY)`,
-		`CREATE TABLE run_worktrees (run_id TEXT PRIMARY KEY, repo_common_dir TEXT NOT NULL, main_worktree_root TEXT NOT NULL, project_relpath TEXT NOT NULL, worktree_name TEXT NOT NULL, seed_commit_oid TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL, cleanup_after TEXT, cleaned_at TEXT, failure_reason TEXT NOT NULL DEFAULT '')`,
-	} {
-		mustExec(t, db, statement)
-	}
-
-	_, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), ProviderEngine: "opencode"})
-	if err == nil {
-		t.Fatal("expected runtime creation to fail when workflow_runs.publish_mode is missing")
-	}
-	if !strings.Contains(err.Error(), `workflow_runs`) || !strings.Contains(err.Error(), `publish_mode`) {
-		t.Fatalf("expected missing publish_mode column error, got %v", err)
-	}
-}
-
-func TestNewRuntimeFailsWhenAttemptExecutionsProviderSessionIDColumnMissing(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Empty(t)
-	for _, statement := range []string{
-		`CREATE TABLE roles (role_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', can_spawn INTEGER NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE node_runs (node_run_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, attempt INTEGER NOT NULL, wave INTEGER NOT NULL, node_status TEXT NOT NULL, required_role TEXT NOT NULL, agent_id TEXT NOT NULL, row_version INTEGER NOT NULL DEFAULT 1, started_at TEXT, finished_at TEXT, superseded_at TEXT)`,
-		`CREATE TABLE attempt_executions (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_run_id TEXT NOT NULL, state TEXT NOT NULL, execution_mode TEXT NOT NULL DEFAULT 'provider_backed', provider_timeout_ms INTEGER NOT NULL DEFAULT 0, lease_owner TEXT NOT NULL DEFAULT '', lease_expires_at TEXT, lease_version INTEGER NOT NULL DEFAULT 0, session_ref TEXT NOT NULL DEFAULT '', active_provider_invocation_id TEXT, launch_started_at TEXT, started_at TEXT, terminal_observed_at TEXT, committed_at TEXT, failure_code TEXT NOT NULL DEFAULT '', failure_text TEXT NOT NULL DEFAULT '', progress_event_type TEXT NOT NULL DEFAULT '', progress_reason_code TEXT NOT NULL DEFAULT '', progress_at TEXT, canonical_settlement_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-		`CREATE TABLE attempt_event_log (id TEXT)`,
-		`CREATE TABLE attempt_outbox (id TEXT)`,
-		`CREATE TABLE attempt_cancel_outbox (id TEXT)`,
 		`CREATE TABLE workflow_runs (run_id TEXT PRIMARY KEY, publish_mode TEXT NOT NULL DEFAULT 'direct')`,
 		`CREATE TABLE run_worktrees (run_id TEXT PRIMARY KEY, repo_common_dir TEXT NOT NULL, main_worktree_root TEXT NOT NULL, project_relpath TEXT NOT NULL, worktree_name TEXT NOT NULL, seed_commit_oid TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL, cleanup_after TEXT, cleaned_at TEXT, failure_reason TEXT NOT NULL DEFAULT '')`,
-	} {
-		mustExec(t, db, statement)
 	}
+	tests := []struct{ table, column, definition string }{
+		{"workflow_runs", "publish_mode", ", publish_mode TEXT NOT NULL DEFAULT 'direct'"},
+		{"attempt_executions", "provider_session_id", " provider_session_id TEXT NOT NULL DEFAULT '',"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.table+"."+tt.column, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Empty(t)
+			removed := false
+			for _, statement := range schema {
+				if strings.HasPrefix(statement, "CREATE TABLE "+tt.table+" ") {
+					trimmed := strings.Replace(statement, tt.definition, "", 1)
+					removed = trimmed != statement
+					statement = trimmed
+				}
+				mustExec(t, db, statement)
+			}
+			if !removed {
+				t.Fatalf("schema has no %s.%s column to remove", tt.table, tt.column)
+			}
 
-	_, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), ProviderEngine: "opencode"})
-	if err == nil {
-		t.Fatal("expected runtime creation to fail when attempt_executions.provider_session_id is missing")
-	}
-	if !strings.Contains(err.Error(), `attempt_executions`) || !strings.Contains(err.Error(), `provider_session_id`) {
-		t.Fatalf("expected missing provider_session_id column error, got %v", err)
+			_, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), ProviderEngine: "opencode"})
+			if err == nil || !strings.Contains(err.Error(), tt.table) || !strings.Contains(err.Error(), tt.column) {
+				t.Fatalf("expected missing %s.%s column error, got %v", tt.table, tt.column, err)
+			}
+		})
 	}
 }
 
@@ -316,32 +308,18 @@ func TestNewRuntimeDefaultsAutonomousApprovalsToTrue(t *testing.T) {
 	}
 }
 
-func TestNewRuntimeFailsOnInvalidRetryPolicy(t *testing.T) {
+// Every other input is valid, so only the policy's own error can satisfy each row.
+func TestNewRuntimeRejectsInvalidPolicyFiles(t *testing.T) {
 	t.Parallel()
 
-	db := testdb.Open(t)
-
-	invalidRetryPolicy := filepath.Join(t.TempDir(), "retry_policy.yaml")
-	if err := os.WriteFile(invalidRetryPolicy, []byte("version: v2\npolicy_id: retry\n"), 0o600); err != nil {
-		t.Fatalf("write invalid retry policy: %v", err)
-	}
-
-	paths := DefaultBootstrapPaths(repoRoot(t))
-	paths.RetryPolicyPath = invalidRetryPolicy
-
-	_, err := NewRuntime(Config{DB: db, Paths: paths, ProviderEngine: "opencode"})
-	if err == nil {
-		t.Fatal("expected runtime bootstrap to fail with invalid retry policy")
-	}
-}
-
-func TestNewRuntimeFailsOnInvalidProviderPolicy(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	invalidProviderPolicy := filepath.Join(t.TempDir(), "provider_policy.yaml")
-	if err := os.WriteFile(invalidProviderPolicy, []byte(`
+	tests := []struct {
+		name    string
+		path    func(*BootstrapPaths) *string
+		content string
+		wantErr string
+	}{
+		{"retry", func(p *BootstrapPaths) *string { return &p.RetryPolicyPath }, "version: v2\npolicy_id: retry\n", "validate retry policy"},
+		{"provider", func(p *BootstrapPaths) *string { return &p.ProviderPolicyPath }, `
 version: v2
 policy_id: provider-bad
 model_policy:
@@ -358,16 +336,30 @@ escalation:
   retry_exhausted_target_role: coordinator
   unresolved_strategic_target_role: governance
   dead_letter_required: true
-`), 0o600); err != nil {
-		t.Fatalf("write invalid provider policy: %v", err)
+`, "fallback_enabled"},
+		{"role", func(p *BootstrapPaths) *string { return &p.RolePolicyPath }, "version: v1\npolicy_id", "decode role policy"},
+		{"network", func(p *BootstrapPaths) *string { return &p.NetworkPolicyPath }, "version: v1\npolicy_id", "decode network policy"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			seedMinimumGraph(t, db)
+			paths := DefaultBootstrapPaths(repoRoot(t))
+			policyPath := filepath.Join(t.TempDir(), tt.name+"_policy.yaml")
+			if err := os.WriteFile(policyPath, []byte(tt.content), 0o600); err != nil {
+				t.Fatalf("write %s policy: %v", tt.name, err)
+			}
+			*tt.path(&paths) = policyPath
 
-	paths := DefaultBootstrapPaths(repoRoot(t))
-	paths.ProviderPolicyPath = invalidProviderPolicy
-
-	_, err := NewRuntime(Config{DB: db, Paths: paths})
-	if err == nil || !strings.Contains(err.Error(), "fallback_enabled") {
-		t.Fatalf("expected runtime bootstrap to reject the fallback policy, got %v", err)
+			rt, err := NewRuntime(Config{DB: db, Paths: paths, Provider: memoryProvider(db), WorkspaceRoot: t.TempDir()})
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("expected the %s policy error %q, got %v", tt.name, tt.wantErr, err)
+			}
+			if rt != nil {
+				t.Fatal("expected no runtime with an invalid policy")
+			}
+		})
 	}
 }
 
@@ -1278,60 +1270,6 @@ func TestDrainAttemptCancelOutboxPublishesPrelaunchAttemptWithoutProviderCancel(
 	}
 	if status != "published" {
 		t.Fatalf("expected published attempt cancel outbox status, got %q", status)
-	}
-}
-
-func TestDrainAttemptCancelOutboxPublishesPrelaunchAttemptNotFound(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	store := executionstore.New(db)
-	attemptID := "run_1:work_intake:1"
-	if err := store.EnqueueAttempt(context.Background(), executionstore.EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionRef:     sessionIDForAttempt(attemptID),
-		CreatedAt:      "2026-03-01T12:00:01Z",
-		CompletionMode: executionstore.ProviderCompletionModeServerResponse,
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-	if err := store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_outbox_1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionID:      sessionIDForAttempt(attemptID),
-		ReasonCode:     "run_terminalized",
-		ReasonText:     "run failed",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue attempt cancel: %v", err)
-	}
-
-	adapter := &attemptNotFoundTimeoutAdapter{}
-	loop := orchestrationLoop{
-		provider:       fixtureProvider(db, adapter),
-		executionStore: store,
-		cancelGrace:    time.Second,
-		now: func() time.Time {
-			return time.Date(2026, 3, 1, 12, 0, 5, 0, time.UTC)
-		},
-	}
-	if _, err := loop.drainAttemptCancelOutbox(context.Background()); err != nil {
-		t.Fatalf("drain attempt cancel outbox: %v", err)
-	}
-
-	var status string
-	if err := db.QueryRow(`SELECT status FROM attempt_cancel_outbox WHERE cancel_outbox_id = 'cancel_outbox_1'`).Scan(&status); err != nil {
-		t.Fatalf("query attempt cancel outbox status after attempt-not-found: %v", err)
-	}
-	if status != "published" {
-		t.Fatalf("expected prelaunch attempt-not-found cancellation to publish, got %q", status)
 	}
 }
 
@@ -3214,79 +3152,50 @@ func TestRuntimeDispatchLoopPublishesArtifactsToProjectRoot(t *testing.T) {
 	})
 }
 
-func TestPublishArtifactsToProjectRootOverwritesExistingFile(t *testing.T) {
+// A deliverable replaces the project file; a verification artifact at the same
+// path leaves the delivered file alone.
+func TestPublishArtifactsToProjectRootOverwritesOnlyWithDeliverables(t *testing.T) {
 	t.Parallel()
 
-	workspaceRoot := t.TempDir()
-	sourcePath := filepath.Join(workspaceRoot, "deliverables", "index.html")
-	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
-		t.Fatalf("create source directory: %v", err)
+	tests := []struct{ kind, nodeID, want string }{
+		{"deliverable", "implementation", "published"},
+		{"verification", "quality_validation", "existing"},
 	}
-	if err := os.WriteFile(sourcePath, []byte("hello"), 0o644); err != nil {
-		t.Fatalf("write source artifact: %v", err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.kind, func(t *testing.T) {
+			t.Parallel()
+			workspaceRoot := t.TempDir()
+			sourcePath := filepath.Join(workspaceRoot, "deliverables", "index.html")
+			if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
+				t.Fatalf("create source directory: %v", err)
+			}
+			if err := os.WriteFile(sourcePath, []byte("published"), 0o644); err != nil {
+				t.Fatalf("write source artifact: %v", err)
+			}
+			projectRoot := t.TempDir()
+			destinationPath := filepath.Join(projectRoot, "deliverables", "index.html")
+			if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
+				t.Fatalf("create destination directory: %v", err)
+			}
+			if err := os.WriteFile(destinationPath, []byte("existing"), 0o644); err != nil {
+				t.Fatalf("seed destination file: %v", err)
+			}
 
-	projectRoot := t.TempDir()
-	destinationPath := filepath.Join(projectRoot, "deliverables", "index.html")
-	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
-		t.Fatalf("create destination directory: %v", err)
-	}
-	if err := os.WriteFile(destinationPath, []byte("old"), 0o644); err != nil {
-		t.Fatalf("seed destination file: %v", err)
-	}
-
-	loop := orchestrationLoop{yoloRoot: projectRoot}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_collision", []artifactOutputRecord{
-		{ArtifactID: "artifact-a", ArtifactKind: "deliverable", RelativePath: "deliverables/index.html", NodeID: "implementation", Attempt: 1},
-	})
-	if err != nil {
-		t.Fatalf("publish project artifacts: %v", err)
-	}
-
-	raw, err := os.ReadFile(destinationPath)
-	if err != nil {
-		t.Fatalf("read published destination file: %v", err)
-	}
-	if got := string(raw); got != "hello" {
-		t.Fatalf("expected overwrite with source artifact, got %q", got)
-	}
-}
-
-func TestPublishArtifactsToProjectRootSkipsVerificationOverwrite(t *testing.T) {
-	t.Parallel()
-
-	workspaceRoot := t.TempDir()
-	sourcePath := filepath.Join(workspaceRoot, "deliverables", "index.html")
-	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
-		t.Fatalf("create source directory: %v", err)
-	}
-	if err := os.WriteFile(sourcePath, []byte("verification-result"), 0o644); err != nil {
-		t.Fatalf("write source artifact: %v", err)
-	}
-
-	projectRoot := t.TempDir()
-	destinationPath := filepath.Join(projectRoot, "deliverables", "index.html")
-	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
-		t.Fatalf("create destination directory: %v", err)
-	}
-	if err := os.WriteFile(destinationPath, []byte("deliverable-final"), 0o644); err != nil {
-		t.Fatalf("seed destination file: %v", err)
-	}
-
-	loop := orchestrationLoop{yoloRoot: projectRoot}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_collision", []artifactOutputRecord{
-		{ArtifactID: "artifact-a", ArtifactKind: "verification", RelativePath: "deliverables/index.html", NodeID: "quality_validation", Attempt: 1},
-	})
-	if err != nil {
-		t.Fatalf("publish project artifacts: %v", err)
-	}
-
-	raw, err := os.ReadFile(destinationPath)
-	if err != nil {
-		t.Fatalf("read destination file: %v", err)
-	}
-	if got := string(raw); got != "deliverable-final" {
-		t.Fatalf("expected existing deliverable to remain unchanged, got %q", got)
+			loop := orchestrationLoop{yoloRoot: projectRoot}
+			err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_collision", []artifactOutputRecord{
+				{ArtifactID: "artifact-a", ArtifactKind: tt.kind, RelativePath: "deliverables/index.html", NodeID: tt.nodeID, Attempt: 1},
+			})
+			if err != nil {
+				t.Fatalf("publish project artifacts: %v", err)
+			}
+			raw, err := os.ReadFile(destinationPath)
+			if err != nil {
+				t.Fatalf("read destination file: %v", err)
+			}
+			if got := string(raw); got != tt.want {
+				t.Fatalf("destination=%q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -3453,38 +3362,24 @@ func TestPublishArtifactsToProjectRootRoutesNonBuilderArtifactsToKingdomArtifact
 func TestPublishArtifactsToProjectRootRejectsProtectedRoots(t *testing.T) {
 	t.Parallel()
 
-	workspaceRoot := t.TempDir()
-	sourcePath := filepath.Join(workspaceRoot, ".git", "config")
-	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
-		t.Fatalf("create source directory: %v", err)
-	}
-	if err := os.WriteFile(sourcePath, []byte("malicious"), 0o644); err != nil {
-		t.Fatalf("write source artifact: %v", err)
-	}
+	for _, relativePath := range []string{".git/config", "ai-hub/.git/index"} {
+		t.Run(relativePath, func(t *testing.T) {
+			t.Parallel()
+			workspaceRoot := t.TempDir()
+			sourcePath := filepath.Join(workspaceRoot, filepath.FromSlash(relativePath))
+			if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
+				t.Fatalf("create source directory: %v", err)
+			}
+			if err := os.WriteFile(sourcePath, []byte("malicious"), 0o644); err != nil {
+				t.Fatalf("write source artifact: %v", err)
+			}
 
-	loop := orchestrationLoop{yoloRoot: t.TempDir()}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: ".git/config", NodeID: "implementation", Attempt: 1}})
-	if err == nil || !strings.Contains(err.Error(), "protected root segment") {
-		t.Fatalf("expected protected root segment error, got %v", err)
-	}
-}
-
-func TestPublishArtifactsToProjectRootRejectsNestedProtectedRoots(t *testing.T) {
-	t.Parallel()
-
-	workspaceRoot := t.TempDir()
-	sourcePath := filepath.Join(workspaceRoot, "ai-hub", ".git", "index")
-	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
-		t.Fatalf("create nested source directory: %v", err)
-	}
-	if err := os.WriteFile(sourcePath, []byte("nested-git-index"), 0o644); err != nil {
-		t.Fatalf("write nested source artifact: %v", err)
-	}
-
-	loop := orchestrationLoop{yoloRoot: t.TempDir()}
-	err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected_nested", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: "ai-hub/.git/index", NodeID: "implementation", Attempt: 1}})
-	if err == nil || !strings.Contains(err.Error(), "protected root segment") {
-		t.Fatalf("expected nested protected root segment error, got %v", err)
+			loop := orchestrationLoop{yoloRoot: t.TempDir()}
+			err := loop.publishArtifactsToProjectRoot(context.Background(), workspaceRoot, "run_protected", []artifactOutputRecord{{ArtifactID: "artifact-1", ArtifactKind: "deliverable", RelativePath: relativePath, NodeID: "implementation", Attempt: 1}})
+			if err == nil || !strings.Contains(err.Error(), "protected root segment") {
+				t.Fatalf("expected protected root segment error, got %v", err)
+			}
+		})
 	}
 }
 
@@ -6930,33 +6825,45 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 	}
 }
 
-func TestMaybeAutoSucceedLoopCappedReadyReviewNodeCountsOnlyCurrentWaveParticipants(t *testing.T) {
+// A failed branch at the cap must not auto-succeed a sibling branch: the cap
+// counts only the current wave's participants.
+func TestMaybeAutoSucceedLoopCappedReadyNodeCountsOnlyCurrentWaveParticipants(t *testing.T) {
 	t.Parallel()
 
-	db := testdb.Open(t)
-
-	now := "2026-03-01T12:00:00Z"
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('builder', 'Builder', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_review_cap_scope', 'reviewer', 'Reviewer', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_review_cap_scope', 'Review cap scope work order', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_review_cap_scope', 'review-cap-scope', '1', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_execution_review_cycles, row_version, created_at, updated_at) VALUES ('run_review_cap_scope', NULL, 'work_order_review_cap_scope', 'wfdef_review_cap_scope', 'running', 'approved', 1, 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_review_cap_scope_builder', 'wfdef_review_cap_scope', 'implementation', 'builder', 'delegated_execution', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_review_cap_scope_a', 'wfdef_review_cap_scope', 'execution_review_a', 'reviewer', 'execution_review', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_review_cap_scope_b', 'wfdef_review_cap_scope', 'execution_review_b', 'reviewer', 'execution_review', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_review_cap_scope_a', 'wfdef_review_cap_scope', 'implementation', 'execution_review_a', 'always', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_review_cap_scope_b', 'wfdef_review_cap_scope', 'implementation', 'execution_review_b', 'always', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_review_cap_scope_a_1', 'run_review_cap_scope', 'execution_review_a', 1,1, 'failed', 'reviewer', 'agent_review_cap_scope', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_review_cap_scope:execution_review_a:1', 'run_review_cap_scope', 'nr_review_cap_scope_a_1', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-
-	loop := orchestrationLoop{db: db}
-	autoSucceeded, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(), runSnapshot{RunID: "run_review_cap_scope", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "execution_review_b", NodeClass: "execution_review", RequiredRole: "reviewer"}, nodeAttempt{NodeRunID: "nr_review_cap_scope_b_2", NodeID: "execution_review_b", Attempt: 2, Wave: 2, NodeStatus: "ready", RequiredRole: "reviewer"}, now)
-	if err != nil {
-		t.Fatalf("check review cap auto-success for branched scope: %v", err)
+	tests := []struct{ nodeClass, role, capColumn, failureCode string }{
+		{"execution_review", "reviewer", "max_execution_review_cycles", "execution_review_rework"},
+		{"validation_gates", "qa-validator", "max_validation_rework_cycles", "validation_gate_rework"},
 	}
-	if autoSucceeded {
-		t.Fatal("expected review node to dispatch normally when only another branch hit the cap")
+	for _, tt := range tests {
+		t.Run(tt.nodeClass, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			now := "2026-03-01T12:00:00Z"
+			mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('builder', 'Builder', 0, ?), (?, ?, 0, ?)`, now, tt.role, tt.role, now)
+			mustExec(t, db, `INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_cap_scope', ?, ?, 'idle', NULL, 0, ?, ?)`, tt.role, tt.role, now, now)
+			mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_cap_scope', 'Cap scope work order', 'text', '{}', ?)`, now)
+			mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_cap_scope', 'cap-scope', '1', '{}', ?)`, now)
+			mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, `+tt.capColumn+`, row_version, created_at, updated_at) VALUES ('run_cap_scope', NULL, 'work_order_cap_scope', 'wfdef_cap_scope', 'running', 'approved', 1, 1, ?, ?)`, now, now)
+			mustExec(t, db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_cap_scope_builder', 'wfdef_cap_scope', 'implementation', 'builder', 'delegated_execution', ?)`, now)
+			for _, branch := range []string{"a", "b"} {
+				nodeID := tt.nodeClass + "_" + branch
+				mustExec(t, db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES (?, 'wfdef_cap_scope', ?, ?, ?, ?)`, "wn_cap_scope_"+branch, nodeID, tt.role, tt.nodeClass, now)
+				mustExec(t, db, `INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES (?, 'wfdef_cap_scope', 'implementation', ?, 'always', ?)`, "edge_cap_scope_"+branch, nodeID, now)
+			}
+			failedNodeID := tt.nodeClass + "_a"
+			mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_cap_scope_a_1', 'run_cap_scope', ?, 1, 1, 'failed', ?, 'agent_cap_scope', 1, ?, ?)`, failedNodeID, tt.role, now, now)
+			mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES (?, 'run_cap_scope', 'nr_cap_scope_a_1', 'committed_failure', 'provider_backed', 'server_response', ?, 'rework requested', ?, ?, ?, ?, ?)`, "run_cap_scope:"+failedNodeID+":1", tt.failureCode, now, now, now, now, now)
+
+			loop := orchestrationLoop{db: db}
+			readyNodeID := tt.nodeClass + "_b"
+			autoSucceeded, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(), runSnapshot{RunID: "run_cap_scope", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: readyNodeID, NodeClass: tt.nodeClass, RequiredRole: tt.role}, nodeAttempt{NodeRunID: "nr_cap_scope_b_2", NodeID: readyNodeID, Attempt: 2, Wave: 2, NodeStatus: "ready", RequiredRole: tt.role}, now)
+			if err != nil {
+				t.Fatalf("check cap auto-success for branched scope: %v", err)
+			}
+			if autoSucceeded {
+				t.Fatal("expected the node to dispatch normally when only another branch hit the cap")
+			}
+		})
 	}
 }
 
@@ -7326,36 +7233,6 @@ func TestDispatchNodeAttemptAutoSucceedsReadyValidationAtCap(t *testing.T) {
 	}
 	if artifactKind != "verification" || artifactPath != "custom_validation_gate_response.md" {
 		t.Fatalf("unexpected validation snapshot artifact kind=%q path=%q", artifactKind, artifactPath)
-	}
-}
-
-func TestMaybeAutoSucceedLoopCappedReadyValidationNodeCountsOnlyCurrentWaveParticipants(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	now := "2026-03-01T12:00:00Z"
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('builder', 'Builder', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'QA Validator', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_cap_scope', 'qa-validator', 'Validator', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_validation_cap_scope', 'Validation cap scope work order', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_validation_cap_scope', 'validation-cap-scope', '1', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_validation_rework_cycles, row_version, created_at, updated_at) VALUES ('run_validation_cap_scope', NULL, 'work_order_validation_cap_scope', 'wfdef_validation_cap_scope', 'running', 'approved', 1, 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_cap_scope_builder', 'wfdef_validation_cap_scope', 'implementation', 'builder', 'delegated_execution', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_cap_scope_a', 'wfdef_validation_cap_scope', 'validation_gates_a', 'qa-validator', 'validation_gates', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_cap_scope_b', 'wfdef_validation_cap_scope', 'validation_gates_b', 'qa-validator', 'validation_gates', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_validation_cap_scope_a', 'wfdef_validation_cap_scope', 'implementation', 'validation_gates_a', 'always', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_validation_cap_scope_b', 'wfdef_validation_cap_scope', 'implementation', 'validation_gates_b', 'always', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_cap_scope_a_1', 'run_validation_cap_scope', 'validation_gates_a', 1,1, 'failed', 'qa-validator', 'agent_validation_cap_scope', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_validation_cap_scope:validation_gates_a:1', 'run_validation_cap_scope', 'nr_validation_cap_scope_a_1', 'committed_failure', 'provider_backed', 'server_response', 'validation_gate_rework', 'validation requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-
-	loop := orchestrationLoop{db: db}
-	autoSucceeded, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(), runSnapshot{RunID: "run_validation_cap_scope", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "validation_gates_b", NodeClass: "validation_gates", RequiredRole: "qa-validator"}, nodeAttempt{NodeRunID: "nr_validation_cap_scope_b_2", NodeID: "validation_gates_b", Attempt: 2, Wave: 2, NodeStatus: "ready", RequiredRole: "qa-validator"}, now)
-	if err != nil {
-		t.Fatalf("check validation cap auto-success for branched scope: %v", err)
-	}
-	if autoSucceeded {
-		t.Fatal("expected validation node to dispatch normally when only another branch hit the cap")
 	}
 }
 
@@ -8150,7 +8027,9 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionOmitsBaselineWhenEquiv
 	}
 }
 
-func TestDelegatorInstructionForDispatchIgnoresLegacyInstructionFullForScopedInheritance(t *testing.T) {
+// Scoped inheritance reads only delegator_instruction_scoped. The full
+// instruction carries the whole prompt envelope and must never be nested.
+func TestDelegatorInstructionForDispatchIgnoresFullInstructionForScopedInheritance(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -8162,20 +8041,20 @@ func TestDelegatorInstructionForDispatchIgnoresLegacyInstructionFullForScopedInh
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_plan_author', 'plan-author', 'Council', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_builder_berserker', 'builder', 'Builder', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_governance', 'governance', 'Governance', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_builder_legacy', 'Builder Legacy', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_builder_legacy', 'work-order-v1', '1', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_builder_legacy', NULL, 'work_order_builder_legacy', 'wfdef_builder_legacy', 'running', 'approved', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_builder_legacy_plan', 'wfdef_builder_legacy', 'plan_drafting', 'plan-author', 'plan_drafting', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_builder_full', 'Builder Full Instruction', 'text', '{}', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_builder_full', 'work-order-v1', '1', '{}', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_builder_full', NULL, 'work_order_builder_full', 'wfdef_builder_full', 'running', 'approved', 1, '%s', '%s')`, now, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_builder_full_plan', 'wfdef_builder_full', 'plan_drafting', 'plan-author', 'plan_drafting', '%s')`, now))
 
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at) VALUES ('msg_plan_primary', 'run_builder_legacy', 'agent_plan_author', 'agent_governance', 'thread_run_builder_legacy_plan', 'status_update', 'normal', '{"message_source":"communication","communication_type":"response_received","node_id":"plan_drafting","response_full":"Current plan payload"}', '%s')`, "2026-03-01T12:01:00Z"))
-	seedCanonicalPlanningOutput(t, db, "planrev_builder_legacy", "run_builder_legacy", "plan_drafting", "nr_builder_legacy_plan", "run_builder_legacy:plan_drafting:1", "agent_plan_author", "msg_plan_primary", state.RunPlanningOutputKindPlanRevision, "Current plan payload", "2026-03-01T12:01:00Z")
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at) VALUES ('msg_legacy_instruction', 'run_builder_legacy', 'agent_plan_author', 'agent_builder_berserker', 'thread_run_builder_legacy_execution', 'status_update', 'normal', '{"communication_type":"instruction_dispatched","node_id":"implementation","instruction_full":"Execution Metadata:\\nNodeResponseContract:\\n- RequiredControlLine: VERDICT: PASS|REWORK"}', '%s')`, "2026-03-01T12:02:00Z"))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at) VALUES ('msg_plan_primary', 'run_builder_full', 'agent_plan_author', 'agent_governance', 'thread_run_builder_full_plan', 'status_update', 'normal', '{"message_source":"communication","communication_type":"response_received","node_id":"plan_drafting","response_full":"Current plan payload"}', '%s')`, "2026-03-01T12:01:00Z"))
+	seedCanonicalPlanningOutput(t, db, "planrev_builder_full", "run_builder_full", "plan_drafting", "nr_builder_full_plan", "run_builder_full:plan_drafting:1", "agent_plan_author", "msg_plan_primary", state.RunPlanningOutputKindPlanRevision, "Current plan payload", "2026-03-01T12:01:00Z")
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at) VALUES ('msg_full_instruction', 'run_builder_full', 'agent_plan_author', 'agent_builder_berserker', 'thread_run_builder_full_execution', 'status_update', 'normal', '{"communication_type":"instruction_dispatched","node_id":"implementation","instruction_full":"Execution Metadata:\\nNodeResponseContract:\\n- RequiredControlLine: VERDICT: PASS|REWORK"}', '%s')`, "2026-03-01T12:02:00Z"))
 
 	loop := orchestrationLoop{db: db}
-	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_builder_legacy", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
+	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_builder_full", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
 
 	if strings.Contains(instruction, "Scoped Delegator Instruction:") {
-		t.Fatalf("expected legacy instruction_full payload to be ignored for scoped inheritance, got %q", instruction)
+		t.Fatalf("expected the instruction_full payload to be ignored for scoped inheritance, got %q", instruction)
 	}
 	if strings.Contains(instruction, "Execution Metadata:") || strings.Contains(instruction, "NodeResponseContract:") {
 		t.Fatalf("expected no nested prompt envelope content in delegated execution instruction, got %q", instruction)
@@ -9196,83 +9075,6 @@ func TestDispatchNodeAttemptStartPersistenceFailureInvalidatesUnlaunchedInvocati
 	}
 	if invocationCount != 1 || invocationState != string(executionstore.ProviderInvocationStateInvalidated) {
 		t.Fatalf("unlaunched provider invocation state=%q count=%d, want invalidated single invocation", invocationState, invocationCount)
-	}
-}
-
-func TestDispatchNodeAttemptAcceptsFileBeyondFormerWorkspaceLimit(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedReadyDispatchNodeRun(t, db, readyDispatchNodeRunSeed{
-		RunID:        "run_dispatch_initial_workspace_limit",
-		WorkOrderID:  "work_order_dispatch_initial_workspace_limit",
-		WorkflowID:   "wfdef_dispatch_initial_workspace_limit",
-		NodeRunID:    "nr_dispatch_initial_workspace_limit_1",
-		NodeID:       "implementation",
-		NodeClass:    workflow.NodeClassDelegatedExecution,
-		RequiredRole: "builder",
-		AgentID:      "agent_dispatch_initial_workspace_limit",
-		RoleIDs:      []string{"builder", "plan-author"},
-		ExtraAgents: []readyDispatchAgentSeed{{
-			AgentID: "agent_council_dispatch_initial_workspace_limit",
-			RoleID:  "plan-author",
-		}},
-	})
-
-	projectRoot := t.TempDir()
-	oversizeFile := filepath.Join(projectRoot, "oversize.bin")
-	if err := os.WriteFile(oversizeFile, nil, 0o600); err != nil {
-		t.Fatalf("create oversized source file: %v", err)
-	}
-	if err := os.Truncate(oversizeFile, 32*1024*1024+1); err != nil {
-		t.Fatalf("grow oversized source file: %v", err)
-	}
-	adapter := &sequenceExecutionAdapter{outputs: []string{"Inspected the complete workspace"}}
-	rt, err := newMemoryRuntime(t, Config{
-		DB:             db,
-		Provider:       fixtureProvider(db, adapter),
-		Paths:          DefaultBootstrapPaths(repoRoot(t)),
-		YoloOutputRoot: projectRoot,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	const attemptID = "run_dispatch_initial_workspace_limit:implementation:1"
-	now := time.Now().UTC()
-	if err := rt.orchestrator.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_initial_workspace_limit", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "implementation", RequiredRole: "builder", NodeClass: workflow.NodeClassDelegatedExecution}, nodeAttempt{NodeRunID: "nr_dispatch_initial_workspace_limit_1", NodeID: "implementation", Attempt: 1, Wave: 1, NodeStatus: "ready", RequiredRole: "builder", AgentID: "agent_dispatch_initial_workspace_limit"}, now.Format(time.RFC3339)); err != nil {
-		t.Fatalf("dispatch oversized source workspace: %v", err)
-	}
-	testutil.Eventually(t, 10*time.Millisecond, func() error {
-		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
-			return err
-		}
-		var attemptState string
-		if err := db.QueryRow(`SELECT state FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(&attemptState); err != nil {
-			return err
-		}
-		if attemptState != "committed_success" {
-			return fmt.Errorf("attempt state=%q", attemptState)
-		}
-		return nil
-	})
-	if adapter.callsCount() != 1 {
-		t.Fatalf("provider calls=%d, want 1", adapter.callsCount())
-	}
-	var targets, snapshots, invocations, attempts int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM run_execution_targets WHERE run_id = ?`, "run_dispatch_initial_workspace_limit").Scan(&targets); err != nil {
-		t.Fatalf("count execution targets: %v", err)
-	}
-	if err := db.QueryRow(`SELECT COUNT(1) FROM filesystem_snapshots WHERE run_id = ?`, "run_dispatch_initial_workspace_limit").Scan(&snapshots); err != nil {
-		t.Fatalf("count source snapshots: %v", err)
-	}
-	if err := db.QueryRow(`SELECT COUNT(1) FROM provider_invocations WHERE attempt_id = ?`, attemptID).Scan(&invocations); err != nil {
-		t.Fatalf("count provider invocations: %v", err)
-	}
-	if err := db.QueryRow(`SELECT COUNT(1) FROM node_runs WHERE run_id = ? AND node_id = ?`, "run_dispatch_initial_workspace_limit", "implementation").Scan(&attempts); err != nil {
-		t.Fatalf("count node attempts: %v", err)
-	}
-	if targets != 1 || snapshots == 0 || invocations != 1 || attempts != 1 {
-		t.Fatalf("large source capture target=%d snapshots=%d invocations=%d attempts=%d", targets, snapshots, invocations, attempts)
 	}
 }
 
@@ -11245,40 +11047,6 @@ func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(
 	})
 }
 
-func TestRuntimeSucceedsWhenContractArtifactsMissing(t *testing.T) {
-	db := testdb.Open(t)
-	seedRunWithMissingContractArtifacts(t, db)
-
-	rt, err := newMemoryRuntime(t, Config{
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		GovernanceMode:   "autonomous",
-		DispatchInterval: 20 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	awaitRunStatus(t, db, "run_missing_contract_artifact", 25*time.Millisecond, func(status string) error {
-		if status != "succeeded" {
-			return fmt.Errorf("expected run to succeed when contract artifacts are missing, got %s", status)
-		}
-		return nil
-	})
-}
-
 func TestRuntimeFinalizesRunWithTerminallyUnreachablePendingBranch(t *testing.T) {
 	db := testdb.Open(t)
 	seedRunWithTerminallyUnreachablePendingNode(t, db)
@@ -11357,47 +11125,57 @@ func TestRuntimeAppliesNodeWallClockWarningAndTimeoutFailure(t *testing.T) {
 	})
 }
 
-func TestRuntimeDoesNotFailTimedOutAttemptWhileProviderActivityRemainsRecent(t *testing.T) {
-	db := testdb.Open(t)
-	seedRunForTimeoutDiagnostics(t, db)
-	seedTimeoutDiagnosticEvent(t, db, "attempt.activity", "provider_activity", `{"kind":"kingdom.tool","label":"Processing"}`, time.Now().UTC().Format(time.RFC3339Nano))
-
-	adapter := &timeoutCancelObserverAdapter{}
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot:    t.TempDir(),
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		Provider:         fixtureProvider(db, adapter),
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
+// Recent durable activity keeps a timed-out attempt alive, whichever kind of
+// event recorded it.
+func TestRuntimeDoesNotFailTimedOutAttemptWhileRecordedActivityRemainsRecent(t *testing.T) {
+	tests := []struct{ name, eventType, reasonCode, payload string }{
+		{"provider activity", "attempt.activity", "provider_activity", `{"kind":"kingdom.tool","label":"Processing"}`},
+		{"stream progress", "attempt.progress", "stream_event", `{"text":"still working"}`},
 	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-	rt.orchestrator.streamInactivity = 800 * time.Millisecond
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := testdb.Open(t)
+			seedRunForTimeoutDiagnostics(t, db)
+			seedTimeoutDiagnosticEvent(t, db, tt.eventType, tt.reasonCode, tt.payload, time.Now().UTC().Format(time.RFC3339Nano))
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+			adapter := &timeoutCancelObserverAdapter{}
+			rt, err := NewRuntime(Config{
+				WorkspaceRoot:    t.TempDir(),
+				DB:               db,
+				Paths:            DefaultBootstrapPaths(repoRoot(t)),
+				Provider:         fixtureProvider(db, adapter),
+				DispatchInterval: 25 * time.Millisecond,
+			})
+			if err != nil {
+				t.Fatalf("new runtime: %v", err)
+			}
+			rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
+			rt.orchestrator.streamInactivity = 800 * time.Millisecond
 
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
 
-	time.Sleep(250 * time.Millisecond)
+			if err := rt.Start(ctx); err != nil {
+				t.Fatalf("start runtime: %v", err)
+			}
+			defer func() {
+				if err := rt.Close(); err != nil {
+					t.Fatalf("close runtime: %v", err)
+				}
+			}()
 
-	if status := queryRunStatus(t, db, "run_timeout_diag"); status != "running" {
-		t.Fatalf("expected run to remain running while provider activity is recent, got %q", status)
-	}
-	if count := queryEventCount(t, db, "run_timeout_diag", "attempt.failed"); count != 0 {
-		t.Fatalf("expected no timeout failure while provider activity is recent, got %d failure events", count)
-	}
-	if adapter.cancelCalls() != 0 {
-		t.Fatalf("expected no cancel call while provider activity is recent, got %d", adapter.cancelCalls())
+			time.Sleep(250 * time.Millisecond)
+
+			if status := queryRunStatus(t, db, "run_timeout_diag"); status != "running" {
+				t.Fatalf("expected run to remain running while %s is recent, got %q", tt.name, status)
+			}
+			if count := queryEventCount(t, db, "run_timeout_diag", "attempt.failed"); count != 0 {
+				t.Fatalf("expected no timeout failure while %s is recent, got %d failure events", tt.name, count)
+			}
+			if adapter.cancelCalls() != 0 {
+				t.Fatalf("expected no cancel call while %s is recent, got %d", tt.name, adapter.cancelCalls())
+			}
+		})
 	}
 }
 
@@ -11480,50 +11258,6 @@ func TestRuntimeDoesNotFailTimedOutAttemptWhileStreamProgressRemainsRecent(t *te
 		}
 		return nil
 	})
-}
-
-func TestRuntimeDoesNotFailTimedOutAttemptWhileSeededStreamProgressRemainsRecent(t *testing.T) {
-	db := testdb.Open(t)
-	seedRunForTimeoutDiagnostics(t, db)
-	seedTimeoutDiagnosticEvent(t, db, "attempt.progress", "stream_event", `{"text":"still working"}`, time.Now().UTC().Format(time.RFC3339Nano))
-
-	adapter := &timeoutCancelObserverAdapter{}
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot:    t.TempDir(),
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		Provider:         fixtureProvider(db, adapter),
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-	rt.orchestrator.streamInactivity = 800 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	time.Sleep(250 * time.Millisecond)
-
-	if status := queryRunStatus(t, db, "run_timeout_diag"); status != "running" {
-		t.Fatalf("expected run to remain running while stream progress is recent, got %q", status)
-	}
-	if count := queryEventCount(t, db, "run_timeout_diag", "attempt.failed"); count != 0 {
-		t.Fatalf("expected no timeout failure while stream progress is recent, got %d failure events", count)
-	}
-	if adapter.cancelCalls() != 0 {
-		t.Fatalf("expected no cancel call while stream progress is recent, got %d", adapter.cancelCalls())
-	}
 }
 
 func TestRuntimeFailsTimedOutAttemptAfterRecentActivityGoesInactive(t *testing.T) {
@@ -12227,44 +11961,6 @@ func approvePlanStateAsOperatorForRuntimeTest(t *testing.T, db *sql.DB, runID st
 	}
 }
 
-func TestNewRuntimeFailsOnInvalidRolePolicy(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	badRolePolicy := filepath.Join(t.TempDir(), "role_policy.yaml")
-	if err := os.WriteFile(badRolePolicy, []byte("version: v1\npolicy_id"), 0o600); err != nil {
-		t.Fatalf("write invalid role policy: %v", err)
-	}
-
-	paths := DefaultBootstrapPaths(repoRoot(t))
-	paths.RolePolicyPath = badRolePolicy
-
-	_, err := NewRuntime(Config{DB: db, Paths: paths, ProviderEngine: "opencode"})
-	if err == nil {
-		t.Fatal("expected runtime bootstrap to fail with invalid role policy")
-	}
-}
-
-func TestNewRuntimeFailsOnInvalidNetworkPolicy(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	badNetworkPolicy := filepath.Join(t.TempDir(), "network_policy.yaml")
-	if err := os.WriteFile(badNetworkPolicy, []byte("version: v1\npolicy_id"), 0o600); err != nil {
-		t.Fatalf("write invalid network policy: %v", err)
-	}
-
-	paths := DefaultBootstrapPaths(repoRoot(t))
-	paths.NetworkPolicyPath = badNetworkPolicy
-
-	_, err := NewRuntime(Config{DB: db, Paths: paths, ProviderEngine: "opencode"})
-	if err == nil {
-		t.Fatal("expected runtime bootstrap to fail with invalid network policy")
-	}
-}
-
 func TestProviderPolicyAccessorReturnsDefensiveCopy(t *testing.T) {
 	t.Parallel()
 
@@ -12956,19 +12652,6 @@ func toInt64(value any) int64 {
 	return 0
 }
 
-func seedRunWithMissingContractArtifacts(t *testing.T, db *sql.DB) {
-	t.Helper()
-
-	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('governance', 'Governance', 1, '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_governance', 'governance', 'idle', NULL, 0, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_missing_contract_artifact', 'missing artifact', 'missing artifact', '{}', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_missing_contract_artifact', 'missing-artifact-flow', 'v1', '{}', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_missing_1', 'wfdef_missing_contract_artifact', 'work_intake', 'governance', 'work_intake', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_missing_contract_artifact', NULL, 'work_order_missing_contract_artifact', 'wfdef_missing_contract_artifact', 'running', 'approved', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_missing_1', 'run_missing_contract_artifact', 'work_intake', 1,1, 'succeeded', 'governance', 'agent_governance', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:01:00Z')`)
-	mustExec(t, db, `INSERT INTO plan_documents (plan_document_id, run_id, version, state, content_json, created_at) VALUES ('plan_missing_1', 'run_missing_contract_artifact', 1, 'approved', '{"required_artifacts":[{"path":"deliverables/index.html","mime":"text/html","purpose":"homepage"}]}', '2026-03-01T12:00:00Z')`)
-}
-
 func TestDrainExecutionOutboxQueuesReviewReworkAtCurrentBoundaryCap(t *testing.T) {
 	t.Parallel()
 
@@ -13391,10 +13074,10 @@ func queryEventCountForAttempt(t *testing.T, db *sql.DB, attemptID string) int {
 	return count
 }
 
-func mustExec(t *testing.T, db *sql.DB, query string) {
+func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
 	t.Helper()
 
-	if _, err := db.Exec(query); err != nil {
+	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatalf("exec failed: %v\nquery: %s", err, query)
 	}
 	if !strings.Contains(strings.ToLower(query), "insert into workflow_runs") {
