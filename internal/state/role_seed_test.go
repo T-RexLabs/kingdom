@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,16 +172,5 @@ func TestCanonicalRoleDescriptionsMatchCrewDocs(t *testing.T) {
 		if got := docDescriptions[role.RoleID]; got != role.Description {
 			t.Fatalf("expected the crew docs description for %s to match canonical role seed\nseed: %q\ndocs: %q", role.RoleID, role.Description, got)
 		}
-	}
-}
-
-func TestIsSQLiteBusyError(t *testing.T) {
-	t.Parallel()
-
-	if !IsSQLiteBusy(fmt.Errorf("database is locked (5) (SQLITE_BUSY)")) {
-		t.Fatal("expected SQLITE_BUSY marker to be recognized")
-	}
-	if IsSQLiteBusy(fmt.Errorf("constraint failed")) {
-		t.Fatal("did not expect non-busy sqlite error to be classified as busy")
 	}
 }

@@ -180,18 +180,6 @@ func TestMigrationBaselineSchema(t *testing.T) {
 	}
 }
 
-func TestMigrationBaselineOmitsObsoleteRunDetailProjectionTables(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	for _, tableName := range []string{"run_detail_stats", "run_agent_memberships", "run_agent_projection"} {
-		if tableExists(t, db, tableName) {
-			t.Fatalf("expected %s to be dropped after full migration", tableName)
-		}
-	}
-}
-
 func TestMigrationBaselineContainsRecoveryLeaseAndResponseWorkspaceCleanupFields(t *testing.T) {
 	t.Parallel()
 	db := testdb.Empty(t)

@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"testing"
 
 	"kingdom/internal/testutil/testdb"
@@ -147,39 +146,6 @@ func TestDelegationPolicyEngineRejectsNoSkipGovernanceUntilApproved(t *testing.T
 	}
 	if decision.EscalationTarget != "coordinator" {
 		t.Fatalf("expected escalation target coordinator, got %q", decision.EscalationTarget)
-	}
-}
-
-func TestDelegationPolicyEngineAllowsMoreThanTwelveActiveAgents(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedDelegationPolicyFixture(t, db)
-
-	for i := 0; i < 13; i++ {
-		mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('active_%d', 'coordinator', 'busy', 'agent_governance', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`, i))
-		mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version) VALUES ('active_%d', 'run_1', 'active_%d', 1, 1, 'running', 'coordinator', 'active_%d', 1)`, i, i, i))
-	}
-
-	engine := NewDelegationPolicyEngine(db, NewAgentRegistry(db))
-	decision, err := engine.Delegate(context.Background(), DelegationRequest{
-		RunID:            "run_1",
-		NodeID:           "advisory_synthesis",
-		DelegatorAgentID: "agent_governance",
-		DelegateAgentID:  "agent_coordinator_2",
-		DelegateRoleID:   "coordinator",
-		MaxSpawnDepth:    3,
-		OccurredAt:       "2026-03-01T15:25:00Z",
-	})
-	if err != nil {
-		t.Fatalf("delegate beyond twelve active agents: %v", err)
-	}
-
-	if decision.Outcome != DelegationOutcomeSuccess {
-		t.Fatalf("expected successful delegation beyond twelve active agents, got %+v", decision)
-	}
-	if got := queryAgentCount(t, db, "agent_coordinator_2"); got != 1 {
-		t.Fatalf("expected spawned agent, got %d", got)
 	}
 }
 

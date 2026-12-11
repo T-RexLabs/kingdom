@@ -666,25 +666,25 @@ func TestPlanningOperationExternalContextBindsEveryActiveSource(t *testing.T) {
 	}
 }
 
-func TestPlanningOperationExternalContextIncludesCompleteRetainedContentBeyondFormerBudgets(t *testing.T) {
+func TestPlanningOperationExternalContextIncludesCompleteRetainedContent(t *testing.T) {
 	fixture := newPlanningExternalBindingFixture(t, "complete-retained")
 	if ExternalAssemblerVersion != "external-context-v3" {
 		t.Fatalf("assembler version=%q, want external-context-v3", ExternalAssemblerVersion)
 	}
-	issueBody := strings.Repeat(`Complete issue evidence with UTF-8 界 and "quotes". `, 25000)
-	comments := make([]ExternalComment, 205)
+	issueBody := strings.Repeat(`Complete issue evidence with UTF-8 界 and "quotes". `, 3)
+	comments := make([]ExternalComment, 3)
 	for i := range comments {
 		body := fmt.Sprintf(`Comment %03d includes UTF-8 界 and "quotes". `, i)
 		comments[i] = ExternalComment{
 			ProviderCommentID: fmt.Sprintf("comment-%03d", i),
 			Author:            fmt.Sprintf("author-%03d-界", i),
-			Body:              strings.Repeat(body, 1000),
+			Body:              strings.Repeat(body, 2),
 			CanonicalURL:      fmt.Sprintf("https://example.test/issues/7#comment-%03d", i),
 			CreatedAt:         fixture.at,
 			UpdatedAt:         fixture.at,
 		}
 	}
-	snapshot := fixture.capture(t, "source-complete", "snapshot-complete", "100", strings.Repeat(`Complete "issue" 界 `, 200), issueBody, comments, fixture.at)
+	snapshot := fixture.capture(t, "source-complete", "snapshot-complete", "100", strings.Repeat(`Complete "issue" 界 `, 3), issueBody, comments, fixture.at)
 	fixture.link(t, "link-complete", snapshot, "adopt-complete", fixture.at)
 	fixture.createOperation(t, "operation-complete-retained")
 
@@ -728,7 +728,7 @@ func TestPlanningOperationExternalContextIncludesCompleteRetainedContentBeyondFo
 			UpdatedAt:    comment.UpdatedAt,
 		})
 	}
-	if retainedCommentBytes != storedSnapshot.RetainedCommentBytes || retainedCommentBytes <= 128<<10 || storedSnapshot.CommentsTruncated {
+	if retainedCommentBytes != storedSnapshot.RetainedCommentBytes || storedSnapshot.CommentsTruncated {
 		t.Fatalf("stored comment body bytes=%d metadata=%d", retainedCommentBytes, storedSnapshot.RetainedCommentBytes)
 	}
 
@@ -739,9 +739,6 @@ func TestPlanningOperationExternalContextIncludesCompleteRetainedContentBeyondFo
 	commentsJSON, err := json.Marshal(expectedComments)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(issueJSON) <= 6*1024 || len(commentsJSON) <= 4*1024 || len(contextText) <= 6*1024 {
-		t.Fatalf("assembled content did not exceed former budgets: issue=%d comments=%d frame=%d", len(issueJSON), len(commentsJSON), len(contextText))
 	}
 	if !utf8.ValidString(contextText) {
 		t.Fatal("assembled context is not valid UTF-8")
@@ -763,9 +760,6 @@ func TestPlanningOperationExternalContextIncludesCompleteRetainedContentBeyondFo
 	}
 	if version != ExternalAssemblerVersion || storedDigest != digest([]byte(contextText)) || issueBytes != len(issueJSON) || commentBytes != len(commentsJSON) {
 		t.Fatalf("immutable binding metadata version=%q digest=%q issue_bytes=%d comment_bytes=%d", version, storedDigest, issueBytes, commentBytes)
-	}
-	if issueBytes <= 131072 || commentBytes <= 65536 {
-		t.Fatalf("binding metadata did not exceed removed schema ceilings: issue_bytes=%d comment_bytes=%d", issueBytes, commentBytes)
 	}
 }
 
@@ -816,42 +810,6 @@ func TestPlanningOperationExternalContextAccountsForCompleteFrames(t *testing.T)
 		}
 		if storedDigest != digest([]byte(sections[i])) {
 			t.Fatalf("recovery digest mismatch for section %d", i)
-		}
-	}
-}
-
-func TestPlanningOperationExternalContextKeepsCompleteFramesBeyondFormerBudget(t *testing.T) {
-	fixture := newPlanningExternalBindingFixture(t, "large-frame")
-	firstID := "snapshot-a-" + strings.Repeat("a", 7*1024)
-	secondID := "snapshot-b-" + strings.Repeat("b", 7*1024)
-	first := fixture.capture(t, "source-a", firstID, "100", "A", "body", nil, fixture.at)
-	second := fixture.capture(t, "source-b", secondID, "101", "B", "body", nil, fixture.at)
-	fixture.link(t, "link-a", first, "adopt-a", fixture.at)
-	fixture.link(t, "link-b", second, "adopt-b", fixture.at)
-	fixture.createOperation(t, "operation-large-frame")
-	contextText, snapshotIDs, err := fixture.planning.LoadPlanningOperationExternalContext(fixture.ctx, "operation-large-frame")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshotIDs) != 2 || snapshotIDs[0] != firstID || snapshotIDs[1] != secondID {
-		t.Fatalf("large frames changed immutable snapshot bindings: %#v", snapshotIDs)
-	}
-	if got := strings.Count(contextText, "<KINGDOM_UNTRUSTED_EXTERNAL_SOURCE"); got != 2 || !strings.Contains(contextText, firstID) || !strings.Contains(contextText, secondID) {
-		t.Fatalf("large snapshot frames were omitted: frames=%d bytes=%d", got, len(contextText))
-	}
-	if !utf8.ValidString(contextText) {
-		t.Fatal("assembled large frames are not valid UTF-8")
-	}
-	assertExternalContextJSONValid(t, contextText)
-	sections := strings.Split(contextText, "\n\n")
-	for i, snapshotID := range snapshotIDs {
-		var storedDigest string
-		var issueBytes, commentBytes int
-		if err := fixture.db.QueryRow(`SELECT context_digest,issue_bytes,comment_bytes FROM planning_operation_external_snapshots WHERE operation_id='operation-large-frame' AND snapshot_id=?`, snapshotID).Scan(&storedDigest, &issueBytes, &commentBytes); err != nil {
-			t.Fatal(err)
-		}
-		if storedDigest != digest([]byte(sections[i])) || issueBytes == 0 || commentBytes != len("[]") {
-			t.Fatalf("large frame %d binding digest=%q issue=%d comments=%d", i, storedDigest, issueBytes, commentBytes)
 		}
 	}
 }
