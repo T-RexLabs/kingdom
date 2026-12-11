@@ -829,7 +829,7 @@ func TestDeferredStartupRecoveryReplaysGuardThenHandoffThenLostStage(t *testing.
 	if _, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID); err != nil || found {
 		t.Fatalf("lost recovery consumed pending authoritative handoff: found=%t err=%v", found, err)
 	}
-	finalizePendingHandoffsThroughMaintenance(t, h)
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
 	if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeSuccess {
 		t.Fatalf("file handoff finalization outcome: found=%t outcome=%s err=%v", found, settlement.Outcome, err)
@@ -4525,7 +4525,7 @@ func TestStartAsyncExecutionPersistsTerminalHandoffAfterDispatchContextCancellat
 	if err != nil || len(handoffs) != 1 {
 		t.Fatalf("cancelled dispatch lost durable provider observation: handoffs=%d err=%v", len(handoffs), err)
 	}
-	finalizePendingHandoffsThroughMaintenance(t, h)
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 	if outboxes := countTestRows(t, h.db, `SELECT COUNT(*) FROM attempt_outbox WHERE attempt_id=?`, invocation.AttemptID); outboxes != 1 {
 		t.Fatalf("shared finalizer produced %d completion outboxes", outboxes)
 	}

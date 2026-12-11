@@ -249,16 +249,16 @@ func TestResponseOnlyDirectWorkspaceIsIsolatedWithoutPersistentTarget(t *testing
 	mustExec(t, db, `UPDATE attempt_executions SET state = 'committed_failure' WHERE attempt_id = '`+attemptID+`'`)
 	loop.inflightExec = map[string]struct{}{attemptID: {}}
 	loop.inflightRunIDs = map[string]string{attemptID: "run_1"}
-	if visited, err := loop.recoverResponseOnlyWorkspaceCleanupsWithLimit(context.Background(), 8); err != nil || visited != 1 {
-		t.Fatalf("defer in-flight response-only workspace cleanup: visited=%d err=%v", visited, err)
+	if admitted := runMaintenanceScan(t, &loop, loop.schedulePrivateWorkspaceCleanups); admitted != 0 {
+		t.Fatalf("in-flight response-only workspace cleanup was admitted: admitted=%d", admitted)
 	}
 	if _, err := os.Stat(workspacePath); err != nil {
 		t.Fatalf("in-flight response-only workspace was removed: %v", err)
 	}
 	delete(loop.inflightExec, attemptID)
 	delete(loop.inflightRunIDs, attemptID)
-	if visited, err := loop.recoverResponseOnlyWorkspaceCleanupsWithLimit(context.Background(), 8); err != nil || visited != 1 {
-		t.Fatalf("replay response-only workspace cleanup: visited=%d err=%v", visited, err)
+	if admitted := runMaintenanceScan(t, &loop, loop.schedulePrivateWorkspaceCleanups); admitted != 1 {
+		t.Fatalf("replay response-only workspace cleanup: admitted=%d, want 1", admitted)
 	}
 	if _, err := os.Lstat(workspacePath); !os.IsNotExist(err) {
 		t.Fatalf("replayed cleanup left response-only workspace: %v", err)
@@ -1197,8 +1197,8 @@ func TestRunWorktreeLifecycleSchedulesAndCleansTerminalRuns(t *testing.T) {
 	loop.now = func() time.Time {
 		return createdAt.Add(2 * time.Minute)
 	}
-	if err := loop.drainRunWorktreeCleanup(context.Background()); err != nil {
-		t.Fatalf("drain run worktree cleanup: %v", err)
+	if admitted := runMaintenanceScan(t, &loop, loop.scheduleWorktreeCleanups); admitted != 1 {
+		t.Fatalf("run worktree cleanup admitted=%d, want 1", admitted)
 	}
 	record, err = store.GetByRun(context.Background(), "run_1")
 	if err != nil {
@@ -1636,8 +1636,13 @@ func TestManualRetryCancelsClaimedWorktreeCleanupBeforeDeletionStarts(t *testing
 		t.Fatalf("stale cleanup owner marked active worktree cleaned: updated=%t err=%v", updated, err)
 	}
 	loop := orchestrationLoop{db: db, runWorktrees: store, now: func() time.Time { return now }}
-	if err := loop.drainRunWorktreeCleanup(context.Background()); err != nil {
-		t.Fatalf("drain cleanup after retry: %v", err)
+	// Startup claim recovery and the cleanup scan must both leave the
+	// reactivated worktree alone.
+	if admitted := runMaintenanceScan(t, &loop, loop.scheduleWorktreeClaimRecovery); admitted != 1 {
+		t.Fatalf("claim recovery admitted=%d, want 1", admitted)
+	}
+	if admitted := runMaintenanceScan(t, &loop, loop.scheduleWorktreeCleanups); admitted != 0 {
+		t.Fatalf("cleanup scan admitted the reactivated worktree: admitted=%d", admitted)
 	}
 	if raw, err := os.ReadFile(gitMarker); err != nil || string(raw) != "gitdir: managed" {
 		t.Fatalf("active managed Git metadata was removed: bytes=%q err=%v", raw, err)
@@ -1822,7 +1827,7 @@ func TestManualWorktreeCleanupProgressSurvivesRunTerminalization(t *testing.T) {
 	if err != nil || progress.State != workspace.RunWorktreeStateCleanupPending || progress.CleanupCursor != "provider-data" || progress.CleanupOwner != "" || !progress.CleanupStarted || !progress.CleanupAfter.Valid {
 		t.Fatalf("terminalized manual cleanup did not become resumable: record=%#v err=%v", progress, err)
 	}
-	if due, err := store.ListDueForCleanup(ctx, now.Format(time.RFC3339), 1); err != nil || len(due) != 1 {
+	if due, err := store.ListDueForCleanupAfter(ctx, now.Format(time.RFC3339), "", "", 1); err != nil || len(due) != 1 {
 		t.Fatalf("terminalized manual cleanup is not visible to the periodic drain: due=%#v err=%v", due, err)
 	}
 	_, terminalClaim, claimed, err := store.ClaimDueForCleanup(ctx, "run_1", now.Format(time.RFC3339), "terminal_cleanup_resume")
@@ -1871,7 +1876,7 @@ func TestAbandonedManualCleanupTerminalizationBecomesDue(t *testing.T) {
 	if resumed.CleanupOwner != "" || resumed.CleanupOwnerPID != 0 || resumed.CleanupOwnerIdentityToken != "" || !resumed.CleanupStarted || !resumed.CleanupAfter.Valid || resumed.CleanupAfter.String != now.Format(time.RFC3339) {
 		t.Fatalf("terminalized manual cleanup was not made due after owner exit: record=%#v", resumed)
 	}
-	if due, err := store.ListDueForCleanup(ctx, now.Format(time.RFC3339), 1); err != nil || len(due) != 1 {
+	if due, err := store.ListDueForCleanupAfter(ctx, now.Format(time.RFC3339), "", "", 1); err != nil || len(due) != 1 {
 		t.Fatalf("reclaimed manual cleanup is not visible to the terminal drain: due=%#v err=%v", due, err)
 	}
 }
@@ -1913,7 +1918,7 @@ func TestReclaimedManualCleanupBecomesDueAfterLaterTerminalization(t *testing.T)
 	if err != nil || terminal.CleanupOwner != "" || !terminal.CleanupStarted || !terminal.CleanupAfter.Valid || terminal.CleanupCursor != "provider-data" {
 		t.Fatalf("terminalization did not make reclaimed manual cleanup due: record=%#v err=%v", terminal, err)
 	}
-	if due, err := store.ListDueForCleanup(ctx, now.Format(time.RFC3339), 1); err != nil || len(due) != 1 {
+	if due, err := store.ListDueForCleanupAfter(ctx, now.Format(time.RFC3339), "", "", 1); err != nil || len(due) != 1 {
 		t.Fatalf("terminal cleanup continuation not due: due=%#v err=%v", due, err)
 	}
 }
@@ -1948,7 +1953,7 @@ func TestRunWorktreeCleanupClaimCommitErrorIsReconciled(t *testing.T) {
 	if err := store.ReleaseCleanupClaim(context.Background(), claim); err != nil {
 		t.Fatalf("release reconciled cleanup claim: %v", err)
 	}
-	if due, err := store.ListDueForCleanup(context.Background(), now.Format(time.RFC3339), 1); err != nil || len(due) != 1 {
+	if due, err := store.ListDueForCleanupAfter(context.Background(), now.Format(time.RFC3339), "", "", 1); err != nil || len(due) != 1 {
 		t.Fatalf("cleanup row after releasing reconciled claim: due=%#v err=%v, want one retryable row", due, err)
 	}
 }

@@ -11,6 +11,8 @@ import (
 
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/testdb"
+	"kingdom/internal/workspace"
 )
 
 func TestMaintenanceOutboxScanAdvancesPastBusyBatch(t *testing.T) {
@@ -21,6 +23,7 @@ func TestMaintenanceOutboxScanAdvancesPastBusyBatch(t *testing.T) {
 		t.Fatal("reserve first worker")
 	}
 	defer loop.clearExecutionInflight(first.attemptID)
+	busy := []string{first.attemptID}
 	var last asyncExecutionResult
 	for i := 2; i <= executionOutboxPassLimit+1; i++ {
 		result := first
@@ -41,6 +44,7 @@ func TestMaintenanceOutboxScanAdvancesPastBusyBatch(t *testing.T) {
 				t.Fatal("reserve worker")
 			}
 			defer loop.clearExecutionInflight(result.attemptID)
+			busy = append(busy, result.attemptID)
 		}
 		last = result
 	}
@@ -61,6 +65,174 @@ func TestMaintenanceOutboxScanAdvancesPastBusyBatch(t *testing.T) {
 	}
 	if status != "published" {
 		t.Fatalf("row beyond busy batch was not projected: %s", status)
+	}
+	// After a short page the scan wraps to the rows it passed while busy.
+	for _, attemptID := range busy {
+		loop.clearExecutionInflight(attemptID)
+	}
+	if admitted := runMaintenanceScan(t, loop, loop.scheduleExecutionOutbox); admitted == 0 {
+		t.Fatal("scan did not wrap to the rows that were busy")
+	}
+	if err := loop.db.QueryRow(`SELECT status FROM attempt_outbox WHERE attempt_id = ?`, first.attemptID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "published" {
+		t.Fatalf("wrapped scan did not project the first busy row: %s", status)
+	}
+}
+
+// Attempt-keyed cleanup scans pass a page whose attempts are still in flight,
+// reach the record after it, and wrap once that short page ends the cycle.
+func TestMaintenanceCleanupScanAdvancesPastBusyPageAndWraps(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		add     func(t *testing.T, h terminalHandoffHarness, index int) (attemptID string)
+		scan    func(*orchestrationLoop, context.Context) (int, error)
+		pending string // counts the cleanup records still owed
+	}{
+		{
+			name: "private workspace cleanup",
+			// A finished private attempt with its workspace removal still owed.
+			add: func(t *testing.T, h terminalHandoffHarness, index int) string {
+				attemptID := fmt.Sprintf("run_terminal_handoff:private:%d", index)
+				nodeRunID := fmt.Sprintf("nr_private_%03d", index)
+				mustExec(t, h.db, `INSERT INTO node_runs(node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) VALUES(?,'run_terminal_handoff','implementation',?,1,'failed','builder','agent_terminal_handoff',1)`, nodeRunID, 100+index)
+				mustExec(t, h.db, `INSERT INTO attempt_executions(attempt_id,run_id,node_run_id,state,execution_mode,completion_mode,response_only_workspace_cleanup_pending_at,created_at,updated_at) VALUES(?,'run_terminal_handoff',?,'committed_failure','provider_backed','server_response',?,?,?)`, attemptID, nodeRunID, terminalHandoffFixtureNow, terminalHandoffFixtureNow, terminalHandoffFixtureNow)
+				return attemptID
+			},
+			scan:    (*orchestrationLoop).schedulePrivateWorkspaceCleanups,
+			pending: `SELECT COUNT(1) FROM attempt_executions WHERE response_only_workspace_cleanup_pending_at IS NOT NULL`,
+		},
+		{
+			name: "provider content cleanup",
+			// A settled invocation with its handoff file removal still owed.
+			add: func(t *testing.T, h terminalHandoffHarness, index int) string {
+				invocation := h.addInvocation(t, index)
+				mustExec(t, h.db, `UPDATE provider_invocations SET invocation_state = 'settled_failed', settled_at = ? WHERE provider_invocation_id = ?`, terminalHandoffFixtureNow, invocation.ProviderInvocationID)
+				if err := h.store.MarkProviderTerminalHandoffFileCleanupPending(context.Background(), invocation.ProviderInvocationID, terminalHandoffFixtureNow); err != nil {
+					t.Fatal(err)
+				}
+				return invocation.AttemptID
+			},
+			scan:    (*orchestrationLoop).scheduleProviderContentCleanups,
+			pending: `SELECT COUNT(1) FROM provider_invocations WHERE terminal_handoff_file_cleanup_pending_at IS NOT NULL`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const page = 2
+			h := newTerminalHandoffHarness(t)
+			h.loop.handoffPassLimit = page
+			var busy []string
+			for index := 1; index <= page+1; index++ {
+				attemptID := tc.add(t, h, index)
+				if index <= page {
+					if !h.loop.markExecutionInflight(attemptID, "run_terminal_handoff") {
+						t.Fatal("reserve in-flight attempt")
+					}
+					busy = append(busy, attemptID)
+				}
+			}
+			scan := func(ctx context.Context) (int, error) { return tc.scan(h.loop, ctx) }
+			if admitted := runMaintenanceScan(t, h.loop, scan); admitted != 0 {
+				t.Fatalf("busy first page: admitted=%d, want 0", admitted)
+			}
+			if admitted := runMaintenanceScan(t, h.loop, scan); admitted != 1 {
+				t.Fatalf("record after busy page: admitted=%d, want 1", admitted)
+			}
+			if pending := countTestRows(t, h.db, tc.pending); pending != page {
+				t.Fatalf("cleanup after busy page did not finish: pending=%d, want %d", pending, page)
+			}
+			for _, attemptID := range busy {
+				h.loop.clearExecutionInflight(attemptID)
+			}
+			if admitted := runMaintenanceScan(t, h.loop, scan); admitted != page {
+				t.Fatalf("scan did not wrap to the released page: admitted=%d, want %d", admitted, page)
+			}
+			if pending := countTestRows(t, h.db, tc.pending); pending != 0 {
+				t.Fatalf("wrapped cleanups did not finish: pending=%d", pending)
+			}
+		})
+	}
+}
+
+// The handoff-file scan passes a page whose replays fail and stay pending,
+// and reaches the handoff after it.
+func TestMaintenanceHandoffFileScanAdvancesPastFailedPage(t *testing.T) {
+	const page = 2
+	h := newTerminalHandoffHarness(t)
+	h.loop.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 4, 0, time.UTC) }
+	var fenced []executionstore.ProviderInvocation
+	var last executionstore.ProviderInvocation
+	for index := 1; index <= page+1; index++ {
+		last = h.addInvocation(t, index)
+		h.persistHandoffFileOnly(t, last, index, "2026-03-01T12:00:04Z")
+		if index <= page {
+			// A changed lease owner fences the replay, so the file stays pending.
+			mustExec(t, h.db, `UPDATE attempt_executions SET lease_owner = 'replacement-worker' WHERE attempt_id = ?`, last.AttemptID)
+			fenced = append(fenced, last)
+		}
+	}
+	scan := func(ctx context.Context) (int, error) {
+		visited, _, err := h.loop.scheduleProviderTerminalHandoffFiles(ctx, page)
+		return visited, err
+	}
+	if visited := runMaintenanceScan(t, h.loop, scan); visited != page {
+		t.Fatalf("failed first page: visited=%d, want %d", visited, page)
+	}
+	for _, invocation := range fenced {
+		if _, err := os.Stat(providerTerminalHandoffTestPath(h.runtimeDir, invocation.ProviderInvocationID)); err != nil {
+			t.Fatalf("fenced handoff file was not kept: %v", err)
+		}
+		if count := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_terminal_handoffs WHERE provider_invocation_id = ?`, invocation.ProviderInvocationID); count != 0 {
+			t.Fatalf("fenced replay persisted %d rows", count)
+		}
+	}
+	runMaintenanceScan(t, h.loop, scan)
+	if count := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_terminal_handoffs WHERE provider_invocation_id = ?`, last.ProviderInvocationID); count != 1 {
+		t.Fatalf("handoff after failed page was not replayed: rows=%d", count)
+	}
+}
+
+// The worktree cleanup scan passes a batch whose run workspaces are busy,
+// reaches the run after it, and wraps once that short batch ends the cycle.
+func TestMaintenanceWorktreeCleanupScanAdvancesPastBusyBatchAndWraps(t *testing.T) {
+	db := testdb.Open(t)
+	seedMinimumGraph(t, db)
+	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	root := t.TempDir()
+	loop := &orchestrationLoop{db: db, runWorktrees: workspace.NewRunWorktreeStore(db), now: func() time.Time { return now }}
+	var unlocks []func()
+	for index := 1; index <= runWorktreeCleanupBatchSize+1; index++ {
+		runID := fmt.Sprintf("run_cleanup_%03d", index)
+		mustExec(t, db, `INSERT INTO workflow_runs
+			(run_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at)
+			SELECT ?, work_order_id, workflow_definition_id, 'failed', plan_state, 1, created_at, updated_at FROM workflow_runs WHERE run_id = 'run_1'`, runID)
+		mustExec(t, db, `INSERT INTO run_worktrees
+			(run_id, repo_common_dir, main_worktree_root, project_relpath, worktree_name, seed_commit_oid, state, created_at, last_used_at, cleanup_after)
+			VALUES (?, ?, ?, '.', ?, 'seed', 'cleanup_pending', ?, ?, ?)`,
+			runID, filepath.Join(root, ".git"), root, runID, now.Format(time.RFC3339), now.Format(time.RFC3339), now.Format(time.RFC3339))
+		if index <= runWorktreeCleanupBatchSize {
+			unlocks = append(unlocks, loop.lockRunWorkspace(runID))
+		}
+	}
+	if admitted := runMaintenanceScan(t, loop, loop.scheduleWorktreeCleanups); admitted != 0 {
+		t.Fatalf("busy first batch: admitted=%d, want 0", admitted)
+	}
+	if admitted := runMaintenanceScan(t, loop, loop.scheduleWorktreeCleanups); admitted != 1 {
+		t.Fatalf("run after busy batch: admitted=%d, want 1", admitted)
+	}
+	for _, unlock := range unlocks {
+		unlock()
+	}
+	if admitted := runMaintenanceScan(t, loop, loop.scheduleWorktreeCleanups); admitted == 0 {
+		t.Fatal("scan did not wrap to the released batch")
+	}
+	// The fixture has no real repository, so the worker records a failed
+	// cleanup; leaving cleanup_pending proves it ran.
+	record, err := loop.runWorktrees.GetByRun(context.Background(), "run_cleanup_001")
+	if err != nil || record.State == workspace.RunWorktreeStateCleanupPending {
+		t.Fatalf("wrapped scan did not run cleanup for the first released run: state=%q err=%v", record.State, err)
 	}
 }
 

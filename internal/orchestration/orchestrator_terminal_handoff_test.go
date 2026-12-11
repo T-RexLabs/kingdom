@@ -522,9 +522,7 @@ func TestTerminalHandoffReplaySerializesAgainstLostHandoffSettlement(t *testing.
 		t.Fatalf("replayed durable handoff rows=%d, want 1", count)
 	}
 
-	if _, err := h.loop.convergeProviderTerminalHandoffsWithLimit(context.Background(), 8); err != nil {
-		t.Fatalf("converge replayed handoff: %v", err)
-	}
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(context.Background(), invocation.ProviderInvocationID)
 	if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeSuccess {
 		t.Fatalf("concurrent replay settlement found=%t settlement=%#v err=%v", found, settlement, err)
@@ -621,9 +619,8 @@ func TestProviderTerminalHandoffFileCleanupReplayRemovesOrphanAndClearsDebt(t *t
 	}
 	h.loop.now = func() time.Time { return time.Date(2026, 3, 1, 12, 0, 5, 0, time.UTC) }
 
-	visited, err := h.loop.recoverProviderTerminalHandoffFileCleanupsWithLimit(context.Background(), 8)
-	if err != nil || visited != 1 {
-		t.Fatalf("recover handoff file cleanup: visited=%d err=%v", visited, err)
+	if admitted := runMaintenanceScan(t, h.loop, h.loop.scheduleProviderContentCleanups); admitted != 1 {
+		t.Fatalf("recover handoff file cleanup: admitted=%d, want 1", admitted)
 	}
 	if _, found, readErr := h.fsStore.ReadProviderTerminalHandoff(invocation.ProviderInvocationID); readErr != nil || found {
 		t.Fatalf("orphan handoff file remains: found=%t err=%v", found, readErr)
@@ -721,7 +718,11 @@ func TestProviderTerminalHandoffFileRecoveryFencesLeaseLineageAndExpiry(t *testi
 			mustExec(t, h.db, tc.update)
 			h.loop.now = func() time.Time { return time.Date(2026, 3, 1, 12, 10, 0, 0, time.UTC) }
 
-			if _, err := h.loop.recoverProviderTerminalHandoffFilesWithLimit(context.Background(), 4); err == nil {
+			candidates, err := h.store.ListProviderTerminalHandoffFileRecoveryCandidates(context.Background(), "", 1)
+			if err != nil || len(candidates) != 1 {
+				t.Fatalf("file replay candidates=%d err=%v, want 1", len(candidates), err)
+			}
+			if err := h.loop.recoverProviderTerminalHandoffFile(context.Background(), candidates[0]); err == nil {
 				t.Fatal("expected lease-fenced file replay to fail")
 			}
 			if _, err := os.Stat(providerTerminalHandoffTestPath(h.runtimeDir, invocation.ProviderInvocationID)); err != nil {
@@ -889,10 +890,7 @@ func TestProviderTerminalHandoffSQLiteRowConvergesAfterLeaseExpiry(t *testing.T)
 	lateNow := func() time.Time { return time.Date(2026, 3, 1, 12, 10, 0, 0, time.UTC) }
 	restarted := &orchestrationLoop{db: h.db, executionStore: h.store, fsStore: h.fsStore, schemas: h.loop.schemas, now: lateNow, sleep: func(time.Duration) {}}
 
-	visited, err := restarted.convergeProviderTerminalHandoffs(context.Background())
-	if err != nil || visited != 1 {
-		t.Fatalf("converge persisted handoff after lease expiry: visited=%d err=%v", visited, err)
-	}
+	finalizePendingHandoffsThroughMaintenance(t, restarted)
 	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(context.Background(), invocation.ProviderInvocationID)
 	if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeSuccess {
 		t.Fatalf("persisted handoff settlement found=%t settlement=%#v err=%v", found, settlement, err)
@@ -942,7 +940,7 @@ func TestStartupHandoffAuthorityDoesNotWaitForSnapshotFinalization(t *testing.T)
 			if settled := countTestRows(t, h.db, `SELECT COUNT(*) FROM provider_completion_settlements`); settled != 0 {
 				t.Fatalf("startup synchronously settled %d handoffs", settled)
 			}
-			finalizePendingHandoffsThroughMaintenance(t, h)
+			finalizePendingHandoffsThroughMaintenance(t, h.loop)
 			if settled := countTestRows(t, h.db, `SELECT COUNT(*) FROM provider_completion_settlements`); settled != items {
 				t.Fatalf("bounded finalizer settled %d items, want %d", settled, items)
 			}
@@ -950,7 +948,9 @@ func TestStartupHandoffAuthorityDoesNotWaitForSnapshotFinalization(t *testing.T)
 	}
 }
 
-func TestProviderTerminalHandoffMalformedSQLitePayloadRetainsCursor(t *testing.T) {
+// Each handoff is its own unit of work: a malformed one stays pending and
+// unsettled for retry, and never blocks another attempt's handoff.
+func TestProviderTerminalHandoffMalformedSQLitePayloadStaysPendingWithoutBlockingOthers(t *testing.T) {
 	h := newTerminalHandoffHarness(t)
 	first := h.addInvocation(t, 1)
 	second := h.addInvocation(t, 2)
@@ -958,15 +958,17 @@ func TestProviderTerminalHandoffMalformedSQLitePayloadRetainsCursor(t *testing.T
 	h.persistHandoffJob(t, second, 2)
 	mustExec(t, h.db, fmt.Sprintf(`UPDATE provider_terminal_handoffs SET payload_json = '{' WHERE handoff_id = %q`, firstJob.terminalHandoffID))
 
-	visited, err := h.loop.convergeProviderTerminalHandoffs(context.Background())
-	if err == nil {
-		t.Fatal("expected malformed durable handoff payload to fail closed")
+	for range 2 {
+		runMaintenanceScan(t, h.loop, h.loop.scheduleProviderTerminalFinalization)
 	}
-	if visited != 0 || h.loop.terminalHandoffCursor != "" {
-		t.Fatalf("malformed handoff advanced cursor: visited=%d cursor=%q", visited, h.loop.terminalHandoffCursor)
+	if _, found, err := h.store.GetProviderTerminalHandoff(context.Background(), firstJob.terminalHandoffID); err != nil || !found {
+		t.Fatalf("malformed handoff was not kept for retry: found=%t err=%v", found, err)
 	}
-	if _, found, err := h.store.GetProviderCompletionSettlementByInvocation(context.Background(), second.ProviderInvocationID); err != nil || found {
-		t.Fatalf("malformed first handoff allowed later settlement: found=%t err=%v", found, err)
+	if _, found, err := h.store.GetProviderCompletionSettlementByInvocation(context.Background(), first.ProviderInvocationID); err != nil || found {
+		t.Fatalf("malformed handoff was settled: found=%t err=%v", found, err)
+	}
+	if _, found, err := h.store.GetProviderCompletionSettlementByInvocation(context.Background(), second.ProviderInvocationID); err != nil || !found {
+		t.Fatalf("malformed handoff blocked another attempt's settlement: found=%t err=%v", found, err)
 	}
 }
 
@@ -997,7 +999,7 @@ func TestProviderTerminalFinalizationPassScansAtMostItsLimit(t *testing.T) {
 	if want := invocations[limit-1].ProviderInvocationID; h.loop.terminalHandoffCursor != want {
 		t.Fatalf("one pass scanned to %q, want it to stop at %q", h.loop.terminalHandoffCursor, want)
 	}
-	finalizePendingHandoffsThroughMaintenance(t, h)
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 	if settled := countTestRows(t, h.db, `SELECT COUNT(1) FROM provider_completion_settlements`); settled != limit+1 {
 		t.Fatalf("bounded passes settled %d handoffs, want %d", settled, limit+1)
 	}
@@ -1614,26 +1616,52 @@ func replayStartupHandoffsThroughMaintenance(t *testing.T, h terminalHandoffHarn
 	if err := h.loop.waitForMaintenance(ctx); err != nil {
 		t.Fatal(err)
 	}
-	finalizePendingHandoffsThroughMaintenance(t, h)
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 }
 
-func finalizePendingHandoffsThroughMaintenance(t *testing.T, h terminalHandoffHarness) {
+// finalizePendingHandoffsThroughMaintenance runs production finalization
+// passes until no handoff is pending. As in a graceful drain, the first
+// finalizer failure is recorded and fails the test instead of being retried.
+func finalizePendingHandoffsThroughMaintenance(t *testing.T, loop *orchestrationLoop) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
+	loop.execMu.Lock()
+	loop.maintenance.draining, loop.maintenance.drainError = true, nil
+	loop.execMu.Unlock()
+	defer func() {
+		loop.execMu.Lock()
+		loop.maintenance.draining = false
+		loop.execMu.Unlock()
+	}()
+	idle := 0
 	for {
-		pending, err := h.store.ListPendingProviderTerminalHandoffs(ctx, "", 1)
+		pending, err := loop.executionStore.ListPendingProviderTerminalHandoffs(ctx, "", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(pending) == 0 {
 			return
 		}
-		if _, err := h.loop.scheduleProviderTerminalFinalization(ctx); err != nil {
+		admitted, err := loop.scheduleProviderTerminalFinalization(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := h.loop.waitForMaintenance(ctx); err != nil {
+		if err := loop.waitForMaintenance(ctx); err != nil {
 			t.Fatal(err)
+		}
+		loop.execMu.Lock()
+		workErr := loop.maintenance.drainError
+		loop.execMu.Unlock()
+		if workErr != nil {
+			t.Fatalf("finalize pending handoff: %v", workErr)
+		}
+		// A pass after a full page may list nothing before the scan wraps,
+		// so only a whole cycle without admission is a failure.
+		if admitted > 0 {
+			idle = 0
+		} else if idle++; idle == 2 {
+			t.Fatalf("pending handoff %q was not admitted for finalization", pending[0].HandoffID)
 		}
 	}
 }
@@ -1664,7 +1692,7 @@ func TestTerminalFinalizationFailureRetainsDurableRetryAfterStartupAuthority(t *
 		t.Fatal("failed finalizer lost durable retry record")
 	}
 	mustExec(t, h.db, `DROP TRIGGER fail_async_finalization`)
-	finalizePendingHandoffsThroughMaintenance(t, h)
+	finalizePendingHandoffsThroughMaintenance(t, h.loop)
 	if settled := countTestRows(t, h.db, `SELECT COUNT(*) FROM provider_completion_settlements`); settled != 2 {
 		t.Fatalf("finalization retry settled %d invocations", settled)
 	}
@@ -1712,9 +1740,7 @@ func TestAnswerAfterACommandTimeoutSettlesAfterRestart(t *testing.T) {
 			}
 
 			restarted := &orchestrationLoop{db: h.db, executionStore: h.store, fsStore: h.fsStore, schemas: h.loop.schemas, now: h.loop.now, sleep: func(time.Duration) {}}
-			if visited, err := restarted.convergeProviderTerminalHandoffs(ctx); err != nil || visited != 1 {
-				t.Fatalf("settle the saved answer: visited=%d err=%v", visited, err)
-			}
+			finalizePendingHandoffsThroughMaintenance(t, restarted)
 			settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
 			if err != nil || !found || settlement.Outcome != executionstore.ProviderCompletionOutcomeSuccess {
 				t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
