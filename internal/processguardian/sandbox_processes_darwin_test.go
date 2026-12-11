@@ -18,6 +18,8 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/unix"
+
 	"kingdom/internal/testutil"
 )
 
@@ -275,6 +277,13 @@ func ownSeatbeltCommand(t *testing.T) (Ownership, func()) {
 		if err := syscall.Kill(owner.Process.Pid, syscall.SIGSTOP); err != nil {
 			t.Fatal(err)
 		}
+		const stopped = 4 // SSTOP in <sys/proc.h>
+		testutil.Eventually(t, 0, func() error {
+			if process, err := unix.SysctlKinfoProc("kern.proc.pid", owner.Process.Pid); err != nil || process.Proc.P_stat != stopped {
+				return fmt.Errorf("the owner has not stopped yet: %v", err)
+			}
+			return nil
+		})
 		if err := syscall.Kill(ownership.GuardianPID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 			t.Fatal(err)
 		}
