@@ -987,17 +987,6 @@ func seedArtifact(t *testing.T, db *sql.DB, runID string) {
 	if _, err := db.Exec(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('node-run-1', ?, 'kickoff', 1,1, 'pending', 'plan-author', 'agent-1', 1, NULL, NULL)`, runID); err != nil {
 		t.Fatalf("seed node run: %v", err)
 	}
-	workspaceRoot := t.TempDir()
-	reportPath := filepath.Join(workspaceRoot, "artifacts", "report.txt")
-	if err := os.MkdirAll(filepath.Dir(reportPath), 0o755); err != nil {
-		t.Fatalf("create artifact directory: %v", err)
-	}
-	if err := os.WriteFile(reportPath, []byte("seed artifact"), 0o644); err != nil {
-		t.Fatalf("write artifact file: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO workspaces (workspace_id, run_id, node_run_id, workspace_path, status, created_at, released_at) VALUES ('ws-artifact-1', ?, 'node-run-1', ?, 'released', ?, ?)`, runID, workspaceRoot, now, now); err != nil {
-		t.Fatalf("seed workspace: %v", err)
-	}
 	body := []byte("seed artifact")
 	sum := sha256.Sum256(body)
 	checksum := hex.EncodeToString(sum[:])
@@ -1219,10 +1208,6 @@ func seedArtifactIdentityPair(t *testing.T, db *sql.DB, runID string) {
 	}
 	if _, err := db.Exec(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('node-run-identity', ?, 'kickoff', 1,1, 'pending', 'plan-author', 'agent-identity', 1, NULL, NULL)`, runID); err != nil {
 		t.Fatalf("seed identity node run: %v", err)
-	}
-	workspaceRoot := t.TempDir()
-	if _, err := db.Exec(`INSERT INTO workspaces (workspace_id, run_id, node_run_id, workspace_path, status, created_at, released_at) VALUES ('ws-identity', ?, 'node-run-identity', ?, 'released', ?, ?)`, runID, workspaceRoot, now, now); err != nil {
-		t.Fatalf("seed identity workspace: %v", err)
 	}
 
 	insertIdentity := func(artifactID string, body string, createdAt string) {

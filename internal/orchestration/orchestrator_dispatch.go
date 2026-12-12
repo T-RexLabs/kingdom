@@ -305,7 +305,6 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		expectedLeaseExpiresAt:               expectedLeaseExpiresAt,
 		providerLeaseDuration:                providerLeaseDuration,
 		baseSnapshotID:                       baseSnapshotID,
-		workspaceID:                          run.RunID,
 		workspacePath:                        workspacePath,
 		ephemeralWorkspace:                   ephemeralWorkspace,
 		responseOnlyWorkspaceCleanupMarkedAt: responseOnlyWorkspaceCleanupMarkedAt,

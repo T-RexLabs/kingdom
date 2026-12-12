@@ -99,7 +99,7 @@ func (s *ArtifactService) WalkRunArtifacts(ctx context.Context, runID string, vi
 
 // CopyArtifactContent verifies the complete canonical SQLite content. Callers
 // must stage the output before publishing it: a checksum can fail at EOF.
-// Missing/corrupt SQLite content never falls back to a workspace file.
+// Missing or corrupt content is unavailable; SQLite is its only source.
 func (s *ArtifactService) CopyArtifactContent(ctx context.Context, id string, dst io.Writer) (ArtifactRecord, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

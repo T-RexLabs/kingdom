@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -175,33 +173,6 @@ func TestArtifactServiceListRunArtifacts(t *testing.T) {
 	}
 }
 
-func TestArtifactServiceNeverFallsBackToWorkspaceContent(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	workspaceRoot := t.TempDir()
-	workspacePath := filepath.Join(workspaceRoot, "ws_run_1")
-	artifactPath := filepath.Join(workspacePath, "web", "index.html")
-	if err := os.MkdirAll(filepath.Dir(artifactPath), 0o755); err != nil {
-		t.Fatalf("create artifact dir: %v", err)
-	}
-	if err := os.WriteFile(artifactPath, []byte("<html></html>"), 0o644); err != nil {
-		t.Fatalf("write artifact file: %v", err)
-	}
-
-	mustExec(t, db, `INSERT INTO workspaces (workspace_id, run_id, node_run_id, workspace_path, status, created_at, released_at) VALUES ('ws_1', 'run_1', 'nr_1', '`+workspacePath+`', 'released', '2026-03-01T12:00:00Z', '2026-03-01T12:05:00Z')`)
-	mustExec(t, db, `INSERT INTO artifacts (mode_bits, artifact_id, run_id, node_run_id, attempt_id, artifact_kind, name, mime, path, sha256, size_bytes, producer_role, created_at) VALUES (420, 'artifact_1', 'run_1', 'nr_1', 'att_1', 'deliverable', 'index.html', 'text/html', 'web/index.html', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 13, 'governance', '2026-03-01T12:00:01Z')`)
-
-	service := NewArtifactService(db)
-	_, _, err := getArtifactContentForTest(service, "artifact_1")
-	var unavailable *ArtifactContentUnavailableError
-	if !errors.As(err, &unavailable) {
-		t.Fatalf("expected unavailable canonical content, got %v", err)
-	}
-}
-
 func TestArtifactServiceGetArtifactContentPrefersArtifactIDBinding(t *testing.T) {
 	t.Parallel()
 
@@ -229,39 +200,5 @@ func TestArtifactServiceGetArtifactContentPrefersArtifactIDBinding(t *testing.T)
 	}
 	if recordB.ArtifactID != "artifact_b" || string(contentB) != "world!" {
 		t.Fatalf("artifact_b binding mismatch")
-	}
-}
-
-func TestArtifactServiceGetArtifactContentFallbackChecksumMismatch(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	workspaceRoot := t.TempDir()
-	workspacePath := filepath.Join(workspaceRoot, "ws_run_1")
-	artifactPath := filepath.Join(workspacePath, "web", "index.html")
-	if err := os.MkdirAll(filepath.Dir(artifactPath), 0o755); err != nil {
-		t.Fatalf("create artifact dir: %v", err)
-	}
-	if err := os.WriteFile(artifactPath, []byte("mismatch"), 0o644); err != nil {
-		t.Fatalf("write artifact file: %v", err)
-	}
-
-	mustExec(t, db, `INSERT INTO workspaces (workspace_id, run_id, node_run_id, workspace_path, status, created_at, released_at) VALUES ('ws_1', 'run_1', 'nr_1', '`+workspacePath+`', 'released', '2026-03-01T12:00:00Z', '2026-03-01T12:05:00Z')`)
-	mustExec(t, db, `INSERT INTO artifacts (mode_bits, artifact_id, run_id, node_run_id, attempt_id, artifact_kind, name, mime, path, sha256, size_bytes, producer_role, created_at) VALUES (420, 'artifact_1', 'run_1', 'nr_1', 'att_1', 'deliverable', 'index.html', 'text/html', 'web/index.html', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 8, 'governance', '2026-03-01T12:00:01Z')`)
-
-	service := NewArtifactService(db)
-	_, _, err := getArtifactContentForTest(service, "artifact_1")
-	if err == nil {
-		t.Fatal("expected checksum mismatch error")
-	}
-
-	var unavailableErr *ArtifactContentUnavailableError
-	if !errors.As(err, &unavailableErr) {
-		t.Fatalf("expected ArtifactContentUnavailableError, got %T", err)
-	}
-	if !strings.Contains(unavailableErr.Error(), "stored artifact content unavailable") {
-		t.Fatalf("expected missing canonical content reason, got %v", unavailableErr)
 	}
 }

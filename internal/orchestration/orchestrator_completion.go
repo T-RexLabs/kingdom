@@ -39,7 +39,6 @@ type executionOutboxPayload struct {
 	ProviderStreamObservation opencode.InvocationStreamObservation  `json:"provider_stream_observation"`
 	BaseSnapshotID            string                                `json:"base_snapshot_id,omitempty"`
 	ResultSnapshotID          string                                `json:"result_snapshot_id,omitempty"`
-	WorkspaceID               string                                `json:"workspace_id"`
 	Workspace                 string                                `json:"workspace_path"`
 	Delegator                 string                                `json:"delegator"`
 	Model                     string                                `json:"model"`
@@ -137,7 +136,6 @@ func executionOutboxPayloadForResult(result asyncExecutionResult) executionOutbo
 		ProviderStreamObservation: providerexecution.CompactObservation(result.providerStreamObservation),
 		BaseSnapshotID:            strings.TrimSpace(result.baseSnapshotID),
 		ResultSnapshotID:          strings.TrimSpace(result.resultSnapshotID),
-		WorkspaceID:               result.workspaceID,
 		Workspace:                 workspacePath,
 		Delegator:                 result.delegator,
 		Model:                     result.model,
@@ -415,7 +413,6 @@ func decodeExecutionPayloadJSON(raw, source string) (asyncExecutionResult, error
 		providerStreamObservation: payload.ProviderStreamObservation,
 		baseSnapshotID:            payload.BaseSnapshotID,
 		resultSnapshotID:          payload.ResultSnapshotID,
-		workspaceID:               payload.WorkspaceID,
 		workspacePath:             payload.Workspace,
 		delegator:                 payload.Delegator,
 		model:                     payload.Model,

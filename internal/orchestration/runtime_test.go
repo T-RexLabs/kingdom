@@ -2242,7 +2242,6 @@ func TestDrainExecutionOutboxPrefersDurableFailureOverStaleSuccessPayload(t *tes
 		Attempt:          nodeAttempt{NodeRunID: "nr_1", NodeID: "work_intake", Attempt: 1, AgentID: "agent_governance", RequiredRole: "governance"},
 		AttemptID:        attemptID,
 		LogicalSessionID: sessionIDForAttempt(attemptID),
-		WorkspaceID:      "",
 		Workspace:        t.TempDir(),
 		Delegator:        "agent_governance",
 		Model:            "github-copilot/gpt-5.4-mini",
@@ -8507,14 +8506,6 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeIgnoresWorkspaceSeedSetup(t *t
 		t.Fatalf("expected runtime-owned work_intake to skip workspace_prepared events, got %d", workspacePreparedCount)
 	}
 
-	var workspaceCount int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM workspaces WHERE run_id = 'run_dispatch'`).Scan(&workspaceCount); err != nil {
-		t.Fatalf("count work_intake workspaces: %v", err)
-	}
-	if workspaceCount != 0 {
-		t.Fatalf("expected runtime-owned work_intake to avoid workspace creation, got %d", workspaceCount)
-	}
-
 	var instructionCount int
 	if err := db.QueryRow(`SELECT COUNT(1) FROM mailbox_messages WHERE run_id = 'run_dispatch' AND json_extract(payload_json, '$.communication_type') = 'instruction_dispatched'`).Scan(&instructionCount); err != nil {
 		t.Fatalf("count instruction_dispatched messages: %v", err)
@@ -8609,14 +8600,6 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSkipsProviderExecutionAndSessi
 		t.Fatalf("expected no work_intake token usage rows, got %d", tokenUsageCount)
 	}
 
-	var workspaceCount int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM workspaces WHERE run_id = 'run_dispatch'`).Scan(&workspaceCount); err != nil {
-		t.Fatalf("count work_intake workspaces: %v", err)
-	}
-	if workspaceCount != 0 {
-		t.Fatalf("expected runtime-owned work_intake to avoid workspace creation, got %d", workspaceCount)
-	}
-
 	var workspacePreparedCount int
 	if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE run_id = 'run_dispatch' AND reason_code = 'workspace_prepared'`).Scan(&workspacePreparedCount); err != nil {
 		t.Fatalf("count work_intake workspace_prepared events: %v", err)
@@ -8658,7 +8641,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSkipsProviderExecutionAndSessi
 	}
 }
 
-func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSucceedsWithoutWorkspaceManager(t *testing.T) {
+func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSucceedsWithoutFilesystemStore(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -8675,7 +8658,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSucceedsWithoutWorkspaceManage
 	rt.orchestrator.fsStore = nil
 
 	if err := rt.orchestrator.Tick(context.Background()); err != nil {
-		t.Fatalf("tick with missing workspace manager: %v", err)
+		t.Fatalf("tick without a filesystem store: %v", err)
 	}
 	if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
 		t.Fatalf("drain completion outbox: %v", err)
@@ -8684,7 +8667,7 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSucceedsWithoutWorkspaceManage
 	testutil.Eventually(t, 10*time.Millisecond, func() error {
 		var nodeStatus string
 		if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'work_intake' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus); err != nil {
-			return fmt.Errorf("query work_intake status without workspace manager: %w", err)
+			return fmt.Errorf("query work_intake status without a filesystem store: %w", err)
 		}
 		if nodeStatus != "succeeded" {
 			return fmt.Errorf("node_status=%s", nodeStatus)
@@ -8696,13 +8679,6 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeSucceedsWithoutWorkspaceManage
 		t.Fatalf("expected runtime-owned work_intake to avoid setup failure events, got %d", count)
 	}
 
-	var workspaceCount int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM workspaces WHERE run_id = 'run_dispatch'`).Scan(&workspaceCount); err != nil {
-		t.Fatalf("count workspaces without workspace manager: %v", err)
-	}
-	if workspaceCount != 0 {
-		t.Fatalf("expected runtime-owned work_intake to avoid workspace creation, got %d", workspaceCount)
-	}
 	var leaseOwner string
 	var leaseVersion int64
 	var leaseExpiresAt sql.NullString
@@ -8750,14 +8726,6 @@ func TestDispatchNodeAttemptRuntimeOwnedWorkIntakeIgnoresGitWorktreePublishMode(
 
 	if count := queryEventCount(t, db, "run_dispatch", "attempt.failed"); count != 0 {
 		t.Fatalf("expected runtime-owned work_intake to avoid git-worktree setup failures, got %d", count)
-	}
-
-	var workspaceCount int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM workspaces WHERE run_id = 'run_dispatch'`).Scan(&workspaceCount); err != nil {
-		t.Fatalf("count work_intake workspaces in git-worktree mode: %v", err)
-	}
-	if workspaceCount != 0 {
-		t.Fatalf("expected runtime-owned work_intake to avoid workspace creation in git-worktree mode, got %d", workspaceCount)
 	}
 }
 
@@ -8943,7 +8911,7 @@ func TestDispatchNodeAttemptLosingProviderClaimHasNoProviderSideEffects(t *testi
 	if adapter.callsCount() != 0 {
 		t.Fatalf("losing claimant invoked provider %d times", adapter.callsCount())
 	}
-	for table := range map[string]struct{}{"provider_invocations": {}, "session_leases": {}, "workspaces": {}, "mailbox_messages": {}} {
+	for table := range map[string]struct{}{"provider_invocations": {}, "session_leases": {}, "mailbox_messages": {}} {
 		var count int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM ` + table).Scan(&count); err != nil {
 			t.Fatalf("count %s after lost claim: %v", table, err)
@@ -10825,14 +10793,6 @@ func TestRuntimeDispatchLoopAutoCompletesGovernancePlanDecisionWithoutProviderEx
 	}
 	if providerEventCount != 0 {
 		t.Fatalf("expected no plan_decision provider_invoked events, got %d", providerEventCount)
-	}
-
-	var workspaceCount int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM workspaces WHERE run_id = 'run_auto_governance_decision'`).Scan(&workspaceCount); err != nil {
-		t.Fatalf("count plan_decision workspaces: %v", err)
-	}
-	if workspaceCount != 0 {
-		t.Fatalf("expected no plan_decision workspaces, got %d", workspaceCount)
 	}
 
 	var tokenUsageCount int
