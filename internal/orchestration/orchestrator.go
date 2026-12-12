@@ -298,7 +298,6 @@ type asyncExecutionResult struct {
 	providerStreamObservation            opencode.InvocationStreamObservation
 	baseSnapshotID                       string
 	resultSnapshotID                     string
-	workspaceID                          string
 	workspacePath                        string
 	ephemeralWorkspace                   bool
 	responseOnlyWorkspaceCleanupMarkedAt string

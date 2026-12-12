@@ -322,7 +322,6 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 			if strings.TrimSpace(result.baseSnapshotID) == "" || strings.TrimSpace(target.ExecutionRoot) == "" {
 				return cursor, visited, fmt.Errorf("workspace lineage is incomplete for lost attempt %q", result.attemptID)
 			}
-			result.workspaceID = result.run.RunID
 			result.workspacePath = target.ExecutionRoot
 		} else if (kind == workspacePrivateSnapshot || kind == workspacePrivateSource) && o.fsStore != nil {
 			result.workspacePath, err = o.privateAttemptWorkspacePath(ctx, run, result.attemptID)

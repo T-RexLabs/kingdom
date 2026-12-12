@@ -7,6 +7,7 @@ import (
 )
 
 var invalidSlugToken = regexp.MustCompile(`[^a-z0-9]+`)
+var invalidPathToken = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
 func SlugifyPathComponent(raw string) string {
 	trimmed := strings.ToLower(strings.TrimSpace(raw))
@@ -47,7 +48,7 @@ func safeTokenOrFallback(raw, fallback string) string {
 	if trimmed == "" {
 		return fallback
 	}
-	cleaned := invalidWorkspaceToken.ReplaceAllString(trimmed, "_")
+	cleaned := invalidPathToken.ReplaceAllString(trimmed, "_")
 	cleaned = strings.Trim(cleaned, "_")
 	if cleaned == "" {
 		return fallback

@@ -645,7 +645,6 @@ func (h terminalHandoffHarness) baseHandoffJob(invocation executionstore.Provide
 		expectedLeaseVersion:    1,
 		expectedLeaseExpiresAt:  "2026-03-01T12:10:00Z",
 		providerLeaseDuration:   10 * time.Minute,
-		workspaceID:             invocation.RunID,
 		model:                   "test-model",
 		occurredAt:              terminalHandoffFixtureNow,
 		providerDiagnosticsJSON: `{}`,
