@@ -212,13 +212,9 @@ func captureProjectRoot(ctx context.Context, root string) (SnapshotSummary, erro
 }
 
 // renderSnapshotSummary writes the only part of a context snapshot that ever
-// reaches a planner prompt.
-//
-// It used to be two counts plus the five lexically first paths, which on any
-// real repository named five arbitrary files and told the planner nothing about
-// what it was planning against. Naming the top-level directories and how much
-// of the project sits in each costs the same handful of lines and describes the
-// shape of the thing.
+// reaches a planner prompt: how many files were captured, the top-level
+// directories with how much of the project sits in each, and what was excluded
+// and why. That describes the project's shape in a handful of lines.
 func renderSnapshotSummary(included int, excludedCount int, excludedReasons, layout map[string]int, enumerated int) string {
 	lines := []string{fmt.Sprintf("- Captured files: %d of %d", included, enumerated)}
 	if len(layout) > 0 {

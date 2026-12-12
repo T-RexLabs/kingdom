@@ -32,21 +32,34 @@ func TestShellSandboxTrustOverlapUsesFilesystemIdentity(t *testing.T) {
 	}
 }
 
-func TestOpenCodeRejectsToolchainContainingTrustedConfiguration(t *testing.T) {
-	root := t.TempDir()
-	toolchain := filepath.Join(root, "tools")
-	if err := os.Mkdir(toolchain, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	_, err := NewService(ServiceConfig{
-		WorkDir:             root,
-		RuntimeRoot:         filepath.Join(root, "runtime"),
-		Requests:            providerrequest.NewAuthority(nil, nil),
-		Env:                 []string{"OPENCODE_CONFIG=" + filepath.Join(toolchain, "opencode.json")},
-		ShellToolchainRoots: []string{toolchain},
-	})
-	if err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps a protected path") {
-		t.Fatalf("toolchain must exclude trusted OpenCode configuration, got %v", err)
+func TestOpenCodeRejectsToolchainContainingProtectedPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  func(toolchain string) string
+	}{
+		{name: "trusted configuration", env: func(toolchain string) string {
+			return "OPENCODE_CONFIG=" + filepath.Join(toolchain, "opencode.json")
+		}},
+		// Relative to the working directory, as the child resolves it.
+		{name: "effective cache", env: func(string) string { return "XDG_CACHE_HOME=" + filepath.Join("tools", "cache") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			toolchain := filepath.Join(root, "tools")
+			if err := os.Mkdir(toolchain, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			_, err := NewService(ServiceConfig{
+				WorkDir:             root,
+				RuntimeRoot:         filepath.Join(root, "runtime"),
+				Requests:            providerrequest.NewAuthority(nil, nil),
+				Env:                 []string{tc.env(toolchain)},
+				ShellToolchainRoots: []string{toolchain},
+			})
+			if err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps a protected path") {
+				t.Fatalf("toolchain must exclude the %s, got %v", tc.name, err)
+			}
+		})
 	}
 }
 
@@ -76,24 +89,6 @@ func TestOpenCodeGlobalPathsUseEffectiveChildHomeAndXDGDirectories(t *testing.T)
 	}
 	if !slices.Equal(paths, want) {
 		t.Fatalf("global paths = %v, want %v", paths, want)
-	}
-}
-
-func TestOpenCodeRejectsToolchainContainingEffectiveCache(t *testing.T) {
-	root := t.TempDir()
-	toolchain := filepath.Join(root, "tools")
-	if err := os.Mkdir(toolchain, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	_, err := NewService(ServiceConfig{
-		WorkDir:             root,
-		RuntimeRoot:         filepath.Join(root, "runtime"),
-		Requests:            providerrequest.NewAuthority(nil, nil),
-		Env:                 []string{"XDG_CACHE_HOME=" + filepath.Join("tools", "cache")},
-		ShellToolchainRoots: []string{toolchain},
-	})
-	if err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps a protected path") {
-		t.Fatalf("toolchain must exclude trusted OpenCode cache, got %v", err)
 	}
 }
 
