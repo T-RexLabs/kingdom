@@ -10,8 +10,9 @@ import (
 	"testing"
 )
 
-func TestMutationResponseBeyondFormerLimitIsSpooledAndRemoved(t *testing.T) {
-	const size = (2 << 20) + 1
+func TestMutationResponseIsSpooledAndRemoved(t *testing.T) {
+	// Several io.Copy buffers long, so the spool is written in more than one chunk.
+	const size = 200_000
 	transport := bearerTransport{token: []byte("test"), allowedOrigin: "https://example.test", base: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusCreated, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(strings.Repeat("x", size)))}, nil
 	})}

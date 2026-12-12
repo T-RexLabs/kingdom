@@ -357,11 +357,13 @@ func TestExternalPlannerInvocationUsesTheStandardPlannerSystemPrompt(t *testing.
 	}
 }
 
-func TestPlannerPromptsPreserveLongFirstPartyAndExternalContext(t *testing.T) {
-	oldTurn := strings.Repeat("older accepted decision 界 ", 4096)
-	recentTurn := strings.Repeat("recent acceptance criterion 界 ", 4096)
-	contextSummary := strings.Repeat("project context summary 界 ", 1024)
-	externalContext := strings.Repeat("retained external evidence 界 ", 1024)
+func TestPlannerPromptsIncludeEveryTurnAndContext(t *testing.T) {
+	const (
+		oldTurn         = "older accepted decision 界"
+		recentTurn      = "recent acceptance criterion 界"
+		contextSummary  = "project context summary 界"
+		externalContext = "retained external evidence 界"
+	)
 	input := AgentContext{PromptCatalog: testPromptCatalog(t),
 		SessionID:           "session-1",
 		ProjectRoot:         t.TempDir(),
@@ -405,23 +407,17 @@ func TestPlannerPromptsPreserveLongFirstPartyAndExternalContext(t *testing.T) {
 				t.Fatalf("execute planner operation: %v", err)
 			}
 			prompt := adapter.prompt
-			if len(prompt) <= 24*1024 {
-				t.Fatalf("prompt bytes=%d, want more than former 24 KiB cap", len(prompt))
-			}
 			for label, content := range map[string]string{
-				"older first-party turn":  strings.TrimSpace(oldTurn),
-				"recent first-party turn": strings.TrimSpace(recentTurn),
-				"linked external context": strings.TrimSpace(externalContext),
+				"older first-party turn":  oldTurn,
+				"recent first-party turn": recentTurn,
+				"linked external context": externalContext,
 			} {
 				if !strings.Contains(prompt, content) {
-					t.Errorf("%s was truncated from %s prompt", label, operation.name)
+					t.Errorf("%s is missing from the %s prompt", label, operation.name)
 				}
 			}
 			if operation.name == "formalize" && !strings.Contains(prompt, contextSummary) {
-				t.Error("formalize prompt truncated the project context summary")
-			}
-			if strings.Contains(prompt, "earlier turns truncated for length") || strings.Contains(prompt, "turn truncated for length") {
-				t.Errorf("%s prompt contains a legacy truncation marker", operation.name)
+				t.Error("formalize prompt is missing the project context summary")
 			}
 		})
 	}

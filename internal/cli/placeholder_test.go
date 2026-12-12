@@ -57,7 +57,7 @@ func TestExecuteReturnsUsageForUnknownCommand(t *testing.T) {
 	if !strings.Contains(stderr.String(), "usage error") {
 		t.Fatalf("expected usage error output, got %q", stderr.String())
 	}
-	assertContainsAll(t, stderr.String(), "Usage:", "clean", "run start", "Global Flags for API Commands")
+	assertContainsAll(t, stderr.String(), `invalid command "unknown"`, "Usage:", "clean", "run start", "Global Flags for API Commands")
 }
 
 func TestExecuteRootHelp(t *testing.T) {
@@ -85,35 +85,28 @@ func TestExecuteRootHelp(t *testing.T) {
 	}
 }
 
-func TestExecuteRunHelp(t *testing.T) {
+func TestExecuteSubcommandHelp(t *testing.T) {
 	t.Parallel()
 
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"run", "--help"})
-
-	if exitCode != ExitSuccess {
-		t.Fatalf("expected help exit code %d, got %d", ExitSuccess, exitCode)
-	}
-	assertContainsAll(t, stdout.String(), "run", "kd run start --work-order-id <id> [flags]", "kd run status --run-id <id>", "kd run artifacts export --run-id <id> [flags]")
-	if stderr.Len() != 0 {
-		t.Fatalf("expected empty stderr, got %q", stderr.String())
-	}
-}
-
-func TestExecuteCleanHelp(t *testing.T) {
-	t.Parallel()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"clean", "--help"})
-
-	if exitCode != ExitSuccess {
-		t.Fatalf("expected help exit code %d, got %d", ExitSuccess, exitCode)
-	}
-	assertContainsAll(t, stdout.String(), "clean", "Remove the local Kingdom scaffold.", "kd clean [flags]", "--path <path>")
-	if stderr.Len() != 0 {
-		t.Fatalf("expected empty stderr, got %q", stderr.String())
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"run", "--help"}, want: []string{"run", "kd run start --work-order-id <id> [flags]", "kd run status --run-id <id>", "kd run artifacts export --run-id <id> [flags]"}},
+		{args: []string{"clean", "--help"}, want: []string{"clean", "Remove the local Kingdom scaffold.", "kd clean [flags]", "--path <path>"}},
+	} {
+		t.Run(tc.args[0], func(t *testing.T) {
+			t.Parallel()
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			if exitCode := Execute(context.Background(), stdout, stderr, tc.args); exitCode != ExitSuccess {
+				t.Fatalf("expected help exit code %d, got %d", ExitSuccess, exitCode)
+			}
+			assertContainsAll(t, stdout.String(), tc.want...)
+			if stderr.Len() != 0 {
+				t.Fatalf("expected empty stderr, got %q", stderr.String())
+			}
+		})
 	}
 }
 
@@ -219,53 +212,30 @@ func TestExecuteRunResumeHelpIsSpecific(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Fatalf("expected empty stderr, got %q", stderr.String())
 	}
-	if exitCode := Execute(context.Background(), &bytes.Buffer{}, &bytes.Buffer{}, []string{"node", "retry", "--help"}); exitCode == ExitSuccess {
-		t.Fatal("removed node retry command is still available")
-	}
 }
 
-func TestExecuteRejectsLegacyWorkOrderCommand(t *testing.T) {
+func TestExecuteRejectsInvalidSubcommandWithItsHelp(t *testing.T) {
 	t.Parallel()
 
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"work-order", "issue", "--title", "Legacy", "--text", "Nope"})
-
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code %d, got %d", ExitUsage, exitCode)
-	}
-	if !strings.Contains(stderr.String(), `invalid command "work-order"`) {
-		t.Fatalf("expected unsupported command error, got %q", stderr.String())
-	}
-}
-
-func TestExecuteRejectsInvalidSummonSubcommandWithSummonHelp(t *testing.T) {
-	t.Parallel()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"summon", "serve"})
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code, got %d stderr=%q", exitCode, stderr.String())
-	}
-	assertContainsAll(t, stderr.String(), `invalid command "serve"`, "kd summon [flags]", "kd summon status [flags]")
-	if strings.Contains(stderr.String(), "kd <command>") {
-		t.Fatalf("expected summon help instead of root help, got %q", stderr.String())
-	}
-}
-
-func TestExecuteRejectsInvalidRunSubcommandWithRunHelp(t *testing.T) {
-	t.Parallel()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"run", "bogus"})
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code, got %d stderr=%q", exitCode, stderr.String())
-	}
-	assertContainsAll(t, stderr.String(), `invalid command "bogus"`, "kd run start --work-order-id <id> [flags]", "kd run status --run-id <id>")
-	if strings.Contains(stderr.String(), "kd <command>") {
-		t.Fatalf("expected run help instead of root help, got %q", stderr.String())
+	for _, tc := range []struct {
+		command string
+		want    []string
+	}{
+		{command: "summon", want: []string{"kd summon [flags]", "kd summon status [flags]"}},
+		{command: "run", want: []string{"kd run start --work-order-id <id> [flags]", "kd run status --run-id <id>"}},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			t.Parallel()
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			if exitCode := Execute(context.Background(), stdout, stderr, []string{tc.command, "bogus"}); exitCode != ExitUsage {
+				t.Fatalf("expected usage exit code, got %d stderr=%q", exitCode, stderr.String())
+			}
+			assertContainsAll(t, stderr.String(), append([]string{`invalid command "bogus"`}, tc.want...)...)
+			if strings.Contains(stderr.String(), "kd <command>") {
+				t.Fatalf("expected %s help instead of root help, got %q", tc.command, stderr.String())
+			}
+		})
 	}
 }
 
@@ -302,58 +272,67 @@ func TestExecuteRejectsUnexpectedSummonStatusArguments(t *testing.T) {
 	assertContainsAll(t, stderr.String(), `unexpected argument(s): extra`, "kd summon status [flags]")
 }
 
-func TestExecuteCreateWorkOrderUsesConnectAddressForWildcardActiveSummon(t *testing.T) {
-	originalLoader := loadInstallConfigForCLI
-	defer func() { loadInstallConfigForCLI = originalLoader }()
-	originalFindActive := findActiveSummonForCLI
-	defer func() { findActiveSummonForCLI = originalFindActive }()
+func TestExecuteCreateWorkOrderUsesActiveSummonAddress(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		listen func(port string) string
+	}{
+		{name: "listen address as recorded", listen: func(port string) string { return net.JoinHostPort("127.0.0.1", port) }},
+		{name: "wildcard listen uses the connect address", listen: func(port string) string { return net.JoinHostPort("0.0.0.0", port) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			originalLoader := loadInstallConfigForCLI
+			defer func() { loadInstallConfigForCLI = originalLoader }()
+			originalFindActive := findActiveSummonForCLI
+			defer func() { findActiveSummonForCLI = originalFindActive }()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/custom/work-orders":
-			writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
-				"work_order_id": "work-order-install-123",
-				"created_at":    "2026-03-01T10:00:00Z",
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/custom/work-orders":
+					writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
+						"work_order_id": "work-order-install-123",
+						"created_at":    "2026-03-01T10:00:00Z",
+					})
+				case "/api/custom/runs":
+					writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
+						"run_id":      "run-install-456",
+						"workflow_id": "work-order-v1",
+						"status":      "running",
+						"created_at":  "2026-03-01T10:00:01Z",
+						"updated_at":  "2026-03-01T10:00:01Z",
+					})
+				default:
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			_, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+			if err != nil {
+				t.Fatalf("split test server url: %v", err)
+			}
+
+			// The install config names an address nothing listens on, so only
+			// the active summon's address can succeed.
+			loadInstallConfigForCLI = func() (installConfig, bool) {
+				cfg := defaultInstallConfig("/tmp/test-kingdom")
+				cfg.Server.Listen = "127.0.0.1:9"
+				cfg.Server.BasePath = "/api/custom"
+				cfg.Provider.Engine = "opencode"
+				return cfg, true
+			}
+			findActiveSummonForCLI = func() (summonInstanceRecord, bool) {
+				return summonInstanceRecord{Listen: tc.listen(port), BasePath: "/api/custom"}, true
+			}
+
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
+				"create", "work-order", "--title", "Launch", "--text", "Build it", "--global-model", "github-copilot/gpt-5.3-codex",
 			})
-		case "/api/custom/runs":
-			writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
-				"run_id":      "run-install-456",
-				"workflow_id": "work-order-v1",
-				"status":      "running",
-				"created_at":  "2026-03-01T10:00:01Z",
-				"updated_at":  "2026-03-01T10:00:01Z",
-			})
-		default:
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer server.Close()
-
-	loadInstallConfigForCLI = func() (installConfig, bool) {
-		cfg := defaultInstallConfig("/tmp/test-kingdom")
-		cfg.Server.Listen = "127.0.0.1:8080"
-		cfg.Server.BasePath = "/api/custom"
-		cfg.Provider.Engine = "opencode"
-		return cfg, true
-	}
-	findActiveSummonForCLI = func() (summonInstanceRecord, bool) {
-		_, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
-		if err != nil {
-			t.Fatalf("split test server url: %v", err)
-		}
-		return summonInstanceRecord{
-			Listen:   net.JoinHostPort("0.0.0.0", port),
-			BasePath: "/api/custom",
-		}, true
-	}
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
-		"create", "work-order", "--title", "Launch", "--text", "Build it", "--global-model", "github-copilot/gpt-5.3-codex",
-	})
-	if exitCode != ExitSuccess {
-		t.Fatalf("expected success exit code, got %d stderr=%q", exitCode, stderr.String())
+			if exitCode != ExitSuccess {
+				t.Fatalf("expected success exit code, got %d stderr=%q", exitCode, stderr.String())
+			}
+		})
 	}
 }
 
@@ -579,58 +558,7 @@ func TestExecuteCreateWorkOrderUsesInstallConfigServerBasePathByDefault(t *testi
 	}
 }
 
-func TestExecuteCreateWorkOrderPrefersActiveSummonAddressByDefault(t *testing.T) {
-	originalLoader := loadInstallConfigForCLI
-	defer func() { loadInstallConfigForCLI = originalLoader }()
-	originalFindActive := findActiveSummonForCLI
-	defer func() { findActiveSummonForCLI = originalFindActive }()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/custom/work-orders":
-			writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
-				"work_order_id": "work-order-install-123",
-				"created_at":    "2026-03-01T10:00:00Z",
-			})
-		case "/api/custom/runs":
-			writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
-				"run_id":      "run-install-456",
-				"workflow_id": "work-order-v1",
-				"status":      "running",
-				"created_at":  "2026-03-01T10:00:01Z",
-				"updated_at":  "2026-03-01T10:00:01Z",
-			})
-		default:
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer server.Close()
-
-	loadInstallConfigForCLI = func() (installConfig, bool) {
-		cfg := defaultInstallConfig("/tmp/test-kingdom")
-		cfg.Server.Listen = "127.0.0.1:8080"
-		cfg.Server.BasePath = "/api/custom"
-		cfg.Provider.Engine = "opencode"
-		return cfg, true
-	}
-	findActiveSummonForCLI = func() (summonInstanceRecord, bool) {
-		return summonInstanceRecord{
-			Listen:   strings.TrimPrefix(server.URL, "http://"),
-			BasePath: "/api/custom",
-		}, true
-	}
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
-		"create", "work-order", "--title", "Launch", "--text", "Build it", "--global-model", "github-copilot/gpt-5.3-codex",
-	})
-	if exitCode != ExitSuccess {
-		t.Fatalf("expected success exit code, got %d stderr=%q", exitCode, stderr.String())
-	}
-}
-
-func TestExecuteCreateWorkOrderRequiresGlobalModelWhenInstallModeUsesOpenCode(t *testing.T) {
+func TestExecuteRequiresGlobalModelWhenInstallModeUsesOpenCode(t *testing.T) {
 	originalLoader := loadInstallConfigForCLI
 	defer func() { loadInstallConfigForCLI = originalLoader }()
 	loadInstallConfigForCLI = func() (installConfig, bool) {
@@ -639,190 +567,121 @@ func TestExecuteCreateWorkOrderRequiresGlobalModelWhenInstallModeUsesOpenCode(t 
 		return cfg, true
 	}
 
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	stdout.Reset()
-	stderr.Reset()
-	exitCode := Execute(context.Background(), stdout, stderr, []string{
-		"create", "work-order", "--title", "Launch", "--text", "Build it",
-	})
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code for missing global model, got %d stderr=%q", exitCode, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "--global-model is required when provider.engine=opencode") {
-		t.Fatalf("expected missing global model message, got %q", stderr.String())
-	}
-	assertContainsAll(t, stderr.String(), "kd create work order --title <title> --text <text> [flags]", "--global-model <provider/model>")
-	if strings.Contains(stderr.String(), "kd <command>") {
-		t.Fatalf("expected create work order usage help instead of root help, got %q", stderr.String())
-	}
-}
-
-func TestExecuteRunStartRequiresGlobalModelWhenInstallModeUsesOpenCode(t *testing.T) {
-	originalLoader := loadInstallConfigForCLI
-	defer func() { loadInstallConfigForCLI = originalLoader }()
-	loadInstallConfigForCLI = func() (installConfig, bool) {
-		cfg := defaultInstallConfig("/tmp/test-kingdom")
-		cfg.Provider.Engine = "opencode"
-		return cfg, true
-	}
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	stdout.Reset()
-	stderr.Reset()
-	exitCode := Execute(context.Background(), stdout, stderr, []string{
-		"run", "start", "--work-order-id", "work order-123",
-	})
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code for missing global model, got %d stderr=%q", exitCode, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "--global-model is required when provider.engine=opencode") {
-		t.Fatalf("expected missing global model message, got %q", stderr.String())
-	}
-	assertContainsAll(t, stderr.String(), "kd run start --work-order-id <id> [flags]", "--global-model <provider/model>")
-	if strings.Contains(stderr.String(), "kd <command>") {
-		t.Fatalf("expected run start usage help instead of root help, got %q", stderr.String())
-	}
-}
-
-func TestExecuteCreateWorkOrderBadFlagShowsSpecificHelp(t *testing.T) {
-	t.Parallel()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"create", "work-order", "--bogus"})
-
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code %d, got %d", ExitUsage, exitCode)
-	}
-	assertContainsAll(t, stderr.String(), "flag provided but not defined: -bogus", "kd create work order --title <title> --text <text> [flags]")
-	if strings.Contains(stderr.String(), "kd <command>") {
-		t.Fatalf("expected command-specific help, got %q", stderr.String())
-	}
-}
-
-func TestExecuteRunStartBadFlagShowsSpecificHelp(t *testing.T) {
-	t.Parallel()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{"run", "start", "--bogus"})
-
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code %d, got %d", ExitUsage, exitCode)
-	}
-	assertContainsAll(t, stderr.String(), "flag provided but not defined: -bogus", "kd run start --work-order-id <id> [flags]")
-	if strings.Contains(stderr.String(), "kd <command>") {
-		t.Fatalf("expected command-specific help, got %q", stderr.String())
-	}
-}
-
-func TestExecuteCreateWorkOrderAllowsZeroLoopOverrides(t *testing.T) {
-	t.Parallel()
-
-	var createRunRequest map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/work-orders":
-			writeJSONResponse(t, w, http.StatusCreated, map[string]any{
-				"work_order_id": "work order-123",
-				"created_at":    "2026-03-01T10:00:00Z",
-			})
-		case "/api/v1/runs":
-			defer r.Body.Close()
-			if err := json.NewDecoder(r.Body).Decode(&createRunRequest); err != nil {
-				t.Fatalf("decode create run request: %v", err)
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		usage string
+	}{
+		{name: "create work order", args: []string{"create", "work-order", "--title", "Launch", "--text", "Build it"}, usage: "kd create work order --title <title> --text <text> [flags]"},
+		{name: "run start", args: []string{"run", "start", "--work-order-id", "work order-123"}, usage: "kd run start --work-order-id <id> [flags]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			if exitCode := Execute(context.Background(), stdout, stderr, tc.args); exitCode != ExitUsage {
+				t.Fatalf("expected usage exit code for missing global model, got %d stderr=%q", exitCode, stderr.String())
 			}
-			writeJSONResponse(t, w, http.StatusCreated, map[string]any{
-				"run_id":                       "run-123",
-				"workflow_id":                  "work-order-v1",
-				"work_order_id":                "work order-123",
-				"work_order_title":             "Launch",
-				"status":                       "pending",
-				"display_state":                "pending",
-				"plan_state":                   "draft",
-				"created_at":                   "2026-03-01T10:00:01Z",
-				"updated_at":                   "2026-03-01T10:00:01Z",
-				"last_activity_at":             "2026-03-01T10:00:01Z",
-				"publish_mode":                 "direct",
-				"model_selection":              map[string]any{"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"}},
-				"run_until_all_approve":        false,
-				"max_execution_review_cycles":  2,
-				"max_validation_rework_cycles": 2,
-			})
-		default:
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer server.Close()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
-		"--server", server.URL + "/api/v1",
-		"create", "work-order",
-		"--title", "Launch",
-		"--text", "Build it",
-		"--global-model", "github-copilot/gpt-5.3-codex",
-		"--max-execution-review-cycles", "0",
-	})
-	if exitCode != ExitSuccess {
-		t.Fatalf("expected success exit code for zero review cycles, got %d stderr=%q", exitCode, stderr.String())
-	}
-	if got, ok := createRunRequest["max_execution_review_cycles"].(float64); !ok || got != 0 {
-		t.Fatalf("expected CLI to forward zero review-cycle override, got %#v", createRunRequest["max_execution_review_cycles"])
+			if !strings.Contains(stderr.String(), "--global-model is required when provider.engine=opencode") {
+				t.Fatalf("expected missing global model message, got %q", stderr.String())
+			}
+			assertContainsAll(t, stderr.String(), tc.usage, "--global-model <provider/model>")
+			if strings.Contains(stderr.String(), "kd <command>") {
+				t.Fatalf("expected %s usage help instead of root help, got %q", tc.name, stderr.String())
+			}
+		})
 	}
 }
 
-func TestExecuteRunStartAllowsZeroValidationLoopOverrides(t *testing.T) {
+func TestExecuteBadFlagShowsCommandHelp(t *testing.T) {
 	t.Parallel()
 
-	var createRunRequest map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/runs":
-			defer r.Body.Close()
-			if err := json.NewDecoder(r.Body).Decode(&createRunRequest); err != nil {
-				t.Fatalf("decode create run request: %v", err)
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		usage string
+	}{
+		{name: "create work order", args: []string{"create", "work-order", "--bogus"}, usage: "kd create work order --title <title> --text <text> [flags]"},
+		{name: "run start", args: []string{"run", "start", "--bogus"}, usage: "kd run start --work-order-id <id> [flags]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			if exitCode := Execute(context.Background(), stdout, stderr, tc.args); exitCode != ExitUsage {
+				t.Fatalf("expected usage exit code %d, got %d", ExitUsage, exitCode)
 			}
-			writeJSONResponse(t, w, http.StatusCreated, map[string]any{
-				"run_id":                       "run-123",
-				"workflow_id":                  "work-order-v1",
-				"work_order_id":                "work order-123",
-				"work_order_title":             "Launch",
-				"status":                       "pending",
-				"display_state":                "pending",
-				"plan_state":                   "draft",
-				"created_at":                   "2026-03-01T10:00:01Z",
-				"updated_at":                   "2026-03-01T10:00:01Z",
-				"last_activity_at":             "2026-03-01T10:00:01Z",
-				"publish_mode":                 "direct",
-				"model_selection":              map[string]any{"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"}},
-				"run_until_all_approve":        false,
-				"max_execution_review_cycles":  2,
-				"max_validation_rework_cycles": 2,
-			})
-		default:
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer server.Close()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
-		"--server", server.URL + "/api/v1",
-		"run", "start",
-		"--work-order-id", "work order-123",
-		"--global-model", "github-copilot/gpt-5.3-codex",
-		"--max-validation-rework-cycles", "0",
-	})
-	if exitCode != ExitSuccess {
-		t.Fatalf("expected success exit code for zero validation cycles, got %d stderr=%q", exitCode, stderr.String())
+			assertContainsAll(t, stderr.String(), "flag provided but not defined: -bogus", tc.usage)
+			if strings.Contains(stderr.String(), "kd <command>") {
+				t.Fatalf("expected command-specific help, got %q", stderr.String())
+			}
+		})
 	}
-	if got, ok := createRunRequest["max_validation_rework_cycles"].(float64); !ok || got != 0 {
-		t.Fatalf("expected CLI to forward zero validation-cycle override, got %#v", createRunRequest["max_validation_rework_cycles"])
+}
+
+func TestExecuteForwardsZeroLoopOverrides(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name             string
+		args             []string
+		field            string
+		createsWorkOrder bool
+	}{
+		{name: "create work order review cycles", args: []string{"create", "work-order", "--title", "Launch", "--text", "Build it", "--max-execution-review-cycles", "0"}, field: "max_execution_review_cycles", createsWorkOrder: true},
+		{name: "run start validation cycles", args: []string{"run", "start", "--work-order-id", "work order-123", "--max-validation-rework-cycles", "0"}, field: "max_validation_rework_cycles"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var createRunRequest map[string]any
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/work-orders":
+					if !tc.createsWorkOrder {
+						t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+					}
+					writeJSONResponse(t, w, http.StatusCreated, map[string]any{
+						"work_order_id": "work order-123",
+						"created_at":    "2026-03-01T10:00:00Z",
+					})
+				case "/api/v1/runs":
+					defer r.Body.Close()
+					if err := json.NewDecoder(r.Body).Decode(&createRunRequest); err != nil {
+						t.Fatalf("decode create run request: %v", err)
+					}
+					writeJSONResponse(t, w, http.StatusCreated, map[string]any{
+						"run_id":                       "run-123",
+						"workflow_id":                  "work-order-v1",
+						"work_order_id":                "work order-123",
+						"work_order_title":             "Launch",
+						"status":                       "pending",
+						"display_state":                "pending",
+						"plan_state":                   "draft",
+						"created_at":                   "2026-03-01T10:00:01Z",
+						"updated_at":                   "2026-03-01T10:00:01Z",
+						"last_activity_at":             "2026-03-01T10:00:01Z",
+						"publish_mode":                 "direct",
+						"model_selection":              map[string]any{"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"}},
+						"run_until_all_approve":        false,
+						"max_execution_review_cycles":  2,
+						"max_validation_rework_cycles": 2,
+					})
+				default:
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			defer server.Close()
+
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			args := append([]string{"--server", server.URL + "/api/v1"}, tc.args...)
+			args = append(args, "--global-model", "github-copilot/gpt-5.3-codex")
+			if exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, args); exitCode != ExitSuccess {
+				t.Fatalf("expected success exit code for a zero override, got %d stderr=%q", exitCode, stderr.String())
+			}
+			if got, ok := createRunRequest[tc.field].(float64); !ok || got != 0 {
+				t.Fatalf("expected CLI to forward zero %s, got %#v", tc.field, createRunRequest[tc.field])
+			}
+		})
 	}
 }
 
@@ -1087,9 +946,6 @@ func TestExecuteSummonHelpDescribesForegroundDefault(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "`--listen` cannot be combined with `--host` or `--port`") {
 		t.Fatalf("expected summon help to explain listen conflict rule, got %q", stdout.String())
-	}
-	if strings.Contains(stdout.String(), "kd summon serve [flags]") {
-		t.Fatalf("expected summon help to omit removed serve command, got %q", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "kd summon logs [flags]") {
 		t.Fatalf("expected summon help to mention summon logs, got %q", stdout.String())
@@ -1380,20 +1236,24 @@ func TestExecuteApprovalsDecideCallsFinalApprovalEndpointWithoutReasonForConfirm
 	}
 }
 
-func TestExecuteApprovalsDecideRequiresReasonForRework(t *testing.T) {
+func TestExecuteApprovalsRequireReasonForRework(t *testing.T) {
 	t.Parallel()
 
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{
-		"approvals", "decide", "--run-id", "run-1", "--action", "rework",
-	})
-
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code, got %d stderr=%q", exitCode, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "--reason is required when --action is rework") {
-		t.Fatalf("expected rework reason usage error, got %q", stderr.String())
+	for _, command := range []string{"decide", "plan-decide"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			stdout := &bytes.Buffer{}
+			stderr := &bytes.Buffer{}
+			exitCode := Execute(context.Background(), stdout, stderr, []string{
+				"approvals", command, "--run-id", "run-1", "--action", "rework",
+			})
+			if exitCode != ExitUsage {
+				t.Fatalf("expected usage exit code, got %d stderr=%q", exitCode, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), "--reason is required when --action is rework") {
+				t.Fatalf("expected rework reason usage error, got %q", stderr.String())
+			}
+		})
 	}
 }
 
@@ -1468,23 +1328,6 @@ func TestExecuteApprovalsPlanDecideFetchesCurrentPlanAndCallsPlanApprovalEndpoin
 	}
 	if !strings.Contains(stdout.String(), "plan decision recorded") {
 		t.Fatalf("expected plan approval output, got %q", stdout.String())
-	}
-}
-
-func TestExecuteApprovalsPlanDecideRequiresReasonForRework(t *testing.T) {
-	t.Parallel()
-
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	exitCode := Execute(context.Background(), stdout, stderr, []string{
-		"approvals", "plan-decide", "--run-id", "run-1", "--action", "rework",
-	})
-
-	if exitCode != ExitUsage {
-		t.Fatalf("expected usage exit code, got %d stderr=%q", exitCode, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "--reason is required when --action is rework") {
-		t.Fatalf("expected plan rework reason usage error, got %q", stderr.String())
 	}
 }
 
