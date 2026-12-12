@@ -109,9 +109,11 @@ func TestPendingOutboxPagesPreserveEqualTimestampBounds(t *testing.T) {
 	if err := store.EnqueueAttempt(ctx, EnqueueAttemptRequest{AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", CompletionMode: ProviderCompletionModeServerResponse, CreatedAt: stamp}); err != nil {
 		t.Fatal(err)
 	}
+	// One attempt never holds more than one outbox row in production; this layout only exercises the paging bounds.
 	queue := func(index int) {
 		t.Helper()
-		if err := store.QueueOutbox(ctx, QueueOutboxRequest{OutboxID: fmt.Sprintf("outbox_%04d", index), AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", TerminalSeq: index, TerminalState: "committed_success", PayloadJSON: `{}`, CreatedAt: stamp}); err != nil {
+		if _, err := db.Exec(`INSERT INTO attempt_outbox (outbox_id, attempt_id, run_id, node_run_id, terminal_seq, terminal_state, payload_json, status, publish_attempts, last_error, created_at, updated_at, published_at)
+			VALUES (?, ?, 'run_1', 'nr_1', ?, 'committed_success', '{}', 'pending', 0, '', ?, ?, NULL)`, fmt.Sprintf("outbox_%04d", index), attemptID, index, stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 	}

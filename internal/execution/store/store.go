@@ -19,7 +19,6 @@ import (
 	"kingdom/internal/core/verdict"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/sqlitex"
-	"kingdom/internal/timestamporder"
 )
 
 type Store struct {
@@ -379,18 +378,6 @@ type ObserveTerminalRequest struct {
 	ProviderSessionID string
 }
 
-type QueueAttemptCancelRequest struct {
-	CancelOutboxID string
-	AttemptID      string
-	RunID          string
-	NodeRunID      string
-	SessionID      string
-	ReasonCode     string
-	ReasonText     string
-	RequestedAt    string
-	CreatedAt      string
-}
-
 func New(db *sql.DB) *Store {
 	return &Store{db: db, now: time.Now}
 }
@@ -412,12 +399,6 @@ type EnqueueAttemptRequest struct {
 	SessionRef            string
 	ProviderSessionID     string
 	CreatedAt             string
-}
-
-type UpdateProviderSessionIDRequest struct {
-	AttemptID         string
-	ProviderSessionID string
-	UpdatedAt         string
 }
 
 func (s *Store) EnqueueAttempt(ctx context.Context, req EnqueueAttemptRequest) error {
@@ -475,45 +456,6 @@ func (s *Store) EnqueueAttempt(ctx context.Context, req EnqueueAttemptRequest) e
 		}
 	}
 	return nil
-}
-
-func (s *Store) ListQueuedAttempts(ctx context.Context, limit int) ([]AttemptExecution, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("store database is required")
-	}
-	if limit <= 0 {
-		limit = 1
-	}
-
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, provider_timeout_ms, session_ref, provider_session_id
-		 FROM attempt_executions
-		 WHERE state = 'queued'
-		 ORDER BY created_at ASC, attempt_id ASC
-		 LIMIT ?`,
-		limit,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list queued attempts: %w", err)
-	}
-	defer rows.Close()
-
-	attempts := make([]AttemptExecution, 0)
-	for rows.Next() {
-		var rec AttemptExecution
-		var executionMode, completionMode string
-		if err := rows.Scan(&rec.AttemptID, &rec.RunID, &rec.NodeRunID, &rec.State, &executionMode, &completionMode, &rec.ProviderTimeoutMillis, &rec.SessionRef, &rec.ProviderSessionID); err != nil {
-			return nil, fmt.Errorf("scan queued attempt: %w", err)
-		}
-		rec.ExecutionMode = NormalizeExecutionMode(executionMode)
-		rec.CompletionMode = ProviderCompletionMode(completionMode)
-		attempts = append(attempts, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate queued attempts: %w", err)
-	}
-
-	return attempts, nil
 }
 
 func (s *Store) GetAttempt(ctx context.Context, attemptID string) (AttemptExecution, bool, error) {
@@ -999,35 +941,6 @@ func observedControlVerdict(outputText string) string {
 	return verdict.ExtractNearTop(outputText)
 }
 
-func (s *Store) UpdateProviderSessionID(ctx context.Context, req UpdateProviderSessionIDRequest) error {
-	if s == nil || s.db == nil {
-		return fmt.Errorf("store database is required")
-	}
-	attemptID := strings.TrimSpace(req.AttemptID)
-	providerSessionID := strings.TrimSpace(req.ProviderSessionID)
-	if attemptID == "" || providerSessionID == "" {
-		return fmt.Errorf("attempt_id and provider_session_id are required")
-	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE attempt_executions
-		 SET provider_session_id = ?
-		 WHERE attempt_id = ?`,
-		providerSessionID,
-		attemptID,
-	)
-	if err != nil {
-		return fmt.Errorf("update provider session id for attempt %q: %w", attemptID, err)
-	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("read provider session update rows affected: %w", err)
-	}
-	if rows == 0 {
-		return fmt.Errorf("attempt %q not found", attemptID)
-	}
-	return nil
-}
-
 func (s *Store) NextAttemptSeq(ctx context.Context, attemptID string) (int, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("store database is required")
@@ -1049,14 +962,6 @@ func (s *Store) NextAttemptSeq(ctx context.Context, attemptID string) (int, erro
 		return 1, nil
 	}
 	return int(seq.Int64) + 1, nil
-}
-
-type AcquireLeaseRequest struct {
-	AttemptID    string
-	LeaseOwner   string
-	LeaseUntil   string
-	AcquiredAt   string
-	StateOnLease string
 }
 
 type ClaimQueuedProviderAttemptRequest struct {
@@ -1292,70 +1197,6 @@ func (s *Store) RenewProviderAttemptLease(ctx context.Context, req RenewProvider
 	return renewed, nil
 }
 
-func (s *Store) AcquireLease(ctx context.Context, req AcquireLeaseRequest) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store database is required")
-	}
-	attemptID := strings.TrimSpace(req.AttemptID)
-	owner := strings.TrimSpace(req.LeaseOwner)
-	leaseUntil := strings.TrimSpace(req.LeaseUntil)
-	acquiredAt := strings.TrimSpace(req.AcquiredAt)
-	stateOnLease := strings.TrimSpace(req.StateOnLease)
-	if attemptID == "" || owner == "" || leaseUntil == "" {
-		return false, fmt.Errorf("attempt_id, lease_owner, and lease_until are required")
-	}
-	if acquiredAt == "" {
-		acquiredAt = time.Now().UTC().Format(time.RFC3339Nano)
-	}
-	if stateOnLease == "" {
-		stateOnLease = "running"
-	}
-
-	acquired := false
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
-		query := fmt.Sprintf(`UPDATE attempt_executions
-			SET lease_owner = ?,
-			    lease_expires_at = ?,
-			    lease_version = lease_version + 1,
-			    state = ?,
-			    started_at = CASE WHEN started_at IS NULL THEN ? ELSE started_at END,
-			    updated_at = ?
-		WHERE attempt_id = ?
-		  AND execution_mode = 'provider_backed'
-		  AND state IN ('queued', 'starting', 'running')
-		  AND (
-		    lease_owner = '' OR
-		    lease_expires_at IS NULL OR
-		    TRIM(COALESCE(lease_expires_at, '')) = '' OR
-		    %s OR
-		    lease_owner = ?
-		  )`, timestamporder.ComparisonSQL("lease_expires_at", "?", "<="))
-		res, err := tx.ExecContext(ctx, query,
-			owner,
-			leaseUntil,
-			stateOnLease,
-			acquiredAt,
-			acquiredAt,
-			attemptID,
-			acquiredAt,
-			owner,
-		)
-		if err != nil {
-			return fmt.Errorf("acquire lease for attempt %q: %w", attemptID, err)
-		}
-		rows, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("read acquire lease rows affected: %w", err)
-		}
-		acquired = rows == 1
-		return nil
-	}, sqlitex.Options{})
-	if err != nil {
-		return false, err
-	}
-	return acquired, nil
-}
-
 func (s *Store) ObserveTerminal(ctx context.Context, req ObserveTerminalRequest) error {
 	_, err := sqlitex.Retry(ctx, func() error { return s.observeTerminalOnce(ctx, req) }, sqlitex.Options{})
 	return err
@@ -1492,54 +1333,6 @@ func (s *Store) observeTerminalOnce(ctx context.Context, req ObserveTerminalRequ
 		return fmt.Errorf("commit terminal observe transaction: %w", err)
 	}
 	committed = true
-	return nil
-}
-
-type AppendAttemptEventRequest struct {
-	AttemptEventID string
-	AttemptID      string
-	RunID          string
-	NodeRunID      string
-	Seq            int
-	EventType      string
-	ReasonCode     string
-	PayloadJSON    string
-	CreatedAt      string
-}
-
-func (s *Store) AppendAttemptEvent(ctx context.Context, req AppendAttemptEventRequest) error {
-	if s == nil || s.db == nil {
-		return fmt.Errorf("store database is required")
-	}
-	if strings.TrimSpace(req.AttemptEventID) == "" || strings.TrimSpace(req.AttemptID) == "" || strings.TrimSpace(req.RunID) == "" || strings.TrimSpace(req.NodeRunID) == "" {
-		return fmt.Errorf("attempt_event_id, attempt_id, run_id, and node_run_id are required")
-	}
-	if req.Seq <= 0 {
-		return fmt.Errorf("seq must be >= 1")
-	}
-	if strings.TrimSpace(req.EventType) == "" || strings.TrimSpace(req.ReasonCode) == "" || strings.TrimSpace(req.PayloadJSON) == "" {
-		return fmt.Errorf("event_type, reason_code, and payload_json are required")
-	}
-	createdAt := strings.TrimSpace(req.CreatedAt)
-	if createdAt == "" {
-		createdAt = time.Now().UTC().Format(time.RFC3339)
-	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO attempt_event_log (attempt_event_id, attempt_id, run_id, node_run_id, seq, event_type, reason_code, payload_json, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		strings.TrimSpace(req.AttemptEventID),
-		strings.TrimSpace(req.AttemptID),
-		strings.TrimSpace(req.RunID),
-		strings.TrimSpace(req.NodeRunID),
-		req.Seq,
-		strings.TrimSpace(req.EventType),
-		strings.TrimSpace(req.ReasonCode),
-		strings.TrimSpace(req.PayloadJSON),
-		createdAt,
-	)
-	if err != nil {
-		return fmt.Errorf("append attempt event %q: %w", req.AttemptEventID, err)
-	}
 	return nil
 }
 
@@ -1996,14 +1789,6 @@ func isTerminalAttemptExecutionState(state string) bool {
 	default:
 		return false
 	}
-}
-
-func nullIfEmpty(value string) any {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return nil
-	}
-	return trimmed
 }
 
 func updatePendingOutboxTerminalStateTx(ctx context.Context, tx *sql.Tx, outboxID, terminalState, updatedAt string) error {
@@ -2500,108 +2285,6 @@ func (s *Store) RecordAttemptCancelFailure(ctx context.Context, req RecordAttemp
 		return false, fmt.Errorf("read attempt cancel failure rows affected: %w", err)
 	}
 	return rows == 1, nil
-}
-
-func (s *Store) QueueOutbox(ctx context.Context, req QueueOutboxRequest) error {
-	if s == nil || s.db == nil {
-		return fmt.Errorf("store database is required")
-	}
-	outboxID := strings.TrimSpace(req.OutboxID)
-	attemptID := strings.TrimSpace(req.AttemptID)
-	runID := strings.TrimSpace(req.RunID)
-	nodeRunID := strings.TrimSpace(req.NodeRunID)
-	terminalState := strings.TrimSpace(req.TerminalState)
-	payload := strings.TrimSpace(req.PayloadJSON)
-	createdAt := strings.TrimSpace(req.CreatedAt)
-	if outboxID == "" || attemptID == "" || runID == "" || nodeRunID == "" {
-		return fmt.Errorf("outbox_id, attempt_id, run_id, and node_run_id are required")
-	}
-	if req.TerminalSeq <= 0 {
-		return fmt.Errorf("terminal_seq must be >= 1")
-	}
-	if terminalState == "" {
-		terminalState = "committed_success"
-	}
-	if payload == "" {
-		payload = `{}`
-	}
-	if createdAt == "" {
-		createdAt = time.Now().UTC().Format(time.RFC3339)
-	}
-
-	_, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO attempt_outbox (outbox_id, attempt_id, run_id, node_run_id, terminal_seq, terminal_state, payload_json, status, publish_attempts, last_error, created_at, updated_at, published_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, '', ?, ?, NULL)`,
-		outboxID,
-		attemptID,
-		runID,
-		nodeRunID,
-		req.TerminalSeq,
-		terminalState,
-		payload,
-		createdAt,
-		createdAt,
-	)
-	if err != nil {
-		return fmt.Errorf("queue outbox record %q: %w", outboxID, err)
-	}
-	return nil
-}
-
-func (s *Store) QueueAttemptCancel(ctx context.Context, req QueueAttemptCancelRequest) error {
-	if s == nil || s.db == nil {
-		return fmt.Errorf("store database is required")
-	}
-	cancelOutboxID := strings.TrimSpace(req.CancelOutboxID)
-	attemptID := strings.TrimSpace(req.AttemptID)
-	runID := strings.TrimSpace(req.RunID)
-	nodeRunID := strings.TrimSpace(req.NodeRunID)
-	sessionID := strings.TrimSpace(req.SessionID)
-	reasonCode := strings.TrimSpace(req.ReasonCode)
-	reasonText := strings.TrimSpace(req.ReasonText)
-	requestedAt := strings.TrimSpace(req.RequestedAt)
-	createdAt := strings.TrimSpace(req.CreatedAt)
-	if cancelOutboxID == "" || attemptID == "" || runID == "" || nodeRunID == "" {
-		return fmt.Errorf("cancel_outbox_id, attempt_id, run_id, and node_run_id are required")
-	}
-	if requestedAt == "" {
-		requestedAt = time.Now().UTC().Format(time.RFC3339)
-	}
-	if createdAt == "" {
-		createdAt = requestedAt
-	}
-
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
-		var canonicalRun, canonicalNode string
-		if err := tx.QueryRowContext(ctx, `SELECT run_id,node_run_id FROM attempt_executions WHERE attempt_id=?`, attemptID).Scan(&canonicalRun, &canonicalNode); err != nil {
-			return err
-		}
-		if canonicalRun != runID || canonicalNode != nodeRunID {
-			return fmt.Errorf("attempt cancellation lineage mismatch")
-		}
-		if err := providerrequest.CloseAttemptAdmissionTx(ctx, tx, attemptID, requestedAt); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO attempt_cancel_outbox (cancel_outbox_id, attempt_id, run_id, node_run_id, session_id, reason_code, reason_text, requested_at, status, handoff_state, publish_attempts, last_error, created_at, updated_at, published_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'cancellation_requested', 0, '', ?, ?, NULL)`,
-			cancelOutboxID,
-			attemptID,
-			runID,
-			nodeRunID,
-			sessionID,
-			reasonCode,
-			reasonText,
-			requestedAt,
-			createdAt,
-			createdAt,
-		)
-		if err != nil {
-			return fmt.Errorf("queue attempt cancel outbox %q: %w", cancelOutboxID, err)
-		}
-		return nil
-	}, sqlitex.Options{})
-	return err
 }
 
 // ExpireProviderExecutionLeases ends the execution leases that earlier

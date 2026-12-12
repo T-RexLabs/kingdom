@@ -1015,19 +1015,15 @@ func TestReconcilerKeepsExistingProviderSettlementImmutable(t *testing.T) {
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_review_existing_settlement", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_review_existing_settlement", LogicalSessionID: "session_review_existing_settlement", ProviderSessionID: "ses_review_existing_settlement", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:08:01Z", CreatedAt: "2026-03-01T12:08:01Z", OpenedAt: "2026-03-01T12:08:02Z"})
 	closeHistoricalRequest(t, db)
 	const reviewResponse = "VERDICT: REWORK\n\nReviewer requested changes."
-	accepted, err := store.AppendProviderCompletionEvidence(context.Background(), executionstore.AppendProviderCompletionEvidenceRequest{
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{
 		EvidenceID:           "evidence_review_existing_settlement",
 		ProviderInvocationID: "invocation_review_existing_settlement",
 		AttemptID:            attemptID,
 		RunID:                "run_1",
 		NodeRunID:            "nr_review_existing_settlement",
-		EvidenceKind:         executionstore.ProviderCompletionEvidenceKindStreamObservation,
 		PayloadJSON:          `{"observation":{"canonical_terminal_text":"VERDICT: REWORK\n\nReviewer requested changes."}}`,
 		CreatedAt:            "2026-03-01T12:08:03Z",
 	})
-	if err != nil {
-		t.Fatalf("append server-response evidence: %v", err)
-	}
 	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{
 		SettlementID:          executionstore.ProviderCompletionSettlementID("invocation_review_existing_settlement"),
 		ProviderInvocationID:  "invocation_review_existing_settlement",
@@ -1035,7 +1031,7 @@ func TestReconcilerKeepsExistingProviderSettlementImmutable(t *testing.T) {
 		RunID:                 "run_1",
 		NodeRunID:             "nr_review_existing_settlement",
 		Outcome:               executionstore.ProviderCompletionOutcomeSuccess,
-		PrimaryEvidenceID:     accepted.EvidenceID,
+		PrimaryEvidenceID:     "evidence_review_existing_settlement",
 		FinalText:             reviewResponse,
 		StructuredPayloadJSON: `{}`,
 		SettledAt:             "2026-03-01T12:08:04Z",
@@ -1108,21 +1104,16 @@ func TestReconcilerImmediatelyConvergesRecentSettledProviderAttemptFailure(t *te
 	mustExec(t, db, fmt.Sprintf(`UPDATE attempt_executions SET state = 'running', started_at = '2026-03-01T12:12:20Z', updated_at = '2026-03-01T12:12:20Z' WHERE attempt_id = '%s'`, attemptID))
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_recent_settled_failure", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_2_recent_failure", LogicalSessionID: "session_recent_settled_failure", ProviderSessionID: "ses_recent_settled_failure", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:12:21Z", CreatedAt: "2026-03-01T12:12:21Z", OpenedAt: "2026-03-01T12:12:22Z"})
 	closeHistoricalRequest(t, db)
-	evidence, err := store.EnsureTerminalProviderCompletionEvidence(context.Background(), executionstore.EnsureTerminalProviderCompletionEvidenceRequest{
+	evidenceID := executionstore.TerminalProviderCompletionEvidenceID("invocation_recent_settled_failure")
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{
+		EvidenceID:           evidenceID,
 		ProviderInvocationID: "invocation_recent_settled_failure",
 		AttemptID:            attemptID,
 		RunID:                "run_1",
 		NodeRunID:            "nr_2_recent_failure",
-		State:                "failed",
-		ReasonCode:           "provider_incomplete_turn",
-		FailureText:          "provider exited before completion could be settled",
-		OutputText:           "Partial provider output",
-		EvidenceSource:       "stream",
+		PayloadJSON:          `{"observation":{}}`,
 		CreatedAt:            "2026-03-01T12:12:23Z",
 	})
-	if err != nil {
-		t.Fatalf("ensure terminal provider evidence: %v", err)
-	}
 	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{
 		SettlementID:          executionstore.ProviderCompletionSettlementID("invocation_recent_settled_failure"),
 		ProviderInvocationID:  "invocation_recent_settled_failure",
@@ -1130,7 +1121,7 @@ func TestReconcilerImmediatelyConvergesRecentSettledProviderAttemptFailure(t *te
 		RunID:                 "run_1",
 		NodeRunID:             "nr_2_recent_failure",
 		Outcome:               executionstore.ProviderCompletionOutcomeFailed,
-		PrimaryEvidenceID:     evidence.EvidenceID,
+		PrimaryEvidenceID:     evidenceID,
 		FailureReasonCode:     "provider_incomplete_turn",
 		FailureReasonText:     "provider exited before completion could be settled",
 		StructuredPayloadJSON: `{}`,
@@ -1179,8 +1170,8 @@ func TestReconcilerImmediatelyConvergesRecentSettledProviderAttemptFailure(t *te
 	if settlement.Outcome != executionstore.ProviderCompletionOutcomeFailed {
 		t.Fatalf("expected failed provider settlement outcome, got %#v", settlement)
 	}
-	if settlement.PrimaryEvidenceID != evidence.EvidenceID {
-		t.Fatalf("expected failed provider settlement to retain terminal evidence %q, got %#v", evidence.EvidenceID, settlement)
+	if settlement.PrimaryEvidenceID != evidenceID {
+		t.Fatalf("expected failed provider settlement to retain terminal evidence %q, got %#v", evidenceID, settlement)
 	}
 }
 
@@ -1200,12 +1191,9 @@ func TestReconcilerMeaningfulProgressDoesNotEscalateExhaustedRetry(t *testing.T)
 		t.Fatalf("enqueue provider-backed attempt: %v", err)
 	}
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", LogicalSessionID: "session_meaningful_exhaustion", ProviderSessionID: "ses_meaningful_exhaustion", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:00:01Z", CreatedAt: "2026-03-01T12:00:01Z", OpenedAt: "2026-03-01T12:00:02Z"})
-	evidence, err := store.EnsureTerminalProviderCompletionEvidence(ctx, executionstore.EnsureTerminalProviderCompletionEvidenceRequest{ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", State: "failed", ReasonCode: "internal_error", FailureText: "provider made progress before failure", EvidenceSource: "stream", CreatedAt: "2026-03-01T12:00:03Z"})
-	if err != nil {
-		t.Fatalf("ensure terminal provider evidence: %v", err)
-	}
-	mustExec(t, db, `UPDATE provider_completion_evidence SET payload_json = '{"observation":{"meaningful_progress":true}}' WHERE evidence_id = 'evidence_terminal_invocation_meaningful_exhaustion'`)
-	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{SettlementID: executionstore.ProviderCompletionSettlementID("invocation_meaningful_exhaustion"), ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", Outcome: executionstore.ProviderCompletionOutcomeFailed, PrimaryEvidenceID: evidence.EvidenceID, ProviderDiagnosticsJSON: `{}`, FailureReasonCode: "internal_error", FailureReasonText: "provider made progress before failure", StructuredPayloadJSON: `{}`, SettledAt: "2026-03-01T12:00:04Z"})
+	evidenceID := executionstore.TerminalProviderCompletionEvidenceID("invocation_meaningful_exhaustion")
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{EvidenceID: evidenceID, ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", PayloadJSON: `{"observation":{"meaningful_progress":true}}`, CreatedAt: "2026-03-01T12:00:03Z"})
+	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{SettlementID: executionstore.ProviderCompletionSettlementID("invocation_meaningful_exhaustion"), ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", Outcome: executionstore.ProviderCompletionOutcomeFailed, PrimaryEvidenceID: evidenceID, ProviderDiagnosticsJSON: `{}`, FailureReasonCode: "internal_error", FailureReasonText: "provider made progress before failure", StructuredPayloadJSON: `{}`, SettledAt: "2026-03-01T12:00:04Z"})
 	mustExec(t, db, `UPDATE attempt_executions SET state = 'committed_failure', terminal_observed_at = '2026-03-01T12:00:03Z', committed_at = '2026-03-01T12:00:04Z', failure_code = 'internal_error', failure_text = 'provider made progress before failure', updated_at = '2026-03-01T12:00:04Z' WHERE attempt_id = 'run_1:work_intake:3'`)
 
 	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), loadRetryEngine(t), nil)
@@ -1360,28 +1348,15 @@ func TestReconcilerDoesNotCreateSettlementFromTerminalAttemptEvidence(t *testing
 	}
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_existing_evidence_backfill", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_2", LogicalSessionID: "session_reconcile_existing_evidence", ProviderSessionID: "ses_existing_evidence_backfill", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:08:01Z", CreatedAt: "2026-03-01T12:08:01Z", OpenedAt: "2026-03-01T12:08:02Z"})
 
-	payloadRaw, err := json.Marshal(map[string]any{
-		"state":           "failed",
-		"reason_code":     "provider_incomplete_turn",
-		"failure_text":    "provider exited without a validated terminal response",
-		"output_text":     "Recovered provider transcript excerpt.",
-		"evidence_source": "export",
-	})
-	if err != nil {
-		t.Fatalf("marshal existing evidence payload: %v", err)
-	}
-	if _, err := store.AppendProviderCompletionEvidence(context.Background(), executionstore.AppendProviderCompletionEvidenceRequest{
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{
 		EvidenceID:           "evidence_terminal_invocation_existing_evidence_backfill",
 		ProviderInvocationID: "invocation_existing_evidence_backfill",
 		AttemptID:            attemptID,
 		RunID:                "run_1",
 		NodeRunID:            "nr_2",
-		EvidenceKind:         executionstore.ProviderCompletionEvidenceKindStreamObservation,
-		PayloadJSON:          string(payloadRaw),
+		PayloadJSON:          `{"observation":{"canonical_terminal_text":"Recovered provider transcript excerpt."}}`,
 		CreatedAt:            "2026-03-01T12:08:04Z",
-	}); err != nil {
-		t.Fatalf("append existing provider evidence: %v", err)
-	}
+	})
 
 	mustExec(t, db, fmt.Sprintf(`UPDATE attempt_executions
 		SET state = 'committed_failure',
@@ -1447,19 +1422,15 @@ func TestReconcilerDoesNotRewriteSettlementFromTerminalAttemptTruth(t *testing.T
 	}
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_settlement_mismatch", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_2", LogicalSessionID: "session_reconcile_settlement_mismatch", ProviderSessionID: "ses_settlement_mismatch", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:08:01Z", CreatedAt: "2026-03-01T12:08:01Z", OpenedAt: "2026-03-01T12:08:02Z"})
 	const settlementText = "Server-observed success that should be cleared."
-	accepted, err := store.AppendProviderCompletionEvidence(context.Background(), executionstore.AppendProviderCompletionEvidenceRequest{
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{
 		EvidenceID:           "evidence_settlement_mismatch",
 		ProviderInvocationID: "invocation_settlement_mismatch",
 		AttemptID:            attemptID,
 		RunID:                "run_1",
 		NodeRunID:            "nr_2",
-		EvidenceKind:         executionstore.ProviderCompletionEvidenceKindStreamObservation,
 		PayloadJSON:          `{"observation":{"canonical_terminal_text":"Server-observed success that should be cleared."}}`,
 		CreatedAt:            "2026-03-01T12:08:03Z",
 	})
-	if err != nil {
-		t.Fatalf("append stream observation evidence: %v", err)
-	}
 	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{
 		SettlementID:          "settlement_invocation_settlement_mismatch",
 		ProviderInvocationID:  "invocation_settlement_mismatch",
@@ -1467,7 +1438,7 @@ func TestReconcilerDoesNotRewriteSettlementFromTerminalAttemptTruth(t *testing.T
 		RunID:                 "run_1",
 		NodeRunID:             "nr_2",
 		Outcome:               executionstore.ProviderCompletionOutcomeSuccess,
-		PrimaryEvidenceID:     accepted.EvidenceID,
+		PrimaryEvidenceID:     "evidence_settlement_mismatch",
 		FinalText:             settlementText,
 		StructuredPayloadJSON: `{}`,
 		SettledAt:             "2026-03-01T12:08:04Z",
@@ -1548,19 +1519,15 @@ func TestReconcilerDoesNotRewritePinnedCanonicalSettlementFromTerminalAttempt(t 
 	}
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_settlement_pinned", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_2_pinned", LogicalSessionID: "session_reconcile_settlement_pinned", ProviderSessionID: "ses_settlement_pinned", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:08:01Z", CreatedAt: "2026-03-01T12:08:01Z", OpenedAt: "2026-03-01T12:08:02Z"})
 	const pinnedSettlementText = "Server-observed success that should remain immutable."
-	accepted, err := store.AppendProviderCompletionEvidence(context.Background(), executionstore.AppendProviderCompletionEvidenceRequest{
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{
 		EvidenceID:           "evidence_settlement_pinned",
 		ProviderInvocationID: "invocation_settlement_pinned",
 		AttemptID:            attemptID,
 		RunID:                "run_1",
 		NodeRunID:            "nr_2_pinned",
-		EvidenceKind:         executionstore.ProviderCompletionEvidenceKindStreamObservation,
 		PayloadJSON:          `{"observation":{"canonical_terminal_text":"Server-observed success that should remain immutable."}}`,
 		CreatedAt:            "2026-03-01T12:08:03Z",
 	})
-	if err != nil {
-		t.Fatalf("append stream observation evidence: %v", err)
-	}
 	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{
 		SettlementID:          "settlement_invocation_settlement_pinned",
 		ProviderInvocationID:  "invocation_settlement_pinned",
@@ -1568,7 +1535,7 @@ func TestReconcilerDoesNotRewritePinnedCanonicalSettlementFromTerminalAttempt(t 
 		RunID:                 "run_1",
 		NodeRunID:             "nr_2_pinned",
 		Outcome:               executionstore.ProviderCompletionOutcomeSuccess,
-		PrimaryEvidenceID:     accepted.EvidenceID,
+		PrimaryEvidenceID:     "evidence_settlement_pinned",
 		FinalText:             pinnedSettlementText,
 		StructuredPayloadJSON: `{}`,
 		SettledAt:             "2026-03-01T12:08:04Z",
@@ -1800,6 +1767,27 @@ func countRowsForReconcilerTest(t *testing.T, db *sql.DB, query string, args ...
 		t.Fatalf("count reconciler test rows: %v", err)
 	}
 	return count
+}
+
+// providerEvidenceSeed is a stream observation as a provider settlement records it.
+type providerEvidenceSeed struct {
+	EvidenceID           string
+	ProviderInvocationID string
+	AttemptID            string
+	RunID                string
+	NodeRunID            string
+	PayloadJSON          string
+	CreatedAt            string
+}
+
+// seedProviderCompletionEvidence records evidence the way a provider settlement does, for tests that seed a settlement
+// directly.
+func seedProviderCompletionEvidence(t *testing.T, db *sql.DB, seed providerEvidenceSeed) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO provider_completion_evidence (evidence_id, provider_invocation_id, attempt_id, run_id, node_run_id, evidence_kind, payload_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, seed.EvidenceID, seed.ProviderInvocationID, seed.AttemptID, seed.RunID, seed.NodeRunID, string(executionstore.ProviderCompletionEvidenceKindStreamObservation), seed.PayloadJSON, seed.CreatedAt); err != nil {
+		t.Fatalf("seed provider completion evidence %q: %v", seed.EvidenceID, err)
+	}
 }
 
 func seedHistoricalProviderSettlementWithoutTerminal(t *testing.T, db *sql.DB, req executionstore.FinalizeProviderCompletionSettlementRequest) {

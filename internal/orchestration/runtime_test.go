@@ -28,6 +28,7 @@ import (
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
@@ -1232,19 +1233,7 @@ func TestDrainAttemptCancelOutboxPublishesPrelaunchAttemptWithoutProviderCancel(
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-	if err := store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_outbox_1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionID:      sessionIDForAttempt(attemptID),
-		ReasonCode:     "run_cancelled_by_user",
-		ReasonText:     "operator cancel",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue attempt cancel: %v", err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_outbox_1", AttemptID: attemptID, ReasonCode: "run_cancelled_by_user", ReasonText: "operator cancel", At: "2026-03-01T12:00:02Z"})
 
 	adapter := &timeoutCancelObserverAdapter{}
 	loop := orchestrationLoop{
@@ -1290,9 +1279,7 @@ func TestRestoreTrustedWorkspaceAfterCancellationUsesAttemptBaseSnapshot(t *test
 	mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, base_snapshot_id, failure_code, failure_text, created_at, updated_at) VALUES ('run_1:implementation:1', 'run_1', 'nr_builder_restore', 'committed_cancelled', 'provider_backed', 'server_response', '', NULL, 1, 'session_builder_restore', 'snap_attempt_base', 'agent_unresponsive', 'provider stopped responding', '`+now+`', '`+now+`')`)
 	mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, provider_session_id, launch_started_at, created_at, updated_at) VALUES ('run_1:delegated_execution_artisan:1', 'run_1', 'nr_builder_peer_restore', 'committed_cancelled', 'provider_backed', 'server_response', '', NULL, 1, 'session_builder_peer_restore', 'ses_builder_peer_restore', '`+now+`', '`+now+`', '`+now+`')`)
 	openBoundRequest(t, db, executionstore.New(db), "run_1:delegated_execution_artisan:1", "run_1", "nr_builder_peer_restore", "pinv_builder_peer_restore", "ses_builder_peer_restore")
-	if err := executionstore.New(db).QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{CancelOutboxID: "cancel_builder_peer_restore", AttemptID: "run_1:delegated_execution_artisan:1", RunID: "run_1", NodeRunID: "nr_builder_peer_restore", SessionID: "session_builder_peer_restore", ReasonCode: "agent_unresponsive", RequestedAt: now, CreatedAt: now}); err != nil {
-		t.Fatalf("queue active builder_peer cancellation: %v", err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_builder_peer_restore", AttemptID: "run_1:delegated_execution_artisan:1", ReasonCode: "agent_unresponsive", At: now})
 
 	fsStore, err := runtimefs.NewStore(db, t.TempDir())
 	if err != nil {
@@ -1413,19 +1400,7 @@ func TestDrainAttemptCancelOutboxSkipsRuntimeOwnedAttempts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("enqueue runtime-owned attempt: %v", err)
 	}
-	if err := store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_outbox_runtime_owned",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionID:      "",
-		ReasonCode:     "run_terminalized",
-		ReasonText:     "run failed",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue runtime-owned cancel: %v", err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_outbox_runtime_owned", AttemptID: attemptID, ReasonCode: "run_terminalized", ReasonText: "run failed", At: "2026-03-01T12:00:02Z"})
 
 	adapter := &timeoutCancelObserverAdapter{}
 	loop := orchestrationLoop{
@@ -4550,19 +4525,9 @@ func TestCommitRuntimeOwnedCompletionPersistsDurableHandoffAfterDispatchContextC
 		t.Fatalf("enqueue durable attempt execution: %v", err)
 	}
 
-	if err := execStore.AppendAttemptEvent(context.Background(), executionstore.AppendAttemptEventRequest{
-		AttemptEventID: "attempt_event:run_1:work_intake:1:1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		Seq:            1,
-		EventType:      "attempt.started",
-		ReasonCode:     "orchestration_progress",
-		PayloadJSON:    `{"node_run_id":"nr_1","node_id":"work_intake","attempt":1,"execution_mode":"runtime_owned"}`,
-		CreatedAt:      now,
-	}); err != nil {
-		t.Fatalf("append execution start event: %v", err)
-	}
+	mustExec(t, db, `INSERT INTO attempt_event_log (attempt_event_id, attempt_id, run_id, node_run_id, seq, event_type, reason_code, payload_json, created_at)
+		VALUES ('attempt_event:run_1:work_intake:1:1', ?, 'run_1', 'nr_1', 1, 'attempt.started', 'orchestration_progress', ?, ?)`,
+		attemptID, `{"node_run_id":"nr_1","node_id":"work_intake","attempt":1,"execution_mode":"runtime_owned"}`, now)
 	transition := state.NewTransitionService(db, nil)
 
 	loop := orchestrationLoop{
@@ -11698,13 +11663,7 @@ func TestCancelTimedOutAttemptReportsPersistedProviderSessionID(t *testing.T) {
 	seedRunForTimeoutDiagnostics(t, db)
 	store := executionstore.New(db)
 	attemptID := "run_timeout_diag:work_intake:1"
-	if err := store.UpdateProviderSessionID(context.Background(), executionstore.UpdateProviderSessionIDRequest{
-		AttemptID:         attemptID,
-		ProviderSessionID: "ses_timeout_real",
-		UpdatedAt:         "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("update provider session id: %v", err)
-	}
+	mustExec(t, db, `UPDATE attempt_executions SET provider_session_id = 'ses_timeout_real' WHERE attempt_id = ?`, attemptID)
 
 	adapter := &timeoutCancelObserverAdapter{}
 	loop := orchestrationLoop{

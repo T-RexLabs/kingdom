@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -161,12 +162,7 @@ func TestStoreProviderQuiescenceResumesCancellationPhases(t *testing.T) {
 				if _, err := db.Exec(`UPDATE attempt_executions SET state='committed_cancelled', lease_owner='', lease_expires_at=NULL WHERE attempt_id=?`, ack.AttemptID); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.QueueAttemptCancel(ctx, QueueAttemptCancelRequest{
-					CancelOutboxID: "cancel_phase", AttemptID: ack.AttemptID, RunID: ack.RunID, NodeRunID: ack.NodeRunID,
-					RequestedAt: proof.QuiescentAt, CreatedAt: proof.QuiescentAt,
-				}); err != nil {
-					t.Fatal(err)
-				}
+				attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_phase", AttemptID: ack.AttemptID, At: proof.QuiescentAt})
 				if _, err := db.Exec(`UPDATE attempt_cancel_outbox SET handoff_state=? WHERE cancel_outbox_id='cancel_phase'`, phase); err != nil {
 					t.Fatal(err)
 				}
@@ -256,12 +252,7 @@ func TestStoreClosesOrphanedGuardWithKingdomsProofAndResumesCancellation(t *test
 	if _, err := db.Exec(`UPDATE attempt_executions SET state='committed_cancelled', lease_owner='', lease_expires_at=NULL WHERE attempt_id=?`, ack.AttemptID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.QueueAttemptCancel(ctx, QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_orphaned", AttemptID: ack.AttemptID, RunID: ack.RunID, NodeRunID: ack.NodeRunID,
-		RequestedAt: "2026-03-01T12:00:04Z", CreatedAt: "2026-03-01T12:00:04Z",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_orphaned", AttemptID: ack.AttemptID, At: "2026-03-01T12:00:04Z"})
 	if _, err := db.Exec(`UPDATE attempt_cancel_outbox SET handoff_state='awaiting_quiescence' WHERE cancel_outbox_id='cancel_orphaned'`); err != nil {
 		t.Fatal(err)
 	}

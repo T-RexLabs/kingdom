@@ -11,6 +11,7 @@ import (
 
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 	"kingdom/internal/workspace"
 )
@@ -304,12 +305,7 @@ func TestCancellationStopRunsInItsOwnSlotAndNeverRestoresTheWorkspace(t *testing
 	h := newTerminalHandoffHarness(t)
 	invocation := h.addInvocation(t, 1)
 	h.requests.issueDispatch(t, invocation.ProviderInvocationID)
-	if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_stop_slot", AttemptID: invocation.AttemptID, RunID: invocation.RunID, NodeRunID: invocation.NodeRunID,
-		SessionID: invocation.LogicalSessionID, ReasonCode: "run_terminalized", RequestedAt: terminalHandoffFixtureNow, CreatedAt: terminalHandoffFixtureNow,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_stop_slot", AttemptID: invocation.AttemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
 	target, err := h.fsStore.GetExecutionTarget(ctx, invocation.RunID)

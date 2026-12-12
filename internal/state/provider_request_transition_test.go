@@ -10,6 +10,7 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -87,10 +88,7 @@ func TestStaleRecoveryCannotSupersedeBoundRequestThatAdmittedATool(t *testing.T)
 
 func TestCancellationHandoffCannotReleaseBoundRequest(t *testing.T) {
 	db, attempt, _, stamp := boundTransitionRequestFixture(t)
-	store := executionstore.New(db)
-	if err := store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{CancelOutboxID: "cancel", AttemptID: attempt.AttemptID, RunID: attempt.RunID, NodeRunID: attempt.NodeRunID, SessionID: attempt.SessionID, RequestedAt: stamp, CreatedAt: stamp}); err != nil {
-		t.Fatal(err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel", AttemptID: attempt.AttemptID, ReasonCode: "agent_unresponsive", At: stamp})
 	if _, err := NewTransitionService(db, nil).ReleaseFencedStaleRetryAfterCancellation(context.Background(), attempt.AttemptID, stamp); err == nil {
 		t.Fatal("cancellation publication released unresolved bound request")
 	}

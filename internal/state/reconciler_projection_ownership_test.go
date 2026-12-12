@@ -7,7 +7,6 @@ import (
 
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/core/retryengine"
-	executionstore "kingdom/internal/execution/store"
 )
 
 type reconciliationRetryPlannerFunc func(errorcatalog.Code, int) (retryengine.PlanResult, error)
@@ -30,10 +29,9 @@ func TestReconcilerRetryRepairRechecksConcurrentProjection(t *testing.T) {
 						t.Fatalf("commit competing retry projection: scheduled=%t err=%v", scheduled, err)
 					}
 				} else {
-					if err := executionstore.New(db).QueueOutbox(context.Background(), executionstore.QueueOutboxRequest{
-						OutboxID: "canonical_outbox", AttemptID: "source_attempt", RunID: "run_1", NodeRunID: "nr_1",
-						TerminalSeq: 1, TerminalState: "committed_failure", PayloadJSON: `{}`, CreatedAt: now.Format(time.RFC3339Nano),
-					}); err != nil {
+					stamp := now.Format(time.RFC3339Nano)
+					if _, err := db.Exec(`INSERT INTO attempt_outbox (outbox_id, attempt_id, run_id, node_run_id, terminal_seq, terminal_state, payload_json, status, publish_attempts, last_error, created_at, updated_at, published_at)
+						VALUES ('canonical_outbox', 'source_attempt', 'run_1', 'nr_1', 1, 'committed_failure', '{}', 'pending', 0, '', ?, ?, NULL)`, stamp, stamp); err != nil {
 						t.Fatal(err)
 					}
 				}

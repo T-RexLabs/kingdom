@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/attemptcancel"
 )
 
 func privateCompletionOrderingFixture(t *testing.T) (terminalHandoffHarness, asyncExecutionResult) {
@@ -138,13 +138,7 @@ func TestPrivateCleanupFollowsCancellationHandoff(t *testing.T) {
 	mustExec(t, h.db, `UPDATE attempt_outbox SET status='published', published_at=created_at`)
 	mustExec(t, h.db, `UPDATE attempt_executions SET state='committed_cancelled',lease_owner='',lease_expires_at=NULL`)
 	mustExec(t, h.db, `UPDATE node_runs SET node_status='cancelled'`)
-	if err := h.store.QueueAttemptCancel(ctx, executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_private", AttemptID: job.attemptID, RunID: job.run.RunID,
-		NodeRunID: job.attempt.NodeRunID, SessionID: job.sessionID, ReasonCode: "run_terminalized",
-		RequestedAt: terminalHandoffFixtureNow, CreatedAt: terminalHandoffFixtureNow,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_private", AttemptID: job.attemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 	if admitted, err := h.loop.schedulePrivateWorkspaceCleanups(ctx); err != nil || admitted != 0 {
 		t.Fatalf("cleanup reserved pending cancellation: %d %v", admitted, err)
 	}

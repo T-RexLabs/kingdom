@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -15,42 +15,20 @@ func TestProviderRequestCancellationPublicationRequiresDisposal(t *testing.T) {
 	if _, err := s.ActivateProviderInvocation(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	cancel := QueueAttemptCancelRequest{CancelOutboxID: "request-cancel", AttemptID: req.AttemptID, RunID: req.RunID, NodeRunID: req.NodeRunID, SessionID: req.ProviderSessionID, ReasonCode: "operator_cancelled", RequestedAt: req.OpenedAt, CreatedAt: req.OpenedAt}
-	if err := s.QueueAttemptCancel(ctx, cancel); err != nil {
-		t.Fatal(err)
-	}
-	binding, found, err := providerrequest.ForOwner(ctx, db, providerrequest.Owner{Kind: providerrequest.OwnerRun, InvocationID: req.ProviderInvocationID})
-	if err != nil || !found || binding.AdmissionClosedAt == "" {
-		t.Fatalf("cancel did not fence queued request: %#v %v", binding, err)
-	}
-	if err := s.MarkAttemptCancelPublished(ctx, cancel.CancelOutboxID, req.OpenedAt); err == nil {
+	const cancelID = "request-cancel"
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: cancelID, AttemptID: req.AttemptID, ReasonCode: "operator_cancelled", At: req.OpenedAt})
+	if err := s.MarkAttemptCancelPublished(ctx, cancelID, req.OpenedAt); err == nil {
 		t.Fatal("published stop without exact disposal")
 	}
 	var state string
-	if err := db.QueryRow(`SELECT status FROM attempt_cancel_outbox WHERE cancel_outbox_id=?`, cancel.CancelOutboxID).Scan(&state); err != nil || state != "pending" {
+	if err := db.QueryRow(`SELECT status FROM attempt_cancel_outbox WHERE cancel_outbox_id=?`, cancelID).Scan(&state); err != nil || state != "pending" {
 		t.Fatalf("failed publication changed outbox: %s %v", state, err)
 	}
 	if err := s.InvalidateUnlaunchedProviderInvocation(ctx, InvalidateUnlaunchedProviderInvocationRequest{ProviderInvocationID: req.ProviderInvocationID, InvalidReason: "preparation_failed", UpdatedAt: req.OpenedAt, ExpectedLeaseOwner: req.ExpectedLeaseOwner, ExpectedLeaseVersion: req.ExpectedLeaseVersion}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkAttemptCancelPublished(ctx, cancel.CancelOutboxID, req.OpenedAt); err != nil {
+	if err := s.MarkAttemptCancelPublished(ctx, cancelID, req.OpenedAt); err != nil {
 		t.Fatal("explicit undispatched disposal not publishable", err)
-	}
-}
-
-func TestProviderRequestCancellationLineageFailureKeepsAdmissionOpen(t *testing.T) {
-	db := testdb.Open(t)
-	s, req := requestActivationFixture(t, db)
-	ctx := context.Background()
-	if _, err := s.ActivateProviderInvocation(ctx, req); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.QueueAttemptCancel(ctx, QueueAttemptCancelRequest{CancelOutboxID: "foreign", AttemptID: req.AttemptID, RunID: "other-run", NodeRunID: req.NodeRunID, RequestedAt: req.OpenedAt}); err == nil {
-		t.Fatal("foreign lineage accepted")
-	}
-	b, _, err := providerrequest.ForOwner(ctx, db, providerrequest.Owner{Kind: providerrequest.OwnerRun, InvocationID: req.ProviderInvocationID})
-	if err != nil || b.AdmissionClosedAt != "" {
-		t.Fatalf("foreign cancellation changed admission: %#v %v", b, err)
 	}
 }
 

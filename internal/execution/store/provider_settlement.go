@@ -287,7 +287,7 @@ type ActivateProviderInvocationRequest struct {
 	ExpectedLeaseVersion int64
 }
 
-type AppendProviderCompletionEvidenceRequest struct {
+type providerCompletionEvidenceRecord struct {
 	EvidenceID           string
 	ProviderInvocationID string
 	AttemptID            string
@@ -296,20 +296,6 @@ type AppendProviderCompletionEvidenceRequest struct {
 	EvidenceKind         ProviderCompletionEvidenceKind
 	PayloadJSON          string
 	CreatedAt            string
-}
-
-type EnsureTerminalProviderCompletionEvidenceRequest struct {
-	ProviderInvocationID    string
-	AttemptID               string
-	RunID                   string
-	NodeRunID               string
-	State                   string
-	ReasonCode              string
-	FailureText             string
-	OutputText              string
-	EvidenceSource          string
-	ProviderDiagnosticsJSON string
-	CreatedAt               string
 }
 
 type ProviderTerminalHandoff struct {
@@ -487,32 +473,6 @@ func (e *ProviderSettlementError) Error() string {
 	return message
 }
 
-func MarshalTerminalProviderSettlementEvidencePayload(state, reasonCode, failureText, outputText, evidenceSource, providerDiagnosticsJSON string) (string, error) {
-	diagnosticsJSON, err := canonicalizeJSONDocument(providerDiagnosticsJSON, `{}`)
-	if err != nil {
-		return "", fmt.Errorf("canonicalize provider diagnostics payload: %w", err)
-	}
-	payloadRaw, err := json.Marshal(struct {
-		State               string          `json:"state"`
-		ReasonCode          string          `json:"reason_code"`
-		FailureText         string          `json:"failure_text"`
-		OutputText          string          `json:"output_text"`
-		EvidenceSource      string          `json:"evidence_source"`
-		ProviderDiagnostics json.RawMessage `json:"provider_diagnostics"`
-	}{
-		State:               strings.TrimSpace(state),
-		ReasonCode:          strings.TrimSpace(reasonCode),
-		FailureText:         strings.TrimSpace(failureText),
-		OutputText:          strings.TrimSpace(outputText),
-		EvidenceSource:      strings.TrimSpace(evidenceSource),
-		ProviderDiagnostics: json.RawMessage(diagnosticsJSON),
-	})
-	if err != nil {
-		return "", err
-	}
-	return string(payloadRaw), nil
-}
-
 func ProviderCompletionSettlementID(providerInvocationID string) string {
 	return fmt.Sprintf("settlement_%s", sanitizeProviderSettlementToken(providerInvocationID))
 }
@@ -524,43 +484,6 @@ func TerminalProviderCompletionEvidenceID(providerInvocationID string) string {
 func ProviderTerminalHandoffID(providerInvocationID string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(providerInvocationID)))
 	return "terminal_handoff_" + hex.EncodeToString(sum[:])
-}
-
-func (s *Store) EnsureTerminalProviderCompletionEvidence(ctx context.Context, req EnsureTerminalProviderCompletionEvidenceRequest) (ProviderCompletionEvidence, error) {
-	if s == nil || s.db == nil {
-		return ProviderCompletionEvidence{}, fmt.Errorf("store database is required")
-	}
-	appendReq, err := normalizeEnsureTerminalProviderCompletionEvidenceRequest(req)
-	if err != nil {
-		return ProviderCompletionEvidence{}, err
-	}
-	evidence, found, err := s.getProviderCompletionEvidence(ctx, appendReq.EvidenceID)
-	if err != nil {
-		return ProviderCompletionEvidence{}, err
-	}
-	if found {
-		if !sameProviderCompletionEvidence(evidence, appendReq) {
-			return ProviderCompletionEvidence{}, providerSettlementError("ensure_terminal_provider_completion_evidence", "evidence_conflict", appendReq.ProviderInvocationID, appendReq.AttemptID, "")
-		}
-		return evidence, nil
-	}
-
-	evidence, err = s.AppendProviderCompletionEvidence(ctx, appendReq)
-	if err == nil {
-		return evidence, nil
-	}
-	var settlementErr *ProviderSettlementError
-	if !errors.As(err, &settlementErr) || settlementErr.Operation != "append_provider_completion_evidence" || settlementErr.Reason != "evidence_conflict" {
-		return ProviderCompletionEvidence{}, err
-	}
-	evidence, found, getErr := s.getProviderCompletionEvidence(ctx, appendReq.EvidenceID)
-	if getErr != nil {
-		return ProviderCompletionEvidence{}, getErr
-	}
-	if !found || !sameProviderCompletionEvidenceIdentity(evidence, appendReq) {
-		return ProviderCompletionEvidence{}, err
-	}
-	return evidence, nil
 }
 
 func (s *Store) GetProviderInvocation(ctx context.Context, providerInvocationID string) (ProviderInvocation, bool, error) {
@@ -1415,80 +1338,6 @@ func providerInvocationActivationOutcomeUnknown(providerInvocationID string, act
 	}
 }
 
-func (s *Store) AppendProviderCompletionEvidence(ctx context.Context, req AppendProviderCompletionEvidenceRequest) (ProviderCompletionEvidence, error) {
-	if s == nil || s.db == nil {
-		return ProviderCompletionEvidence{}, fmt.Errorf("store database is required")
-	}
-	normalized, err := normalizeProviderCompletionEvidenceRequest(req)
-	if err != nil {
-		return ProviderCompletionEvidence{}, err
-	}
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO provider_completion_evidence (
-		evidence_id,
-		provider_invocation_id,
-		attempt_id,
-		run_id,
-		node_run_id,
-		evidence_kind,
-		payload_json,
-		created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		normalized.EvidenceID,
-		normalized.ProviderInvocationID,
-		normalized.AttemptID,
-		normalized.RunID,
-		normalized.NodeRunID,
-		string(normalized.EvidenceKind),
-		normalized.PayloadJSON,
-		normalized.CreatedAt,
-	)
-	if err != nil {
-		return ProviderCompletionEvidence{}, fmt.Errorf("append provider completion evidence %q: %w", normalized.EvidenceID, err)
-	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return ProviderCompletionEvidence{}, fmt.Errorf("read provider completion evidence rows affected for %q: %w", normalized.EvidenceID, err)
-	}
-	evidence, found, err := s.getProviderCompletionEvidence(ctx, normalized.EvidenceID)
-	if err != nil {
-		return ProviderCompletionEvidence{}, err
-	}
-	if !found {
-		return ProviderCompletionEvidence{}, providerSettlementError("append_provider_completion_evidence", "evidence_not_found", normalized.ProviderInvocationID, normalized.AttemptID, "")
-	}
-	if rows == 0 && !sameProviderCompletionEvidence(evidence, normalized) {
-		return ProviderCompletionEvidence{}, providerSettlementError("append_provider_completion_evidence", "evidence_conflict", normalized.ProviderInvocationID, normalized.AttemptID, "")
-	}
-	return evidence, nil
-}
-
-func (s *Store) ListProviderCompletionEvidence(ctx context.Context, providerInvocationID string) ([]ProviderCompletionEvidence, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("store database is required")
-	}
-	providerInvocationID = strings.TrimSpace(providerInvocationID)
-	if providerInvocationID == "" {
-		return nil, fmt.Errorf("provider_invocation_id is required")
-	}
-	rows, err := s.db.QueryContext(ctx, providerCompletionEvidenceSelect+` WHERE provider_invocation_id = ? ORDER BY provider_evidence_seq ASC`, providerInvocationID)
-	if err != nil {
-		return nil, fmt.Errorf("list provider completion evidence for %q: %w", providerInvocationID, err)
-	}
-	defer rows.Close()
-	evidence := make([]ProviderCompletionEvidence, 0)
-	for rows.Next() {
-		row, scanErr := scanProviderCompletionEvidence(rows)
-		if scanErr != nil {
-			return nil, fmt.Errorf("scan provider completion evidence for %q: %w", providerInvocationID, scanErr)
-		}
-		evidence = append(evidence, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate provider completion evidence for %q: %w", providerInvocationID, err)
-	}
-	return evidence, nil
-}
-
 // SettleProviderCompletionAndTerminal commits settlement and terminal attempt
 // state in one SQLite transaction. A projection can therefore never observe a
 // terminal attempt without its canonical provider settlement.
@@ -1701,7 +1550,7 @@ func (s *Store) settleProviderCompletionAndTerminalOnce(ctx context.Context, req
 			return ProviderCompletionSettlement{}, err
 		}
 	}
-	streamEvidence, err := insertProviderCompletionEvidenceTx(ctx, tx, AppendProviderCompletionEvidenceRequest{
+	streamEvidence, err := insertProviderCompletionEvidenceTx(ctx, tx, providerCompletionEvidenceRecord{
 		EvidenceID:           TerminalProviderCompletionEvidenceID(invocation.ProviderInvocationID),
 		ProviderInvocationID: invocation.ProviderInvocationID,
 		AttemptID:            invocation.AttemptID,
@@ -2590,56 +2439,6 @@ func loadProviderCompletionSettlementByInvocationTx(ctx context.Context, tx *sql
 	return settlement, found, nil
 }
 
-func (s *Store) getProviderCompletionEvidence(ctx context.Context, evidenceID string) (ProviderCompletionEvidence, bool, error) {
-	row := s.db.QueryRowContext(ctx, providerCompletionEvidenceSelect+` WHERE evidence_id = ?`, evidenceID)
-	evidence, found, err := scanProviderCompletionEvidenceRow(row)
-	if err != nil {
-		return ProviderCompletionEvidence{}, false, fmt.Errorf("get provider completion evidence %q: %w", evidenceID, err)
-	}
-	return evidence, found, nil
-}
-
-func normalizeEnsureTerminalProviderCompletionEvidenceRequest(req EnsureTerminalProviderCompletionEvidenceRequest) (AppendProviderCompletionEvidenceRequest, error) {
-	providerInvocationID := strings.TrimSpace(req.ProviderInvocationID)
-	if providerInvocationID == "" {
-		return AppendProviderCompletionEvidenceRequest{}, fmt.Errorf("provider_invocation_id is required")
-	}
-	evidenceKind, err := terminalProviderEvidenceKindForSource(req.EvidenceSource)
-	if err != nil {
-		return AppendProviderCompletionEvidenceRequest{}, err
-	}
-	payloadJSON, err := MarshalTerminalProviderSettlementEvidencePayload(
-		req.State,
-		req.ReasonCode,
-		req.FailureText,
-		req.OutputText,
-		req.EvidenceSource,
-		req.ProviderDiagnosticsJSON,
-	)
-	if err != nil {
-		return AppendProviderCompletionEvidenceRequest{}, fmt.Errorf("marshal terminal provider settlement evidence payload: %w", err)
-	}
-	return normalizeProviderCompletionEvidenceRequest(AppendProviderCompletionEvidenceRequest{
-		EvidenceID:           TerminalProviderCompletionEvidenceID(providerInvocationID),
-		ProviderInvocationID: providerInvocationID,
-		AttemptID:            strings.TrimSpace(req.AttemptID),
-		RunID:                strings.TrimSpace(req.RunID),
-		NodeRunID:            strings.TrimSpace(req.NodeRunID),
-		EvidenceKind:         evidenceKind,
-		PayloadJSON:          payloadJSON,
-		CreatedAt:            strings.TrimSpace(req.CreatedAt),
-	})
-}
-
-func terminalProviderEvidenceKindForSource(source string) (ProviderCompletionEvidenceKind, error) {
-	switch strings.TrimSpace(source) {
-	case "", "stream":
-		return ProviderCompletionEvidenceKindStreamObservation, nil
-	default:
-		return "", fmt.Errorf("invalid terminal provider evidence source: %q", strings.TrimSpace(source))
-	}
-}
-
 func loadAttemptInvocationRefsTx(ctx context.Context, tx *sql.Tx, attemptID string) (string, string, bool, error) {
 	var active sql.NullString
 	var canonical sql.NullString
@@ -2651,18 +2450,6 @@ func loadAttemptInvocationRefsTx(ctx context.Context, tx *sql.Tx, attemptID stri
 		return "", "", false, fmt.Errorf("load attempt invocation refs for %q: %w", attemptID, err)
 	}
 	return active.String, canonical.String, true, nil
-}
-
-func loadAttemptExecutionStateTx(ctx context.Context, tx *sql.Tx, attemptID string) (string, bool, error) {
-	var state sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT state FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(&state)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("load attempt execution state for %q: %w", attemptID, err)
-	}
-	return strings.TrimSpace(state.String), true, nil
 }
 
 func providerInvocationIsTerminal(state ProviderInvocationState) bool {
@@ -2678,7 +2465,7 @@ func providerInvocationIsTerminal(state ProviderInvocationState) bool {
 	}
 }
 
-func insertProviderCompletionEvidenceTx(ctx context.Context, tx *sql.Tx, req AppendProviderCompletionEvidenceRequest) (ProviderCompletionEvidence, error) {
+func insertProviderCompletionEvidenceTx(ctx context.Context, tx *sql.Tx, req providerCompletionEvidenceRecord) (ProviderCompletionEvidence, error) {
 	normalized, err := normalizeProviderCompletionEvidenceRequest(req)
 	if err != nil {
 		return ProviderCompletionEvidence{}, err
@@ -2816,11 +2603,7 @@ func normalizeActivateProviderInvocationRequest(req ActivateProviderInvocationRe
 	return createReq, openReq, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion, nil
 }
 
-func normalizeAppendProviderCompletionEvidenceRequest(req AppendProviderCompletionEvidenceRequest) (AppendProviderCompletionEvidenceRequest, error) {
-	return normalizeProviderCompletionEvidenceRequest(req)
-}
-
-func normalizeProviderCompletionEvidenceRequest(req AppendProviderCompletionEvidenceRequest) (AppendProviderCompletionEvidenceRequest, error) {
+func normalizeProviderCompletionEvidenceRequest(req providerCompletionEvidenceRecord) (providerCompletionEvidenceRecord, error) {
 	req.EvidenceID = strings.TrimSpace(req.EvidenceID)
 	req.ProviderInvocationID = strings.TrimSpace(req.ProviderInvocationID)
 	req.AttemptID = strings.TrimSpace(req.AttemptID)
@@ -2829,11 +2612,11 @@ func normalizeProviderCompletionEvidenceRequest(req AppendProviderCompletionEvid
 	req.EvidenceKind = ProviderCompletionEvidenceKind(strings.TrimSpace(string(req.EvidenceKind)))
 	req.CreatedAt = strings.TrimSpace(req.CreatedAt)
 	if req.EvidenceID == "" || req.ProviderInvocationID == "" || req.AttemptID == "" || req.RunID == "" || req.NodeRunID == "" || req.EvidenceKind == "" {
-		return AppendProviderCompletionEvidenceRequest{}, fmt.Errorf("evidence_id, provider_invocation_id, attempt_id, run_id, node_run_id, and evidence_kind are required")
+		return providerCompletionEvidenceRecord{}, fmt.Errorf("evidence_id, provider_invocation_id, attempt_id, run_id, node_run_id, and evidence_kind are required")
 	}
 	payloadJSON, err := canonicalizeJSONDocument(req.PayloadJSON, "")
 	if err != nil {
-		return AppendProviderCompletionEvidenceRequest{}, fmt.Errorf("canonicalize provider completion evidence payload: %w", err)
+		return providerCompletionEvidenceRecord{}, fmt.Errorf("canonicalize provider completion evidence payload: %w", err)
 	}
 	req.PayloadJSON = payloadJSON
 	if req.CreatedAt == "" {
@@ -2959,21 +2742,6 @@ func canonicalizeJSONDocument(raw string, defaultJSON string) (string, error) {
 	return string(normalized), nil
 }
 
-func canonicalizeJSONObject(raw string, defaultJSON string) (string, error) {
-	canonical, err := canonicalizeJSONDocument(raw, defaultJSON)
-	if err != nil {
-		return "", err
-	}
-	var object map[string]any
-	if err := json.Unmarshal([]byte(canonical), &object); err != nil {
-		return "", err
-	}
-	if object == nil {
-		return "", fmt.Errorf("json document must be an object")
-	}
-	return canonical, nil
-}
-
 func ensureInvocationLineage(invocation ProviderInvocation, attemptID, runID, nodeRunID, operation string) error {
 	if invocation.AttemptID != attemptID || invocation.RunID != runID || invocation.NodeRunID != nodeRunID {
 		return providerSettlementError(operation, "attempt_lineage_mismatch", invocation.ProviderInvocationID, attemptID, string(invocation.InvocationState))
@@ -3050,7 +2818,7 @@ func sameProviderTerminalHandoff(existing, candidate ProviderTerminalHandoff) bo
 		existing.CreatedAt == candidate.CreatedAt
 }
 
-func sameProviderCompletionEvidence(existing ProviderCompletionEvidence, req AppendProviderCompletionEvidenceRequest) bool {
+func sameProviderCompletionEvidence(existing ProviderCompletionEvidence, req providerCompletionEvidenceRecord) bool {
 	return existing.EvidenceID == req.EvidenceID &&
 		existing.ProviderInvocationID == req.ProviderInvocationID &&
 		existing.AttemptID == req.AttemptID &&
@@ -3058,15 +2826,6 @@ func sameProviderCompletionEvidence(existing ProviderCompletionEvidence, req App
 		existing.NodeRunID == req.NodeRunID &&
 		existing.EvidenceKind == req.EvidenceKind &&
 		existing.PayloadJSON == req.PayloadJSON
-}
-
-func sameProviderCompletionEvidenceIdentity(existing ProviderCompletionEvidence, req AppendProviderCompletionEvidenceRequest) bool {
-	return existing.EvidenceID == req.EvidenceID &&
-		existing.ProviderInvocationID == req.ProviderInvocationID &&
-		existing.AttemptID == req.AttemptID &&
-		existing.RunID == req.RunID &&
-		existing.NodeRunID == req.NodeRunID &&
-		existing.EvidenceKind == req.EvidenceKind
 }
 
 func sameProviderCompletionSettlement(existing, candidate ProviderCompletionSettlement) bool {
@@ -3134,15 +2893,6 @@ func providerInvocationCanPersistTerminalHandoff(state ProviderInvocationState) 
 	switch state {
 	case ProviderInvocationStateIssued,
 		ProviderInvocationStateOpen:
-		return true
-	default:
-		return false
-	}
-}
-
-func isValidProviderCompletionOutcome(outcome ProviderCompletionOutcome) bool {
-	switch outcome {
-	case ProviderCompletionOutcomeSuccess, ProviderCompletionOutcomeFailed, ProviderCompletionOutcomeCancelled:
 		return true
 	default:
 		return false

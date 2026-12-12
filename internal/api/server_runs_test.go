@@ -17,6 +17,7 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/providerledger"
 )
 
@@ -2972,19 +2973,7 @@ func TestServerListRunExecutionsUsesPausedStatusOnlyWhileStaleCancellationIsPend
 	mustExecSQL(t, db, `INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent-builder-paused', 'builder', 'Builder', 'blocked', NULL, 0, ?, ?)`, now, now)
 	mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr-builder-paused', ?, 'implementation', 1, 1, 'blocked', 'builder', 'agent-builder-paused', 1, ?, ?)`, runID, now, now)
 	mustExecSQL(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, provider_session_id, launch_started_at, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at) VALUES (?, ?, 'nr-builder-paused', 'committed_cancelled', 'provider_backed', 'server_response', '', NULL, 1, 'session-builder-paused', 'ses-builder-paused', ?, ?, ?, ?, 'agent_unresponsive', 'provider stopped responding', ?, ?)`, attemptID, runID, now, now, now, now, now, now)
-	if err := store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel-builder-paused",
-		AttemptID:      attemptID,
-		RunID:          runID,
-		NodeRunID:      "nr-builder-paused",
-		SessionID:      "ses-builder-paused",
-		ReasonCode:     "agent_unresponsive",
-		ReasonText:     "provider stopped responding",
-		RequestedAt:    now,
-		CreatedAt:      now,
-	}); err != nil {
-		t.Fatalf("queue stale cancellation: %v", err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel-builder-paused", AttemptID: attemptID, ReasonCode: "agent_unresponsive", ReasonText: "provider stopped responding", At: now})
 	mustExecSQL(t, db, `UPDATE attempt_cancel_outbox SET handoff_state = 'awaiting_quiescence' WHERE cancel_outbox_id = 'cancel-builder-paused'`)
 
 	assertExecutionStatus := func(expectedStatus, expectedHandoffState string) {
