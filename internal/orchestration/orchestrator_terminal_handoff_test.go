@@ -25,6 +25,7 @@ import (
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -1203,11 +1204,7 @@ func TestOrphanedCommandIsClosedWithKingdomsProof(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.mutate(t, evidencePath)
-			if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-				CancelOutboxID: "cancel_orphaned", AttemptID: attemptID, RunID: "run_terminal_handoff", NodeRunID: "nr_terminal_handoff_001", ReasonCode: "agent_unresponsive", RequestedAt: "2026-03-01T12:00:02Z", CreatedAt: "2026-03-01T12:00:02Z",
-			}); err != nil {
-				t.Fatalf("queue cancelled attempt handoff: %v", err)
-			}
+			attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_orphaned", AttemptID: attemptID, ReasonCode: "agent_unresponsive", At: "2026-03-01T12:00:02Z"})
 			mustExec(t, h.db, `UPDATE attempt_cancel_outbox SET handoff_state = 'awaiting_quiescence' WHERE cancel_outbox_id = 'cancel_orphaned'`)
 			var stops *int
 			h.loop.stopOrphanedCommand, stops = stopOrphanedCommandStub(t, func(processguardian.Ownership) bool { return true })
@@ -1819,12 +1816,7 @@ func TestOrphanedRequestWithAnUnreceiptedWriteStaysBlockedWithoutStoppingOtherRe
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_blocked", AttemptID: blocked.AttemptID, RunID: blocked.RunID, NodeRunID: blocked.NodeRunID,
-		SessionID: "session_terminal_handoff_001", ReasonCode: "run_terminalized", RequestedAt: terminalHandoffFixtureNow,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_blocked", AttemptID: blocked.AttemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 	recoverable := h.lostHandoffCandidate(t, 2, "")
 
 	if err := h.loop.settleLostProviderTerminalHandoffs(context.Background(), false); err != nil {
@@ -1850,12 +1842,7 @@ func TestCancelledAttemptWhoseWorkerIsGoneIsSettledCancelledAfterRestart(t *test
 	h := newTerminalHandoffHarness(t)
 	invocation := h.addInvocation(t, 1)
 	h.requests.issueDispatch(t, invocation.ProviderInvocationID)
-	if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_orphan", AttemptID: invocation.AttemptID, RunID: invocation.RunID, NodeRunID: invocation.NodeRunID,
-		SessionID: "session_terminal_handoff_001", ReasonCode: "run_terminalized", RequestedAt: terminalHandoffFixtureNow,
-	}); err != nil {
-		t.Fatalf("queue cancellation: %v", err)
-	}
+	attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_orphan", AttemptID: invocation.AttemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 	if quiescent, err := h.store.AttemptCommandGuardiansQuiescent(context.Background(), invocation.AttemptID); err != nil || quiescent {
 		t.Fatalf("a request nobody settled must not be quiescent: %t %v", quiescent, err)
 	}
@@ -1891,12 +1878,7 @@ func TestStoppedServerReleasesItsOrphanedAttemptAtStartup(t *testing.T) {
 			if err := h.requests.authority.RegisterServerInstance(context.Background(), providerrequest.ServerInstance{ID: binding.Identity.InstanceID, GuardID: "guard-server", OwnershipJSON: `{"ChildPID":1,"TreeID":1}`}); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-				CancelOutboxID: "cancel_server", AttemptID: invocation.AttemptID, RunID: invocation.RunID, NodeRunID: invocation.NodeRunID,
-				SessionID: "session_terminal_handoff_001", ReasonCode: "run_terminalized", RequestedAt: terminalHandoffFixtureNow,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_server", AttemptID: invocation.AttemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 			h.loop.guardianRuntimeRoot = h.runtimeDir
 			h.loop.serverAbsent = func(int, int, string, string) bool { return tc.stopped }
 
@@ -1936,12 +1918,7 @@ func (h terminalHandoffHarness) serverEvidenceFixture(t *testing.T) (executionst
 	if err := h.requests.authority.RegisterServerInstance(context.Background(), instance); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.QueueAttemptCancel(context.Background(), executionstore.QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_server", AttemptID: invocation.AttemptID, RunID: invocation.RunID, NodeRunID: invocation.NodeRunID,
-		SessionID: "session_terminal_handoff_001", ReasonCode: "run_terminalized", RequestedAt: terminalHandoffFixtureNow,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_server", AttemptID: invocation.AttemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 	h.loop.guardianRuntimeRoot = h.runtimeDir
 	h.loop.serverAbsent = func(int, int, string, string) bool { return false }
 	return invocation, instance

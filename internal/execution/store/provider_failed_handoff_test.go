@@ -87,9 +87,9 @@ func TestFailedHandoffWithoutProviderAnswerAbandonsOnlyClosedRequest(t *testing.
 			if err != nil || replay != first {
 				t.Fatalf("replay changed settlement: %+v %v", replay, err)
 			}
-			evidence, err := s.ListProviderCompletionEvidence(context.Background(), req.Settlement.ProviderInvocationID)
-			if err != nil || len(evidence) != 1 || evidence[0].PayloadJSON != persisted.Handoff.StreamObservationJSON {
-				t.Fatalf("original failed observation changed: %+v %v", evidence, err)
+			evidence := listProviderCompletionEvidence(t, db, req.Settlement.ProviderInvocationID)
+			if len(evidence) != 1 || evidence[0].PayloadJSON != persisted.Handoff.StreamObservationJSON {
+				t.Fatalf("original failed observation changed: %+v", evidence)
 			}
 			if countPhase2Table(t, db, "provider_completion_settlements") != 1 {
 				t.Fatal("replay duplicated settlement")

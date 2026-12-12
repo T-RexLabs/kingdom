@@ -12,6 +12,7 @@ import (
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
+	"kingdom/internal/testutil/attemptcancel"
 )
 
 // staleCancellationFixture fences a stale attempt whose request had begun but
@@ -157,12 +158,7 @@ func TestCancellationScanAdvancesBeyondWaitingPageAndWraps(t *testing.T) {
 				}
 				mustExec(t, h.db, fmt.Sprintf(`INSERT INTO node_runs(node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) VALUES(%q,%q,'implementation',1,1,'cancelled','builder','agent_terminal_handoff',1)`, nodeRunID, runID))
 				mustExec(t, h.db, fmt.Sprintf(`INSERT INTO attempt_executions(attempt_id,run_id,node_run_id,state,execution_mode,completion_mode,base_snapshot_id,created_at,updated_at) VALUES(%q,%q,%q,'committed_cancelled','provider_backed','server_response',%q,'2026-03-01T12:00:00Z','2026-03-01T12:00:00Z')`, attemptID, runID, nodeRunID, h.baselineSnapshotID))
-				if err := h.store.QueueAttemptCancel(ctx, executionstore.QueueAttemptCancelRequest{
-					CancelOutboxID: fmt.Sprintf("cancel_batch_%03d", index), AttemptID: attemptID, RunID: runID, NodeRunID: nodeRunID,
-					ReasonCode: "run_terminalized", RequestedAt: "2026-03-01T12:00:01Z", CreatedAt: "2026-03-01T12:00:01Z",
-				}); err != nil {
-					t.Fatal(err)
-				}
+				attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: fmt.Sprintf("cancel_batch_%03d", index), AttemptID: attemptID, ReasonCode: "run_terminalized", At: "2026-03-01T12:00:01Z"})
 			}
 			for index := 0; index <= attemptCancelPassLimit; index++ {
 				queueCancellation(index)
@@ -231,12 +227,7 @@ func TestCancellationWaitingStopDoesNotRedispatchStop(t *testing.T) {
 			invocation := h.addInvocation(t, 1)
 			h.requests.issueDispatch(t, invocation.ProviderInvocationID)
 			ctx := context.Background()
-			if err := h.store.QueueAttemptCancel(ctx, executionstore.QueueAttemptCancelRequest{
-				CancelOutboxID: "cancel_awaiting", AttemptID: invocation.AttemptID, RunID: invocation.RunID, NodeRunID: invocation.NodeRunID,
-				SessionID: invocation.LogicalSessionID, ReasonCode: "run_terminalized", RequestedAt: terminalHandoffFixtureNow, CreatedAt: terminalHandoffFixtureNow,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			attemptcancel.Queue(t, h.db, attemptcancel.Request{ID: "cancel_awaiting", AttemptID: invocation.AttemptID, ReasonCode: "run_terminalized", At: terminalHandoffFixtureNow})
 			mustExec(t, h.db, fmt.Sprintf(`UPDATE attempt_cancel_outbox SET handoff_state=%q`, phase))
 			adapter := &timeoutCancelObserverAdapter{}
 			h.requests.respondWith(adapter)

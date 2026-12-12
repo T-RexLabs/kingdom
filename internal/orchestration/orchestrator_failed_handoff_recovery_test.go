@@ -77,12 +77,13 @@ func TestFileOnlyLocalFailureWithoutProviderObservationRecoversAndRestoresBuilde
 	if err != nil || !found || attempt.State != "committed_failure" {
 		t.Fatalf("attempt remains unsettled: found=%t attempt=%#v err=%v", found, attempt, err)
 	}
-	evidence, err := h.store.ListProviderCompletionEvidence(ctx, invocation.ProviderInvocationID)
-	if err != nil || len(evidence) != 1 {
-		t.Fatalf("canonical failure evidence: count=%d err=%v", len(evidence), err)
+	var evidenceCount int
+	var evidencePayload string
+	if err := h.db.QueryRowContext(ctx, `SELECT COUNT(*), MAX(payload_json) FROM provider_completion_evidence WHERE provider_invocation_id = ?`, invocation.ProviderInvocationID).Scan(&evidenceCount, &evidencePayload); err != nil || evidenceCount != 1 {
+		t.Fatalf("canonical failure evidence: count=%d err=%v", evidenceCount, err)
 	}
 	var envelope providerTerminalHandoffStreamEnvelope
-	if err := json.Unmarshal([]byte(evidence[0].PayloadJSON), &envelope); err != nil {
+	if err := json.Unmarshal([]byte(evidencePayload), &envelope); err != nil {
 		t.Fatal(err)
 	}
 	original, err := json.Marshal(wire.StreamObservation)

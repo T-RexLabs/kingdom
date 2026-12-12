@@ -358,8 +358,11 @@ func TestStoreSettleProviderCompletionAndTerminalCommitsOneCanonicalBoundary(t *
 	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", ExecutionMode: ExecutionModeProviderBacked, CompletionMode: ProviderCompletionModeServerResponse, CreatedAt: "2026-03-01T12:00:01Z"}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
-	if acquired, err := s.AcquireLease(ctx, AcquireLeaseRequest{AttemptID: attemptID, LeaseOwner: "worker_atomic", LeaseUntil: "2026-03-01T12:10:00Z", AcquiredAt: "2026-03-01T12:00:03Z", StateOnLease: "running"}); err != nil || !acquired {
-		t.Fatalf("acquire settlement lease: acquired=%t err=%v", acquired, err)
+	if _, claimed, err := s.ClaimQueuedProviderAttempt(ctx, ClaimQueuedProviderAttemptRequest{AttemptID: attemptID, LeaseOwner: "worker_atomic", LeaseUntil: "2026-03-01T12:10:00Z", ClaimedAt: "2026-03-01T12:00:03Z"}); err != nil || !claimed {
+		t.Fatalf("claim settlement lease: claimed=%t err=%v", claimed, err)
+	}
+	if _, err := db.Exec(`UPDATE attempt_executions SET state = 'running', started_at = '2026-03-01T12:00:03Z' WHERE attempt_id = ?`, attemptID); err != nil {
+		t.Fatalf("start claimed attempt: %v", err)
 	}
 	if _, err := activateProviderInvocationForTest(t, s, ctx, ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_atomic_1", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", LogicalSessionID: "logical_atomic", ProviderSessionID: "ses_atomic", CompletionMode: ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:00:02Z", CreatedAt: "2026-03-01T12:00:02Z", OpenedAt: "2026-03-01T12:00:03Z"}); err != nil {
 		t.Fatalf("activate invocation: %v", err)
@@ -383,9 +386,9 @@ func TestStoreSettleProviderCompletionAndTerminalCommitsOneCanonicalBoundary(t *
 	if settlement.PrimaryEvidenceID != TerminalProviderCompletionEvidenceID("invocation_atomic_1") {
 		t.Fatalf("unexpected primary evidence: %#v", settlement)
 	}
-	evidence, err := s.ListProviderCompletionEvidence(ctx, "invocation_atomic_1")
-	if err != nil || len(evidence) != 1 {
-		t.Fatalf("load durable stream evidence: evidence=%#v err=%v", evidence, err)
+	evidence := listProviderCompletionEvidence(t, db, "invocation_atomic_1")
+	if len(evidence) != 1 {
+		t.Fatalf("load durable stream evidence: evidence=%#v", evidence)
 	}
 	if evidence[0].EvidenceID != settlement.PrimaryEvidenceID || evidence[0].EvidenceKind != ProviderCompletionEvidenceKindStreamObservation {
 		t.Fatalf("terminal settlement did not use durable stream observation as primary evidence: settlement=%#v evidence=%#v", settlement, evidence)
@@ -1567,10 +1570,7 @@ func capturePhase2ProviderSettlementState(t *testing.T, s *Store, db *sql.DB, at
 	if err != nil || !found {
 		t.Fatalf("load phase 2 invocation snapshot: found=%t err=%v", found, err)
 	}
-	evidence, err := s.ListProviderCompletionEvidence(context.Background(), invocationID)
-	if err != nil {
-		t.Fatalf("load phase 2 evidence snapshot: %v", err)
-	}
+	evidence := listProviderCompletionEvidence(t, db, invocationID)
 	return phase2ProviderSettlementState{
 		Attempt:         attempt,
 		Invocation:      invocation,
@@ -1605,10 +1605,7 @@ func assertPhase2TerminalWinner(t *testing.T, s *Store, db *sql.DB, req SettlePr
 	if invocation.InvocationState != expectedInvocationState || invocation.SupersededByInvocationID != "" {
 		t.Fatalf("terminal winner left mixed invocation truth: %#v", invocation)
 	}
-	evidence, err := s.ListProviderCompletionEvidence(context.Background(), invocation.ProviderInvocationID)
-	if err != nil {
-		t.Fatalf("load terminal winner evidence: %v", err)
-	}
+	evidence := listProviderCompletionEvidence(t, db, invocation.ProviderInvocationID)
 	if len(evidence) != 1 || evidence[0].EvidenceID != settlement.PrimaryEvidenceID || evidence[0].EvidenceKind != ProviderCompletionEvidenceKindStreamObservation {
 		t.Fatalf("terminal settlement did not use the durable stream observation as primary evidence: settlement=%#v evidence=%#v", settlement, evidence)
 	}
@@ -1781,135 +1778,6 @@ func TestStoreActivateProviderInvocationRejectsRuntimeOwnedAttempt(t *testing.T)
 	}
 }
 
-func TestStoreEnsureTerminalProviderCompletionEvidenceRejectsChangedReplay(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	s := New(db)
-	ctx := context.Background()
-	const attemptID = "run_1:work_intake:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		ExecutionMode:  ExecutionModeProviderBacked,
-		CompletionMode: ProviderCompletionModeServerResponse,
-		SessionRef:     "session_run_1_work_intake_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-	if _, err := activateProviderInvocationForTest(t, s, ctx, ActivateProviderInvocationRequest{
-		ProviderInvocationID: "invocation_ensure_terminal_1",
-		AttemptID:            attemptID,
-		RunID:                "run_1",
-		NodeRunID:            "nr_1",
-		LogicalSessionID:     "session_run_1_work_intake_1",
-		ProviderSessionID:    "ses_ensure_terminal_1",
-		CompletionMode:       ProviderCompletionModeServerResponse,
-		IssuedAt:             "2026-03-01T12:00:02Z",
-		CreatedAt:            "2026-03-01T12:00:02Z",
-		OpenedAt:             "2026-03-01T12:00:03Z",
-	}); err != nil {
-		t.Fatalf("activate provider invocation: %v", err)
-	}
-
-	first, err := s.EnsureTerminalProviderCompletionEvidence(ctx, EnsureTerminalProviderCompletionEvidenceRequest{
-		ProviderInvocationID: "invocation_ensure_terminal_1",
-		AttemptID:            attemptID,
-		RunID:                "run_1",
-		NodeRunID:            "nr_1",
-		State:                "failed",
-		ReasonCode:           "provider_incomplete_turn",
-		FailureText:          "provider terminal response was not clean",
-		OutputText:           "Captured provider diagnostic output.",
-		EvidenceSource:       "stream",
-		CreatedAt:            "2026-03-01T12:00:04Z",
-	})
-	if err != nil {
-		t.Fatalf("ensure first terminal evidence: %v", err)
-	}
-
-	_, err = s.EnsureTerminalProviderCompletionEvidence(ctx, EnsureTerminalProviderCompletionEvidenceRequest{
-		ProviderInvocationID: "invocation_ensure_terminal_1",
-		AttemptID:            attemptID,
-		RunID:                "run_1",
-		NodeRunID:            "nr_1",
-		State:                "failed",
-		ReasonCode:           "provider_incomplete_turn",
-		FailureText:          "provider terminal response was not clean",
-		OutputText:           "",
-		EvidenceSource:       "stream",
-		CreatedAt:            "2026-03-01T12:00:05Z",
-	})
-	var conflict *ProviderSettlementError
-	if !errors.As(err, &conflict) || conflict.Reason != "evidence_conflict" {
-		t.Fatalf("expected changed evidence replay conflict, got %v", err)
-	}
-	evidence, err := s.ListProviderCompletionEvidence(ctx, "invocation_ensure_terminal_1")
-	if err != nil {
-		t.Fatalf("list provider completion evidence: %v", err)
-	}
-	if len(evidence) != 1 {
-		t.Fatalf("expected exactly one terminal evidence row, got %d", len(evidence))
-	}
-	if evidence[0].EvidenceKind != ProviderCompletionEvidenceKindStreamObservation || evidence[0].EvidenceID != first.EvidenceID {
-		t.Fatalf("expected original stream evidence to remain authoritative, got %#v", evidence[0])
-	}
-}
-
-func TestStoreEnsureTerminalProviderCompletionEvidenceRejectsUnknownEvidenceSource(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	s := New(db)
-	ctx := context.Background()
-	const attemptID = "run_1:work_intake:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		ExecutionMode:  ExecutionModeProviderBacked,
-		CompletionMode: ProviderCompletionModeServerResponse,
-		SessionRef:     "session_run_1_work_intake_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-	if _, err := activateProviderInvocationForTest(t, s, ctx, ActivateProviderInvocationRequest{
-		ProviderInvocationID: "invocation_unknown_terminal_source",
-		AttemptID:            attemptID,
-		RunID:                "run_1",
-		NodeRunID:            "nr_1",
-		LogicalSessionID:     "session_run_1_work_intake_1",
-		ProviderSessionID:    "ses_unknown_terminal_source",
-		CompletionMode:       ProviderCompletionModeServerResponse,
-		IssuedAt:             "2026-03-01T12:00:02Z",
-		CreatedAt:            "2026-03-01T12:00:02Z",
-		OpenedAt:             "2026-03-01T12:00:03Z",
-	}); err != nil {
-		t.Fatalf("activate provider invocation: %v", err)
-	}
-
-	if _, err := s.EnsureTerminalProviderCompletionEvidence(ctx, EnsureTerminalProviderCompletionEvidenceRequest{
-		ProviderInvocationID: "invocation_unknown_terminal_source",
-		AttemptID:            attemptID,
-		RunID:                "run_1",
-		NodeRunID:            "nr_1",
-		State:                "failed",
-		ReasonCode:           "provider_incomplete_turn",
-		FailureText:          "provider terminal response was not clean",
-		EvidenceSource:       "unknown",
-		CreatedAt:            "2026-03-01T12:00:04Z",
-	}); err == nil {
-		t.Fatal("expected unknown terminal evidence source to fail")
-	}
-}
-
 func TestStoreActivateProviderInvocationConfirmsDurableCommitError(t *testing.T) {
 	connector := testutil.NewSQLiteCommitFaultConnector(testdb.DSN(t))
 	db := connector.OpenDB()
@@ -2030,4 +1898,26 @@ func TestStoreActivateProviderInvocationFencesConcurrentLeaseGenerations(t *test
 	if attempt.ActiveProviderInvocationID != "invocation_current" {
 		t.Fatalf("stale generation activated provider invocation: %#v", attempt)
 	}
+}
+
+// listProviderCompletionEvidence returns an invocation's completion evidence in the order it was recorded.
+func listProviderCompletionEvidence(t *testing.T, db *sql.DB, providerInvocationID string) []ProviderCompletionEvidence {
+	t.Helper()
+	rows, err := db.Query(providerCompletionEvidenceSelect+` WHERE provider_invocation_id = ? ORDER BY provider_evidence_seq ASC`, providerInvocationID)
+	if err != nil {
+		t.Fatalf("list provider completion evidence for %q: %v", providerInvocationID, err)
+	}
+	defer rows.Close()
+	var evidence []ProviderCompletionEvidence
+	for rows.Next() {
+		row, err := scanProviderCompletionEvidence(rows)
+		if err != nil {
+			t.Fatalf("scan provider completion evidence for %q: %v", providerInvocationID, err)
+		}
+		evidence = append(evidence, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate provider completion evidence for %q: %v", providerInvocationID, err)
+	}
+	return evidence
 }

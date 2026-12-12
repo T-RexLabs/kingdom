@@ -12,6 +12,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"kingdom/internal/testutil/attemptcancel"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -117,53 +118,6 @@ func TestStoreEnqueueAttemptRequiresCompatibleExplicitCompletionMode(t *testing.
 				t.Fatal("expected incompatible completion mode to be rejected")
 			}
 		})
-	}
-}
-
-func TestStoreUpdateProviderSessionIDRoundTripsOnAttempt(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	s := New(db)
-	ctx := context.Background()
-	attemptID := "run_1:work_intake:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionRef:     "session_run_1_work_intake_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-		CompletionMode: ProviderCompletionModeServerResponse,
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-	if err := s.UpdateProviderSessionID(ctx, UpdateProviderSessionIDRequest{
-		AttemptID:         attemptID,
-		ProviderSessionID: "ses_real_123",
-		UpdatedAt:         "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("update provider session id: %v", err)
-	}
-
-	attempt, ok, err := s.GetAttempt(ctx, attemptID)
-	if err != nil {
-		t.Fatalf("get attempt: %v", err)
-	}
-	if !ok {
-		t.Fatal("expected attempt to exist")
-	}
-	if attempt.ProviderSessionID != "ses_real_123" {
-		t.Fatalf("expected provider_session_id ses_real_123, got %q", attempt.ProviderSessionID)
-	}
-
-	var updatedAt string
-	if err := db.QueryRow(`SELECT updated_at FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(&updatedAt); err != nil {
-		t.Fatalf("query attempt updated_at: %v", err)
-	}
-	if updatedAt != "2026-03-01T12:00:01Z" {
-		t.Fatalf("expected metadata write to preserve execution updated_at, got %q", updatedAt)
 	}
 }
 
@@ -318,107 +272,6 @@ func TestStoreListLatestRunExecutionOutputsUsesLatestCommittedAttemptPerNode(t *
 	}
 	if !records[1].OutcomeReasonCode.Valid || records[1].OutcomeReasonCode.String != "validation_gate_rework" {
 		t.Fatalf("expected latest validator reason code, got %#v", records[1].OutcomeReasonCode)
-	}
-}
-
-func TestStoreAcquireLeaseHonorsExpiry(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	s := New(db)
-	ctx := context.Background()
-	attemptID := "run_1:work_intake:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-		CompletionMode: ProviderCompletionModeServerResponse,
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-
-	acquired, err := s.AcquireLease(ctx, AcquireLeaseRequest{
-		AttemptID:    attemptID,
-		LeaseOwner:   "worker_a",
-		LeaseUntil:   "2026-03-01T12:01:00Z",
-		AcquiredAt:   "2026-03-01T12:00:10Z",
-		StateOnLease: "running",
-	})
-	if err != nil {
-		t.Fatalf("acquire lease worker_a: %v", err)
-	}
-	if !acquired {
-		t.Fatal("expected first lease acquire to succeed")
-	}
-
-	acquired, err = s.AcquireLease(ctx, AcquireLeaseRequest{
-		AttemptID:    attemptID,
-		LeaseOwner:   "worker_b",
-		LeaseUntil:   "2026-03-01T12:02:00Z",
-		AcquiredAt:   "2026-03-01T12:00:30Z",
-		StateOnLease: "running",
-	})
-	if err != nil {
-		t.Fatalf("acquire lease worker_b before expiry: %v", err)
-	}
-	if acquired {
-		t.Fatal("expected competing lease acquire before expiry to fail")
-	}
-
-	acquired, err = s.AcquireLease(ctx, AcquireLeaseRequest{
-		AttemptID:    attemptID,
-		LeaseOwner:   "worker_b",
-		LeaseUntil:   "2026-03-01T12:03:00Z",
-		AcquiredAt:   "2026-03-01T12:01:01Z",
-		StateOnLease: "running",
-	})
-	if err != nil {
-		t.Fatalf("acquire lease worker_b after expiry: %v", err)
-	}
-	if !acquired {
-		t.Fatal("expected lease steal after expiry to succeed")
-	}
-}
-
-func TestStoreAcquireLeaseUsesRFC3339NanoChronology(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-	s := New(db)
-	ctx := context.Background()
-	const attemptID = "run_1:nanosecond_lease_order:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		CreatedAt:      "2026-09-25T09:00:00Z",
-		CompletionMode: ProviderCompletionModeServerResponse,
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-
-	if acquired, err := s.AcquireLease(ctx, AcquireLeaseRequest{
-		AttemptID:    attemptID,
-		LeaseOwner:   "worker_a",
-		LeaseUntil:   "2026-09-25T10:00:00.11Z",
-		AcquiredAt:   "2026-09-25T10:00:00Z",
-		StateOnLease: "running",
-	}); err != nil || !acquired {
-		t.Fatalf("acquire first lease: acquired=%t err=%v", acquired, err)
-	}
-
-	if acquired, err := s.AcquireLease(ctx, AcquireLeaseRequest{
-		AttemptID:    attemptID,
-		LeaseOwner:   "worker_b",
-		LeaseUntil:   "2026-09-25T10:01:00Z",
-		AcquiredAt:   "2026-09-25T10:00:00.1Z",
-		StateOnLease: "running",
-	}); err != nil || acquired {
-		t.Fatalf("lease expiring after acquisition was stolen: acquired=%t err=%v", acquired, err)
 	}
 }
 
@@ -743,7 +596,7 @@ func TestStoreCommitRecoveredTerminalRejectsActiveUnsettledProviderInvocation(t 
 	}
 }
 
-func TestStoreNextAttemptSeqAndQueuedListing(t *testing.T) {
+func TestStoreNextAttemptSeqFollowsTheEventLog(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -762,12 +615,8 @@ func TestStoreNextAttemptSeqAndQueuedListing(t *testing.T) {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
 
-	queued, err := s.ListQueuedAttempts(ctx, 10)
-	if err != nil {
-		t.Fatalf("list queued attempts: %v", err)
-	}
-	if len(queued) != 1 || queued[0].AttemptID != attemptID {
-		t.Fatalf("expected one queued attempt %q, got %#v", attemptID, queued)
+	if attempt, found, err := s.GetAttempt(ctx, attemptID); err != nil || !found || attempt.State != "queued" {
+		t.Fatalf("expected queued attempt %q: found=%t attempt=%#v err=%v", attemptID, found, attempt, err)
 	}
 
 	seq, err := s.NextAttemptSeq(ctx, attemptID)
@@ -778,19 +627,8 @@ func TestStoreNextAttemptSeqAndQueuedListing(t *testing.T) {
 		t.Fatalf("expected next seq 1 for empty event log, got %d", seq)
 	}
 
-	if err := s.AppendAttemptEvent(ctx, AppendAttemptEventRequest{
-		AttemptEventID: "ael_1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		Seq:            1,
-		EventType:      "attempt.started",
-		ReasonCode:     "orchestration_progress",
-		PayloadJSON:    `{}`,
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("append attempt event: %v", err)
-	}
+	mustExec(t, db, `INSERT INTO attempt_event_log (attempt_event_id, attempt_id, run_id, node_run_id, seq, event_type, reason_code, payload_json, created_at)
+		VALUES ('ael_1', 'run_1:work_intake:1', 'run_1', 'nr_1', 1, 'attempt.started', 'orchestration_progress', '{}', '2026-03-01T12:00:02Z')`)
 
 	seq, err = s.NextAttemptSeq(ctx, attemptID)
 	if err != nil {
@@ -819,7 +657,7 @@ func TestStoreListPendingOutboxAndPublish(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-	if err := s.QueueOutbox(ctx, QueueOutboxRequest{
+	if err := s.ObserveTerminal(ctx, ObserveTerminalRequest{
 		OutboxID:      "outbox_terminal_1",
 		AttemptID:     attemptID,
 		RunID:         "run_1",
@@ -827,9 +665,9 @@ func TestStoreListPendingOutboxAndPublish(t *testing.T) {
 		TerminalSeq:   2,
 		TerminalState: "committed_success",
 		PayloadJSON:   `{"status":"ok"}`,
-		CreatedAt:     "2026-03-01T12:00:30Z",
+		ObservedAt:    "2026-03-01T12:00:30Z",
 	}); err != nil {
-		t.Fatalf("queue outbox: %v", err)
+		t.Fatalf("observe terminal: %v", err)
 	}
 
 	pending, err := s.ListPendingOutbox(ctx, 10)
@@ -871,7 +709,7 @@ func TestStoreRecordOutboxFailureAndMarkFailed(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-	if err := s.QueueOutbox(ctx, QueueOutboxRequest{
+	if err := s.ObserveTerminal(ctx, ObserveTerminalRequest{
 		OutboxID:      "outbox_terminal_1",
 		AttemptID:     attemptID,
 		RunID:         "run_1",
@@ -879,9 +717,9 @@ func TestStoreRecordOutboxFailureAndMarkFailed(t *testing.T) {
 		TerminalSeq:   2,
 		TerminalState: "committed_success",
 		PayloadJSON:   `{"status":"ok"}`,
-		CreatedAt:     "2026-03-01T12:00:30Z",
+		ObservedAt:    "2026-03-01T12:00:30Z",
 	}); err != nil {
-		t.Fatalf("queue outbox: %v", err)
+		t.Fatalf("observe terminal: %v", err)
 	}
 
 	if err := s.RecordOutboxFailure(ctx, "outbox_terminal_1", "projection failed", "2026-03-01T12:00:35Z"); err != nil {
@@ -929,52 +767,6 @@ func TestStoreRecordOutboxFailureAndMarkFailed(t *testing.T) {
 	}
 }
 
-func TestStoreQueueAttemptCancelIsIdempotent(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	s := New(db)
-	ctx := context.Background()
-	attemptID := "run_1:work_intake:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-		CompletionMode: ProviderCompletionModeServerResponse,
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-
-	req := QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_outbox_1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionID:      "session_run_1_work_intake_1",
-		ReasonCode:     "run_cancelled_by_user",
-		ReasonText:     "operator cancelled the run",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}
-	if err := s.QueueAttemptCancel(ctx, req); err != nil {
-		t.Fatalf("queue attempt cancel first insert: %v", err)
-	}
-	if err := s.QueueAttemptCancel(ctx, req); err != nil {
-		t.Fatalf("queue attempt cancel second insert: %v", err)
-	}
-
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM attempt_cancel_outbox WHERE attempt_id = ?`, attemptID).Scan(&count); err != nil {
-		t.Fatalf("query attempt cancel outbox rows: %v", err)
-	}
-	if count != 1 {
-		t.Fatalf("expected one attempt cancel outbox row, got %d", count)
-	}
-}
-
 func TestStoreListPendingAttemptCancelsPublishAndFailure(t *testing.T) {
 	t.Parallel()
 
@@ -988,24 +780,13 @@ func TestStoreListPendingAttemptCancelsPublishAndFailure(t *testing.T) {
 		AttemptID:      attemptID,
 		RunID:          "run_1",
 		NodeRunID:      "nr_1",
+		SessionRef:     "session_run_1_work_intake_1",
 		CreatedAt:      "2026-03-01T12:00:01Z",
 		CompletionMode: ProviderCompletionModeServerResponse,
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-	if err := s.QueueAttemptCancel(ctx, QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_outbox_1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionID:      "session_run_1_work_intake_1",
-		ReasonCode:     "run_terminalized",
-		ReasonText:     "run moved to failed",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue attempt cancel: %v", err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_outbox_1", AttemptID: attemptID, ReasonCode: "run_terminalized", ReasonText: "run moved to failed", At: "2026-03-01T12:00:02Z"})
 
 	through, err := s.PendingAttemptCancelHighWatermark(ctx)
 	if err != nil {
@@ -1094,35 +875,17 @@ func TestStoreListPendingAttemptCancelsPrefersProviderSessionID(t *testing.T) {
 	ctx := context.Background()
 	attemptID := "run_1:work_intake:1"
 	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionRef:     "session_run_1_work_intake_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-		CompletionMode: ProviderCompletionModeServerResponse,
+		AttemptID:         attemptID,
+		RunID:             "run_1",
+		NodeRunID:         "nr_1",
+		SessionRef:        "session_run_1_work_intake_1",
+		ProviderSessionID: "ses_real_456",
+		CreatedAt:         "2026-03-01T12:00:01Z",
+		CompletionMode:    ProviderCompletionModeServerResponse,
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-	if err := s.UpdateProviderSessionID(ctx, UpdateProviderSessionIDRequest{
-		AttemptID:         attemptID,
-		ProviderSessionID: "ses_real_456",
-		UpdatedAt:         "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("update provider session id: %v", err)
-	}
-	if err := s.QueueAttemptCancel(ctx, QueueAttemptCancelRequest{
-		CancelOutboxID: "cancel_outbox_1",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		SessionID:      "session_run_1_work_intake_1",
-		ReasonCode:     "run_terminalized",
-		ReasonText:     "run moved to failed",
-		RequestedAt:    "2026-03-01T12:00:02Z",
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue attempt cancel: %v", err)
-	}
+	attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_outbox_1", AttemptID: attemptID, ReasonCode: "run_terminalized", ReasonText: "run moved to failed", At: "2026-03-01T12:00:02Z"})
 
 	through, err := s.PendingAttemptCancelHighWatermark(ctx)
 	if err != nil {
@@ -1140,7 +903,7 @@ func TestStoreListPendingAttemptCancelsPrefersProviderSessionID(t *testing.T) {
 	}
 }
 
-func TestStoreQueueOutboxIsIdempotent(t *testing.T) {
+func TestStoreFinalizeTerminalWritesSettledAttemptStateAndUpsertsTheExistingTerminalEvent(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -1158,52 +921,7 @@ func TestStoreQueueOutboxIsIdempotent(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-
-	req := QueueOutboxRequest{
-		OutboxID:      "outbox_queue_1",
-		AttemptID:     attemptID,
-		RunID:         "run_1",
-		NodeRunID:     "nr_1",
-		TerminalSeq:   1,
-		TerminalState: "committed_success",
-		PayloadJSON:   `{"phase":"exec_done"}`,
-		CreatedAt:     "2026-03-01T12:00:02Z",
-	}
-	if err := s.QueueOutbox(ctx, req); err != nil {
-		t.Fatalf("queue outbox first insert: %v", err)
-	}
-	if err := s.QueueOutbox(ctx, req); err != nil {
-		t.Fatalf("queue outbox second insert: %v", err)
-	}
-
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM attempt_outbox WHERE attempt_id = ? AND terminal_seq = 1`, attemptID).Scan(&count); err != nil {
-		t.Fatalf("query queued outbox rows: %v", err)
-	}
-	if count != 1 {
-		t.Fatalf("expected one queued outbox row, got %d", count)
-	}
-}
-
-func TestStoreFinalizeTerminalWritesSettledAttemptStateAndUpsertsLegacyEvent(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-
-	s := New(db)
-	ctx := context.Background()
-	attemptID := "run_1:work_intake:1"
-	if err := s.EnqueueAttempt(ctx, EnqueueAttemptRequest{
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		CreatedAt:      "2026-03-01T12:00:01Z",
-		CompletionMode: ProviderCompletionModeServerResponse,
-	}); err != nil {
-		t.Fatalf("enqueue attempt: %v", err)
-	}
-	if err := s.QueueOutbox(ctx, QueueOutboxRequest{
+	if err := s.ObserveTerminal(ctx, ObserveTerminalRequest{
 		OutboxID:      "outbox_terminal_finalize",
 		AttemptID:     attemptID,
 		RunID:         "run_1",
@@ -1211,23 +929,13 @@ func TestStoreFinalizeTerminalWritesSettledAttemptStateAndUpsertsLegacyEvent(t *
 		TerminalSeq:   2,
 		TerminalState: "committed_success",
 		PayloadJSON:   `{"status":"raw"}`,
-		CreatedAt:     "2026-03-01T12:00:02Z",
+		ObservedAt:    "2026-03-01T12:00:02Z",
 	}); err != nil {
-		t.Fatalf("queue outbox: %v", err)
+		t.Fatalf("observe terminal: %v", err)
 	}
-	if err := s.AppendAttemptEvent(ctx, AppendAttemptEventRequest{
-		AttemptEventID: "attempt_event:run_1:work_intake:1:2",
-		AttemptID:      attemptID,
-		RunID:          "run_1",
-		NodeRunID:      "nr_1",
-		Seq:            2,
-		EventType:      "attempt.succeeded",
-		ReasonCode:     "execution_completed",
-		PayloadJSON:    `{"status":"raw"}`,
-		CreatedAt:      "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("append legacy terminal event: %v", err)
-	}
+	// A loop-cap transition records the terminal event before the attempt is finalized.
+	mustExec(t, db, `INSERT INTO attempt_event_log (attempt_event_id, attempt_id, run_id, node_run_id, seq, event_type, reason_code, payload_json, created_at)
+		VALUES ('attempt_event:run_1:work_intake:1:2', 'run_1:work_intake:1', 'run_1', 'nr_1', 2, 'attempt.succeeded', 'execution_completed', '{"status":"raw"}', '2026-03-01T12:00:02Z')`)
 
 	result, err := s.FinalizeTerminal(ctx, FinalizeTerminalRequest{
 		OutboxID:          "outbox_terminal_finalize",
@@ -1289,6 +997,18 @@ func TestStoreFinalizeTerminalNoopsWhenAttemptAlreadyTerminalized(t *testing.T) 
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
+	if err := s.ObserveTerminal(ctx, ObserveTerminalRequest{
+		OutboxID:      "outbox_terminal_noop",
+		AttemptID:     attemptID,
+		RunID:         "run_1",
+		NodeRunID:     "nr_1",
+		TerminalSeq:   2,
+		TerminalState: "committed_success",
+		PayloadJSON:   `{"status":"late-success"}`,
+		ObservedAt:    "2026-03-01T12:00:02Z",
+	}); err != nil {
+		t.Fatalf("observe terminal: %v", err)
+	}
 	mustExec(t, db, `UPDATE attempt_executions
 		SET state = 'committed_cancelled',
 		    terminal_observed_at = '2026-03-01T12:00:05Z',
@@ -1297,18 +1017,6 @@ func TestStoreFinalizeTerminalNoopsWhenAttemptAlreadyTerminalized(t *testing.T) 
 		    failure_text = 'run cancelled before completion',
 		    updated_at = '2026-03-01T12:00:05Z'
 		WHERE attempt_id = 'run_1:work_intake:1'`)
-	if err := s.QueueOutbox(ctx, QueueOutboxRequest{
-		OutboxID:      "outbox_terminal_noop",
-		AttemptID:     attemptID,
-		RunID:         "run_1",
-		NodeRunID:     "nr_1",
-		TerminalSeq:   2,
-		TerminalState: "committed_success",
-		PayloadJSON:   `{"status":"late-success"}`,
-		CreatedAt:     "2026-03-01T12:00:02Z",
-	}); err != nil {
-		t.Fatalf("queue outbox: %v", err)
-	}
 
 	result, err := s.FinalizeTerminal(ctx, FinalizeTerminalRequest{
 		OutboxID:          "outbox_terminal_noop",
@@ -1376,7 +1084,7 @@ func TestStoreFinalizeTerminalPreservesSuccessReasonCodeInAttemptEventLog(t *tes
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
-	if err := s.QueueOutbox(ctx, QueueOutboxRequest{
+	if err := s.ObserveTerminal(ctx, ObserveTerminalRequest{
 		OutboxID:      "outbox_terminal_success_reason",
 		AttemptID:     attemptID,
 		RunID:         "run_1",
@@ -1384,9 +1092,9 @@ func TestStoreFinalizeTerminalPreservesSuccessReasonCodeInAttemptEventLog(t *tes
 		TerminalSeq:   2,
 		TerminalState: "committed_success",
 		PayloadJSON:   `{"attempt_id":"run_1:work_intake:1"}`,
-		CreatedAt:     "2026-03-01T12:00:02Z",
+		ObservedAt:    "2026-03-01T12:00:02Z",
 	}); err != nil {
-		t.Fatalf("queue outbox: %v", err)
+		t.Fatalf("observe terminal: %v", err)
 	}
 
 	result, err := s.FinalizeTerminal(ctx, FinalizeTerminalRequest{
