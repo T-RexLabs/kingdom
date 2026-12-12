@@ -3402,30 +3402,6 @@ func TestServerGetRunExecutionReturnsNotFoundForUnknownAttempt(t *testing.T) {
 	assertErrorCode(t, res.Body.Bytes(), "dependency_blocked")
 }
 
-func TestServerListRunExecutionsUsesAuthenticatedPrincipal(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newAPIServerForTest(t)
-	runID := seedRunViaAPI(t, handler)
-
-	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/executions"})
-	if res.Code != http.StatusOK {
-		t.Fatalf("expected 200 without attribution headers, got %d (%s)", res.Code, res.Body.String())
-	}
-}
-
-func TestServerListRunExecutionsIgnoresForgedUnknownRole(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newAPIServerForTest(t)
-	runID := seedRunViaAPI(t, handler)
-
-	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/executions"})
-	if res.Code != http.StatusOK {
-		t.Fatalf("expected 200 with forged role ignored, got %d (%s)", res.Code, res.Body.String())
-	}
-}
-
 func TestServerListRunExecutionsOrdersByActivityAt(t *testing.T) {
 	t.Parallel()
 
@@ -3558,26 +3534,24 @@ func TestServerRunAgentApisPreserveHistoricalMembershipSnapshots(t *testing.T) {
 	assertRunAgentAPIState(0)
 }
 
-func TestServerListRunAgentsReturnsNotFoundForUnknownRun(t *testing.T) {
+func TestServerRunScopedReadsReturnNotFoundForUnknownRun(t *testing.T) {
 	t.Parallel()
 
-	handler, _ := newAPIServerForTest(t)
-	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/run-missing/agents"})
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d", res.Code)
+	for _, path := range []string{
+		"/api/v1/runs/run-missing/artifacts/archive",
+		"/api/v1/runs/run-missing/agents",
+		"/api/v1/runs/run-missing/executions",
+	} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			handler, _ := newAPIServerForTest(t)
+			res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: path})
+			if res.Code != http.StatusNotFound {
+				t.Fatalf("expected 404, got %d", res.Code)
+			}
+			assertErrorCode(t, res.Body.Bytes(), "dependency_blocked")
+		})
 	}
-	assertErrorCode(t, res.Body.Bytes(), "dependency_blocked")
-}
-
-func TestServerListRunExecutionsReturnsNotFoundForUnknownRun(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newAPIServerForTest(t)
-	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/run-missing/executions"})
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d", res.Code)
-	}
-	assertErrorCode(t, res.Body.Bytes(), "dependency_blocked")
 }
 
 func TestServerRunExecutionActivityReturnsAppendOnlyScopedRevisions(t *testing.T) {
