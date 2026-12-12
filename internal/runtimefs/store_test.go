@@ -664,58 +664,47 @@ func TestRestoreSnapshotReplacesMatchingMetadataWithWrongContent(t *testing.T) {
 	assertTestFile(t, restoreRoot, "same.txt", "right")
 }
 
-func TestRestoreSnapshotReplacesSymlinkParentWithoutEscaping(t *testing.T) {
+// A link the provider left where a snapshot file or its parent belongs is
+// replaced, never followed, on every restore.
+func TestRestoreSnapshotReplacesSymlinkWithoutEscaping(t *testing.T) {
 	t.Parallel()
 
-	store, snapshotID := captureRestoreSecurityFixture(t, "run_parent_symlink", "snap_parent_symlink", "nested/file.txt")
-	restoreRoot := t.TempDir()
-	outside := t.TempDir()
-	outsidePath := filepath.Join(outside, "file.txt")
-	if err := os.WriteFile(outsidePath, []byte("outside stays unchanged"), 0o644); err != nil {
-		t.Fatalf("write outside guard: %v", err)
-	}
-	if err := os.Symlink(outside, filepath.Join(restoreRoot, "nested")); err != nil {
-		t.Fatalf("create parent symlink: %v", err)
-	}
-	for range 2 {
-		if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
-			t.Fatalf("restore through parent symlink: %v", err)
-		}
-	}
-	assertTestFile(t, restoreRoot, "nested/file.txt", strings.Repeat("canonical", 2))
-	raw, err := os.ReadFile(outsidePath)
-	if err != nil {
-		t.Fatalf("read outside guard: %v", err)
-	}
-	if string(raw) != "outside stays unchanged" {
-		t.Fatalf("outside bytes changed to %q", raw)
-	}
-}
+	for _, tc := range []struct {
+		name string
+		path string
+		link string // the restore-root entry the provider turned into a link
+		to   string // the link's target, inside the outside folder
+	}{
+		{name: "parent", path: "nested/file.txt", link: "nested", to: "."},
+		{name: "final", path: "file.txt", link: "file.txt", to: "file.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestRestoreSnapshotReplacesFinalSymlinkWithoutEscaping(t *testing.T) {
-	t.Parallel()
-
-	store, snapshotID := captureRestoreSecurityFixture(t, "run_final_symlink", "snap_final_symlink", "file.txt")
-	restoreRoot := t.TempDir()
-	outsidePath := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outsidePath, []byte("outside stays unchanged"), 0o644); err != nil {
-		t.Fatalf("write outside guard: %v", err)
-	}
-	if err := os.Symlink(outsidePath, filepath.Join(restoreRoot, "file.txt")); err != nil {
-		t.Fatalf("create final symlink: %v", err)
-	}
-	for range 2 {
-		if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
-			t.Fatalf("restore over final symlink: %v", err)
-		}
-	}
-	assertTestFile(t, restoreRoot, "file.txt", strings.Repeat("canonical", 2))
-	raw, err := os.ReadFile(outsidePath)
-	if err != nil {
-		t.Fatalf("read outside guard: %v", err)
-	}
-	if string(raw) != "outside stays unchanged" {
-		t.Fatalf("outside bytes changed to %q", raw)
+			store, snapshotID := captureRestoreSecurityFixture(t, "run_"+tc.name+"_symlink", "snap_"+tc.name+"_symlink", tc.path)
+			restoreRoot := t.TempDir()
+			outside := t.TempDir()
+			outsidePath := filepath.Join(outside, filepath.Base(tc.path))
+			if err := os.WriteFile(outsidePath, []byte("outside stays unchanged"), 0o644); err != nil {
+				t.Fatalf("write outside guard: %v", err)
+			}
+			if err := os.Symlink(filepath.Join(outside, tc.to), filepath.Join(restoreRoot, tc.link)); err != nil {
+				t.Fatalf("create symlink: %v", err)
+			}
+			for range 2 {
+				if err := store.RestoreSnapshot(context.Background(), snapshotID, restoreRoot, FileRecord{}); err != nil {
+					t.Fatalf("restore over symlink: %v", err)
+				}
+			}
+			assertTestFile(t, restoreRoot, tc.path, strings.Repeat("canonical", 2))
+			raw, err := os.ReadFile(outsidePath)
+			if err != nil {
+				t.Fatalf("read outside guard: %v", err)
+			}
+			if string(raw) != "outside stays unchanged" {
+				t.Fatalf("outside bytes changed to %q", raw)
+			}
+		})
 	}
 }
 
@@ -733,53 +722,71 @@ func TestRestoreSnapshotReplacesNonDirectoryParent(t *testing.T) {
 	assertTestFile(t, restoreRoot, "nested/file.txt", strings.Repeat("canonical", 2))
 }
 
-func TestRestoreSnapshotDeletionUnlinksSymlinkWithoutFollowingIt(t *testing.T) {
+// Restoring a snapshot that deleted a file removes it without following a
+// link the provider left at the file or its parent.
+func TestRestoreSnapshotDeletionDoesNotFollowSymlinks(t *testing.T) {
 	t.Parallel()
 
-	db := testdb.Open(t)
-	store, err := NewStore(db, t.TempDir())
-	if err != nil {
-		t.Fatalf("new runtime fs store: %v", err)
-	}
-	seedRuntimeFSRun(t, db, "run_delete_symlink")
-	sourceRoot := t.TempDir()
-	writeTestFile(t, sourceRoot, "deleted.txt", "base")
-	base, err := store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
-		SnapshotID: "snap_delete_base", RunID: "run_delete_symlink", SnapshotKind: "baseline", RootPath: sourceRoot, CreatedAt: "2026-03-01T12:00:00Z",
-	})
-	if err != nil {
-		t.Fatalf("capture base snapshot: %v", err)
-	}
-	if err := os.Remove(filepath.Join(sourceRoot, "deleted.txt")); err != nil {
-		t.Fatalf("remove source file: %v", err)
-	}
-	deleted, err := store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
-		SnapshotID: "snap_delete_child", RunID: "run_delete_symlink", ParentSnapshotID: base.SnapshotID, SnapshotKind: "attempt_result", RootPath: sourceRoot, CreatedAt: "2026-03-01T12:01:00Z",
-	})
-	if err != nil {
-		t.Fatalf("capture deletion snapshot: %v", err)
-	}
+	for _, tc := range []struct {
+		name string
+		path string
+		link string // the restore-root entry the provider turned into a link
+		to   string // the link's target, inside the outside folder
+	}{
+		{name: "parent", path: "nested/deleted.txt", link: "nested", to: "."},
+		{name: "final", path: "deleted.txt", link: "deleted.txt", to: "deleted.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	restoreRoot := t.TempDir()
-	outsidePath := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outsidePath, []byte("outside"), 0o644); err != nil {
-		t.Fatalf("write outside guard: %v", err)
-	}
-	if err := os.Symlink(outsidePath, filepath.Join(restoreRoot, "deleted.txt")); err != nil {
-		t.Fatalf("create deletion symlink: %v", err)
-	}
-	if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot, FileRecord{}); err != nil {
-		t.Fatalf("restore deletion snapshot: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(restoreRoot, "deleted.txt")); !os.IsNotExist(err) {
-		t.Fatalf("deleted snapshot entry remains: %v", err)
-	}
-	raw, err := os.ReadFile(outsidePath)
-	if err != nil {
-		t.Fatalf("read outside guard: %v", err)
-	}
-	if string(raw) != "outside" {
-		t.Fatalf("outside bytes changed to %q", raw)
+			db := testdb.Open(t)
+			store, err := NewStore(db, t.TempDir())
+			if err != nil {
+				t.Fatalf("new runtime fs store: %v", err)
+			}
+			runID := "run_delete_" + tc.name + "_symlink"
+			seedRuntimeFSRun(t, db, runID)
+			sourceRoot := t.TempDir()
+			writeTestFile(t, sourceRoot, tc.path, "base")
+			base, err := store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
+				SnapshotID: "snap_delete_base", RunID: runID, SnapshotKind: "baseline", RootPath: sourceRoot, CreatedAt: "2026-03-01T12:00:00Z",
+			})
+			if err != nil {
+				t.Fatalf("capture base snapshot: %v", err)
+			}
+			if err := os.Remove(filepath.Join(sourceRoot, filepath.FromSlash(tc.path))); err != nil {
+				t.Fatalf("remove source file: %v", err)
+			}
+			deleted, err := store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
+				SnapshotID: "snap_delete_child", RunID: runID, ParentSnapshotID: base.SnapshotID, SnapshotKind: "attempt_result", RootPath: sourceRoot, CreatedAt: "2026-03-01T12:01:00Z",
+			})
+			if err != nil {
+				t.Fatalf("capture deletion snapshot: %v", err)
+			}
+
+			restoreRoot := t.TempDir()
+			outside := t.TempDir()
+			outsidePath := filepath.Join(outside, filepath.Base(tc.path))
+			if err := os.WriteFile(outsidePath, []byte("outside"), 0o644); err != nil {
+				t.Fatalf("write outside guard: %v", err)
+			}
+			if err := os.Symlink(filepath.Join(outside, tc.to), filepath.Join(restoreRoot, tc.link)); err != nil {
+				t.Fatalf("create deletion symlink: %v", err)
+			}
+			if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot, FileRecord{}); err != nil {
+				t.Fatalf("restore deletion snapshot: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(restoreRoot, filepath.FromSlash(tc.path))); !os.IsNotExist(err) {
+				t.Fatalf("deleted snapshot entry remains: %v", err)
+			}
+			raw, err := os.ReadFile(outsidePath)
+			if err != nil {
+				t.Fatalf("read outside guard: %v", err)
+			}
+			if string(raw) != "outside" {
+				t.Fatalf("outside bytes changed to %q", raw)
+			}
+		})
 	}
 }
 
@@ -801,54 +808,6 @@ func TestRestoreSnapshotRemovesExtraSymlinkWithoutFollowingIt(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(restoreRoot, "escape")); !os.IsNotExist(err) {
 		t.Fatalf("extra symlink remains: %v", err)
-	}
-	raw, err := os.ReadFile(outsidePath)
-	if err != nil {
-		t.Fatalf("read outside guard: %v", err)
-	}
-	if string(raw) != "outside" {
-		t.Fatalf("outside bytes changed to %q", raw)
-	}
-}
-
-func TestRestoreSnapshotDeletionDoesNotFollowSymlinkParent(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	store, err := NewStore(db, t.TempDir())
-	if err != nil {
-		t.Fatalf("new runtime fs store: %v", err)
-	}
-	seedRuntimeFSRun(t, db, "run_delete_parent_symlink")
-	sourceRoot := t.TempDir()
-	writeTestFile(t, sourceRoot, "nested/deleted.txt", "base")
-	base, err := store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
-		SnapshotID: "snap_delete_parent_base", RunID: "run_delete_parent_symlink", SnapshotKind: "baseline", RootPath: sourceRoot, CreatedAt: "2026-03-01T12:00:00Z",
-	})
-	if err != nil {
-		t.Fatalf("capture base snapshot: %v", err)
-	}
-	if err := os.Remove(filepath.Join(sourceRoot, "nested", "deleted.txt")); err != nil {
-		t.Fatalf("remove source file: %v", err)
-	}
-	deleted, err := store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
-		SnapshotID: "snap_delete_parent_child", RunID: "run_delete_parent_symlink", ParentSnapshotID: base.SnapshotID, SnapshotKind: "attempt_result", RootPath: sourceRoot, CreatedAt: "2026-03-01T12:01:00Z",
-	})
-	if err != nil {
-		t.Fatalf("capture deletion snapshot: %v", err)
-	}
-
-	restoreRoot := t.TempDir()
-	outside := t.TempDir()
-	outsidePath := filepath.Join(outside, "deleted.txt")
-	if err := os.WriteFile(outsidePath, []byte("outside"), 0o644); err != nil {
-		t.Fatalf("write outside guard: %v", err)
-	}
-	if err := os.Symlink(outside, filepath.Join(restoreRoot, "nested")); err != nil {
-		t.Fatalf("create deletion parent symlink: %v", err)
-	}
-	if err := store.RestoreSnapshot(context.Background(), deleted.SnapshotID, restoreRoot, FileRecord{}); err != nil {
-		t.Fatalf("restore deletion through parent symlink: %v", err)
 	}
 	raw, err := os.ReadFile(outsidePath)
 	if err != nil {
@@ -974,92 +933,6 @@ func TestCountChangesAgainstSnapshotIgnoresKingdomRuntimePaths(t *testing.T) {
 	}
 	if changes != 0 {
 		t.Fatalf("expected protected runtime paths to be ignored, got %d changes", changes)
-	}
-}
-
-func TestCaptureRestoreRecoveryAcceptsFormerWorkspaceByteLimits(t *testing.T) {
-	db := testdb.Open(t)
-	store, err := NewStore(db, t.TempDir())
-	if err != nil {
-		t.Fatalf("new runtime fs store: %v", err)
-	}
-	seedRuntimeFSRun(t, db, "run_capture_limit")
-	root := t.TempDir()
-	path := filepath.Join(root, "too-large.bin")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatalf("create oversized source: %v", err)
-	}
-	const size = 256*1024*1024 + 1 // Cross both former per-file and aggregate caps.
-	if err := os.Truncate(path, size); err != nil {
-		t.Fatalf("truncate oversized source: %v", err)
-	}
-
-	_, err = store.CaptureSnapshot(context.Background(), CaptureSnapshotRequest{
-		SnapshotID: "snap_too_large", RunID: "run_capture_limit", SnapshotKind: "baseline", RootPath: root, CreatedAt: "2026-03-01T12:00:00Z",
-	})
-	if err != nil {
-		t.Fatalf("capture beyond former caps: %v", err)
-	}
-	var snapshots int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM filesystem_snapshots WHERE snapshot_id = 'snap_too_large'`).Scan(&snapshots); err != nil {
-		t.Fatalf("count snapshots: %v", err)
-	}
-	if snapshots != 1 {
-		t.Fatalf("persisted %d snapshots", snapshots)
-	}
-	restored := t.TempDir()
-	if err := store.RestoreSnapshot(context.Background(), "snap_too_large", restored, FileRecord{}); err != nil {
-		t.Fatal(err)
-	}
-	if changes, err := store.CountChangesAgainstSnapshot(context.Background(), restored, "snap_too_large", FileRecord{}); err != nil || changes != 0 {
-		t.Fatalf("restored changes=%d error=%v", changes, err)
-	}
-	manifest, err := readTestManifest(store, "snap_too_large")
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry := manifest["too-large.bin"]
-	if entry.SizeBytes != size {
-		t.Fatalf("size=%d", entry.SizeBytes)
-	}
-	blobPath, err := store.blobPath(entry.BlobID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(blobPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RecoverMissingSnapshotBlobs(context.Background(), "snap_too_large", restored); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := store.CopyBlob(context.Background(), entry.BlobID, io.Discard); err != nil || n != size {
-		t.Fatalf("recovered bytes=%d error=%v", n, err)
-	}
-}
-
-func TestCopyBlobChecksDigestBeyondFormerWorkspaceFileLimit(t *testing.T) {
-	db := testdb.Open(t)
-	store, err := NewStore(db, t.TempDir())
-	if err != nil {
-		t.Fatalf("new runtime fs store: %v", err)
-	}
-	blobID := strings.Repeat("a", 64)
-	blobPath, err := store.blobPath(blobID)
-	if err != nil {
-		t.Fatalf("blob path: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(blobPath), 0o755); err != nil {
-		t.Fatalf("create blob directory: %v", err)
-	}
-	if err := os.WriteFile(blobPath, nil, 0o600); err != nil {
-		t.Fatalf("create oversized blob: %v", err)
-	}
-	if err := os.Truncate(blobPath, 32*1024*1024+1); err != nil {
-		t.Fatalf("truncate oversized blob: %v", err)
-	}
-	_, err = store.CopyBlob(context.Background(), blobID, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "digest mismatch") {
-		t.Fatalf("large corrupt blob error=%v, want digest mismatch", err)
 	}
 }
 

@@ -554,15 +554,8 @@ func (c *Client) installationRepositoryPage(ctx context.Context, conn state.Exte
 // page happened to hold. The cursor carries the installation, provider page,
 // and position within that page, so the bounded result can resume without
 // repeating or skipping the remainder when a connection covers several
-// accounts.
-//
-// One provider page per request was a leaked implementation detail with two
-// operator-visible costs. A connection covering several accounts that each
-// grant one repository produced a picker showing one row at a time, and because
-// an exhausted installation was handed back as a cursor without being fetched,
-// asking for more could add nothing at all. Filtering was worse: the search ran
-// over that single page, so a filter could report no matches while a later
-// installation held them.
+// accounts. A search filters the whole walk, not one provider page, so a match
+// held by a later installation is still found.
 //
 // Accumulation is bounded by both a page size and a provider-request budget, so
 // a connection with many installations cannot turn one request into an

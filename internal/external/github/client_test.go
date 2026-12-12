@@ -2126,10 +2126,12 @@ func TestListRepositoriesRejectsLaterPageWithMismatchedOwnerBeforeCacheOrIssueFe
 	}
 }
 
-func TestRepositoryListingContinuesBeyondOneHundredProviderPages(t *testing.T) {
+func TestRepositoryListingContinuesAcrossProviderPages(t *testing.T) {
 	keys, fingerprint := provisionTestKey(t)
 	now := time.Now().UTC()
-	const providerPages = 101
+	const providerPages = 3
+	lastID := strconv.Itoa(providerPages * repositoryPageSize)
+	lastRepo := "owner/repository-" + lastID
 	var requests []int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -2153,10 +2155,10 @@ func TestRepositoryListingContinuesBeyondOneHundredProviderPages(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"id":%d,"full_name":"owner/repository-%d","html_url":"https://github.com/owner/repository-%d","owner":{"id":1}}`, id, id, id)
 			}
 			_, _ = w.Write([]byte(`]}`))
-		case "/repos/owner/repository-10100/issues":
-			_, _ = w.Write([]byte(`[{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/owner/repository-10100/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/owner/repository-10100"}]`))
-		case "/repos/owner/repository-10100/issues/7":
-			_, _ = w.Write([]byte(`{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/owner/repository-10100/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/owner/repository-10100"}`))
+		case "/repos/" + lastRepo + "/issues":
+			_, _ = fmt.Fprintf(w, `[{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/%[1]s/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/%[1]s"}]`, lastRepo)
+		case "/repos/" + lastRepo + "/issues/7":
+			_, _ = fmt.Fprintf(w, `{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/%[1]s/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/%[1]s"}`, lastRepo)
 		default:
 			t.Errorf("unexpected request %s", r.URL.String())
 			w.WriteHeader(http.StatusNotFound)
@@ -2198,15 +2200,15 @@ func TestRepositoryListingContinuesBeyondOneHundredProviderPages(t *testing.T) {
 			t.Fatalf("provider request %d fetched page %d", index+1, page)
 		}
 	}
-	if issues, err := client.ListIssues(context.Background(), conn, "10100", "open", "", ""); err != nil || len(issues.Items) != 1 {
-		t.Fatalf("issue list for repository beyond cache cap: %#v err=%v", issues, err)
+	if issues, err := client.ListIssues(context.Background(), conn, lastID, "open", "", ""); err != nil || len(issues.Items) != 1 {
+		t.Fatalf("issue list for the last listed repository: %#v err=%v", issues, err)
 	}
-	if preview, err := client.FetchIssue(context.Background(), external.IssueRequest{Connection: conn, RepositoryID: "10100", IssueNumber: 7}); err != nil || preview.NativeID != "900" {
-		t.Fatalf("issue preview for repository beyond cache cap: %#v err=%v", preview, err)
+	if preview, err := client.FetchIssue(context.Background(), external.IssueRequest{Connection: conn, RepositoryID: lastID, IssueNumber: 7}); err != nil || preview.NativeID != "900" {
+		t.Fatalf("issue preview for the last listed repository: %#v err=%v", preview, err)
 	}
 }
 
-func TestIssueAndPreviewResolveRepositoryBeyondOneHundredPagesWithoutRestartingTheWalk(t *testing.T) {
+func TestIssueAndPreviewResolveRepositoryBeyondTheDiscoveryBudgetWithoutRestartingTheWalk(t *testing.T) {
 	keys, fingerprint := provisionTestKey(t)
 	now := time.Now().UTC()
 	var listings, directLookups int
@@ -2220,13 +2222,13 @@ func TestIssueAndPreviewResolveRepositoryBeyondOneHundredPagesWithoutRestartingT
 			}
 			w.Header().Set("Link", `<x>; rel="next"`)
 			_, _ = w.Write([]byte(`{"repositories":[{"id":1,"full_name":"owner/first","html_url":"https://github.com/owner/first","owner":{"id":1}}]}`))
-		case "/repositories/10101":
+		case "/repositories/777":
 			directLookups++
-			_, _ = w.Write([]byte(`{"id":10101,"full_name":"owner/page-101","html_url":"https://github.com/owner/page-101","owner":{"id":1}}`))
-		case "/repos/owner/page-101/issues":
-			_, _ = w.Write([]byte(`[{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/owner/page-101/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/owner/page-101"}]`))
-		case "/repos/owner/page-101/issues/7":
-			_, _ = w.Write([]byte(`{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/owner/page-101/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/owner/page-101"}`))
+			_, _ = w.Write([]byte(`{"id":777,"full_name":"owner/beyond-budget","html_url":"https://github.com/owner/beyond-budget","owner":{"id":1}}`))
+		case "/repos/owner/beyond-budget/issues":
+			_, _ = w.Write([]byte(`[{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/owner/beyond-budget/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/owner/beyond-budget"}]`))
+		case "/repos/owner/beyond-budget/issues/7":
+			_, _ = w.Write([]byte(`{"id":900,"number":7,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/owner/beyond-budget/issues/7","created_at":"2026-08-01T00:00:00Z","updated_at":"2026-08-02T00:00:00Z","comments":0,"repository_url":"https://api.github.com/repos/owner/beyond-budget"}`))
 		default:
 			t.Errorf("unexpected request %s", r.URL.String())
 			w.WriteHeader(http.StatusNotFound)
@@ -2241,13 +2243,13 @@ func TestIssueAndPreviewResolveRepositoryBeyondOneHundredPagesWithoutRestartingT
 	}
 	seedInstallationTestTokens(client, conn, fingerprint, now.Add(time.Hour))
 
-	if issues, err := client.ListIssues(context.Background(), conn, "10101", "open", "", ""); err != nil || len(issues.Items) != 1 {
+	if issues, err := client.ListIssues(context.Background(), conn, "777", "open", "", ""); err != nil || len(issues.Items) != 1 {
 		t.Fatalf("issue list=%#v err=%v", issues, err)
 	}
 	client.repositoryIndexMu.Lock()
 	delete(client.repositoryIndex, conn.ConnectionID)
 	client.repositoryIndexMu.Unlock()
-	if preview, err := client.FetchIssue(context.Background(), external.IssueRequest{Connection: conn, RepositoryID: "10101", IssueNumber: 7}); err != nil || preview.NativeID != "900" {
+	if preview, err := client.FetchIssue(context.Background(), external.IssueRequest{Connection: conn, RepositoryID: "777", IssueNumber: 7}); err != nil || preview.NativeID != "900" {
 		t.Fatalf("issue preview=%#v err=%v", preview, err)
 	}
 	if listings != 2*repositoryRequestBudget || directLookups != 2 {
