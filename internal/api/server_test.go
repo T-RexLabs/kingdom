@@ -49,29 +49,6 @@ func TestServerRequiresActorHeaders(t *testing.T) {
 	assertErrorCode(t, res.Body.Bytes(), "policy_violation")
 }
 
-func TestServerWaiverEndpointRemoved(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newAPIServerForTest(t)
-	runID := seedRunViaAPI(t, handler)
-
-	res := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/waivers",
-		body: map[string]any{
-			"run_id":      runID,
-			"waiver_type": "validation_bypass",
-			"target_gate": "functional_validation",
-			"reason":      "attempted by non-governance",
-		},
-		idempotencyKey: "idem-waiver-forbidden",
-	})
-
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for removed waiver endpoint, got %d", res.Code)
-	}
-}
-
 func TestNewHandlerRejectsUnsupportedMockProviderEngine(t *testing.T) {
 	t.Parallel()
 

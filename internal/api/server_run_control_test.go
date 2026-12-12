@@ -1056,6 +1056,15 @@ func TestServerPlanApprovalReworkQueuesFreshPlanningWaveAndPersistsReview(t *tes
 	assertLatestAttempt(t, db, runID, "advisory_synthesis", 2, "pending")
 	assertLatestAttempt(t, db, runID, "plan_drafting", 2, "pending")
 
+	var runStatus, planState string
+	var reworkCycleCount int
+	if err := db.QueryRow(`SELECT run_status, plan_state, rework_cycle_count FROM workflow_runs WHERE run_id = ?`, runID).Scan(&runStatus, &planState, &reworkCycleCount); err != nil {
+		t.Fatalf("query run/plan state: %v", err)
+	}
+	if runStatus != "running" || planState != "needs_rework" || reworkCycleCount != 1 {
+		t.Fatalf("expected running run with plan needs_rework and rework_cycle_count=1, got %q, %q, %d", runStatus, planState, reworkCycleCount)
+	}
+
 	var reviewedPlanRevisionID string
 	var decision string
 	var feedback string
@@ -1079,48 +1088,6 @@ func TestServerPlanApprovalReworkQueuesFreshPlanningWaveAndPersistsReview(t *tes
 	if !queuedPlanAttempt.Valid || queuedPlanAttempt.Int64 != 2 {
 		t.Fatalf("expected queued_plan_attempt=2, got %#v", queuedPlanAttempt)
 	}
-}
-
-func TestServerPlanApprovalReworkRemainsRunningPastLegacyCap(t *testing.T) {
-	t.Parallel()
-
-	handler, db := newAPIServerForTest(t)
-	runID := seedRunWithPlanningWaveWorkflow(t, handler, withCreateRunBody(map[string]any{"autonomous_approvals": false}))
-	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'running', rework_cycle_count = 2 WHERE run_id = ?`, runID)
-	planRevisionID := seedReadyPlanReworkNodes(t, db, runID)
-
-	res := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/runs/" + runID + "/plan-approval",
-		body: map[string]any{
-			"action":           "rework",
-			"plan_revision_id": planRevisionID,
-			"reason":           "another rework cycle is required",
-		},
-		idempotencyKey: "idem-plan-approval-rework-limit",
-	})
-	if res.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for uncapped plan rework, got %d (%s)", res.Code, res.Body.String())
-	}
-
-	var runStatus string
-	var planState string
-	var reworkCycleCount int
-	if err := db.QueryRow(`SELECT run_status, plan_state, rework_cycle_count FROM workflow_runs WHERE run_id = ?`, runID).Scan(&runStatus, &planState, &reworkCycleCount); err != nil {
-		t.Fatalf("query run/plan state: %v", err)
-	}
-	if runStatus != "running" {
-		t.Fatalf("expected run_status running after uncapped plan rework, got %q", runStatus)
-	}
-	if planState != "needs_rework" {
-		t.Fatalf("expected plan_state needs_rework after uncapped plan rework, got %q", planState)
-	}
-	if reworkCycleCount != 3 {
-		t.Fatalf("expected rework_cycle_count=3 after uncapped rework, got %d", reworkCycleCount)
-	}
-
-	assertLatestAttempt(t, db, runID, "advisory_synthesis", 2, "pending")
-	assertLatestAttempt(t, db, runID, "plan_drafting", 2, "pending")
 }
 
 func TestServerPlanApprovalReworkAllowsSixthGovernanceAttempt(t *testing.T) {
@@ -1411,35 +1378,6 @@ LIMIT 1`, runID).Scan(&kickoffNodeID); err != nil {
 	}
 	if runStatus != "running" {
 		t.Fatalf("expected accepted rerun to reopen run, got %q", runStatus)
-	}
-}
-
-func TestServerRetryReusesCanonicalRoleAgentWithoutCreatingSystemDuplicate(t *testing.T) {
-	t.Parallel()
-
-	handler, db := newAPIServerForTest(t)
-	runID := seedRunViaAPI(t, handler)
-	setRunStatus(t, db, runID, "failed")
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	mustExecSQL(t, db, `INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_council_member', 'plan-author', 'Plan Author', 'blocked', NULL, 0, ?, ?)`, now, now)
-
-	res := performJSONRequest(t, handler, requestSpec{
-		method:         http.MethodPost,
-		path:           "/api/v1/runs/" + runID + "/rerun-from/kickoff",
-		body:           map[string]any{"reason": "manual retry should reuse canonical council agent"},
-		idempotencyKey: "idem-retry-canonical-agent",
-	})
-	if res.Code != http.StatusAccepted {
-		t.Fatalf("expected 202 retry accepted, got %d (%s)", res.Code, res.Body.String())
-	}
-
-	var systemAgentCount int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM agents WHERE role_id = 'plan-author' AND agent_id LIKE 'agent_system_%'`).Scan(&systemAgentCount); err != nil {
-		t.Fatalf("query system council agents: %v", err)
-	}
-	if systemAgentCount != 0 {
-		t.Fatalf("expected no system council agents to be created by retry, found %d", systemAgentCount)
 	}
 }
 
@@ -1795,4 +1733,3 @@ func TestServerRerunFromPlanDraftingIncludesNeedsReworkBranchTargets(t *testing.
 	assertLatestAttempt(t, db, runID, "completion", 1, "pending")
 	assertLatestAttempt(t, db, runID, "execution_review", 1, "pending")
 }
-

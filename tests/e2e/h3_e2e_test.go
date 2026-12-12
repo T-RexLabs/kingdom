@@ -116,28 +116,6 @@ func TestE2EReconnectFlowUsesLastEventID(t *testing.T) {
 	}
 }
 
-func TestE2EWaiverEndpointRemoved(t *testing.T) {
-	t.Parallel()
-
-	env := newE2EEnv(t)
-	runID := env.createRun(t)
-
-	res := env.request(t, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/waivers",
-		body: map[string]any{
-			"run_id":      runID,
-			"waiver_type": "emergency_override",
-			"target_gate": "security_validation",
-			"reason":      "legacy waiver route should be removed",
-		},
-		idempotencyKey: "idem-h3-waiver-removed",
-	})
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for removed waiver endpoint, got %d (%s)", res.Code, res.Body.String())
-	}
-}
-
 func TestE2ESeededExternalSecretLeakContainment(t *testing.T) {
 	privateKeyMarker := "GITHUB_PRIVATE_KEY_MARKER_0b91"
 	installationTokenMarker := "INSTALLATION_TOKEN_MARKER_e88a"

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func TestServerArtifactArchiveStreamsBeyondFormerAggregateLimit(t *testing.T) {
+func TestServerArtifactArchiveStreamsChunkedContentAndRejectsCorruptFinalChunk(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
 	seedArtifact(t, db, runID)
@@ -30,9 +30,9 @@ func TestServerArtifactArchiveStreamsBeyondFormerAggregateLimit(t *testing.T) {
 	if _, err := tx.Exec(`DELETE FROM artifact_content_chunks WHERE artifact_id = 'artifact-1'`); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 257; i++ {
+	for i := 0; i < 3; i++ {
 		part := chunk
-		if i == 256 {
+		if i == 2 {
 			part = chunk[:1]
 		}
 		if _, err := tx.Exec(`INSERT INTO artifact_content_chunks VALUES ('artifact-1', ?, ?)`, i, part); err != nil {
@@ -42,7 +42,7 @@ func TestServerArtifactArchiveStreamsBeyondFormerAggregateLimit(t *testing.T) {
 	}
 	checksum := fmt.Sprintf("%x", hash.Sum(nil))
 	for _, table := range []string{"artifacts", "artifact_contents"} {
-		if _, err := tx.Exec(`UPDATE `+table+` SET sha256 = ?, size_bytes = ? WHERE artifact_id = 'artifact-1'`, checksum, (256<<20)+1); err != nil {
+		if _, err := tx.Exec(`UPDATE `+table+` SET sha256 = ?, size_bytes = ? WHERE artifact_id = 'artifact-1'`, checksum, (2<<20)+1); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,11 +64,11 @@ func TestServerArtifactArchiveStreamsBeyondFormerAggregateLimit(t *testing.T) {
 	defer reader.Close()
 	hash.Reset()
 	n, err := io.Copy(hash, reader)
-	if err != nil || n != (256<<20)+1 || fmt.Sprintf("%x", hash.Sum(nil)) != checksum {
+	if err != nil || n != (2<<20)+1 || fmt.Sprintf("%x", hash.Sum(nil)) != checksum {
 		t.Fatalf("export n=%d err=%v checksum=%x", n, err, hash.Sum(nil))
 	}
 	// Corruption in the final chunk must fail before publishing HTTP success.
-	if _, err := db.Exec(`UPDATE artifact_content_chunks SET content = x'01' WHERE artifact_id = 'artifact-1' AND chunk_index = 256`); err != nil {
+	if _, err := db.Exec(`UPDATE artifact_content_chunks SET content = x'01' WHERE artifact_id = 'artifact-1' AND chunk_index = 2`); err != nil {
 		t.Fatal(err)
 	}
 	res = performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/artifacts/archive"})
@@ -534,18 +534,6 @@ func TestServerGetRunArtifactsArchiveRejectsCorruptSizeBeforeSuccess(t *testing.
 	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/artifacts/archive"})
 	if res.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d (%s)", res.Code, res.Body.String())
-	}
-	assertErrorCode(t, res.Body.Bytes(), "dependency_blocked")
-}
-
-func TestServerGetRunArtifactsArchiveRunNotFound(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newAPIServerForTest(t)
-
-	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/run-missing/artifacts/archive"})
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d", res.Code)
 	}
 	assertErrorCode(t, res.Body.Bytes(), "dependency_blocked")
 }

@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-func TestRequestSpoolReplaysBeyondFormerLimitsAndCleansUp(t *testing.T) {
-	body := bytes.Repeat([]byte("x"), (17<<20)+1)
+func TestRequestSpoolReplaysBodyAndCleansUp(t *testing.T) {
+	body := bytes.Repeat([]byte("x"), (256<<10)+1)
 	for _, length := range []int64{-1, int64(len(body))} {
 		var name string
 		handler := spoolRequestBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

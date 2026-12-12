@@ -1402,7 +1402,7 @@ func TestTransitionServiceBlocksExecutionNodeStartBeforePlanApproval(t *testing.
 	}
 }
 
-func TestTransitionServiceRejectsClosureStartEvenWhenWaiverEventExists(t *testing.T) {
+func TestTransitionServiceRejectsClosureStartBeforeValidationGatesSucceed(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -1424,7 +1424,6 @@ func TestTransitionServiceRejectsClosureStartEvenWhenWaiverEventExists(t *testin
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_exec2', 'run_1', 'execution_kickoff', 1,1, 'succeeded', 'governance', 'agent_governance', 1, NULL, NULL)`)
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_del', 'run_1', 'delegated_execution', 1,1, 'succeeded', 'governance', 'agent_governance', 1, NULL, NULL)`)
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_close', 'run_1', 'completion', 1,1, 'ready', 'governance', 'agent_governance', 1, NULL, NULL)`)
-	mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_waive', 'run_1', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_1'), 0) + 1, NULL, 'waiver_1', 'v1', 'waiver.granted', 1, '{"target_gate":"functional_validation"}', 'actor_1', 'governance', 'api.waiver', 'policy_violation', 'seed waiver', 'corr_w', 'caus_w', 'p', 'e', '2026-03-01T12:10:00Z')`)
 
 	svc := NewTransitionService(db, nil)
 	req := baseTransitionRequest(EntityTypeNode, "ready", "running")

@@ -180,37 +180,6 @@ func TestServerReplaysIdempotentMutations(t *testing.T) {
 	}
 }
 
-func TestServerPublishWorkflowRejectsInvalidDefinition(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newAPIServerForTest(t)
-
-	res := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/workflows/publish",
-		body: map[string]any{
-			"workflow_id": "wf-invalid-v1",
-			"version":     "v1",
-			"definition_json": map[string]any{
-				"version":     "v1",
-				"workflow_id": "wf-invalid-v1",
-				"nodes": []map[string]any{{
-					"node_id":       "kickoff",
-					"required_role": "non-existent-role",
-					"node_class":    "execution_kickoff",
-				}},
-				"edges": []map[string]any{},
-			},
-		},
-		idempotencyKey: "idem-invalid-workflow",
-	})
-
-	if res.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d (%s)", res.Code, res.Body.String())
-	}
-	assertErrorCode(t, res.Body.Bytes(), "policy_violation")
-}
-
 func TestServerPublishWorkflowDistinguishesExactAndDifferentExistingDefinitions(t *testing.T) {
 	t.Parallel()
 
@@ -289,35 +258,45 @@ func TestServerPublishWorkflowRejectsUnknownDefinitionFields(t *testing.T) {
 	assertErrorCode(t, res.Body.Bytes(), "policy_violation")
 }
 
-func TestServerPublishWorkflowRejectsInvalidNodeClass(t *testing.T) {
+func TestServerPublishWorkflowRejectsInvalidNodes(t *testing.T) {
 	t.Parallel()
 
-	handler, _ := newAPIServerForTest(t)
+	for _, tt := range []struct {
+		name, workflowID, requiredRole, nodeClass string
+	}{
+		{name: "unknown role", workflowID: "wf-invalid-v1", requiredRole: "non-existent-role", nodeClass: "execution_kickoff"},
+		{name: "unknown node class", workflowID: "wf-invalid-node-class-v1", requiredRole: "plan-author", nodeClass: "totally_unknown_class"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			handler, _ := newAPIServerForTest(t)
 
-	res := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/workflows/publish",
-		body: map[string]any{
-			"workflow_id": "wf-invalid-node-class-v1",
-			"version":     "v1",
-			"definition_json": map[string]any{
-				"version":     "v1",
-				"workflow_id": "wf-invalid-node-class-v1",
-				"nodes": []map[string]any{{
-					"node_id":       "kickoff",
-					"required_role": "plan-author",
-					"node_class":    "totally_unknown_class",
-				}},
-				"edges": []map[string]any{},
-			},
-		},
-		idempotencyKey: "idem-workflow-invalid-node-class",
-	})
+			res := performJSONRequest(t, handler, requestSpec{
+				method: http.MethodPost,
+				path:   "/api/v1/workflows/publish",
+				body: map[string]any{
+					"workflow_id": tt.workflowID,
+					"version":     "v1",
+					"definition_json": map[string]any{
+						"version":     "v1",
+						"workflow_id": tt.workflowID,
+						"nodes": []map[string]any{{
+							"node_id":       "kickoff",
+							"required_role": tt.requiredRole,
+							"node_class":    tt.nodeClass,
+						}},
+						"edges": []map[string]any{},
+					},
+				},
+				idempotencyKey: "idem-" + tt.workflowID,
+			})
 
-	if res.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d (%s)", res.Code, res.Body.String())
+			if res.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d (%s)", res.Code, res.Body.String())
+			}
+			assertErrorCode(t, res.Body.Bytes(), "policy_violation")
+		})
 	}
-	assertErrorCode(t, res.Body.Bytes(), "policy_violation")
 }
 
 func TestServerCreateRunPreservesPublishedWorkflowIdentity(t *testing.T) {

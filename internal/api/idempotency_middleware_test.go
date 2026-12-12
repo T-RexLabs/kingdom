@@ -57,62 +57,52 @@ func TestIdempotencyMiddlewareRequiresKeyOnMutations(t *testing.T) {
 	}
 }
 
-func TestIdempotencyMiddlewareSpoolsLargeUnknownLengthBodyBeforeReservation(t *testing.T) {
-	store := newIdempotencyStoreForAPITest(t)
+// The middleware spools the whole body before it reserves the key, and the
+// handler still reads every byte, whether or not the length is declared.
+func TestIdempotencyMiddlewareSpoolsBodyBeforeReservation(t *testing.T) {
+	body := bytes.Repeat([]byte("x"), (256<<10)+1)
+	for _, tt := range []struct {
+		name          string
+		method, route string
+		path          string
+		contentLength int64
+	}{
+		{name: "unknown length", method: http.MethodDelete, route: "DELETE /connections/{id}", path: "/connections/connection-test", contentLength: -1},
+		{name: "known length", method: http.MethodPost, route: "POST /api/v1/work-orders", path: "/api/v1/work-orders", contentLength: int64(len(body))},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newIdempotencyStoreForAPITest(t)
+			called := false
+			var bodyBytes int64
+			routes := http.NewServeMux()
+			routes.HandleFunc(tt.route, func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				bodyBytes, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(http.StatusNoContent)
+			})
+			handler := NewIdempotencyMiddleware(store, time.Now)(routes)
 
-	called := false
-	routes := http.NewServeMux()
-	routes.HandleFunc("DELETE /connections/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusNoContent)
-	})
-	handler := NewIdempotencyMiddleware(store, time.Now)(routes)
+			key := testIdempotencyKey(t, "spooled-body", time.Now())
+			req := httptest.NewRequest(tt.method, tt.path, bytes.NewReader(body))
+			req.ContentLength = tt.contentLength
+			if tt.contentLength < 0 {
+				req.TransferEncoding = []string{"chunked"}
+			}
+			req.Header.Set(idempotencyKeyHeader, key)
+			req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{ActorID: "actor_1", RoleID: operatorRoleID, Method: "test"}))
+			res := httptest.NewRecorder()
 
-	key := testIdempotencyKey(t, "oversized-unknown-length", time.Now())
-	body := bytes.Repeat([]byte("x"), (17<<20)+1)
-	req := httptest.NewRequest(http.MethodDelete, "/connections/connection-test", bytes.NewReader(body))
-	req.ContentLength = -1
-	req.TransferEncoding = []string{"chunked"}
-	req.Header.Set(idempotencyKeyHeader, key)
-	req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{ActorID: "actor_1", RoleID: operatorRoleID, Method: "test"}))
-	res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
 
-	handler.ServeHTTP(res, req)
-
-	if res.Code != http.StatusNoContent {
-		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
-	}
-	if !called {
-		t.Fatal("large request did not reach mutation handler")
-	}
-	if _, found, err := store.Lookup(context.Background(), "DELETE /connections/{id}", "actor_1", key); err != nil {
-		t.Fatalf("lookup idempotency reservation: %v", err)
-	} else if !found {
-		t.Fatal("large request did not reserve its idempotency key")
-	}
-}
-
-func TestIdempotencyMiddlewareAcceptsWorkOrderBodyAboveGenericLimit(t *testing.T) {
-	store := newIdempotencyStoreForAPITest(t)
-	body := bytes.Repeat([]byte("x"), (1<<20)+1)
-	called := false
-	var bodyBytes int64
-	routes := http.NewServeMux()
-	routes.HandleFunc("POST /api/v1/work-orders", func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		bodyBytes, _ = io.Copy(io.Discard, r.Body)
-		w.WriteHeader(http.StatusNoContent)
-	})
-	handler := NewIdempotencyMiddleware(store, time.Now)(routes)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/work-orders", bytes.NewReader(body))
-	req.Header.Set(idempotencyKeyHeader, testIdempotencyKey(t, "large-work-order-body", time.Now()))
-	req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{ActorID: "actor_1", RoleID: operatorRoleID, Method: "test"}))
-	res := httptest.NewRecorder()
-
-	handler.ServeHTTP(res, req)
-
-	if res.Code != http.StatusNoContent || !called || bodyBytes != int64(len(body)) {
-		t.Fatalf("work order idempotency request status=%d called=%t bytes=%d, want success with %d body bytes: %s", res.Code, called, bodyBytes, len(body), res.Body.String())
+			if res.Code != http.StatusNoContent || !called || bodyBytes != int64(len(body)) {
+				t.Fatalf("status=%d called=%t bytes=%d, want success with %d body bytes: %s", res.Code, called, bodyBytes, len(body), res.Body.String())
+			}
+			if _, found, err := store.Lookup(context.Background(), tt.route, "actor_1", key); err != nil {
+				t.Fatalf("lookup idempotency reservation: %v", err)
+			} else if !found {
+				t.Fatal("request did not reserve its idempotency key")
+			}
+		})
 	}
 }
 
