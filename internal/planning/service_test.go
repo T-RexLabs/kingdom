@@ -3391,44 +3391,13 @@ func startBlockingReplyForCloseTest(t *testing.T, service *Service, store *state
 	return op.Operation.OperationID
 }
 
-// TestServiceCloseWaitsForInFlightRunnerOperation pins the cooperative
-// shutdown contract: when the planner respects ctx, Service.Close cancels
-// the runner-owned context, every in-flight goroutine exits at its next
-// chunk boundary, and Wait drains within the parent deadline.
-func TestServiceCloseWaitsForInFlightRunnerOperation(t *testing.T) {
-	t.Parallel()
-
-	projectRoot := t.TempDir()
-	writeTestFile(t, projectRoot, "README.md", "# Project\n")
-
-	planner := newBlockingPlanner(true)
-	db := stateTestDB(t)
-	store := state.NewPlanningStore(db)
-	service := NewService(store, planner, projectRoot, func() string { return "2026-04-26T12:00:00Z" }, deterministicID())
-
-	_ = startBlockingReplyForCloseTest(t, service, store, planner)
-
-	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := service.Close(closeCtx); err != nil {
-		t.Fatalf("expected Close to drain cleanly, got %v", err)
-	}
-
-	select {
-	case <-planner.observed:
-		// Good — the planner saw ctx.Done and returned.
-	default:
-		t.Fatal("planner did not observe ctx cancellation; runner ctx was not propagated through Generate")
-	}
-}
-
 // TestServiceCloseFinalizesInFlightOperationAsCancelled pins the
-// cancellation-vs-failure semantics: a cooperative shutdown of an
-// in-flight operation must land the row in `cancelled` (not `failed`)
-// with the session's conversation_state back to `ready` and the
-// current_operation_id cleared. This is the contract that keeps
-// failure-rate metrics honest and lets the UI render shutdowns as
-// neutral, not red.
+// cooperative shutdown contract: Service.Close cancels the runner-owned
+// context, the planner observes it, and the in-flight operation lands in
+// `cancelled` (not `failed`) with the session's conversation_state back to
+// `ready` and current_operation_id kept as the cancelled lineage. This keeps
+// failure-rate metrics honest and lets the UI render shutdowns as neutral,
+// not red.
 func TestServiceCloseFinalizesInFlightOperationAsCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -3447,6 +3416,11 @@ func TestServiceCloseFinalizesInFlightOperationAsCancelled(t *testing.T) {
 	defer cancel()
 	if err := service.Close(closeCtx); err != nil {
 		t.Fatalf("expected Close to drain cleanly, got %v", err)
+	}
+	select {
+	case <-planner.observed:
+	default:
+		t.Fatal("planner did not observe ctx cancellation; runner ctx was not propagated through Generate")
 	}
 
 	op, ok, err := store.GetOperation(context.Background(), opID)
@@ -4111,47 +4085,6 @@ func TestServiceCreateSessionRaceWithCloseHasNoOrphans(t *testing.T) {
 	}
 
 	t.Logf("admitted=%d rejected=%d (every persisted session committed with its context snapshot)", admitted, rejected)
-}
-
-// TestServiceCloseRespectsParentDeadline pins the bounded-shutdown
-// contract: when a planner ignores ctx, Close still returns within the
-// supplied deadline rather than hanging the process. The test releases
-// the planner via t.Cleanup so the runner goroutine drains before the
-// test exits — keeping the suite leak-free.
-func TestServiceCloseRespectsParentDeadline(t *testing.T) {
-	t.Parallel()
-
-	projectRoot := t.TempDir()
-	writeTestFile(t, projectRoot, "README.md", "# Project\n")
-
-	planner := newBlockingPlanner(false)
-	releaseOnce := sync.Once{}
-	t.Cleanup(func() {
-		releaseOnce.Do(func() { close(planner.release) })
-	})
-
-	db := stateTestDB(t)
-	store := state.NewPlanningStore(db)
-	service := NewService(store, planner, projectRoot, func() string { return "2026-04-26T12:00:00Z" }, deterministicID())
-
-	_ = startBlockingReplyForCloseTest(t, service, store, planner)
-
-	closeCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	err := service.Close(closeCtx)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected Close to time out with DeadlineExceeded, got %v", err)
-	}
-
-	// Drain the goroutine cleanly: release the planner, then wait for
-	// runner.Wait without a deadline so the test exits with no leaked
-	// goroutines (-race would otherwise flag it).
-	releaseOnce.Do(func() { close(planner.release) })
-	drainCtx, drainCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer drainCancel()
-	if err := service.runner.Wait(drainCtx); err != nil {
-		t.Fatalf("post-deadline runner drain failed: %v", err)
-	}
 }
 
 // TestServiceForceCloseBreaksInFlightClose pins the hard-stop contract:

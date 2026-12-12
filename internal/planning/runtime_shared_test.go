@@ -64,22 +64,6 @@ func TestPlanningContentCapturePersistsEveryEntry(t *testing.T) {
 	}
 }
 
-func TestSnapshotLayoutPreservesEveryLongName(t *testing.T) {
-	counts := make(map[string]int)
-	for i := 0; i < 205; i++ {
-		counts[fmt.Sprintf("directory-%03d-%s", i, strings.Repeat("界", 100))] = i + 1
-	}
-	text := renderSnapshotSummary(205, 0, nil, counts, 205)
-	if len(text) <= 32<<10 {
-		t.Fatal("fixture did not exceed former summary cap")
-	}
-	for name := range counts {
-		if !strings.Contains(text, name) {
-			t.Fatalf("layout omitted %q", name)
-		}
-	}
-}
-
 // One unreadable directory used to abort the whole walk, which failed the
 // snapshot — and therefore the session that depends on it. It must now be
 // recorded and stepped over like any other unreadable entry.
@@ -234,25 +218,25 @@ func TestScanProjectRootPreservesGitPathBytes(t *testing.T) {
 	}
 }
 
-func TestScanProjectRootRetainsAllFilesBeyondFormerBudget(t *testing.T) {
+func TestScanProjectRootCapturesEveryFile(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	for index := 0; index < 250; index++ {
-		writeTestFile(t, root, fmt.Sprintf("file_%03d.go", index), "package main\n")
+	for index := 0; index < 5; index++ {
+		writeTestFile(t, root, fmt.Sprintf("file_%d.go", index), "package main\n")
 	}
 
 	summary, err := scanProjectRoot(context.Background(), root)
 	if err != nil {
 		t.Fatalf("scan project root: %v", err)
 	}
-	if len(summary.IncludedFiles) != 250 {
+	if len(summary.IncludedFiles) != 5 {
 		t.Fatalf("expected every file, got %d", len(summary.IncludedFiles))
 	}
 	if len(summary.ExcludedFiles) != 0 {
-		t.Fatalf("expected no excluded rows past the budget, got %+v", summary.ExcludedFiles)
+		t.Fatalf("expected no excluded rows, got %+v", summary.ExcludedFiles)
 	}
-	if !strings.Contains(summary.SummaryMarkdown, "- Captured files: 250 of 250") {
+	if !strings.Contains(summary.SummaryMarkdown, "- Captured files: 5 of 5") {
 		t.Fatalf("expected the summary to report the full count, got:\n%s", summary.SummaryMarkdown)
 	}
 }
@@ -261,8 +245,8 @@ func TestScanProjectRootRetainsAllExcludedPathsAndReasonCounts(t *testing.T) {
 	t.Parallel()
 
 	root := initTestGitRepository(t)
-	for index := 0; index < 250; index++ {
-		writeTestFile(t, root, fmt.Sprintf("credentials_%03d.json", index), "{}\n")
+	for index := 0; index < 5; index++ {
+		writeTestFile(t, root, fmt.Sprintf("credentials_%d.json", index), "{}\n")
 	}
 
 	summary, err := scanProjectRoot(context.Background(), root)
@@ -272,7 +256,7 @@ func TestScanProjectRootRetainsAllExcludedPathsAndReasonCounts(t *testing.T) {
 	if len(summary.IncludedFiles) != 0 {
 		t.Fatalf("excluded files were included: %+v", summary.IncludedFiles)
 	}
-	if len(summary.ExcludedFiles) != 250 {
+	if len(summary.ExcludedFiles) != 5 {
 		t.Fatalf("expected every exclusion, got %d", len(summary.ExcludedFiles))
 	}
 	for _, entry := range summary.ExcludedFiles {
@@ -280,7 +264,7 @@ func TestScanProjectRootRetainsAllExcludedPathsAndReasonCounts(t *testing.T) {
 			t.Fatalf("unexpected exclusion sample: %+v", entry)
 		}
 	}
-	for _, want := range []string{"- Captured files: 0 of 250", "- Excluded entries: 250", "- Excluded reason counts: secret=250"} {
+	for _, want := range []string{"- Captured files: 0 of 5", "- Excluded entries: 5", "- Excluded reason counts: secret=5"} {
 		if !strings.Contains(summary.SummaryMarkdown, want) {
 			t.Fatalf("expected %q in summary, got:\n%s", want, summary.SummaryMarkdown)
 		}

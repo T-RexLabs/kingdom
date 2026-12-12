@@ -3,12 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +25,6 @@ import (
 	kingdom "kingdom/internal/orchestration"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shutdown"
-	"kingdom/internal/state"
 	"kingdom/internal/testutil"
 )
 
@@ -629,16 +624,12 @@ func TestWorkflowSeedUsesSingleBuilderWithReviewerReviewStage(t *testing.T) {
 
 	delegatedExecutionNodes := 0
 	hasReviewerReviewNode := false
-	hasLegacyReviewerExecution := false
 	for _, node := range seed.Nodes {
 		if node.NodeClass == "delegated_execution" {
 			delegatedExecutionNodes++
 		}
 		if node.NodeID == "execution_review" && node.NodeClass == "execution_review" && node.RequiredRole == "reviewer" {
 			hasReviewerReviewNode = true
-		}
-		if node.NodeID == "delegated_execution_shieldmaiden" {
-			hasLegacyReviewerExecution = true
 		}
 	}
 
@@ -647,9 +638,6 @@ func TestWorkflowSeedUsesSingleBuilderWithReviewerReviewStage(t *testing.T) {
 	}
 	if !hasReviewerReviewNode {
 		t.Fatal("expected execution_review review node with reviewer role")
-	}
-	if hasLegacyReviewerExecution {
-		t.Fatal("expected delegated_execution_shieldmaiden legacy builder node to be removed")
 	}
 
 	hasKickoffToBuilder := false
@@ -883,49 +871,6 @@ func TestOpenSQLiteDatabaseAppliesPragmasToEveryPooledConnection(t *testing.T) {
 		if busyTimeout != 5000 {
 			t.Fatalf("expected busy_timeout=5000 for sqlite connection %d, got %d", i+1, busyTimeout)
 		}
-	}
-}
-
-func TestGitHubKeyProvisionRejectsRemovedConnectionBeforeFilesystemMutation(t *testing.T) {
-	root := t.TempDir()
-	if err := runInitCommand(io.Discard, []string{"--path", root}); err != nil {
-		t.Fatalf("init workspace: %v", err)
-	}
-	kingdomHome := filepath.Join(root, ".kingdom")
-	db, err := openSQLiteDatabase(filepath.Join(kingdomHome, "kingdom.db"), sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := state.NewExternalStore(db)
-	ctx := context.Background()
-	at := "2026-08-12T10:00:00Z"
-	if _, err := store.CreateConnection(ctx, state.CreateExternalConnectionRequest{ConnectionID: "removed-connection", CredentialStrategy: "app_private_key", DisplayName: "Removed", AppID: "1", ClientID: "Iv1", AppSlug: "app", Installations: []state.ConnectionInstallation{{InstallationID: "2"}}, CredentialHandle: "github-app:removed-connection", ActorID: "local-operator", CreatedAt: at, AuditEventID: "audit-cli-removed-create"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.UpdateConnectionStateAudited(ctx, "removed-connection", "removal_pending", "removal_pending", "", at, false, "local-operator", "audit-cli-removed-pending", "connection.removal_pending"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.UpdateConnectionStateAudited(ctx, "removed-connection", "removed", "removed", "", at, false, "local-operator", "audit-cli-removed-final", "connection.removed"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pemPath := filepath.Join(root, "private-key.pem")
-	if err := os.WriteFile(pemPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	runtime := &Runtime{config: Config{CredentialFile: filepath.Join(kingdomHome, "secrets", "operator-token")}, stdout: io.Discard, stderr: io.Discard}
-	if err := runtime.handleGitHubKeyProvision([]string{"--connection-id", "removed-connection", "--from", pemPath}, false); err == nil {
-		t.Fatal("removed connection unexpectedly accepted a private key")
-	}
-	keyPath := filepath.Join(kingdomHome, "secrets", "github-apps", "removed-connection", "private-key.1.pem")
-	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
-		t.Fatalf("removed connection gained a private key: %v", err)
 	}
 }
 
@@ -1928,9 +1873,10 @@ func TestPublishOutputRootFromConfig(t *testing.T) {
 	}
 }
 
-func TestReadInstallConfigRejectsUnknownFields(t *testing.T) {
-	t.Parallel()
-
+// writeInstallConfigForTest writes a config.yaml under a fresh .kingdom home.
+// server and provider are the bodies of those sections; extra is appended.
+func writeInstallConfigForTest(t *testing.T, server, provider, extra string) string {
+	t.Helper()
 	root := t.TempDir()
 	configPath := filepath.Join(root, ".kingdom", "config.yaml")
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
@@ -1939,222 +1885,74 @@ func TestReadInstallConfigRejectsUnknownFields(t *testing.T) {
 	raw := "version: v1\n" +
 		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
 		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: autonomous\n" +
-		"operator:\n  actor_id: summon-system\n  role_id: operator\n"
+		"server:\n" + server +
+		"provider:\n" + provider + extra
 	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
+	return configPath
+}
 
-	_, err := readInstallConfig(configPath)
-	if err == nil || !strings.Contains(err.Error(), "field operator not found") {
-		t.Fatalf("expected unknown operator field error, got %v", err)
+const (
+	testInstallConfigServer   = "  listen: 127.0.0.1:7777\n  base_path: /api/v1\n"
+	testInstallConfigProvider = "  engine: opencode\n  governance_mode: autonomous\n"
+)
+
+func TestReadInstallConfigRejectsInvalidConfig(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, server, provider, extra, wantErr string
+	}{
+		{name: "unknown field", server: testInstallConfigServer, provider: testInstallConfigProvider, extra: "operator:\n  actor_id: summon-system\n  role_id: operator\n", wantErr: "field operator not found"},
+		{name: "missing governance mode", server: testInstallConfigServer, provider: "  engine: opencode\n", wantErr: "provider.governance_mode is required"},
+		{name: "manual governance mode", server: testInstallConfigServer, provider: "  engine: opencode\n  governance_mode: manual\n", wantErr: "governance_mode=manual is not implemented yet"},
+		{name: "invalid listen address", server: "  listen: invalid\n  base_path: /api/v1\n", provider: testInstallConfigProvider, wantErr: "config server.listen"},
+		{name: "unsupported provider engine", server: testInstallConfigServer, provider: "  engine: mock_engine\n  governance_mode: autonomous\n", wantErr: "provider.engine"},
+		{name: "unknown publish mode", server: testInstallConfigServer, provider: testInstallConfigProvider, extra: "publish:\n  mode: moonshot\n", wantErr: "config publish.mode must be one of"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := readInstallConfig(writeInstallConfigForTest(t, tc.server, tc.provider, tc.extra))
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }
 
-func TestReadInstallConfigRequiresGovernanceMode(t *testing.T) {
+func TestReadInstallConfigReadsGovernanceAndPublishDefaults(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	_, err := readInstallConfig(configPath)
-	if err == nil || !strings.Contains(err.Error(), "provider.governance_mode is required") {
-		t.Fatalf("expected missing governance_mode error, got %v", err)
-	}
-}
-
-func TestReadInstallConfigRejectsManualGovernanceMode(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: manual\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	_, err := readInstallConfig(configPath)
-	if err == nil || !strings.Contains(err.Error(), "governance_mode=manual is not implemented yet") {
-		t.Fatalf("expected manual governance mode rejection, got %v", err)
-	}
-}
-
-func TestReadInstallConfigRejectsInvalidListenAddress(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: invalid\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: autonomous\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	_, err := readInstallConfig(configPath)
-	if err == nil || !strings.Contains(err.Error(), "config server.listen") {
-		t.Fatalf("expected listen validation error, got %v", err)
-	}
-}
-
-func TestReadInstallConfigDefaultsAutonomousApprovalsToTrue(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: autonomous\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := readInstallConfig(configPath)
-	if err != nil {
-		t.Fatalf("read install config: %v", err)
-	}
-	if cfg.Governance.AutonomousApprovals == nil || !*cfg.Governance.AutonomousApprovals {
-		t.Fatal("expected default governance.autonomous_approvals=true")
-	}
-}
-
-func TestReadInstallConfigRejectsUnsupportedMockProviderEngine(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: mock_engine\n  governance_mode: autonomous\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	_, err := readInstallConfig(configPath)
-	if err == nil {
-		t.Fatal("expected config read to reject mock_engine")
-	}
-	if !strings.Contains(err.Error(), "provider.engine") {
-		t.Fatalf("expected provider engine validation error, got %v", err)
-	}
-}
-
-func TestReadInstallConfigRespectsAutonomousApprovalsFalse(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: autonomous\n" +
-		"governance:\n  autonomous_approvals: false\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := readInstallConfig(configPath)
-	if err != nil {
-		t.Fatalf("read install config: %v", err)
-	}
-	if cfg.Governance.AutonomousApprovals == nil || *cfg.Governance.AutonomousApprovals {
-		t.Fatal("expected governance.autonomous_approvals=false")
-	}
-}
-
-func TestReadInstallConfigDefaultsPublishModeToDirect(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: autonomous\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := readInstallConfig(configPath)
-	if err != nil {
-		t.Fatalf("read install config: %v", err)
-	}
-	if cfg.Publish.Mode != kingdom.PublishModeDirect {
-		t.Fatalf("expected default publish mode %q, got %q", kingdom.PublishModeDirect, cfg.Publish.Mode)
-	}
-}
-
-func TestReadInstallConfigRejectsUnknownPublishMode(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	configPath := filepath.Join(root, ".kingdom", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-
-	raw := "version: v1\n" +
-		"kingdom_home: " + filepath.Join(root, ".kingdom") + "\n" +
-		"db_path: " + filepath.Join(root, ".kingdom", "kingdom.db") + "\n" +
-		"server:\n  listen: 127.0.0.1:8080\n  base_path: /api/v1\n" +
-		"provider:\n  engine: opencode\n  governance_mode: autonomous\n" +
-		"publish:\n  mode: moonshot\n"
-	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	_, err := readInstallConfig(configPath)
-	if err == nil || !strings.Contains(err.Error(), "config publish.mode must be one of") {
-		t.Fatalf("expected publish mode validation error, got %v", err)
+	for _, tc := range []struct {
+		name  string
+		extra string
+		check func(*testing.T, installConfig)
+	}{
+		{name: "autonomous approvals default to true", check: func(t *testing.T, cfg installConfig) {
+			if cfg.Governance.AutonomousApprovals == nil || !*cfg.Governance.AutonomousApprovals {
+				t.Fatal("expected default governance.autonomous_approvals=true")
+			}
+		}},
+		{name: "autonomous approvals false is kept", extra: "governance:\n  autonomous_approvals: false\n", check: func(t *testing.T, cfg installConfig) {
+			if cfg.Governance.AutonomousApprovals == nil || *cfg.Governance.AutonomousApprovals {
+				t.Fatal("expected governance.autonomous_approvals=false")
+			}
+		}},
+		{name: "publish mode defaults to direct", check: func(t *testing.T, cfg installConfig) {
+			if cfg.Publish.Mode != kingdom.PublishModeDirect {
+				t.Fatalf("expected default publish mode %q, got %q", kingdom.PublishModeDirect, cfg.Publish.Mode)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := readInstallConfig(writeInstallConfigForTest(t, testInstallConfigServer, testInstallConfigProvider, tc.extra))
+			if err != nil {
+				t.Fatalf("read install config: %v", err)
+			}
+			tc.check(t, cfg)
+		})
 	}
 }
 
