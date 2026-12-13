@@ -495,12 +495,15 @@ func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 }
 
 // Kingdom's files lie at the top and the project's far below, so a search finds
-// more of Kingdom's than it returns before it reaches the project's.
+// more of Kingdom's than it returns before it reaches the project's. Their long
+// paths also print to more than OpenCode's 50 KiB of tool output, which OpenCode
+// reports as truncated although the search found every match.
 func TestStockPlannerSearchFindsTheProjectBehindKingdomState(t *testing.T) {
 	h := newStockHarness(t)
 	project := realTempDir(t)
+	state := filepath.Join(project, ".kingdom", "runtime", strings.Repeat("state/", 40))
 	for i := range 300 {
-		writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "runtime", fmt.Sprintf("copy-%d.yaml", i))
+		writeFile(t, "NEEDLE-COPY\n", state, fmt.Sprintf("copy-%d.yaml", i))
 	}
 	deep := filepath.Join(project, strings.Repeat("deep/", 60))
 	for i := range 5 {
@@ -522,11 +525,12 @@ func TestStockPlannerSearchFindsTheProjectBehindKingdomState(t *testing.T) {
 }
 
 // A widened search stays bounded, because its results are held in the server
-// that all agents share.
+// that all agents share. Kingdom's 20,000 matches lie beyond the widest search
+// of 10,000 results, whatever limit the search started from.
 func TestStockPlannerSearchSaysWhenKingdomStateHidesTheRest(t *testing.T) {
 	h := newStockHarness(t)
 	project := realTempDir(t)
-	writeFile(t, strings.Repeat("NEEDLE-LOG\n", 30_000), project, ".kingdom", "log.yaml")
+	writeFile(t, strings.Repeat("NEEDLE-LOG\n", 20_000), project, ".kingdom", "log.yaml")
 	deep := filepath.Join(project, strings.Repeat("deep/", 60))
 	writeFile(t, "NEEDLE-APP\n", deep, "app.yaml")
 	files := &scriptedTools{stockHarness: h, workspace: project}
@@ -534,8 +538,31 @@ func TestStockPlannerSearchSaysWhenKingdomStateHidesTheRest(t *testing.T) {
 	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE"}})[0]; result != "Found 1 matches\n"+filepath.Join(deep, "app.yaml")+":\n  Line 1: NEEDLE-APP\n" {
 		t.Errorf("plain search: %.300q", result)
 	}
-	if result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE", "include": "*.yaml"}})[0]; strings.Contains(result, "LOG") || !strings.Contains(result, "truncated") {
-		t.Errorf("a bounded search must say that it was cut off: %.300q", result)
+	for _, limit := range []any{nil, 3} {
+		input := map[string]any{"pattern": "NEEDLE", "include": "*.yaml"}
+		if limit != nil {
+			input["limit"] = limit
+		}
+		if result := files.call(t, fakeToolCall{"grep", input})[0]; strings.Contains(result, "LOG") || !strings.Contains(result, "truncated") {
+			t.Errorf("a bounded search with limit %v must say that it was cut off: %.300q", limit, result)
+		}
+	}
+}
+
+// Kingdom prints a filtered search itself, so it keeps the text within
+// OpenCode's tool output size as OpenCode's own search does.
+func TestStockPlannerSearchKeepsFilteredResultsWithinTheOutputSize(t *testing.T) {
+	h := newStockHarness(t)
+	project := realTempDir(t)
+	writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "copy.yaml")
+	line := "NEEDLE-APP " + strings.Repeat("x", 1500) + "\n"
+	for i := range 100 {
+		writeFile(t, line, project, "app", fmt.Sprintf("app-%03d.yaml", i))
+	}
+	files := &scriptedTools{stockHarness: h, workspace: project}
+	result := files.call(t, fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE", "include": "*.yaml"}})[0]
+	if len(result) > 51_200 || strings.Contains(result, "COPY") || !strings.Contains(result, "(Results are truncated: showing first ") {
+		t.Errorf("filtered search of %d bytes: %.300q", len(result), result)
 	}
 }
 

@@ -479,10 +479,12 @@ func TestStockPrepareRefusesWhatCannotBeProven(t *testing.T) {
 	}
 }
 
+// OpenCode files its worktree removal as an edit, which a builder may make, so
+// only the managed server's own tool set keeps it out of reach.
 func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
 	h := newStockHarness(t)
 	h.runOwner("attempt-tool", "inv-tool")
-	req := h.builderRequest("inv-tool", "attempt-tool", "TOOL:worktree_remove")
+	req := h.builderRequest("inv-tool", "attempt-tool", "TOOL:opencode_worktree_remove")
 	prepared, err := h.service.Prepare(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -493,7 +495,7 @@ func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := response.StreamObservation.Request.Terminal.Tools
-	if len(tools) != 1 || tools[0].Name != "worktree_remove" || tools[0].Status != "error" {
+	if len(tools) != 1 || tools[0].Name != "opencode_worktree_remove" || tools[0].Status != "error" {
 		t.Fatalf("a call to a tool outside the profile must fail: %#v", tools)
 	}
 	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "edit,glob,grep,read,shell,write" {
