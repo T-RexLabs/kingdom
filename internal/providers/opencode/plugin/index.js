@@ -19,9 +19,18 @@ globalThis[CONFIGURATION] ??= (() => {
 const [authority, token, instanceID, outbox] = globalThis[CONFIGURATION]
 
 const NATIVE_TOOLS = ["write", "edit", "patch", "read", "glob", "grep"]
+// The only tools a managed server keeps: each one runs only through Kingdom.
+// OpenCode files its own tools under broad permissions (its worktree removal
+// counts as an edit), so a role's permissions alone would offer tools that
+// Kingdom never sees. The server loads no other plugin or MCP server, so every
+// tool exists before this plugin's transform removes it.
+const MANAGED_TOOLS = new Set([...NATIVE_TOOLS, "shell"])
 const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
 const SEARCH_LIMIT = 100
 const WIDEST_SEARCH = 10_000
+// OpenCode's default tool output size. A result whose truncation Kingdom
+// reports is not trimmed by OpenCode, so Kingdom keeps its own text within it.
+const SEARCH_OUTPUT_BYTES = 51_200
 const RECEIPT_ATTEMPTS = 3
 const RECEIPT_RETRY_MS = 40
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -107,35 +116,51 @@ async function searchProject(name, location, execute, input, context) {
   const search = name === "grep" && !input.include ? { ...input, include: "!**/.kingdom" } : input
   const pathOf = name === "grep" ? (match) => match.entry.path : (entry) => entry.path
   const wanted = input.limit ?? SEARCH_LIMIT
-  for (let limit = wanted; ; limit *= 10) {
+  for (let limit = wanted; ; limit = Math.min(limit * 10, WIDEST_SEARCH)) {
     const result = await execute({ ...search, limit }, context)
     const visible = result.output.filter((item) => !kingdomState(pathOf(item)))
     if (limit === wanted && visible.length === result.output.length) return result
-    if (visible.length <= wanted && result.metadata.truncated && limit < WIDEST_SEARCH) continue
+    // A full page means the search may have stopped at its limit. OpenCode's
+    // own truncated flag also counts its printed text running over the output
+    // size, and Kingdom prints the filtered results itself.
+    const cut = result.output.length >= limit
+    if (visible.length <= wanted && cut && limit < WIDEST_SEARCH) continue
     const output = visible.slice(0, wanted)
-    const truncated = result.metadata.truncated || visible.length > wanted
-    return { output, content: searchText(name, location, output, truncated), metadata: { ...result.metadata, [name === "grep" ? "matches" : "count"]: output.length, truncated } }
+    const { content, truncated } = searchText(name, location, output, cut || visible.length > wanted)
+    return { output, content, metadata: { ...result.metadata, [name === "grep" ? "matches" : "count"]: output.length, truncated } }
   }
 }
 
-// searchText renders results the way OpenCode's own search tools do.
-function searchText(name, location, output, truncated) {
+// searchText renders results the way OpenCode's own search tools do, within
+// the same output size: results that do not fit are left out and reported.
+function searchText(name, location, output, cut) {
   const lines = name === "grep" ? [output.length ? `Found ${output.length} matches` : "No matches found"] : output.length ? [] : ["No files found"]
+  const note = (shown) => `(Results are truncated: showing first ${shown} results. Consider using a more specific path or pattern.)`
+  const budget = SEARCH_OUTPUT_BYTES - Buffer.byteLength("\n\n" + note(output.length))
+  let size = lines.reduce((total, line) => total + Buffer.byteLength(line) + 1, 0)
   let file
+  let shown = 0
   for (const item of output) {
+    const added = []
     if (name === "glob") {
-      lines.push(path.resolve(location, item.path))
-      continue
+      added.push(path.resolve(location, item.path))
+    } else {
+      if (item.entry.path !== file) {
+        if (file !== undefined) added.push("")
+        added.push(path.resolve(location, item.entry.path) + ":")
+      }
+      added.push(`  Line ${item.line}: ${item.text}`)
     }
-    if (item.entry.path !== file) {
-      if (file !== undefined) lines.push("")
-      file = item.entry.path
-      lines.push(path.resolve(location, file) + ":")
-    }
-    lines.push(`  Line ${item.line}: ${item.text}`)
+    const bytes = added.reduce((total, line) => total + Buffer.byteLength(line) + 1, 0)
+    if (size + bytes > budget) break
+    size += bytes
+    lines.push(...added)
+    if (name === "grep") file = item.entry.path
+    shown++
   }
-  if (truncated) lines.push("", `(Results are truncated: showing first ${output.length} results. Consider using a more specific path or pattern.)`)
-  return lines.join("\n")
+  const truncated = cut || shown < output.length
+  if (truncated) lines.push("", note(shown))
+  return { content: lines.join("\n"), truncated }
 }
 
 const objectSchema = (properties, required) => ({ type: "object", properties, required, additionalProperties: false })
@@ -236,6 +261,7 @@ export default {
     const prompts = await Promise.all(["context", "generate", "compaction"].map((name) => ctx.session.hook(name, nameRequestTemporary)))
 
     const tools = await ctx.tool.transform((editor) => {
+      for (const tool of editor.list()) if (!MANAGED_TOOLS.has(tool.id)) editor.remove(tool.id)
       for (const name of NATIVE_TOOLS) {
         editor.update(name, (tool) => {
           const stockExecute = tool.execute
