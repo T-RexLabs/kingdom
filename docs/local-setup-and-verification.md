@@ -23,13 +23,13 @@ On Linux, stop any running Kingdom instance with its installed version before re
 
 | Command | What it checks |
 | --- | --- |
-| `make verify` | Go and web checks, race checks, vet, coverage, and generated contracts. |
+| `make verify` | Go and web checks, race checks, vet, coverage, and generated contracts. The Go checks include the stock OpenCode tests, which run Kingdom's plugin in a real OpenCode server. |
 | `make test-web` | Web app unit tests. |
 | `make lint-web` | Web app lint rules. |
 | `make contracts-check` | Generated API types and theme contracts. |
 | `make test-sandbox` | Shell sandbox tests for this operating system. On Linux and Windows, it fails if native isolation is unavailable. The [Windows sandbox guide](windows-sandbox.md) covers signed package and live broker checks. |
 
-These commands can take time and may use local dependencies. Choose a check that matches the change, or run `make verify` before sharing a larger change.
+`make verify` and `make test-sandbox` download the OpenCode release that `make tool-versions` names into `.tmp/opencode/`, once per version, and check its SHA-256 before using it. The first run needs network access. On a platform without a pinned release, the stock tests skip. These commands can take time and may use local dependencies. Choose a check that matches the change, or run `make verify` before sharing a larger change.
 
 ## Check an installed runtime
 
