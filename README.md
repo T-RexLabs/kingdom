@@ -46,7 +46,7 @@ The current crew includes advisors, a planner, a builder, a reviewer, and valida
 
 <h2 id="firstmission">Start Your First Mission</h2>
 
-You’ll need Go 1.27.0, Node 26.2.0 with Corepack, and [OpenCode](https://opencode.ai/docs/) V2 installed and authenticated for the providers you want to use. `make tool-versions` prints the exact versions Kingdom builds with.
+You’ll need Go 1.27.0, Node 26.2.0 with Corepack, and [OpenCode](https://opencode.ai/docs/) V2 installed and authenticated for the providers you want to use. `make tool-versions` prints the exact versions Kingdom builds with, and the OpenCode release its tests run against.
 
 Get Kingdom, then build and install the `kd` command:
 
@@ -89,7 +89,7 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 make verify
 ```
 
-`make verify` runs the main Go and web checks, race tests, vet, coverage, and contract checks. Use `make help` to see the available targets, including the frontend development server.
+`make verify` runs the main Go and web checks, race tests, vet, coverage, and contract checks. Its Go checks run Kingdom against a real OpenCode server, using the pinned release it downloads. Use `make help` to see the available targets, including the frontend development server.
 
 ## For Maintainers
 

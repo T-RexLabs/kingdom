@@ -13,15 +13,12 @@ import (
 	"time"
 )
 
-// This opt-in check runs stock OpenCode with entirely disposable account,
+// This check runs stock OpenCode with entirely disposable account,
 // configuration, and project directories. It discovers local models without
 // invoking a provider or reading the developer's OpenCode accounts.
 func TestServiceStockOpenCodeDiscovery(t *testing.T) {
-	binary := os.Getenv("KINGDOM_OPENCODE_V2_TEST_BINARY")
-	root := os.Getenv("KINGDOM_OPENCODE_V2_TEST_ROOT")
-	if binary == "" || root == "" {
-		t.Skip("set KINGDOM_OPENCODE_V2_TEST_BINARY and KINGDOM_OPENCODE_V2_TEST_ROOT for isolated stock verification")
-	}
+	binary := stockBinary(t)
+	root := realTempDir(t)
 	for _, directory := range []string{"home", "config", "data", "cache", "state", "tmp", "project-a", "project-b", "runtime"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
 			t.Fatal(err)

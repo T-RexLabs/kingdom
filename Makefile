@@ -15,6 +15,20 @@ NODE_VERSION ?= 26.2.0
 PNPM_VERSION ?= 12.3.4
 OAPI_CODEGEN_VERSION ?= v2.4.1
 GOLANG_MIGRATE_VERSION ?= v4.18.2
+# The OpenCode release the stock tests run against: each platform's archive and
+# its SHA-256, from opencode-v2.rb in github.com/anomalyco/homebrew-tap at
+# 3bc3117. The version and checksums change together.
+OPENCODE_VERSION := 2.5.1
+OPENCODE_ARCHIVE_Darwin_arm64 := darwin-arm64.zip f24bb17c7176a9064827b5098d953583aed4df89b01432ae99abfe3e6068e5ca
+OPENCODE_ARCHIVE_Darwin_x86_64 := darwin-x64-baseline.zip 7229c7d222331360dd647ec8adb158866a53f7ee8918dfecff12e72f1ca4b437
+OPENCODE_ARCHIVE_Linux_aarch64 := linux-arm64.tar.gz 6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372
+OPENCODE_ARCHIVE_Linux_arm64 := $(OPENCODE_ARCHIVE_Linux_aarch64)
+OPENCODE_ARCHIVE_Linux_x86_64 := linux-x64-baseline.tar.gz 44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def
+# On a platform without a pinned archive these stay empty and the stock tests skip.
+OPENCODE_ARCHIVE := $(OPENCODE_ARCHIVE_$(shell uname -s)_$(shell uname -m))
+OPENCODE_BINARY := $(if $(OPENCODE_ARCHIVE),.tmp/opencode/$(OPENCODE_VERSION)/opencode)
+STOCK_OPENCODE_ENV := $(if $(OPENCODE_BINARY),KINGDOM_OPENCODE_V2_TEST_BINARY=$(abspath $(OPENCODE_BINARY)))
+STOCK_OPENCODE_NOTICE := $(if $(OPENCODE_BINARY),:,echo "No OpenCode release is pinned for this platform, so the stock OpenCode tests skip.")
 
 OPENAPI_SPEC ?= contracts/openapi/openapi.yaml
 OPENAPI_GENERATED ?= internal/apigen/types.gen.go
@@ -54,9 +68,10 @@ dev-web: $(WEB_NODE_MODULES_STAMP) ## Start the web app in Vite dev mode
 	$(WEB_PNPM) dev
 
 ##@ Verification
-test: $(WEB_DIST_INDEX) ## Run `go test ./...` and record core package coverage
+test: $(WEB_DIST_INDEX) $(OPENCODE_BINARY) ## Run `go test ./...` and record core package coverage
 	@mkdir -p $(dir $(CORE_COVERAGE_PROFILE))
-	$(GO) test -coverpkg=$(CORE_COVERAGE_PACKAGES) -coverprofile=$(CORE_COVERAGE_PROFILE) ./...
+	@$(STOCK_OPENCODE_NOTICE)
+	$(STOCK_OPENCODE_ENV) $(GO) test -coverpkg=$(CORE_COVERAGE_PACKAGES) -coverprofile=$(CORE_COVERAGE_PROFILE) ./...
 
 test-web: $(WEB_NODE_MODULES_STAMP) ## Run the frontend unit test suite
 	$(WEB_PNPM) test
@@ -85,8 +100,9 @@ test-github-smoke: ## Run the opt-in live GitHub App smoke test
 test-opencode-security-smoke: ## Run the opt-in live adversarial planner containment test
 	KINGDOM_LIVE_OPENCODE_SECURITY_TEST=1 $(GO) test ./internal/planning -run '^TestLiveAdversarialExternalPlannerContainment$$' -count=1 -v
 
-test-sandbox: ## Run the shell sandbox tests and require native isolation on Linux and Windows
-	KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode
+test-sandbox: $(OPENCODE_BINARY) ## Run the shell sandbox tests and require native isolation on Linux and Windows
+	@$(STOCK_OPENCODE_NOTICE)
+	$(STOCK_OPENCODE_ENV) KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode
 
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...
@@ -121,11 +137,16 @@ openapi-lint: $(WEB_NODE_MODULES_STAMP) ## Lint the OpenAPI spec with Redocly
 
 ##@ Utilities
 tool-versions: ## Print the pinned local tool versions
-	@printf "Go: %s\nNode: %s\npnpm: %s\noapi-codegen: %s\ngolang-migrate: %s\n" \
-		"$(GO_VERSION)" "$(NODE_VERSION)" "$(PNPM_VERSION)" "$(OAPI_CODEGEN_VERSION)" "$(GOLANG_MIGRATE_VERSION)"
+	@printf "Go: %s\nNode: %s\npnpm: %s\noapi-codegen: %s\ngolang-migrate: %s\nOpenCode: %s\n" \
+		"$(GO_VERSION)" "$(NODE_VERSION)" "$(PNPM_VERSION)" "$(OAPI_CODEGEN_VERSION)" "$(GOLANG_MIGRATE_VERSION)" "$(OPENCODE_VERSION)"
 
 # Internal targets
 contracts-generate: $(OPENAPI_GENERATED) $(WEB_OPENAPI_GENERATED)
+
+ifneq ($(OPENCODE_BINARY),)
+$(OPENCODE_BINARY):
+	scripts/fetch_opencode.sh https://opencode.ai/files/bin/$(OPENCODE_VERSION)/opencode-$(word 1,$(OPENCODE_ARCHIVE)) $(word 2,$(OPENCODE_ARCHIVE)) $@
+endif
 
 $(OPENAPI_SPEC): contracts/theme/theme.schema.json scripts/generate_theme_contract.mjs
 	node scripts/generate_theme_contract.mjs

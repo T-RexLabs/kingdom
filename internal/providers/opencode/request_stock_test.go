@@ -42,14 +42,22 @@ type stockHome struct {
 	config string
 }
 
+// stockBinary is the OpenCode release the stock tests run against. `make test`
+// downloads the pinned one; a plain `go test` skips these tests.
+func stockBinary(t *testing.T) string {
+	t.Helper()
+	binary := os.Getenv("KINGDOM_OPENCODE_V2_TEST_BINARY")
+	if binary == "" {
+		t.Skip("set KINGDOM_OPENCODE_V2_TEST_BINARY to an OpenCode binary, as make test does, to run the stock tests")
+	}
+	return binary
+}
+
 // newStockHarnessWith lets a test shape the account's home and environment
 // before the server starts.
 func newStockHarnessWith(t *testing.T, prepare func(h *stockHarness, account stockHome)) *stockHarness {
 	t.Helper()
-	binary := os.Getenv("KINGDOM_OPENCODE_V2_TEST_BINARY")
-	if binary == "" {
-		t.Skip("set KINGDOM_OPENCODE_V2_TEST_BINARY for isolated stock verification")
-	}
+	binary := stockBinary(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
