@@ -155,7 +155,6 @@ export function AgentsPage() {
           configuration={selectedRoleConfiguration}
           promptCatalogDigest={configurationQuery.data?.prompt_catalog_digest}
           workspaceVoice={configurationQuery.data?.workspace.voice}
-          settingsLoading={configurationQuery.isLoading}
           settingsLoaded={!!configurationQuery.data}
           settingsError={configurationQuery.error}
           voiceOptions={voiceOptions}
@@ -343,7 +342,6 @@ function AgentDetails({
   configuration,
   promptCatalogDigest,
   workspaceVoice,
-  settingsLoading,
   settingsLoaded,
   settingsError,
   voiceOptions,
@@ -354,7 +352,6 @@ function AgentDetails({
   configuration?: AgentRoleConfiguration;
   promptCatalogDigest?: string;
   workspaceVoice?: components["schemas"]["AgentVoice"];
-  settingsLoading: boolean;
   settingsLoaded: boolean;
   settingsError: unknown;
   voiceOptions: VoiceOption[];
@@ -490,7 +487,7 @@ function AgentDetails({
                   className="min-h-36 w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm font-normal leading-relaxed text-foreground"
                   maxLength={8000}
                   value={currentDraft.guidanceText}
-                  disabled={mutation.isPending || resetMutation.isPending || settingsLoading}
+                  disabled={mutation.isPending || resetMutation.isPending}
                   onChange={(event) => updateDraft({ guidanceText: event.currentTarget.value, guidanceOverride: event.currentTarget.value })}
                 />
               </div>
@@ -500,7 +497,7 @@ function AgentDetails({
                   label="Communication Style"
                   value={currentDraft.voiceValue}
                   options={styleOptions}
-                  disabled={mutation.isPending || settingsLoading || resetMutation.isPending}
+                  disabled={mutation.isPending || resetMutation.isPending}
                   onChange={(value) => updateDraft({
                     voiceValue: value,
                     voiceInstruction: value === "custom:role"
@@ -522,7 +519,7 @@ function AgentDetails({
                     className="min-h-24 w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm leading-relaxed text-foreground"
                     maxLength={2000}
                     value={currentDraft.voiceInstruction}
-                    disabled={mutation.isPending || settingsLoading || resetMutation.isPending}
+                    disabled={mutation.isPending || resetMutation.isPending}
                     onChange={(event) => updateDraft({ voiceInstruction: event.currentTarget.value })}
                   />
                 )}

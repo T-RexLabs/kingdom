@@ -116,7 +116,7 @@ vi.mock("@/api/hooks", async () => ({
   useRoles: () => ({
     data: {
       items: [
-        { role_id: "governance", display_name: "Governance", description: "", can_spawn: true, agent_model_selector_visible: true, agent_model_selector_section_id: "governance", agent_model_selector_section_label: "Governance", agent_model_selector_section_order: 10, agent_model_selector_role_order: 10 },
+        { role_id: "governance", display_name: "Governance", description: "", can_spawn: true, agent_model_selector_visible: false, agent_model_selector_section_id: "", agent_model_selector_section_label: "", agent_model_selector_section_order: 0, agent_model_selector_role_order: 0 },
         { role_id: "architecture-advisor", display_name: "Architecture Advisor", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "advisors", agent_model_selector_section_label: "Advisors", agent_model_selector_section_order: 20, agent_model_selector_role_order: 10 },
         { role_id: "risk-advisor", display_name: "Risk Advisor", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "advisors", agent_model_selector_section_label: "Advisors", agent_model_selector_section_order: 20, agent_model_selector_role_order: 20 },
         { role_id: "systems-advisor", display_name: "Systems Advisor", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "advisors", agent_model_selector_section_label: "Advisors", agent_model_selector_section_order: 20, agent_model_selector_role_order: 30 },
@@ -128,7 +128,7 @@ vi.mock("@/api/hooks", async () => ({
         { role_id: "qa-validator", display_name: "Quality Validator", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "validators", agent_model_selector_section_label: "Validators", agent_model_selector_section_order: 70, agent_model_selector_role_order: 10 },
         { role_id: "security-validator", display_name: "Security Validator", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "validators", agent_model_selector_section_label: "Validators", agent_model_selector_section_order: 70, agent_model_selector_role_order: 20 },
         { role_id: "resilience-validator", display_name: "Resilience Validator", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "validators", agent_model_selector_section_label: "Validators", agent_model_selector_section_order: 70, agent_model_selector_role_order: 30 },
-        { role_id: "operator", display_name: "Operator", description: "", can_spawn: false, agent_model_selector_visible: false, agent_model_selector_section_id: "operators", agent_model_selector_section_label: "Operators", agent_model_selector_section_order: 0, agent_model_selector_role_order: 10 },
+        { role_id: "operator", display_name: "Operator", description: "", can_spawn: false, agent_model_selector_visible: false, agent_model_selector_section_id: "", agent_model_selector_section_label: "", agent_model_selector_section_order: 0, agent_model_selector_role_order: 0 },
       ],
     },
   }),
@@ -1020,7 +1020,7 @@ describe("issue work order page", () => {
     await selectGlobalModel(user);
     await user.click(screen.getByRole("button", { name: /Role Models/i }));
 
-    expect(screen.getByRole("combobox", { name: "Governance Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
+    expect(screen.getByRole("combobox", { name: "Coordinator Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
     expect(screen.getByRole("combobox", { name: "Reviewer Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
     expect(screen.getAllByLabelText("Thinking Effort")[1]).toHaveTextContent("Medium");
 
@@ -1029,7 +1029,7 @@ describe("issue work order page", () => {
     await user.click(screen.getByRole("option", { name: "OpenCode - GPT-5 Nano" }));
 
     expect(screen.getByRole("switch", { name: "Use for All Agents" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("combobox", { name: "Governance Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
+    expect(screen.getByRole("combobox", { name: "Coordinator Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
     expect(screen.getByRole("combobox", { name: "Reviewer Model" })).toHaveTextContent("OpenCode - GPT-5 Nano");
     expect(screen.getByText("Not available for this model")).toBeInTheDocument();
 
@@ -1071,6 +1071,34 @@ describe("issue work order page", () => {
         },
       },
     });
+  });
+
+  it("does not send a restored model choice for a role that no longer has one", async () => {
+    const user = userEvent.setup();
+    const view = renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    await selectGlobalModel(user);
+    await user.click(screen.getByRole("button", { name: /Role Models/i }));
+    await user.click(screen.getByRole("combobox", { name: "Reviewer Model" }));
+    await user.type(screen.getByPlaceholderText("Search models"), "nano");
+    await user.click(screen.getByRole("option", { name: "OpenCode - GPT-5 Nano" }));
+    await user.type(screen.getByLabelText("Title"), "Work Order D");
+    await user.type(screen.getByLabelText("Work Brief"), "Restored draft");
+
+    const draftKey = Object.keys(sessionStorage).find((key) => key.startsWith("kingdom:work-order-draft:"))!;
+    const draft = JSON.parse(sessionStorage.getItem(draftKey)!);
+    draft.agentSelectionsByRole.governance = { model: "opencode/gpt-5-nano", thinkingEffort: "" };
+    sessionStorage.setItem(draftKey, JSON.stringify(draft));
+    view.unmount();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    await user.click(screen.getByRole("button", { name: "Issue Work Order" }));
+
+    expect(createRunMutate).toHaveBeenCalledTimes(1);
+    const request = createRunMutate.mock.calls[0][0] as { body: { model_selection: { role_overrides: Record<string, unknown> } } };
+    const overrides = request.body.model_selection.role_overrides;
+    expect(overrides).toHaveProperty("reviewer");
+    expect(overrides).not.toHaveProperty("governance");
   });
 
   it("sends lineage metadata on work order create while preserving run configuration", async () => {
@@ -1179,7 +1207,6 @@ describe("issue work order page", () => {
 			.map((item) => item.getAttribute("id"))
 			.filter((id) => id && id !== "global-model") as string[];
 		expect(roleComboboxIDs).toEqual([
-			"role-model-governance",
 			"role-model-architecture-advisor",
 			"role-model-risk-advisor",
 			"role-model-systems-advisor",
@@ -1194,7 +1221,7 @@ describe("issue work order page", () => {
 		]);
 
     const groupHeadings = screen.getAllByRole("heading", { level: 4 }).map((item) => item.textContent?.trim());
-    expect(groupHeadings).toEqual(["Governance", "Advisors", "Coordinator", "Plan Author", "Builder", "Reviewers", "Validators"]);
+    expect(groupHeadings).toEqual(["Advisors", "Coordinator", "Plan Author", "Builder", "Reviewers", "Validators"]);
   });
 
   it("promotes refreshed provenance atomically with any applied fields", async () => {

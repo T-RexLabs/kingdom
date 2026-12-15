@@ -618,7 +618,7 @@ func LoadPlanningAgentConfiguration(ctx context.Context, db *sql.DB, sessionID s
 	if snapshot.Version != 1 || snapshot.PromptCatalogDigest != digest {
 		return PlanningPromptConfigurationSnapshot{}, fmt.Errorf("planning agent configuration snapshot is unsupported")
 	}
-	if err := validateRoleGuidance("plan-author", snapshot.Role.GuidanceText); err != nil {
+	if err := validateGuidanceText(snapshot.Role.GuidanceText); err != nil {
 		return PlanningPromptConfigurationSnapshot{}, fmt.Errorf("planning agent configuration snapshot guidance is invalid: %w", err)
 	}
 	if err := validateAgentVoice(snapshot.Role.Voice); err != nil {

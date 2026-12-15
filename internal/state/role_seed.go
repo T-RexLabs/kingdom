@@ -27,24 +27,16 @@ type CanonicalRole struct {
 
 var canonicalRoles = []CanonicalRole{
 	{
-		RoleID:                         "operator",
-		DisplayName:                    "Operator",
-		Description:                    "You. You issue Work Orders and, with manual approvals on, approve the plan and the finished work.",
-		CanSpawn:                       false,
-		AgentModelSelectorSectionID:    "operators",
-		AgentModelSelectorSectionLabel: "Operators",
-		AgentModelSelectorSectionOrder: 0,
-		AgentModelSelectorRoleOrder:    10,
+		RoleID:      "operator",
+		DisplayName: "Operator",
+		Description: "You. You issue Work Orders and, with manual approvals on, approve the plan and the finished work.",
+		CanSpawn:    false,
 	},
 	{
-		RoleID:                         "governance",
-		DisplayName:                    "Governance",
-		Description:                    "Approves the plan, asks for rework when needed, and closes the Work Order.",
-		CanSpawn:                       true,
-		AgentModelSelectorSectionID:    "governance",
-		AgentModelSelectorSectionLabel: "Governance",
-		AgentModelSelectorSectionOrder: 10,
-		AgentModelSelectorRoleOrder:    10,
+		RoleID:      "governance",
+		DisplayName: "Governance",
+		Description: "Approves the plan, asks for rework when needed, and closes the Work Order.",
+		CanSpawn:    true,
 	},
 	{
 		RoleID:                         "coordinator",
@@ -181,12 +173,13 @@ func EnsureCanonicalRoles(ctx context.Context, db *sql.DB, now time.Time) error 
 	}
 
 	ts := now.UTC().Format(time.RFC3339)
+	modelRoles := workflow.ProviderBackedRoleIDs()
 	for _, role := range canonicalRoles {
 		if strings.TrimSpace(role.RoleID) == "" {
 			continue
 		}
 		// Only roles that run a model have a model to choose.
-		runsModel := slices.Contains(workflow.ProviderBackedRoleIDs(), role.RoleID)
+		runsModel := slices.Contains(modelRoles, role.RoleID)
 		if err := validateCanonicalRole(role, runsModel); err != nil {
 			return fmt.Errorf("validate canonical role %q: %w", role.RoleID, err)
 		}

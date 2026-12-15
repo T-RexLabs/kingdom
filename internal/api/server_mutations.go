@@ -494,9 +494,10 @@ func (s *Server) normalizeRunModelSelection(ctx context.Context, selection *gen.
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	canonicalRoles := make(map[string]struct{}, len(state.CanonicalRoleIDs()))
-	for _, roleID := range state.CanonicalRoleIDs() {
-		canonicalRoles[strings.TrimSpace(roleID)] = struct{}{}
+	// Only roles that run a model have a model to choose.
+	modelRoles := make(map[string]struct{}, len(state.AgentRoleIDs()))
+	for _, roleID := range state.AgentRoleIDs() {
+		modelRoles[roleID] = struct{}{}
 	}
 	if selection == nil {
 		return nil, "{}", nil
@@ -571,8 +572,8 @@ func (s *Server) normalizeRunModelSelection(ctx context.Context, selection *gen.
 			if roleID == "" {
 				return nil, "", fmt.Errorf("model_selection.role_overrides contains an empty role id")
 			}
-			if _, ok := canonicalRoles[roleID]; !ok {
-				return nil, "", fmt.Errorf("model_selection.role_overrides role %q is not recognized", roleID)
+			if _, ok := modelRoles[roleID]; !ok {
+				return nil, "", fmt.Errorf("model_selection.role_overrides role %q does not run a model", roleID)
 			}
 			normalizedEntry, entryErr := normalizeEntry("model_selection.role_overrides."+roleID, &entry)
 			if entryErr != nil {
