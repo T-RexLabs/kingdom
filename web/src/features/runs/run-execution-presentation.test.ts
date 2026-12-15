@@ -28,4 +28,26 @@ describe("run execution presentation", () => {
 		const base = { trigger: "automatic_retry" as const, reason_code: "timeout", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z" };
 		expect(["scheduled", "paused", "running", "recovered", "exhausted"].map((phase) => presentRecoveryTimeline({ ...base, phase: phase as "scheduled" | "paused" | "running" | "recovered" | "exhausted" }).label)).toEqual(["Retry Scheduled - Timeout", "Retry Paused - Previous Attempt Still Running", "Retry Started - Attempt 2", "Retry Recovered - Attempt 2", "Retries Exhausted - Timeout"]);
 	});
+
+	it("explains a step Kingdom continues after its own restart", () => {
+		const recovery = { trigger: "restart_resume" as const, reason_code: "runtime_interrupted", source_attempt_id: "a", source_node_run_id: "n", retry_index: 0, retry_max: 0, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" };
+		expect(presentRunNodeExecution(node({ status: "ready", recovery: { ...recovery, phase: "scheduled" } }))).toMatchObject({
+			heading: "Resume After Restart",
+			description: "Kingdom stopped while this step was running, so it resumes the step from where it stopped.",
+		});
+		expect(presentRunNodeExecution(node({ status: "ready", recovery: { ...recovery, trigger: "restart_rerun", phase: "scheduled" } }))).toMatchObject({
+			heading: "Rerun After Restart",
+			description: "Kingdom stopped while this step was running, so it runs the step again.",
+		});
+		const failedAgain = presentRunNodeExecution(node({ recovery: { ...recovery, phase: "exhausted" } }));
+		expect(failedAgain).toMatchObject({ heading: "Resume After Restart Failed", description: "Kingdom could not finish this step after resuming it.", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
+		expect(["scheduled", "running", "recovered", "exhausted"].map((phase) => presentRecoveryTimeline({ ...recovery, phase: phase as "scheduled" | "running" | "recovered" | "exhausted" }).label)).toEqual(["Resume After Restart Scheduled", "Resume After Restart Started", "Resume After Restart Recovered", "Resume After Restart Failed"]);
+	});
+
+	it("does not ask the operator to resolve a step Kingdom's own stop interrupted", () => {
+		const presentation = presentRunNodeExecution(node({ failure: { code: "runtime_interrupted", classification: "interrupted", category: "runtime", retryable: true, operator_text: "Kingdom stopped while this step was running." } }));
+		expect(presentation).toMatchObject({ heading: "Step Interrupted", description: "Kingdom stopped while this step was running." });
+		expect(presentation.requiredAction).toBeUndefined();
+		expect(presentation.announcement).toBeUndefined();
+	});
 });

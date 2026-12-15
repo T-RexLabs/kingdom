@@ -17,7 +17,7 @@ export type RunNodeExecutionPresentation = {
 	heading: string;
 	description: string;
 	announcement?: { role: "status" | "alert"; ariaLive: "polite" | "assertive" };
-	recoveryKind?: "Automatic Recovery" | OperatorRecoveryLabel;
+	recoveryKind?: "Automatic Recovery" | RecoveryKindLabel;
 	retryDetail?: string;
 	failureDetail?: string;
 	recoveryReason?: string;
@@ -60,7 +60,7 @@ export function presentRunNodeExecution(
 			status,
 			tone: "failed",
 			iconKey: "x",
-			heading: "Step Failed",
+			heading: failure.classification === "interrupted" ? "Step Interrupted" : "Step Failed",
 			description: failure.operator_text,
 			failureDetail: `${failure.classification.replaceAll("_", " ")} (${failure.code})`,
 			announcement: nonRetryable ? { role: "alert", ariaLive: "assertive" } : undefined,
@@ -94,7 +94,7 @@ function presentRecovery(
 	handoffState?: RunExecution["handoff_state"],
 ): Omit<RunNodeExecutionPresentation, "status" | "currentAttemptLabel" | "historicalAttemptLabel"> {
 	const automatic = recovery.trigger === "automatic_retry";
-	const recoveryKind = automatic ? "Automatic Recovery" : operatorRecoveryLabel(recovery.trigger);
+	const recoveryKind = automatic ? "Automatic Recovery" : recoveryKindLabel(recovery.trigger);
 	const retryDetail = recovery.retry_max > 0 ? `${automatic ? "Automatic retry" : recoveryKind} ${recovery.retry_index} of ${recovery.retry_max}` : undefined;
 	const reason = recoveryReasonLabel(recovery.reason_code);
 	const attempt = recovery.retry_index + 1;
@@ -108,6 +108,16 @@ function presentRecovery(
 			announcement: { role: "alert", ariaLive: "assertive" },
 			requiredAction: "Required Action: Restore provider capacity or select another model, then retry this step.",
 			timeline: { label: "Usage Limit Reached", status: "failed", iconKey: "alert" },
+		};
+	}
+	if (recovery.phase === "exhausted" && !automatic) {
+		return {
+			...base,
+			tone: "failed", iconKey: "alert", heading: `${recoveryKind} Failed`,
+			description: failedRecoveryDescription(recovery.trigger, recoveryKind),
+			announcement: { role: "alert", ariaLive: "assertive" },
+			requiredAction: "Required Action: Resolve the issue, then resume or rerun this step.",
+			timeline: { label: `${recoveryKind} Failed`, status: "failed", iconKey: "alert" },
 		};
 	}
 	if (recovery.phase === "exhausted") {
@@ -141,33 +151,43 @@ function presentRecovery(
 	if (recovery.phase === "running") {
 		return {
 			...base,
-			tone: "running", iconKey: "rotate", heading: "Retry Running",
+			tone: "running", iconKey: "rotate", heading: automatic ? "Retry Running" : `${recoveryKind} Running`,
 			description: automatic ? "Kingdom is trying this step again now." : `Kingdom is running the ${recoveryKind.toLowerCase()} now.`,
 			announcement: { role: "status", ariaLive: "polite" },
-			timeline: { label: automatic ? `Retry Started - Attempt ${attempt}` : `${recoveryKind} Started - Attempt ${attempt}`, status: "running", iconKey: "rotate" },
+			timeline: { label: automatic ? `Retry Started - Attempt ${attempt}` : `${recoveryKind} Started`, status: "running", iconKey: "rotate" },
 		};
 	}
 	if (recovery.phase === "recovered") {
 		return {
 			...base,
-			tone: "succeeded", iconKey: "check", heading: "Retry Recovered",
-			description: "The retry succeeded, and this step resumed.",
+			tone: "succeeded", iconKey: "check", heading: automatic ? "Retry Recovered" : `${recoveryKind} Recovered`,
+			description: automatic ? "The retry succeeded, and this step resumed." : `This step completed after the ${recoveryKind.toLowerCase()}.`,
 			announcement: { role: "status", ariaLive: "polite" },
-			timeline: { label: automatic ? `Retry Recovered - Attempt ${attempt}` : `${recoveryKind} Recovered - Attempt ${attempt}`, status: "succeeded", iconKey: "check" },
+			timeline: { label: automatic ? `Retry Recovered - Attempt ${attempt}` : `${recoveryKind} Recovered`, status: "succeeded", iconKey: "check" },
 		};
 	}
-	const rateLimited = recovery.reason_code === "llm_rate_limited";
 	return {
 		...base,
 		tone: "ready", iconKey: "rotate", heading: automatic ? "Retry Scheduled" : recoveryKind,
-		description: rateLimited
-			? `The provider rate limit was reached. Kingdom will retry this step at ${recovery.scheduled_at}.`
-			: recovery.reason_code === "timeout"
-				? `This step timed out before work began. Kingdom will retry it at ${recovery.scheduled_at}.`
-				: `Kingdom will retry this step at ${recovery.scheduled_at}.`,
+		description: scheduledRecoveryDescription(recovery, recoveryKind),
 		announcement: { role: "status", ariaLive: "polite" },
-		timeline: { label: automatic ? `Retry Scheduled - ${reason}` : `${recoveryKind} Scheduled - Attempt ${attempt}`, status: "ready", iconKey: "rotate" },
+		timeline: { label: automatic ? `Retry Scheduled - ${reason}` : `${recoveryKind} Scheduled`, status: "ready", iconKey: "rotate" },
 	};
+}
+
+function failedRecoveryDescription(trigger: string, recoveryKind: string): string {
+	if (trigger === "restart_resume") return "Kingdom could not finish this step after resuming it.";
+	if (trigger === "restart_rerun") return "Kingdom could not finish this step after running it again.";
+	return `This step did not complete after the ${recoveryKind.toLowerCase()}.`;
+}
+
+function scheduledRecoveryDescription(recovery: RecoveryLike, recoveryKind: string): string {
+	if (recovery.trigger === "restart_resume") return "Kingdom stopped while this step was running, so it resumes the step from where it stopped.";
+	if (recovery.trigger === "restart_rerun") return "Kingdom stopped while this step was running, so it runs the step again.";
+	if (recovery.trigger !== "automatic_retry") return `This step is queued for the ${recoveryKind.toLowerCase()}.`;
+	if (recovery.reason_code === "llm_rate_limited") return `The provider rate limit was reached. Kingdom will retry this step at ${recovery.scheduled_at}.`;
+	if (recovery.reason_code === "timeout") return `This step timed out before work began. Kingdom will retry it at ${recovery.scheduled_at}.`;
+	return `Kingdom will retry this step at ${recovery.scheduled_at}.`;
 }
 
 function presentStatus(status: string, handoffState?: RunExecution["handoff_state"]): Omit<RunNodeExecutionPresentation, "status" | "currentAttemptLabel" | "historicalAttemptLabel"> {
@@ -219,14 +239,16 @@ function attemptLabels(): Pick<RunNodeExecutionPresentation, "currentAttemptLabe
 
 function presentRetryRelationship(relationship: RunAttemptRetryRelationship): string {
 	const direction = relationship.direction === "source" ? "Recovery from this attempt" : "Recovery to this attempt";
-	const trigger = relationship.trigger === "automatic_retry" ? "Automatic retry" : operatorRecoveryLabel(relationship.trigger);
+	const trigger = relationship.trigger === "automatic_retry" ? "Automatic retry" : recoveryKindLabel(relationship.trigger);
 	return `${direction}: ${trigger}${relationship.retry_max > 0 ? ` ${relationship.retry_index}/${relationship.retry_max}` : ""}`;
 }
 
-type OperatorRecoveryLabel = "Manual Retry" | "Manual Rerun" | "Manual Resume";
+type RecoveryKindLabel = "Manual Retry" | "Manual Rerun" | "Manual Resume" | "Resume After Restart" | "Rerun After Restart";
 
 // Historical manual Retry records keep their original label.
-function operatorRecoveryLabel(trigger: string): OperatorRecoveryLabel {
+function recoveryKindLabel(trigger: string): RecoveryKindLabel {
+	if (trigger === "restart_resume") return "Resume After Restart";
+	if (trigger === "restart_rerun") return "Rerun After Restart";
 	if (trigger === "operator_resume") return "Manual Resume";
 	if (trigger === "operator_rerun") return "Manual Rerun";
 	return "Manual Retry";

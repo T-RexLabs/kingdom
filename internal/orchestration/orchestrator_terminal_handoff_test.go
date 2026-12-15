@@ -1979,3 +1979,139 @@ func writeServerStopEvidence(t *testing.T, runtimeRoot string, result processgua
 		t.Fatal(err)
 	}
 }
+
+// interruptedByStoppedProcess leaves attempt 1 running as a stopped process
+// would, restarts Kingdom's recovery over it and returns the attempt.
+func interruptedByStoppedProcess(t *testing.T, h terminalHandoffHarness, partialFilesKept bool) executionstore.ProviderInvocation {
+	t.Helper()
+	ctx := context.Background()
+	invocation := h.addInvocation(t, 1)
+	h.runningHandoffJob(t, invocation, 1)
+	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+	if err := h.requests.authority.CloseAdmission(ctx, binding.Identity); err != nil {
+		t.Fatal(err)
+	}
+	h.loop.provider = checkpointTestProvider{Provider: h.loop.provider, capture: func(context.Context, providerexecution.RequestIdentity) (opencode.SessionCheckpoint, error) {
+		return opencode.SessionCheckpoint{MessageID: "msg_before_stop", MessagesSHA256: strings.Repeat("a", 64)}, nil
+	}}
+	if partialFilesKept {
+		target, err := h.fsStore.GetExecutionTarget(ctx, invocation.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.fsStore.UpdateExecutionTargetState(ctx, invocation.RunID, "attempt_dirty", target.TrustedSnapshotID, invocation.AttemptID, terminalHandoffFixtureNow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.store.ExpireProviderExecutionLeases(ctx, "2026-03-01T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
+	if err != nil || !found || settlement.FailureReasonCode != state.ReasonCodeRuntimeInterrupted {
+		t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
+	}
+	if _, err := h.loop.drainExecutionOutbox(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if executions := h.requests.executions(invocation.ProviderInvocationID); executions != 0 {
+		t.Fatalf("recovery repeated the interrupted request %d times", executions)
+	}
+	return invocation
+}
+
+// A process that stopped mid-step leaves its attempt running. Startup records
+// that its process stopped, so recovery settles it as interrupted and Kingdom
+// continues the builder from its checkpoint instead of failing the run.
+func TestStartupContinuesABuilderStepItsStoppedProcessLeftRunning(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	invocation := interruptedByStoppedProcess(t, h, true)
+	var trigger, status, runStatus string
+	if err := h.db.QueryRow(`SELECT r.trigger, nr.node_status, wr.run_status FROM node_attempt_recoveries r
+		JOIN node_runs nr ON nr.node_run_id = r.target_node_run_id JOIN workflow_runs wr ON wr.run_id = r.run_id
+		WHERE r.source_attempt_id = ?`, invocation.AttemptID).Scan(&trigger, &status, &runStatus); err != nil {
+		t.Fatalf("no continuation was queued: %v", err)
+	}
+	if trigger != state.RecoveryTriggerRestartResume || status != "ready" || runStatus != "running" {
+		t.Fatalf("continuation trigger=%s status=%s run=%s", trigger, status, runStatus)
+	}
+}
+
+// Without its partial files a builder cannot resume. One that had not written
+// or run anything yet changed nothing, so it starts again from the trusted base.
+func TestStartupStartsAgainABuilderStepThatChangedNothingYet(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	invocation := interruptedByStoppedProcess(t, h, false)
+	var trigger, status string
+	if err := h.db.QueryRow(`SELECT r.trigger, nr.node_status FROM node_attempt_recoveries r JOIN node_runs nr ON nr.node_run_id = r.target_node_run_id
+		WHERE r.source_attempt_id = ?`, invocation.AttemptID).Scan(&trigger, &status); err != nil {
+		t.Fatalf("no continuation was queued: %v", err)
+	}
+	if trigger != state.RecoveryTriggerRestartRerun || status != "ready" {
+		t.Fatalf("continuation trigger=%s status=%s", trigger, status)
+	}
+}
+
+// A worker that is alive but cannot save the provider's answer marks its own
+// recovery. That is not a stop of Kingdom, so the step is not continued.
+func TestLostHandoffOfALiveWorkerIsNotTakenForAStop(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newTerminalHandoffHarness(t)
+	invocation := h.addInvocation(t, 1)
+	job := h.runningHandoffJob(t, invocation, 1)
+	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+	if err := h.requests.authority.CloseAdmission(ctx, binding.Identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.markProviderTerminalRecoveryRequired(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.ExpireProviderExecutionLeases(ctx, "2026-03-01T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
+	if err != nil || !found || settlement.FailureReasonCode != "provider_terminal_handoff_lost" {
+		t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
+	}
+}
+
+// A step a stopped process left with a write it never confirmed may still
+// change the project, so it is neither continued nor taken by the stale or
+// timeout recovery. It stays visibly blocked until its request closes.
+func TestStartupLeavesAStoppedStepWithAnUnconfirmedWriteVisiblyBlocked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newTerminalHandoffHarness(t)
+	invocation := h.addInvocation(t, 1)
+	h.runningHandoffJob(t, invocation, 1)
+	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+	if _, err := h.requests.authority.AdmitNative(ctx, providerrequest.NativeCall{
+		Identity: binding.Identity, MessageID: "msg_fixture_write", CallID: "call_fixture_write", Tool: "write", Input: []byte(`{"path":"a.txt"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.ExpireProviderExecutionLeases(ctx, "2026-03-01T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID); err != nil || found {
+		t.Fatalf("a step with an unconfirmed write was settled: found=%t err=%v", found, err)
+	}
+	if blocked := countTestRows(t, h.db, `SELECT COUNT(*) FROM events WHERE attempt_id = '`+invocation.AttemptID+`' AND event_type = '`+recoveryBlockedEventType+`'`); blocked != 1 {
+		t.Fatalf("the blocked step is not visible: %d blocked events", blocked)
+	}
+	var state string
+	if err := h.db.QueryRow(`SELECT state FROM attempt_executions WHERE attempt_id = ?`, invocation.AttemptID).Scan(&state); err != nil || state != "running" {
+		t.Fatalf("attempt state=%s err=%v", state, err)
+	}
+}

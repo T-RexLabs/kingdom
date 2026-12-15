@@ -141,7 +141,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 		LEFT JOIN node_runs target_nr ON target_nr.run_id = rd.run_id AND target_nr.node_run_id = rd.target_node_run_id
 		LEFT JOIN attempt_executions target_ae ON target_ae.run_id = rd.run_id AND target_ae.node_run_id = rd.target_node_run_id
 		WHERE rd.subject_kind = 'work_order_attempt' AND rd.run_id = ?
-	), manual_recovery_candidates AS (
+	), attempt_recovery_candidates AS (
 		SELECT nr.node_id,
 		       CASE
 		         WHEN nr.node_status = 'running' THEN 'running'
@@ -171,7 +171,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 	), ranked_recovery AS (
 		SELECT * FROM recovery_candidates WHERE recovery_rank = 1
 		UNION ALL
-		SELECT * FROM manual_recovery_candidates WHERE recovery_rank = 1
+		SELECT * FROM attempt_recovery_candidates WHERE recovery_rank = 1
 	), current_recovery AS (
 		SELECT *, ROW_NUMBER() OVER (
 		  PARTITION BY node_id ORDER BY %[5]s, target_node_run_id DESC

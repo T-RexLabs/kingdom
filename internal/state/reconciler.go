@@ -252,6 +252,12 @@ func (r *Reconciler) recoverUnprojectedAutomaticWorkOrderRetries(ctx context.Con
 		return err
 	}
 	for _, candidate := range candidates {
+		if candidate.code == ReasonCodeRuntimeInterrupted {
+			if err := r.recoverInterruptedAttempt(ctx, candidate.attemptID, candidate.runID, candidate.nodeRunID, candidate.roleID, now); err != nil {
+				return err
+			}
+			continue
+		}
 		settledAt, err := time.Parse(time.RFC3339Nano, candidate.settledAt)
 		if err != nil {
 			return fmt.Errorf("parse automatic retry settlement timestamp: %w", err)
@@ -321,6 +327,27 @@ func retryPlannerPolicyID(planner retryPlanner) string {
 		return strings.TrimSpace(withPolicyID.PolicyID())
 	}
 	return "retry-policy"
+}
+
+// recoverInterruptedAttempt continues a step that Kingdom's stop interrupted
+// and that no completion has projected yet. A step that cannot continue is left
+// to the durable terminal projection, which fails it.
+func (r *Reconciler) recoverInterruptedAttempt(ctx context.Context, attemptID, runID, nodeRunID, roleID string, now time.Time) error {
+	eventSeq, err := r.nextEventSeq(ctx, attemptID)
+	if err != nil {
+		return err
+	}
+	_, _, err = r.transition.RecordInterruptedAttemptRecovery(ctx, InterruptedAttemptRecoveryRequest{
+		Transition: TransitionRequest{
+			TransitionID: fmt.Sprintf("tr_reconcile_%s_restart_projection", attemptID), EventID: fmt.Sprintf("evt_reconcile_%s_restart_projection", attemptID),
+			RunID: runID, NodeRunID: sql.NullString{String: nodeRunID, Valid: true}, Entity: EntityTypeNode, ToState: "failed",
+			ActorID: "reconciler", RoleID: roleID, AuthoritySource: "system.reconciler", ReasonCode: ReasonCodeRuntimeInterrupted, ReasonText: RuntimeInterruptedFailureText,
+			CorrelationID: "corr_reconcile_" + runID, CausationID: "caus_reconcile_" + attemptID, OccurredAt: now.UTC().Format(time.RFC3339Nano),
+			AttemptID: attemptID, SchemaVersion: "v1", EventType: "attempt.failed", EventSeq: eventSeq, PayloadJSON: `{}`,
+		},
+		RequireUnprojected: true,
+	})
+	return err
 }
 
 func (r *Reconciler) projectDurableTerminalNodes(ctx context.Context, nowTime time.Time) error {

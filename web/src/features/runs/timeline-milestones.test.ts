@@ -42,8 +42,8 @@ describe("timeline milestones", () => {
 	});
 
 	it.each([
-		["run.retry_reopened", "operator_retry", "Manual Retry Scheduled - Attempt 1"],
-		["run.rerun_reopened", "operator_rerun", "Manual Rerun Scheduled - Attempt 1"],
+		["run.retry_reopened", "operator_retry", "Manual Retry Scheduled"],
+		["run.rerun_reopened", "operator_rerun", "Manual Rerun Scheduled"],
 	] as const)("creates one recovery milestone for %s", (eventType, trigger, label) => {
 		const event: TimelineEvent = {
 			event_id: `evt-${eventType}`,
@@ -70,8 +70,8 @@ describe("timeline milestones", () => {
 	});
 
 	it.each([
-		["retry", "run.retry_reopened", "attempt.retry_queued", "operator_retry", "manual_retry_requested", "Manual Retry Scheduled - Attempt 1"],
-		["rerun", "run.rerun_reopened", "attempt.rerun_queued", "operator_rerun", "manual_rerun_requested", "Manual Rerun Scheduled - Attempt 1"],
+		["retry", "run.retry_reopened", "attempt.retry_queued", "operator_retry", "manual_retry_requested", "Manual Retry Scheduled"],
+		["rerun", "run.rerun_reopened", "attempt.rerun_queued", "operator_rerun", "manual_rerun_requested", "Manual Rerun Scheduled"],
 	] as const)("deduplicates producer-shaped manual %s recovery events", (_action, runEventType, attemptEventType, trigger, code, label) => {
 		const scheduledAt = "2026-03-18T11:40:00Z";
 		const runEvent: TimelineEvent = {

@@ -2290,7 +2290,12 @@ func (s *Store) RecordAttemptCancelFailure(ctx context.Context, req RecordAttemp
 // ExpireProviderExecutionLeases ends the execution leases that earlier
 // processes still hold. Only a live worker renews a lease, and a process that
 // has just started has none, so waiting out the lease would only delay the
-// stale-attempt recovery that settles the orphaned work.
+// recovery that settles the orphaned work.
+//
+// Each such attempt was interrupted by its process stopping, so its open
+// provider invocation is marked for terminal recovery with that reason. The
+// lost-handoff recovery then settles it once nothing it admitted can still
+// run, instead of stale-attempt recovery calling the agent unresponsive.
 func (s *Store) ExpireProviderExecutionLeases(ctx context.Context, expiredAt string) (int64, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("store database is required")
@@ -2301,6 +2306,19 @@ func (s *Store) ExpireProviderExecutionLeases(ctx context.Context, expiredAt str
 	}
 	var expired int64
 	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE provider_invocations
+			SET terminal_recovery_required_at = ?,
+			    terminal_recovery_required_lease_owner = (SELECT ae.lease_owner FROM attempt_executions ae WHERE ae.attempt_id = provider_invocations.attempt_id),
+			    terminal_recovery_required_lease_version = (SELECT ae.lease_version FROM attempt_executions ae WHERE ae.attempt_id = provider_invocations.attempt_id),
+			    terminal_recovery_reason = 'runtime_stopped',
+			    updated_at = ?
+			WHERE terminal_recovery_required_at IS NULL AND invocation_state IN ('issued', 'open') AND superseded_by_invocation_id IS NULL
+			  AND EXISTS (SELECT 1 FROM attempt_executions ae
+			    WHERE ae.attempt_id = provider_invocations.attempt_id AND ae.active_provider_invocation_id = provider_invocations.provider_invocation_id
+			      AND ae.execution_mode = 'provider_backed' AND ae.state IN ('starting', 'running') AND ae.lease_owner <> '' AND ae.lease_version > 0)`,
+			expiredAt, expiredAt); err != nil {
+			return fmt.Errorf("mark interrupted provider invocations: %w", err)
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE attempt_executions
 			SET lease_expires_at = ?, updated_at = ?
 			WHERE execution_mode = 'provider_backed' AND state IN ('starting', 'running')

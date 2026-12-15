@@ -239,7 +239,8 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 		pi.provider_invocation_id, ae.lease_owner, ae.lease_version, nr.node_id, nr.required_role,
 		nr.attempt, nr.agent_id, nr.wave, nr.node_status, COALESCE(nr.started_at, ''), wn.node_class,
 		ae.state, ae.provider_timeout_ms, ae.provider_session_id, ae.base_snapshot_id, ae.result_snapshot_id,
-		EXISTS (SELECT 1 FROM attempt_cancel_outbox aco WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending')
+		EXISTS (SELECT 1 FROM attempt_cancel_outbox aco WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending'),
+		pi.terminal_recovery_required_at IS NOT NULL AND pi.terminal_recovery_reason = 'runtime_stopped'
 		FROM attempt_executions ae
 		JOIN provider_invocations pi ON pi.provider_invocation_id = ae.active_provider_invocation_id
 		JOIN node_runs nr ON nr.node_run_id = ae.node_run_id AND nr.run_id = ae.run_id
@@ -256,13 +257,13 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 	for rows.Next() {
 		var result asyncExecutionResult
 		var startedAt, nodeClass, attemptState, providerSessionID, baseSnapshotID, resultSnapshotID string
-		var cancelPending bool
+		var cancelPending, runtimeStopped bool
 		if err := rows.Scan(
 			&result.attemptID, &result.run.RunID, &result.attempt.NodeRunID, &result.completionMode, &result.sessionID,
 			&result.providerInvocationID, &result.expectedLeaseOwner, &result.expectedLeaseVersion,
 			&result.node.NodeID, &result.node.RequiredRole,
 			&result.attempt.Attempt, &result.attempt.AgentID, &result.attempt.Wave, &result.attempt.NodeStatus, &startedAt,
-			&nodeClass, &attemptState, &result.attempt.ProviderTimeoutMillis, &providerSessionID, &baseSnapshotID, &resultSnapshotID, &cancelPending,
+			&nodeClass, &attemptState, &result.attempt.ProviderTimeoutMillis, &providerSessionID, &baseSnapshotID, &resultSnapshotID, &cancelPending, &runtimeStopped,
 		); err != nil {
 			return cursor, 0, err
 		}
@@ -282,9 +283,13 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 		result.providerSessionID = providerSessionID
 		result.baseSnapshotID = strings.TrimSpace(baseSnapshotID)
 		result.resultSnapshotID = strings.TrimSpace(resultSnapshotID)
-		result.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation was lost before durable handoff.", EvidenceSource: "request"}
-		if cancelPending {
+		switch {
+		case cancelPending:
 			result.outcome = opencode.ExecutionOutcome{State: "cancelled", ReasonCode: "provider_cancelled", EvidenceSource: "request"}
+		case runtimeStopped:
+			result.outcome = runtimeInterruptedOutcome()
+		default:
+			result.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation was lost before durable handoff.", EvidenceSource: "request"}
 		}
 		result.providerDiagnosticsJSON = `{}`
 		candidates = append(candidates, result)

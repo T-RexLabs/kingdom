@@ -101,7 +101,12 @@ Rerun starts a step over from your project's last trusted state, and every step 
 
 ### When Kingdom restarts
 
-Restarting Kingdom stops every step that was running. Once Kingdom has confirmed the old processes are gone, it marks those steps as failed, puts the project back to its last trusted state, and applies the usual retry rules. It never sends the same model request twice. After that, the run offers Resume and Rerun like any other failed run.
+Stopping or restarting Kingdom, or a crash, interrupts every step that was running. Once Kingdom has confirmed the old processes are gone, it continues each interrupted step on its own and the run keeps going:
+
+* A Build step resumes from its checkpoint, shown as **Resume After Restart**. If it can't resume but hadn't written or run anything yet, it starts again instead.
+* A step that changes no files, such as an advisor, Review or validation step, runs again from the start, shown as **Rerun After Restart**.
+
+Kingdom never sends the same model request twice, and a shell command that was cut off is not run again. It continues a step only once in a row. If the continued step is interrupted again, or a Build step that already changed something can't resume, the step fails with the reason "Kingdom stopped while this step was running." and the run offers Resume and Rerun like any other failed run.
 
 ### Paused and blocked steps
 

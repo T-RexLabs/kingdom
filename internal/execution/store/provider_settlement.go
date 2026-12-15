@@ -778,6 +778,7 @@ func (s *Store) markProviderTerminalRecoveryRequiredOnce(ctx context.Context, re
 		SET terminal_recovery_required_at = COALESCE(terminal_recovery_required_at, ?),
 		    terminal_recovery_required_lease_owner = CASE WHEN terminal_recovery_required_at IS NULL THEN ? ELSE terminal_recovery_required_lease_owner END,
 		    terminal_recovery_required_lease_version = CASE WHEN terminal_recovery_required_at IS NULL THEN ? ELSE terminal_recovery_required_lease_version END,
+		    terminal_recovery_reason = CASE WHEN terminal_recovery_required_at IS NULL THEN 'handoff_failed' ELSE terminal_recovery_reason END,
 		    updated_at = ?
 		WHERE provider_invocation_id = ? AND attempt_id = ? AND run_id = ? AND node_run_id = ?
 		  AND invocation_state IN ('issued', 'open') AND superseded_by_invocation_id IS NULL

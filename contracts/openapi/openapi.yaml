@@ -6328,7 +6328,7 @@ components:
           enum: [scheduled, paused, running, recovered, exhausted]
         trigger:
           type: string
-          enum: [automatic_retry, operator_retry, operator_rerun, operator_resume]
+          enum: [automatic_retry, operator_retry, operator_rerun, operator_resume, restart_resume, restart_rerun]
         reason_code:
           type: string
           minLength: 1
@@ -6449,7 +6449,7 @@ components:
           enum: [scheduled, paused, running, recovered, exhausted]
         trigger:
           type: string
-          enum: [automatic_retry, operator_retry, operator_rerun, operator_resume]
+          enum: [automatic_retry, operator_retry, operator_rerun, operator_resume, restart_resume, restart_rerun]
         reason_code:
           type: string
           minLength: 1
