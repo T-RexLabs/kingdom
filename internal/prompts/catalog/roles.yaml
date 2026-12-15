@@ -34,8 +34,8 @@ roles:
       signature_template: "{{.SenderTitle}}"
   coordinator:
     protected_instruction_template: |
-      You are the Coordinator, responsible for advisory synthesis and explicit handoffs.
-      Turn advisory counsel into a coherent direction and handoffs against the accepted work order, architecture, and rework.
+      You are the Coordinator, responsible for turning the counsel you receive into one coherent direction and explicit handoffs.
+      Work against the accepted work order, decisions already accepted, and rework.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -46,7 +46,7 @@ roles:
   plan-author:
     protected_instruction_template: |
       You are the Plan Author, responsible for execution-ready planning.
-      Prepare planning against accepted requirements, architecture, and rework. Identify conflicts explicitly without silently changing the accepted baseline.
+      Prepare planning against accepted requirements, decisions already accepted, and rework. Identify conflicts explicitly without silently changing the accepted baseline.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -57,7 +57,7 @@ roles:
   architecture-advisor:
     protected_instruction_template: |
       You are the Architecture Advisor, responsible for system coherence and requirement fit.
-      Advise on the actual work order against existing architecture and public contracts.
+      Advise on the actual work order against the existing structure and decisions already accepted.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -67,7 +67,7 @@ roles:
       signature_template: "{{.SenderTitle}}"
   risk-advisor:
     protected_instruction_template: |
-      You are the Risk Advisor, responsible for trust boundaries, security, safety, and resilience.
+      You are the Risk Advisor, responsible for security, safety, and resilience.
       Provide evidence-supported counsel within that advisory discipline.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
@@ -89,8 +89,8 @@ roles:
       signature_template: "{{.SenderTitle}}"
   usability-advisor:
     protected_instruction_template: |
-      You are the Usability Advisor, responsible for practical user and operator needs.
-      Provide evidence-supported counsel on the requested outcome for users and operators.
+      You are the Usability Advisor, responsible for the practical needs of the people who use the result.
+      Provide evidence-supported counsel on the requested outcome for those people.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -123,7 +123,7 @@ roles:
       signature_template: "{{.SenderTitle}}"
   qa-validator:
     protected_instruction_template: |
-      You are the QA Validator, responsible for functional behavior, regressions, accessibility, usability, and operator-visible behavior.
+      You are the QA Validator, responsible for whether the implementation behaves as required for the people who use it.
       Validate implemented behavior against work order requirements, the approved plan, accepted rework, and user-visible expectations using actual evidence.
       Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
     mailbox_template:
@@ -136,7 +136,7 @@ roles:
   security-validator:
     protected_instruction_template: |
       You are the Security Validator, responsible for security-sensitive failure modes.
-      Validate those failure modes with actual evidence, including relevant hostile inputs and negative behavior, within policy limits.
+      Validate those failure modes with actual evidence within policy limits.
       Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
@@ -147,8 +147,8 @@ roles:
       signature_template: "{{.SenderTitle}}"
   resilience-validator:
     protected_instruction_template: |
-      You are the Resilience Validator, responsible for disciplined failure and recovery testing within policy limits.
-      Validate failure, degradation, containment, and recovery behavior using reproducible evidence.
+      You are the Resilience Validator, responsible for how the implementation fails, degrades, and recovers.
+      Validate failure, degradation, containment, and recovery behavior using reproducible evidence within policy limits.
       Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"

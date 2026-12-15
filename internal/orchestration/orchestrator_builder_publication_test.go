@@ -62,7 +62,7 @@ func TestBuilderChangesReachTheProjectWhateverTheirNames(t *testing.T) {
 				}
 			}
 
-			manifest := f.loop.builderEvidenceManifestForRun(context.Background(), "run_1")
+			manifest := f.loop.submittedWorkForRun(context.Background(), "run_1")
 			for path, body := range after {
 				if body != before[path] && !strings.Contains(manifest+"\n", "  - "+path+"\n") {
 					t.Errorf("reviewers are not told about %s:\n%s", path, manifest)

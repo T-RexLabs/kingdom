@@ -447,24 +447,24 @@ func (r promptContextReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID, nodeID, nodeClass, delegatorRole, finalChecks string, workOrder, plan, guidance promptDocument) promptDocument {
+func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID, nodeID, nodeClass, finalChecks string, workOrder, plan, guidance promptDocument) promptDocument {
 	classID := resolvedNodeClass(nodeID, nodeClass)
 	workOrder = promptFiltered(workOrder)
 	workOrder.fallback = "No work order text was provided."
 	blocks := []promptDocument{
-		promptSection("Current Assignment", promptLiteral(currentAssignmentForNodeClass(classID, delegatorRole))),
+		promptSection("Current Assignment", promptLiteral(currentAssignmentForNodeClass(classID))),
 		promptSection("Current Work Order", workOrder),
 	}
 	if classID != workflow.NodeClassDelegatedExecution {
 		blocks = append(blocks, promptSection("Approved Plan", promptFiltered(plan)))
 	}
-	builderEvidence := ""
+	submittedWork := ""
 	if classID == workflow.NodeClassExecutionReview || classID == workflow.NodeClassValidationGates {
-		builderEvidence = o.builderEvidenceManifestForRun(ctx, runID)
+		submittedWork = o.submittedWorkForRun(ctx, runID)
 	}
 	blocks = append(blocks,
 		promptSection("Upstream Guidance", promptFiltered(guidance)),
-		promptSection("Builder Evidence Summary", promptLiteral(builderEvidence)),
+		promptSection("Submitted Work", promptLiteral(submittedWork)),
 	)
 	return promptInstructions(
 		promptSection("Run Context", promptJoin("\n\n", blocks...)),

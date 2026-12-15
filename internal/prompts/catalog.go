@@ -55,7 +55,6 @@ type NodeContract struct {
 	PlanningConstraints  []string `yaml:"planning_constraints" json:"planning_constraints"`
 	ResponseOnly         []string `yaml:"response_only" json:"response_only"`
 	AdvisorResponse      []string `yaml:"advisor_response" json:"advisor_response"`
-	ProtectedPaths       []string `yaml:"protected_paths" json:"protected_paths"`
 	InspectionWorkspace  []string `yaml:"inspection_workspace" json:"inspection_workspace"`
 	ResponseFormat       []string `yaml:"response_format" json:"response_format"`
 	FinalChecks          []string `yaml:"final_checks" json:"final_checks"`
@@ -172,7 +171,6 @@ func (c Catalog) Validate(requiredRoleIDs []string) error {
 		name  string
 		lines []string
 	}{
-		{"shared.protected_paths", shared.ProtectedPaths},
 		{"shared.authority_and_evidence", shared.AuthorityAndEvidence},
 		{"shared.response_only", shared.ResponseOnly},
 		{"plan_drafting.planning_constraints", c.NodeContracts["plan_drafting"].PlanningConstraints},
@@ -183,7 +181,7 @@ func (c Catalog) Validate(requiredRoleIDs []string) error {
 		{"validation_gates.inspection_workspace", c.NodeContracts["validation_gates"].InspectionWorkspace},
 		{"validation_gates.response_format", c.NodeContracts["validation_gates"].ResponseFormat},
 	}
-	for _, name := range []string{"default", "review", "validation", "runtime_owned"} {
+	for _, name := range []string{"default", "review", "validation"} {
 		requiredRules = append(requiredRules, struct {
 			name  string
 			lines []string
@@ -377,7 +375,6 @@ func (c Catalog) KingdomRules(nodeClass string) string {
 		{"Authority and Evidence", shared.AuthorityAndEvidence},
 		{"Planning Constraints", node.PlanningConstraints},
 		{"Response-Only Constraints", responseOnly},
-		{"Protected Runtime Paths", append(append([]string(nil), shared.ProtectedPaths...), node.ProtectedPaths...)},
 		{"Inspection Workspace", node.InspectionWorkspace},
 		{"Advisor Response Requirements", node.AdvisorResponse},
 		{"Response Format Requirements", node.ResponseFormat},
@@ -401,12 +398,11 @@ func (c Catalog) PlanningFinalChecksSection(mode string) (string, error) {
 	return promptSection("Final Checks", strings.Join(bulletLines(contract.FinalChecks), "\n")), nil
 }
 
-func (c Catalog) finalChecks(nodeClass string, providerCompletion bool) []string {
+// finalChecks selects the reminders for a node that runs a model; nodes the
+// runtime settles itself never build a prompt.
+func (c Catalog) finalChecks(nodeClass string) []string {
 	class := strings.TrimSpace(nodeClass)
-	finalChecksKey := "runtime_owned"
-	if providerCompletion {
-		finalChecksKey = "default"
-	}
+	finalChecksKey := "default"
 	if class == "execution_review" {
 		finalChecksKey = "review"
 	} else if class == "validation_gates" {
@@ -425,8 +421,8 @@ func (c Catalog) ResumeContinuationSection() (string, error) {
 	return promptSection("Resumed Attempt", strings.Join(lines, "\n")), nil
 }
 
-func (c Catalog) FinalChecksSection(nodeClass string, providerCompletion bool) string {
-	checks := strings.Join(bulletLines(c.finalChecks(nodeClass, providerCompletion)), "\n")
+func (c Catalog) FinalChecksSection(nodeClass string) string {
+	checks := strings.Join(bulletLines(c.finalChecks(nodeClass)), "\n")
 	return promptSection("Final Checks", checks)
 }
 

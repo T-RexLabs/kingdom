@@ -16,7 +16,6 @@ import (
 
 	"kingdom/internal/api"
 	"kingdom/internal/core/providerpolicy"
-	"kingdom/internal/core/workflow"
 	"kingdom/internal/idempotency"
 	"kingdom/internal/planning"
 	"kingdom/internal/providers/opencode"
@@ -34,10 +33,9 @@ func TestPromptDocumentPreservesSectionAndStrippingSemantics(t *testing.T) {
 	for _, class := range []string{"advisor_consultation", "advisory_synthesis", "plan_drafting", "delegated_execution", "execution_review", "validation_gates"} {
 		plan := " \nApproved plan\nVERDICT: removed\nLast plan line\n"
 		guidance := "Upstream text\nroyal_verdict : removed\nPreserved guidance"
-		want := o.buildNodePrompt(context.Background(), "run", "node", "nr", "plan-author", class, workOrder, "governance", plan, guidance, "")
-		behavior := workflow.BehaviorForNode("node", class)
-		finalChecks := catalog.FinalChecksSection(resolvedNodeClass("node", class), behavior.ProviderCompletionMode == workflow.ProviderCompletionModeServerResponse)
-		doc := o.buildNodeContextDocument(context.Background(), "run", "node", class, "governance", finalChecks, promptSource(func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(workOrder)), nil }), promptLiteral(plan), promptLiteral(guidance))
+		want := o.buildNodePrompt(context.Background(), "run", "node", "nr", "plan-author", class, workOrder, plan, guidance, "")
+		finalChecks := catalog.FinalChecksSection(resolvedNodeClass("node", class))
+		doc := o.buildNodeContextDocument(context.Background(), "run", "node", class, finalChecks, promptSource(func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(workOrder)), nil }), promptLiteral(plan), promptLiteral(guidance))
 		file, err := preparePromptDocument(context.Background(), doc)
 		if err != nil {
 			t.Fatal(err)
@@ -363,7 +361,7 @@ func TestAdvisorDispatchDoesNotReintroduceDefaultGuidanceAsUpstreamContext(t *te
 		t.Fatal("complete canonical work order missing")
 	}
 	system := invocationConfig.SystemPrompt
-	for _, required := range []string{guidance, "You are the Usability Advisor", "Provide counsel only; you do not have implementation or approval authority.", "State material uncertainty and missing evidence."} {
+	for _, required := range []string{guidance, "You are the Usability Advisor", "You can read the project's files but cannot change them or run commands.", "State material uncertainty."} {
 		if !strings.Contains(system, required) {
 			t.Errorf("system prompt missing protected/custom content %q", required)
 		}
@@ -406,7 +404,7 @@ func TestPlanDispatchUsesPinnedContractWithoutFabricatedUpstreamGuidance(t *test
 		t.Fatal("complete canonical work order missing")
 	}
 	system := invocationConfig.SystemPrompt
-	for _, required := range []string{guidance, "You are the Plan Author", "Produce execution-ready planning output, not an approval memo.", "State material uncertainty and missing evidence."} {
+	for _, required := range []string{guidance, "You are the Plan Author", "Produce execution-ready planning output, not an approval memo.", "State material uncertainty."} {
 		if !strings.Contains(system, required) {
 			t.Errorf("system prompt missing protected/custom content %q", required)
 		}

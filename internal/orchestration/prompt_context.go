@@ -112,14 +112,7 @@ func (o *orchestrationLoop) advisorSynthesisDocument(ctx context.Context, runID 
 	if len(responses) == 0 {
 		return promptDocument{}, nil
 	}
-	prefix := strings.Join([]string{
-		"Synthesize all advisor counsel into a single decision-ready brief for plan development.", "", "Synthesis requirements:",
-		"- Treat advisor responses as counsel and evidence, not decisions or approval authority.",
-		"- Preserve explicit work order requirements and accepted architecture while using counsel to fill unspecified details and state material assumptions.",
-		"- Merge aligned advice into one coherent direction.", "- Call out major tradeoffs and conflicts among advisors.",
-		"- Separate executable investigation, safeguards, and verification from genuinely unavailable external dependencies; do not invent approval gates.",
-		"- Keep output strategic, concrete, and ready for plan drafting."}, "\n")
-	return promptJoin("\n\n", promptLiteral(prefix), promptSection("Advisor Responses", promptInstructions(responses...))), nil
+	return promptSection("Counsel Received", promptInstructions(responses...)), nil
 }
 
 func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID string, a *promptAssembly) (promptDocument, error) {
@@ -158,7 +151,7 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 				continue
 			}
 		}
-		label := fmt.Sprintf("%s - %s", firstNonEmptyString(nullStringValue(record.AgentDisplayName), humanizedFailureActorName(record.NodeID), "Unknown Agent"), failureReasonLabel(record.NodeID, record.NodeClass, reason))
+		label := fmt.Sprintf("%s - %s", firstNonEmptyString(nullStringValue(record.AgentDisplayName), humanizePromptIdentifier(record.NodeID)), failureReasonLabel(record.NodeID, record.NodeClass, reason))
 		parts = append(parts, promptJoin("\n", promptLiteral(label), response))
 	}
 	return promptInstructions(parts...), nil
@@ -193,13 +186,13 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	if err != nil {
 		return promptDocument{}, err
 	}
-	primary := firstPromptFile(currentFile, approvedFile)
-	baseline := firstPromptFile(previousFile, approvedFile, currentFile)
-	primaryDoc := promptPrepared(primary)
-	primaryDoc.fallback = "none"
-	plans := []promptDocument{promptSection("Primary Rework Plan", primaryDoc)}
-	if baseline != nil && (primary == nil || primary.size != baseline.size || primary.sha != baseline.sha) {
-		plans = append(plans, promptSection("Approved Plan Baseline", promptPrepared(baseline)))
+	currentPlan := firstPromptFile(currentFile, approvedFile)
+	previousPlan := firstPromptFile(previousFile, approvedFile, currentFile)
+	currentDoc := promptPrepared(currentPlan)
+	currentDoc.fallback = "none"
+	plans := []promptDocument{promptSection("Approved Plan", currentDoc)}
+	if previousPlan != nil && (currentPlan == nil || currentPlan.size != previousPlan.size || currentPlan.sha != previousPlan.sha) {
+		plans = []promptDocument{promptSection("Current Plan", currentDoc), promptSection("Previous Plan", promptPrepared(previousPlan))}
 	}
 	failure, err := o.failureContextDocument(ctx, runID, a)
 	if err != nil {
@@ -215,11 +208,7 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	if err != nil {
 		return promptDocument{}, err
 	}
-	groups := []promptDocument{promptLiteral("Execution directive: prioritize the latest rework plan for implementation updates."), promptJoin("\n\n", plans...)}
-	if failureFile.size > 0 || scopedFile.size > 0 {
-		groups = append(groups, promptJoin("\n\n", promptLiteral("Address all Failure Context items first."), promptSection("Failure Context", promptPrepared(failureFile)), promptSection("Scoped Delegator Instruction", promptPrepared(scopedFile))))
-	}
-	return promptInstructions(groups...), nil
+	return promptInstructions(promptJoin("\n\n", plans...), promptJoin("\n\n", promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
 }
 
 func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID, nodeID, nodeClass string, attempt int, delegator, delegate string, approved promptDocument, a *promptAssembly) (promptDocument, string, error) {
@@ -285,8 +274,7 @@ func (o *orchestrationLoop) runPinnedNodePrompt(ctx context.Context, run runSnap
 	if err != nil {
 		return prompts.Catalog{}, "", "", fmt.Errorf("compose run-pinned agent system prompt: %w", err)
 	}
-	behavior := workflow.BehaviorForNode(node.NodeID, node.NodeClass)
-	finalChecks := snapshot.PromptCatalog.FinalChecksSection(nodeClass, behavior.ProviderCompletionMode == workflow.ProviderCompletionModeServerResponse)
+	finalChecks := snapshot.PromptCatalog.FinalChecksSection(nodeClass)
 	return snapshot.PromptCatalog, systemPrompt, finalChecks, nil
 }
 
@@ -342,7 +330,7 @@ func (o *orchestrationLoop) prepareDispatchPrompt(ctx context.Context, run runSn
 	if err != nil {
 		return nil, "", dispatchPromptConfiguration{}, err
 	}
-	doc := o.buildNodeContextDocument(ctx, run.RunID, node.NodeID, node.NodeClass, o.roleIDForAgent(ctx, delegator), finalChecks, promptSource(workOrder), approved, guidance)
+	doc := o.buildNodeContextDocument(ctx, run.RunID, node.NodeID, node.NodeClass, finalChecks, promptSource(workOrder), approved, guidance)
 	file, err := preparePromptDocument(ctx, doc)
 	if err != nil {
 		return nil, "", dispatchPromptConfiguration{}, err

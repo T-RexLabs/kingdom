@@ -198,7 +198,7 @@ func TestReviewersAreToldWhereLinksPoint(t *testing.T) {
 			mustExec(t, f.loop.db, `INSERT INTO node_runs (node_run_id,run_id,node_id,attempt,wave,node_status,required_role,agent_id,row_version) SELECT 'nr_rework',run_id,node_id,2,wave,node_status,required_role,agent_id,1 FROM node_runs WHERE node_run_id='nr_builder_1'`)
 			mustExec(t, f.loop.db, `INSERT INTO attempt_executions (attempt_id,run_id,node_run_id,state,completion_mode,created_at,updated_at) VALUES ('rework','run_1','nr_rework','committed_success','server_response','2026-09-30T01:00:00Z','2026-09-30T01:00:00Z')`)
 		}
-		manifest := f.loop.builderEvidenceManifestForRun(context.Background(), "run_1")
+		manifest := f.loop.submittedWorkForRun(context.Background(), "run_1")
 		if !strings.Contains(manifest, "  - file.txt (symbolic link to \"../shared/file.txt\")\n") || !strings.Contains(manifest, "check links here") {
 			t.Fatalf("%s: reviewers are not told about the link:\n%s", attempt, manifest)
 		}

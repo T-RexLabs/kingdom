@@ -8,9 +8,6 @@ import (
 
 func TestRuntimeOwnedResponsesKeepNeutralVoiceAndDecisionMeaning(t *testing.T) {
 	t.Parallel()
-	if label := humanizeNodeClass("completion"); label != "Completion" {
-		t.Fatalf("completion prompt label must remain neutral: %q", label)
-	}
 	loop := &orchestrationLoop{}
 	for _, test := range []struct {
 		node       string

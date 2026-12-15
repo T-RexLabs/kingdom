@@ -1,12 +1,12 @@
 package prompts_test
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 
 	"kingdom/internal/prompts"
 	"kingdom/internal/state"
+	"kingdom/internal/testutil"
 )
 
 func TestEmbeddedCatalogLoadsAndRoundTripsByDigest(t *testing.T) {
@@ -78,8 +78,8 @@ func TestExecutionPromptKeepsFinalChecksAfterRunContext(t *testing.T) {
 	if strings.Contains(got, "Final Checks:") {
 		t.Fatalf("Final Checks must follow streamed Run Context, not appear in the system prompt:\n%s", got)
 	}
-	checks := catalog.FinalChecksSection("execution_review", true)
-	wantChecks := "Final Checks:\n- Return the complete final response directly in your final assistant message.\n- Kingdom settles this node from the validated terminal provider response.\n- Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
+	checks := catalog.FinalChecksSection("execution_review")
+	wantChecks := "Final Checks:\n- Return the complete final response directly in your final assistant message.\n- Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
 	if checks != wantChecks {
 		t.Fatalf("review final checks changed:\ngot:\n%s\nwant:\n%s", checks, wantChecks)
 	}
@@ -92,17 +92,17 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 	}
 	tests := []struct{ role, duty, method string }{
 		{"governance", "Governance decisions and closure in the current workflow are runtime-owned", "long-horizon judgment"},
-		{"coordinator", "responsible for advisory synthesis and explicit handoffs", "Keep every handoff explicit in scope, owner, expected outcome, and major constraint."},
+		{"coordinator", "responsible for turning the counsel you receive into one coherent direction and explicit handoffs", "Keep every handoff explicit in scope, owner, expected outcome, and major constraint."},
 		{"plan-author", "responsible for execution-ready planning", "Decompose work into execution-ready implementation slices."},
 		{"architecture-advisor", "responsible for system coherence and requirement fit", "Ask: does this actually solve what was requested"},
-		{"risk-advisor", "responsible for trust boundaries, security, safety, and resilience", "Judge proposals by abuse resistance"},
+		{"risk-advisor", "responsible for security, safety, and resilience", "Judge proposals by trust boundaries, abuse resistance"},
 		{"systems-advisor", "responsible for performance, scalability, resource efficiency, and maintainability", "what wastes CPU, memory, storage, network, or operator attention"},
-		{"usability-advisor", "responsible for practical user and operator needs", "who pays the day-2 cost"},
-		{"builder", "Implement and verify work order intent, the approved plan, acceptance criteria, and active rework", "Prefer durable solutions over duct-tape fixes."},
+		{"usability-advisor", "responsible for the practical needs of the people who use the result", "who pays the day-2 cost"},
+		{"builder", "Implement and verify work order intent, the approved plan, acceptance criteria, and active rework", "Preserve the accepted architecture and public contracts unless the work order changes them."},
 		{"reviewer", "Evaluate submitted implementation against the work order, approved plan, and accepted rework", "whether the chosen implementation shape is sound"},
-		{"qa-validator", "functional behavior, regressions, accessibility, usability, and operator-visible behavior", "Run the most relevant tests and report missing coverage when evidence is weak."},
-		{"security-validator", "including relevant hostile inputs and negative behavior, within policy limits", "Run targeted validation commands that strengthen or falsify a security concern."},
-		{"resilience-validator", "Validate failure, degradation, containment, and recovery behavior using reproducible evidence", "targeted regression tests for failure-mode fixes"},
+		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, usability, accessibility, and operator-visible behavior"},
+		{"security-validator", "Validate those failure modes with actual evidence within policy limits.", "Exercise hostile inputs and negative paths"},
+		{"resilience-validator", "Validate failure, degradation, containment, and recovery behavior using reproducible evidence", "documented setup commands before running checks"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {
@@ -144,9 +144,10 @@ func TestAdvisorConsultationKeepsSharedResponseContractProtected(t *testing.T) {
 		}
 		for _, protected := range []string{
 			"Provide a decision-ready recommendation tied to your assigned advisory lens, with concise rationale.",
-			"State material uncertainty and missing evidence.",
-			"Provide counsel only; you do not have implementation or approval authority.",
-			"Do not create, edit, rename, or delete project files for this node.",
+			"State material uncertainty.",
+			"You can read the project's files but cannot change them or run commands.",
+			"Return your advice, synthesis, or plan; do not present it as completed work.",
+			"When the work order leaves a detail open, choose what best serves its intent instead of leaving it for someone else to decide.",
 			customGuidance,
 		} {
 			if !strings.Contains(prompt, protected) {
@@ -172,7 +173,7 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 	for _, protected := range []string{
 		"Evaluate submitted implementation against the work order, approved plan, and accepted rework",
 		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
-		"You can read files but cannot run commands. Judge the implementation by reading it.",
+		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it.",
 		"Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale.",
 		customGuidance,
 	} {
@@ -187,7 +188,7 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 			t.Errorf("composed reviewer prompt still asks for evidence it cannot see: %q", removed)
 		}
 	}
-	checks := catalog.FinalChecksSection("execution_review", true)
+	checks := catalog.FinalChecksSection("execution_review")
 	if !strings.Contains(checks, "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.") {
 		t.Fatal("custom guidance must not replace the final reviewer control line")
 	}
@@ -218,7 +219,7 @@ func TestReviewAndValidationContractsRequireSingleVerdict(t *testing.T) {
 		if !strings.Contains(systemPrompt, "Include exactly one verdict line in the entire response; do not repeat or contradict it.") {
 			t.Errorf("%s prompt is missing the single-verdict constraint", tc.roleID)
 		}
-		checks := catalog.FinalChecksSection(tc.nodeClass, true)
+		checks := catalog.FinalChecksSection(tc.nodeClass)
 		if count := strings.Count(checks, "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."); count != 1 {
 			t.Errorf("%s prompt contains %d exact first-line verdict checks, want 1", tc.roleID, count)
 		}
@@ -386,7 +387,7 @@ func TestPlanningAndSynthesisAuthoritySurvivesCompleteGuidanceReplacement(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or accepted architecture", "Do not create, edit, rename, or delete project files for this node", "independent", "Do not claim implementation work"} {
+		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "independent", "do not present it as completed work"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s protected contract missing %q", tc.role, want)
 			}
@@ -484,26 +485,48 @@ func TestResumeContinuationIsPinnedWithTheRunCatalog(t *testing.T) {
 	}
 }
 
-// Workflows differ in which steps follow a review, so the reviewer's protected
-// text describes only its own role and capabilities, never another role.
-func TestReviewerProtectedTextNamesNoOtherRole(t *testing.T) {
+// Roles can be retargeted to other kinds of work by editing guidance only, and
+// workflows differ in which steps run. So the protected text each model role
+// receives uses no software terms and names no other role.
+func TestProtectedTextIsDomainNeutralAndNamesNoOtherRole(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: "reviewer", NodeClass: "execution_review"})
+	resume, err := catalog.ResumeContinuationSection()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, roleID := range catalog.RoleIDs() {
-		if roleID == "reviewer" || roleID == "operator" {
-			continue
+	check := func(roleID, surface, text string) {
+		t.Helper()
+		for _, finding := range testutil.ProtectedTextFindings(text, catalog.RoleIDs(), roleID) {
+			t.Errorf("%s %s: %s", roleID, surface, finding)
 		}
-		words := strings.Split(roleID, "-")
-		for _, name := range []string{strings.Join(words, "[ -]"), words[len(words)-1]} {
-			if match := regexp.MustCompile(`(?i)\b` + name + `s?\b`).FindString(prompt); match != "" {
-				t.Errorf("reviewer protected text names role %s as %q", roleID, match)
-			}
+	}
+	for _, tc := range []struct{ role, class string }{
+		{"architecture-advisor", "advisor_consultation"}, {"risk-advisor", "advisor_consultation"},
+		{"systems-advisor", "advisor_consultation"}, {"usability-advisor", "advisor_consultation"},
+		{"coordinator", "advisory_synthesis"}, {"plan-author", "plan_drafting"},
+		{"builder", "delegated_execution"}, {"reviewer", "execution_review"},
+		{"qa-validator", "validation_gates"}, {"security-validator", "validation_gates"}, {"resilience-validator", "validation_gates"},
+	} {
+		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: tc.role, NodeClass: tc.class, CommunicationStyle: "Plain."})
+		if err != nil {
+			t.Fatal(err)
 		}
+		check(tc.role, "system prompt", prompt)
+		check(tc.role, "final checks", catalog.FinalChecksSection(tc.class))
+		check(tc.role, "resume", resume)
+	}
+	for _, mode := range []string{"reply", "formalize", "generate_title"} {
+		prompt, err := catalog.PlanningSystemPrompt("Plain.", "", mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checks, err := catalog.PlanningFinalChecksSection(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("plan-author", mode, prompt+"\n"+checks)
 	}
 }

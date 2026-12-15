@@ -727,45 +727,32 @@ func (o *orchestrationLoop) resolveRunArtifactOutputRoot(ctx context.Context, ru
 	return relative, nil
 }
 
-func (o *orchestrationLoop) builderEvidenceManifestForRun(ctx context.Context, runID string) string {
+// submittedWorkForRun lists the files delivered by the attempt whose work is
+// under review or validation.
+func (o *orchestrationLoop) submittedWorkForRun(ctx context.Context, runID string) string {
 	previewFiles, uniqueDeliverableCount, latestRecord, found, err := o.canonicalBuilderArtifactPreview(ctx, runID)
-	if err != nil {
+	if err != nil || !found || uniqueDeliverableCount == 0 {
 		return ""
 	}
-	if !found {
-		return ""
-	}
-
-	if uniqueDeliverableCount == 0 {
-		return ""
-	}
-
 	b := strings.Builder{}
-	if trimmedNodeID := strings.TrimSpace(latestRecord.NodeID); trimmedNodeID != "" {
-		b.WriteString(fmt.Sprintf("Latest Builder Node: %s\n", trimmedNodeID))
-	}
 	if trimmedAttemptID := strings.TrimSpace(latestRecord.AttemptID); trimmedAttemptID != "" {
-		b.WriteString(fmt.Sprintf("Latest Builder Attempt: %s\n", trimmedAttemptID))
+		b.WriteString(fmt.Sprintf("Attempt: %s\n", trimmedAttemptID))
 	}
-	b.WriteString(fmt.Sprintf("Deliverable Artifact Count: %d\n", uniqueDeliverableCount))
-	if len(previewFiles) > 0 {
-		b.WriteString("Deliverable Files (up to 10):\n")
-		hasLinks := false
-		for _, file := range previewFiles {
-			b.WriteString(fmt.Sprintf("  - %s\n", file))
-			hasLinks = hasLinks || file.linkTarget != ""
-		}
-		if uniqueDeliverableCount > len(previewFiles) {
-			b.WriteString("  - ...\n")
-		}
-		if hasLinks {
-			b.WriteString("Kingdom made this list from the saved files. File search leaves out symbolic links, and reading one shows its target's content, so check links here.\n")
-		}
-	} else {
-		b.WriteString("Deliverable Files (up to 10):\n")
-		b.WriteString("  - (non-noisy deliverables not found)\n")
+	b.WriteString(fmt.Sprintf("Delivered Files: %d\n", uniqueDeliverableCount))
+	hasLinks := false
+	for _, file := range previewFiles {
+		b.WriteString(fmt.Sprintf("  - %s\n", file))
+		hasLinks = hasLinks || file.linkTarget != ""
 	}
-
+	switch {
+	case len(previewFiles) == 0:
+		b.WriteString("  - (only generated output)\n")
+	case uniqueDeliverableCount > len(previewFiles):
+		b.WriteString("  - ...\n")
+	}
+	if hasLinks {
+		b.WriteString("Kingdom made this list from the saved files. File search leaves out symbolic links, and reading one shows its target's content, so check links here.\n")
+	}
 	return strings.TrimSpace(b.String())
 }
 
