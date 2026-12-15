@@ -60,7 +60,7 @@ export function presentRunNodeExecution(
 			status,
 			tone: "failed",
 			iconKey: "x",
-			heading: "Step Failed",
+			heading: failure.classification === "interrupted" ? "Step Interrupted" : "Step Failed",
 			description: failure.operator_text,
 			failureDetail: `${failure.classification.replaceAll("_", " ")} (${failure.code})`,
 			announcement: nonRetryable ? { role: "alert", ariaLive: "assertive" } : undefined,

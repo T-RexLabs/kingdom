@@ -1325,6 +1325,11 @@ func buildRunExecutionFailureFor(code, text sql.NullString) *gen.RunExecutionFai
 	if !code.Valid || !text.Valid || strings.TrimSpace(code.String) == "" || strings.TrimSpace(text.String) == "" {
 		return nil
 	}
+	if code.String == state.ReasonCodeRuntimeInterrupted {
+		// Kingdom's own stop, not a fault: Kingdom continues the step itself when
+		// it can, and otherwise the run offers Resume and Rerun.
+		return &gen.RunExecutionFailure{Code: code.String, Classification: "interrupted", Category: gen.RunExecutionFailureCategory("runtime"), Retryable: true, OperatorText: text.String}
+	}
 	profile, known := errorcatalog.Lookup(errorcatalog.Code(code.String))
 	if !known {
 		return &gen.RunExecutionFailure{Code: code.String, Classification: "non_retryable", Category: gen.RunExecutionFailureCategory("runtime"), Retryable: false, OperatorText: text.String}

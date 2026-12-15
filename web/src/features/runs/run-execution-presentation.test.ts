@@ -43,4 +43,11 @@ describe("run execution presentation", () => {
 		expect(failedAgain).toMatchObject({ heading: "Resume After Restart Failed", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
 		expect(["scheduled", "running", "recovered", "exhausted"].map((phase) => presentRecoveryTimeline({ ...recovery, phase: phase as "scheduled" | "running" | "recovered" | "exhausted" }).label)).toEqual(["Resume After Restart Scheduled", "Resume After Restart Started", "Resume After Restart Recovered", "Resume After Restart Failed"]);
 	});
+
+	it("does not ask the operator to resolve a step Kingdom's own stop interrupted", () => {
+		const presentation = presentRunNodeExecution(node({ failure: { code: "runtime_interrupted", classification: "interrupted", category: "runtime", retryable: true, operator_text: "Kingdom stopped while this step was running." } }));
+		expect(presentation).toMatchObject({ heading: "Step Interrupted", description: "Kingdom stopped while this step was running." });
+		expect(presentation.requiredAction).toBeUndefined();
+		expect(presentation.announcement).toBeUndefined();
+	});
 });
