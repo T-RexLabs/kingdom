@@ -114,7 +114,7 @@ function presentRecovery(
 		return {
 			...base,
 			tone: "failed", iconKey: "alert", heading: `${recoveryKind} Failed`,
-			description: `This step did not complete after the ${recoveryKind.toLowerCase()}.`,
+			description: failedRecoveryDescription(recovery.trigger, recoveryKind),
 			announcement: { role: "alert", ariaLive: "assertive" },
 			requiredAction: "Required Action: Resolve the issue, then resume or rerun this step.",
 			timeline: { label: `${recoveryKind} Failed`, status: "failed", iconKey: "alert" },
@@ -173,6 +173,12 @@ function presentRecovery(
 		announcement: { role: "status", ariaLive: "polite" },
 		timeline: { label: automatic ? `Retry Scheduled - ${reason}` : `${recoveryKind} Scheduled`, status: "ready", iconKey: "rotate" },
 	};
+}
+
+function failedRecoveryDescription(trigger: string, recoveryKind: string): string {
+	if (trigger === "restart_resume") return "Kingdom could not finish this step after resuming it.";
+	if (trigger === "restart_rerun") return "Kingdom could not finish this step after running it again.";
+	return `This step did not complete after the ${recoveryKind.toLowerCase()}.`;
 }
 
 function scheduledRecoveryDescription(recovery: RecoveryLike, recoveryKind: string): string {

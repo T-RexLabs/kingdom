@@ -50,10 +50,10 @@ func loadResumeSourceInput(ctx context.Context, q providerrequest.Reader, source
 		return input, err
 	}
 	if checkpoint.UnavailableReason != "" {
-		return input, fmt.Errorf("resume is unavailable: %s", checkpoint.UnavailableReason)
+		return input, resumeSourceUnusable(fmt.Errorf("resume is unavailable: %s", checkpoint.UnavailableReason))
 	}
 	if checkpoint.BindingID == "" || checkpoint.BaseSnapshotID == "" || checkpoint.WorkspaceSnapshotID == "" || checkpoint.ConversationBoundary.ContentID == "" {
-		return input, fmt.Errorf("resume checkpoint is incomplete")
+		return input, resumeSourceUnusable(fmt.Errorf("resume checkpoint is incomplete"))
 	}
 	binding, err := providerrequest.Get(ctx, q, checkpoint.BindingID)
 	if err != nil {
@@ -69,12 +69,12 @@ func loadResumeSourceInput(ctx context.Context, q providerrequest.Reader, source
 		return input, err
 	}
 	if binding.Owner.Kind != providerrequest.OwnerRun || !validSource {
-		return input, fmt.Errorf("resume checkpoint source lineage is no longer valid")
+		return input, resumeSourceUnusable(fmt.Errorf("resume checkpoint source lineage is no longer valid"))
 	}
 	// Settlement keeps the pre-publication marker as history; only an
 	// unsettled handoff still carries evidence that must be processed.
 	if pendingHandoff {
-		return input, fmt.Errorf("resume source has an unresolved provider handoff")
+		return input, resumeSourceUnusable(fmt.Errorf("resume source has an unresolved provider handoff"))
 	}
 	if err := providerrequest.RequireResourcesClosedTx(ctx, q, binding.ID); err != nil {
 		return input, err
@@ -82,7 +82,7 @@ func loadResumeSourceInput(ctx context.Context, q providerrequest.Reader, source
 	// The envelope is a few identifiers and a hash, not a transcript. Bound its
 	// decode independently of the potentially large canonical content store.
 	if checkpoint.ConversationBoundary.SizeBytes > requestContentChunkBytes {
-		return input, fmt.Errorf("resume conversation boundary exceeds its metadata limit")
+		return input, resumeSourceUnusable(fmt.Errorf("resume conversation boundary exceeds its metadata limit"))
 	}
 	var content bytes.Buffer
 	actual, err := copyRequestContent(ctx, q, checkpoint.ConversationBoundary.ContentID, &content)
@@ -90,26 +90,43 @@ func loadResumeSourceInput(ctx context.Context, q providerrequest.Reader, source
 		return input, err
 	}
 	if actual != checkpoint.ConversationBoundary {
-		return input, fmt.Errorf("resume conversation boundary reference changed")
+		return input, resumeSourceUnusable(fmt.Errorf("resume conversation boundary reference changed"))
 	}
 	var envelope resumeBoundaryEnvelope
 	decoder := json.NewDecoder(&content)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&envelope); err != nil {
-		return input, fmt.Errorf("decode resume conversation boundary: %w", err)
+		return input, resumeSourceUnusable(fmt.Errorf("decode resume conversation boundary: %w", err))
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return input, fmt.Errorf("resume conversation boundary contains trailing data")
+		return input, resumeSourceUnusable(fmt.Errorf("resume conversation boundary contains trailing data"))
 	}
 	if envelope.InvocationID != binding.Owner.InvocationID || envelope.SessionID != binding.Identity.SessionID || envelope.RequestID != binding.Identity.RequestID || envelope.MessageID == "" {
-		return input, fmt.Errorf("resume conversation boundary does not match source request")
+		return input, resumeSourceUnusable(fmt.Errorf("resume conversation boundary does not match source request"))
 	}
 	digest, err := hex.DecodeString(envelope.MessagesSHA256)
 	if err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != envelope.MessagesSHA256 {
-		return input, fmt.Errorf("resume conversation boundary has an invalid history digest")
+		return input, resumeSourceUnusable(fmt.Errorf("resume conversation boundary has an invalid history digest"))
 	}
 	input = AttemptResumeInput{Checkpoint: checkpoint, Boundary: envelope.AttemptResumeBoundary, Binding: binding}
 	return input, nil
+}
+
+// resumeSourceUnusableError marks a checkpoint that cannot be resumed, as
+// opposed to a failure to read it.
+type resumeSourceUnusableError struct{ err error }
+
+func (e resumeSourceUnusableError) Error() string { return e.err.Error() }
+func (e resumeSourceUnusableError) Unwrap() error { return e.err }
+
+func resumeSourceUnusable(err error) error { return resumeSourceUnusableError{err: err} }
+
+// isResumeSourceUnusable reports whether loadResumeSourceInput refused the
+// checkpoint itself: it is invalid, gone, or its request still owes effects.
+func isResumeSourceUnusable(err error) bool {
+	var unusable resumeSourceUnusableError
+	_, open := providerrequest.OpenReasonOf(err)
+	return errors.As(err, &unusable) || open || errors.Is(err, sql.ErrNoRows)
 }
 
 // RunResumeStep is one interrupted step on the run's frontier. A step without
@@ -187,25 +204,31 @@ func LoadRunResumePlan(ctx context.Context, db *sql.DB, runID string) (RunResume
 		plan.UnavailableReason = "Kingdom is still settling the interrupted work: " + strings.Join(blockers, ", ") + "."
 		return plan, nil
 	}
-	var pinned bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_agent_configuration_snapshots WHERE run_id=?)`, runID).Scan(&pinned); err != nil {
-		return RunResumePlan{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return RunResumePlan{}, err
-	}
-	if !pinned {
-		plan.UnavailableReason = "This run has no pinned agent configuration to resume with."
-		return plan, nil
-	}
-	snapshot, err := LoadRunAgentConfigurationSnapshot(ctx, db, runID)
+	plan.UnavailableReason, err = runResumeConfigurationReasonTx(ctx, tx, runID)
 	if err != nil {
 		return RunResumePlan{}, err
 	}
-	if _, err := snapshot.PromptCatalog.ResumeContinuationSection(); err != nil {
-		plan.UnavailableReason = "This run was created before Resume was available."
+	return plan, tx.Commit()
+}
+
+// runResumeConfigurationReasonTx reports why the run's pinned agent
+// configuration cannot continue a step from its checkpoint, or "" when it can.
+func runResumeConfigurationReasonTx(ctx context.Context, tx *sql.Tx, runID string) (string, error) {
+	var pinned bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_agent_configuration_snapshots WHERE run_id=?)`, runID).Scan(&pinned); err != nil {
+		return "", err
 	}
-	return plan, nil
+	if !pinned {
+		return "This run has no pinned agent configuration to resume with.", nil
+	}
+	snapshot, err := loadRunAgentConfigurationSnapshot(ctx, tx, runID)
+	if err != nil {
+		return "", err
+	}
+	if _, err := snapshot.PromptCatalog.ResumeContinuationSection(); err != nil {
+		return "This run was created before Resume was available.", nil
+	}
+	return "", nil
 }
 
 // resumeSourceAttemptTx returns the attempt whose checkpoint the step would
@@ -273,6 +296,9 @@ func resumeStepEligibilityTx(ctx context.Context, tx *sql.Tx, runID, nodeID stri
 		return sourceID, checkpoint.CapturedAt, checkpoint.UnavailableReason, nil
 	}
 	if _, err := loadResumeSourceInput(ctx, tx, sourceID); err != nil {
+		if !isResumeSourceUnusable(err) {
+			return "", "", "", err
+		}
 		return sourceID, checkpoint.CapturedAt, "The saved checkpoint can no longer be used: " + err.Error() + ".", nil
 	}
 	return sourceID, checkpoint.CapturedAt, "", nil
@@ -410,13 +436,8 @@ func validateResumeReplayTx(ctx context.Context, tx *sql.Tx, req ReplayTerminalR
 		if expected == "" || sourceID != expected {
 			return fmt.Errorf("resume source %q is stale", nodeID)
 		}
-		// Every earlier pin of this checkpoint must have ended before reaching
-		// the provider; otherwise the conversation has moved on from it.
-		var consumed bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM node_attempt_recoveries r
-			LEFT JOIN attempt_executions ae ON ae.node_run_id=r.target_node_run_id AND ae.run_id=r.run_id
-			WHERE r.checkpoint_source_attempt_id=? AND (ae.attempt_id IS NULL OR ae.state NOT IN ('committed_failure','committed_cancelled')
-				OR EXISTS(SELECT 1 FROM provider_invocations pi WHERE pi.attempt_id=ae.attempt_id)))`, sourceID).Scan(&consumed); err != nil {
+		consumed, err := resumeCheckpointConsumedTx(ctx, tx, sourceID)
+		if err != nil {
 			return err
 		}
 		if consumed {
@@ -455,4 +476,15 @@ func validateResumeReplayTx(ctx context.Context, tx *sql.Tx, req ReplayTerminalR
 		}
 	}
 	return nil
+}
+
+// resumeCheckpointConsumedTx reports whether an earlier pin of the checkpoint
+// reached the provider, or may still: the conversation has then moved on from it.
+func resumeCheckpointConsumedTx(ctx context.Context, tx *sql.Tx, sourceID string) (bool, error) {
+	var consumed bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM node_attempt_recoveries r
+		LEFT JOIN attempt_executions ae ON ae.node_run_id=r.target_node_run_id AND ae.run_id=r.run_id
+		WHERE r.checkpoint_source_attempt_id=? AND (ae.attempt_id IS NULL OR ae.state NOT IN ('committed_failure','committed_cancelled')
+			OR EXISTS(SELECT 1 FROM provider_invocations pi WHERE pi.attempt_id=ae.attempt_id)))`, sourceID).Scan(&consumed)
+	return consumed, err
 }

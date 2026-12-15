@@ -11,7 +11,8 @@ import (
 
 // Every terminal recovery marker set before Kingdom recorded its reason was set
 // by a live worker that could not save the provider's answer, never by a stop.
-func TestRestartRecoveryMigrationKeepsEarlierMarkersAsHandoffFailures(t *testing.T) {
+// Earlier recovery provenance is kept unchanged and stays immutable.
+func TestRestartRecoveryMigrationKeepsEarlierMarkersAndRecoveries(t *testing.T) {
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
@@ -46,6 +47,8 @@ func TestRestartRecoveryMigrationKeepsEarlierMarkersAsHandoffFailures(t *testing
 		`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, completion_mode, created_at, updated_at) VALUES ('attempt', 'run', 'node', 'running', 'server_response', '` + now + `', '` + now + `')`,
 		`INSERT INTO provider_invocations (provider_invocation_id, attempt_id, run_id, node_run_id, invocation_state, completion_mode, terminal_recovery_required_at, created_at, updated_at) VALUES ('marked', 'attempt', 'run', 'node', 'open', 'server_response', '` + now + `', '` + now + `', '` + now + `')`,
 		`INSERT INTO provider_invocations (provider_invocation_id, attempt_id, run_id, node_run_id, invocation_state, completion_mode, created_at, updated_at) VALUES ('unmarked', 'attempt', 'run', 'node', 'superseded', 'server_response', '` + now + `', '` + now + `')`,
+		`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version) VALUES ('rerun', 'run', 'implementation', 2, 1, 'pending', 'builder', 'agent', 1)`,
+		`INSERT INTO node_attempt_recoveries (target_node_run_id, run_id, node_id, source_attempt_id, source_node_run_id, trigger, reason_code, scheduled_at) VALUES ('rerun', 'run', 'implementation', 'attempt', 'node', 'operator_rerun', 'manual_rerun_requested', '` + now + `')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatalf("%v\n%s", err, statement)
@@ -59,6 +62,13 @@ func TestRestartRecoveryMigrationKeepsEarlierMarkersAsHandoffFailures(t *testing
 		if err := db.QueryRow(`SELECT terminal_recovery_reason FROM provider_invocations WHERE provider_invocation_id = ?`, id).Scan(&reason); err != nil || reason != want {
 			t.Fatalf("%s reason=%q err=%v, want %q", id, reason, err, want)
 		}
+	}
+	var trigger string
+	if err := db.QueryRow(`SELECT trigger FROM node_attempt_recoveries WHERE target_node_run_id = 'rerun'`).Scan(&trigger); err != nil || trigger != "operator_rerun" {
+		t.Fatalf("an earlier recovery was not kept: trigger=%q err=%v", trigger, err)
+	}
+	if _, err := db.Exec(`UPDATE node_attempt_recoveries SET reason_code = 'changed'`); err == nil {
+		t.Fatal("recovery provenance became mutable")
 	}
 	if _, err := db.Exec(`UPDATE provider_invocations SET terminal_recovery_reason = 'unknown' WHERE provider_invocation_id = 'marked'`); err == nil {
 		t.Fatal("an unknown recovery reason was accepted")

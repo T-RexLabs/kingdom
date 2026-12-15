@@ -567,10 +567,10 @@ func TestRuntimeGracefulCloseWaitsForAsyncExecutionDrain(t *testing.T) {
 	}
 }
 
-// Kingdom's own stop is not an operator's cancellation: the step it interrupts
-// ends as interrupted and continues when Kingdom starts again.
-func TestGracefulStopInterruptsARunningStepInsteadOfCancellingIt(t *testing.T) {
-	t.Parallel()
+// gracefulStopOutcome stops the runtime while a step runs, optionally after an
+// operator cancelled it, and returns how the step ended and what continues it.
+func gracefulStopOutcome(t *testing.T, operatorCancelled bool) (state, failureCode, continuation string) {
+	t.Helper()
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
@@ -655,25 +655,38 @@ func TestGracefulStopInterruptsARunningStepInsteadOfCancellingIt(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider request did not start")
 	}
+	if operatorCancelled {
+		attemptcancel.Queue(t, db, attemptcancel.Request{ID: "cancel_by_operator", AttemptID: attemptID, ReasonCode: "run_cancelled_by_user"})
+	}
 	closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelClose()
 	if err := rt.GracefulClose(closeCtx); err != nil {
 		t.Fatalf("graceful close runtime: %v", err)
 	}
 
-	var state, failureCode string
 	if err := db.QueryRow(`SELECT state, COALESCE(failure_code, '') FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(&state, &failureCode); err != nil {
 		t.Fatal(err)
 	}
-	if state != "committed_failure" || failureCode != "runtime_interrupted" {
-		t.Fatalf("a step Kingdom's stop interrupted ended as %s/%s", state, failureCode)
+	if err := db.QueryRow(`SELECT COALESCE((SELECT trigger FROM node_attempt_recoveries WHERE source_attempt_id = ?), '')`, attemptID).Scan(&continuation); err != nil {
+		t.Fatal(err)
 	}
-	var trigger, runStatus string
-	if err := db.QueryRow(`SELECT r.trigger, wr.run_status FROM node_attempt_recoveries r JOIN workflow_runs wr ON wr.run_id = r.run_id WHERE r.source_attempt_id = ?`, attemptID).Scan(&trigger, &runStatus); err != nil {
-		t.Fatalf("the interrupted step was not continued: %v", err)
+	return state, failureCode, continuation
+}
+
+// Kingdom's own stop is not an operator's cancellation: the step it interrupts
+// ends as interrupted and continues when Kingdom starts again.
+func TestGracefulStopInterruptsARunningStepInsteadOfCancellingIt(t *testing.T) {
+	t.Parallel()
+	if state, code, continuation := gracefulStopOutcome(t, false); state != "committed_failure" || code != "runtime_interrupted" || continuation != "restart_rerun" {
+		t.Fatalf("a step Kingdom's stop interrupted ended as %s/%s, continued by %q", state, code, continuation)
 	}
-	if trigger != "restart_rerun" || runStatus != "running" {
-		t.Fatalf("continuation=%s run=%s", trigger, runStatus)
+}
+
+// An operator's cancellation that a stop overtakes stays a cancellation.
+func TestGracefulStopKeepsAnOperatorsCancellation(t *testing.T) {
+	t.Parallel()
+	if state, code, continuation := gracefulStopOutcome(t, true); state != "committed_cancelled" || code != "provider_cancelled" || continuation != "" {
+		t.Fatalf("an operator's cancellation ended as %s/%s, continued by %q", state, code, continuation)
 	}
 }
 

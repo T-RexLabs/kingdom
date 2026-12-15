@@ -36,7 +36,7 @@ type InterruptedAttemptRecoveryRequest struct {
 // RecordInterruptedAttemptRecovery fails the interrupted attempt's step and, in
 // the same transaction, queues the attempt that continues it:
 //   - a step whose files Kingdom publishes resumes from its checkpoint, so no
-//     change it made is repeated;
+//     change it made is repeated, or starts again if it changed nothing yet;
 //   - any other step changes nothing Kingdom keeps, so it starts again.
 //
 // Kingdom continues a step only once in a row: an attempt that was itself a
@@ -182,26 +182,48 @@ func planInterruptedAttemptRecoveryTx(ctx context.Context, tx *sql.Tx, req Inter
 		return plan, false, nil
 	}
 	plan.sourceAttemptID, plan.sourceNodeRunID = strings.TrimSpace(transition.AttemptID), transition.NodeRunID.String
+	plan.trigger = RecoveryTriggerRestartRerun
+	// Only a delegated execution step publishes the files it changes: it is the
+	// one class orchestration runs in the canonical workspace (executionSpecForNode).
 	if workflow.ResolveNodeClass(plan.nodeID, nodeClass) != workflow.NodeClassDelegatedExecution {
-		plan.trigger = RecoveryTriggerRestartRerun
 		return plan, true, nil
 	}
-	// The step's files are published, so only its checkpoint may continue it.
-	sourceID, err := resumeSourceAttemptTx(ctx, tx, transition.RunID, plan.nodeID)
+	sourceID, resumable, err := restartResumeSourceTx(ctx, tx, transition.RunID, plan.nodeID)
 	if err != nil {
 		return plan, false, err
 	}
-	if sourceID == "" {
-		return plan, false, nil
-	}
-	if _, err := loadResumeSourceInput(ctx, tx, sourceID); err != nil {
-		// An unusable checkpoint leaves the decision to the operator, who sees
-		// why Resume is unavailable; it is not a recovery failure.
-		return plan, false, nil
+	if !resumable {
+		// Starting again from the trusted base repeats nothing only when the
+		// interrupted attempt changed nothing: no write and no command.
+		var changed bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM provider_invocations pi JOIN provider_requests pr ON pr.run_invocation_id = pi.provider_invocation_id
+			WHERE pi.attempt_id = ? AND (
+			  EXISTS(SELECT 1 FROM provider_native_grants g WHERE g.binding_id = pr.binding_id AND g.tool NOT IN ('read', 'glob', 'grep'))
+			  OR EXISTS(SELECT 1 FROM provider_command_calls c WHERE c.binding_id = pr.binding_id)))`, plan.sourceAttemptID).Scan(&changed); err != nil {
+			return plan, false, fmt.Errorf("check interrupted attempt effects: %w", err)
+		}
+		return plan, !changed, nil
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT node_run_id FROM attempt_executions WHERE attempt_id = ? AND run_id = ?`, sourceID, transition.RunID).Scan(&plan.sourceNodeRunID); err != nil {
 		return plan, false, fmt.Errorf("load resume checkpoint lineage: %w", err)
 	}
 	plan.trigger, plan.sourceAttemptID, plan.checkpointSourceID = RecoveryTriggerRestartResume, sourceID, sourceID
 	return plan, true, nil
+}
+
+// restartResumeSourceTx returns the checkpoint a restart may resume the step
+// from. It applies every check an operator's Resume applies to one step.
+func restartResumeSourceTx(ctx context.Context, tx *sql.Tx, runID, nodeID string) (string, bool, error) {
+	if reason, err := runResumeConfigurationReasonTx(ctx, tx, runID); err != nil || reason != "" {
+		return "", false, err
+	}
+	sourceID, _, reason, err := resumeStepEligibilityTx(ctx, tx, runID, nodeID)
+	if err != nil || reason != "" || sourceID == "" {
+		return "", false, err
+	}
+	consumed, err := resumeCheckpointConsumedTx(ctx, tx, sourceID)
+	if err != nil || consumed {
+		return "", false, err
+	}
+	return sourceID, true, nil
 }

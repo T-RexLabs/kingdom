@@ -453,6 +453,10 @@ func LoadPromptCatalogRevision(ctx context.Context, db *sql.DB, digest string) (
 	if db == nil {
 		return prompts.Catalog{}, fmt.Errorf("database handle is required")
 	}
+	return loadPromptCatalogRevision(ctx, db, digest)
+}
+
+func loadPromptCatalogRevision(ctx context.Context, db agentConfigurationQuerier, digest string) (prompts.Catalog, error) {
 	digest = strings.TrimSpace(digest)
 	var raw string
 	if err := db.QueryRowContext(ctx, `SELECT catalog_json FROM prompt_catalog_revisions WHERE prompt_catalog_digest = ?`, digest).Scan(&raw); err != nil {
@@ -503,6 +507,10 @@ func LoadRunAgentConfigurationSnapshot(ctx context.Context, db *sql.DB, runID st
 	if db == nil {
 		return AgentExecutionConfigurationSnapshot{}, fmt.Errorf("database handle is required")
 	}
+	return loadRunAgentConfigurationSnapshot(ctx, db, runID)
+}
+
+func loadRunAgentConfigurationSnapshot(ctx context.Context, db agentConfigurationQuerier, runID string) (AgentExecutionConfigurationSnapshot, error) {
 	var raw, digest string
 	err := db.QueryRowContext(ctx, `SELECT snapshot_json, prompt_catalog_digest FROM run_agent_configuration_snapshots WHERE run_id = ?`, strings.TrimSpace(runID)).Scan(&raw, &digest)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -518,7 +526,7 @@ func LoadRunAgentConfigurationSnapshot(ctx context.Context, db *sql.DB, runID st
 	if snapshot.Version != 1 || snapshot.Roles == nil || snapshot.PromptCatalogDigest != digest {
 		return AgentExecutionConfigurationSnapshot{}, fmt.Errorf("run agent configuration snapshot is unsupported")
 	}
-	catalog, err := LoadPromptCatalogRevision(ctx, db, digest)
+	catalog, err := loadPromptCatalogRevision(ctx, db, digest)
 	if err != nil {
 		return AgentExecutionConfigurationSnapshot{}, err
 	}

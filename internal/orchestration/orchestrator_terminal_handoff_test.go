@@ -2040,18 +2040,19 @@ func TestStartupContinuesABuilderStepItsStoppedProcessLeftRunning(t *testing.T) 
 	}
 }
 
-// Without its partial files a builder cannot resume, and starting it again
-// could repeat what it changed, so the step fails and the operator decides.
-func TestStartupFailsABuilderStepWhosePartialFilesWereNotKept(t *testing.T) {
+// Without its partial files a builder cannot resume. One that had not written
+// or run anything yet changed nothing, so it starts again from the trusted base.
+func TestStartupStartsAgainABuilderStepThatChangedNothingYet(t *testing.T) {
 	t.Parallel()
 	h := newTerminalHandoffHarness(t)
 	invocation := interruptedByStoppedProcess(t, h, false)
-	if recoveries := countTestRows(t, h.db, `SELECT COUNT(*) FROM node_attempt_recoveries`); recoveries != 0 {
-		t.Fatalf("a builder without its partial files was continued: %d", recoveries)
+	var trigger, status string
+	if err := h.db.QueryRow(`SELECT r.trigger, nr.node_status FROM node_attempt_recoveries r JOIN node_runs nr ON nr.node_run_id = r.target_node_run_id
+		WHERE r.source_attempt_id = ?`, invocation.AttemptID).Scan(&trigger, &status); err != nil {
+		t.Fatalf("no continuation was queued: %v", err)
 	}
-	var status string
-	if err := h.db.QueryRow(`SELECT node_status FROM node_runs WHERE node_run_id = ?`, invocation.NodeRunID).Scan(&status); err != nil || status != "failed" {
-		t.Fatalf("step status=%s err=%v", status, err)
+	if trigger != state.RecoveryTriggerRestartRerun || status != "ready" {
+		t.Fatalf("continuation trigger=%s status=%s", trigger, status)
 	}
 }
 
@@ -2079,5 +2080,38 @@ func TestLostHandoffOfALiveWorkerIsNotTakenForAStop(t *testing.T) {
 	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
 	if err != nil || !found || settlement.FailureReasonCode != "provider_terminal_handoff_lost" {
 		t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
+	}
+}
+
+// A step a stopped process left with a write it never confirmed may still
+// change the project, so it is neither continued nor taken by the stale or
+// timeout recovery. It stays visibly blocked until its request closes.
+func TestStartupLeavesAStoppedStepWithAnUnconfirmedWriteVisiblyBlocked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newTerminalHandoffHarness(t)
+	invocation := h.addInvocation(t, 1)
+	h.runningHandoffJob(t, invocation, 1)
+	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+	if _, err := h.requests.authority.AdmitNative(ctx, providerrequest.NativeCall{
+		Identity: binding.Identity, MessageID: "msg_fixture_write", CallID: "call_fixture_write", Tool: "write", Input: []byte(`{"path":"a.txt"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.ExpireProviderExecutionLeases(ctx, "2026-03-01T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID); err != nil || found {
+		t.Fatalf("a step with an unconfirmed write was settled: found=%t err=%v", found, err)
+	}
+	if blocked := countTestRows(t, h.db, `SELECT COUNT(*) FROM events WHERE attempt_id = '`+invocation.AttemptID+`' AND event_type = '`+recoveryBlockedEventType+`'`); blocked != 1 {
+		t.Fatalf("the blocked step is not visible: %d blocked events", blocked)
+	}
+	var state string
+	if err := h.db.QueryRow(`SELECT state FROM attempt_executions WHERE attempt_id = ?`, invocation.AttemptID).Scan(&state); err != nil || state != "running" {
+		t.Fatalf("attempt state=%s err=%v", state, err)
 	}
 }

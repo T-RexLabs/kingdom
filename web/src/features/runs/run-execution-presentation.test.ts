@@ -40,7 +40,7 @@ describe("run execution presentation", () => {
 			description: "Kingdom stopped while this step was running, so it runs the step again.",
 		});
 		const failedAgain = presentRunNodeExecution(node({ recovery: { ...recovery, phase: "exhausted" } }));
-		expect(failedAgain).toMatchObject({ heading: "Resume After Restart Failed", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
+		expect(failedAgain).toMatchObject({ heading: "Resume After Restart Failed", description: "Kingdom could not finish this step after resuming it.", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
 		expect(["scheduled", "running", "recovered", "exhausted"].map((phase) => presentRecoveryTimeline({ ...recovery, phase: phase as "scheduled" | "running" | "recovered" | "exhausted" }).label)).toEqual(["Resume After Restart Scheduled", "Resume After Restart Started", "Resume After Restart Recovered", "Resume After Restart Failed"]);
 	});
 

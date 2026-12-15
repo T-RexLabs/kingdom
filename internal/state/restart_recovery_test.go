@@ -15,6 +15,13 @@ import (
 // Kingdom publishes.
 func interruptedAttemptFixture(t *testing.T, builder bool) (*sql.DB, InterruptedAttemptRecoveryRequest) {
 	t.Helper()
+	return interruptedAttemptFixtureWith(t, builder, builder)
+}
+
+// interruptedAttemptFixtureWith pins the run's agent configuration, which a
+// resume needs, only when pinned is set.
+func interruptedAttemptFixtureWith(t *testing.T, builder, pinned bool) (*sql.DB, InterruptedAttemptRecoveryRequest) {
+	t.Helper()
 	db, capture := resumeCheckpointFixture(t)
 	if _, err := PersistAttemptResumeCheckpoint(context.Background(), db, capture); err != nil {
 		t.Fatal(err)
@@ -22,6 +29,9 @@ func interruptedAttemptFixture(t *testing.T, builder bool) (*sql.DB, Interrupted
 	mustExec(t, db, `UPDATE attempt_executions SET failure_code='runtime_interrupted' WHERE attempt_id='`+capture.SourceAttemptID+`'`)
 	if builder {
 		mustExec(t, db, `UPDATE workflow_nodes SET node_class='delegated_execution' WHERE node_id='work_intake'`)
+	}
+	if pinned {
+		pinResumeRunConfiguration(t, db)
 	}
 	transition := baseTransitionRequest(EntityTypeNode, "running", "failed")
 	transition.NodeRunID = sql.NullString{String: "nr_1", Valid: true}
@@ -108,6 +118,31 @@ func TestKingdomContinuesAnInterruptedStepOnlyOnceInARow(t *testing.T) {
 	}
 	if got := queryNodeStatus(t, db, queued.NodeRunID); got != "running" {
 		t.Fatalf("a refused recovery changed the step: %s", got)
+	}
+}
+
+// A builder that cannot resume may still start again from its trusted base
+// when the interrupted attempt changed nothing; once it wrote or ran anything,
+// starting again could repeat that, so the operator decides.
+func TestKingdomStartsAgainABuilderThatCannotResumeOnlyIfItChangedNothing(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed=%t", changed), func(t *testing.T) {
+			db, req := interruptedAttemptFixture(t, true)
+			mustExec(t, db, `DROP TRIGGER attempt_resume_checkpoints_retained`)
+			mustExec(t, db, `DELETE FROM attempt_resume_checkpoints`)
+			if changed {
+				mustExec(t, db, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT 'grant',binding_id,'message','call','write','{}','`+strings.Repeat("c", 64)+`','completed',1,created_at,created_at FROM provider_requests`)
+			}
+			queued, scheduled, err := NewTransitionService(db, nil).RecordInterruptedAttemptRecovery(context.Background(), req)
+			if err != nil || scheduled == changed {
+				t.Fatalf("scheduled=%t err=%v", scheduled, err)
+			}
+			if !changed {
+				if trigger, _, checkpoint := restartRecoveryRow(t, db, queued.NodeRunID); trigger != RecoveryTriggerRestartRerun || checkpoint != "" {
+					t.Fatalf("recovery=%s checkpoint=%s", trigger, checkpoint)
+				}
+			}
+		})
 	}
 }
 
@@ -203,5 +238,62 @@ func TestReconcilerContinuesAnUnprojectedInterruptedStep(t *testing.T) {
 				t.Fatalf("interrupted step status=%s", got)
 			}
 		})
+	}
+}
+
+// Completion and the reconciler can both reach an interrupted attempt; whichever
+// projects it first queues the continuation, and the other changes nothing.
+func TestInterruptedAttemptIsContinuedOnceWhenCompletionAndReconcilerRace(t *testing.T) {
+	for _, reconcilerFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reconcilerFirst=%t", reconcilerFirst), func(t *testing.T) {
+			db, completion := interruptedAttemptFixture(t, false)
+			reconciler := completion
+			reconciler.RequireUnprojected = true
+			reconciler.Transition.TransitionID, reconciler.Transition.EventID = "tr_reconcile", "evt_reconcile"
+			first, second := completion, reconciler
+			if reconcilerFirst {
+				first, second = reconciler, completion
+			}
+			service := NewTransitionService(db, nil)
+			if _, scheduled, err := service.RecordInterruptedAttemptRecovery(context.Background(), first); err != nil || !scheduled {
+				t.Fatalf("first: scheduled=%t err=%v", scheduled, err)
+			}
+			_, scheduled, err := service.RecordInterruptedAttemptRecovery(context.Background(), second)
+			var conflict *StateConflictError
+			if scheduled || (err != nil && !errors.As(err, &conflict)) {
+				t.Fatalf("second: scheduled=%t err=%v", scheduled, err)
+			}
+			var continuations int
+			if err := db.QueryRow(`SELECT count(*) FROM node_attempt_recoveries`).Scan(&continuations); err != nil || continuations != 1 {
+				t.Fatalf("continuations=%d err=%v", continuations, err)
+			}
+		})
+	}
+}
+
+// Only a checkpoint the loader refused makes a step not resumable; a failure to
+// read it, such as a busy database, must reach the caller and be retried.
+func TestOnlyARefusedCheckpointCountsAsUnusable(t *testing.T) {
+	if !isResumeSourceUnusable(resumeSourceUnusable(errors.New("resume checkpoint is incomplete"))) {
+		t.Fatal("a refused checkpoint was not unusable")
+	}
+	if !isResumeSourceUnusable(fmt.Errorf("load: %w", sql.ErrNoRows)) {
+		t.Fatal("a missing checkpoint was not unusable")
+	}
+	if isResumeSourceUnusable(errors.New("database is locked (5)")) {
+		t.Fatal("a read failure was taken for an unusable checkpoint")
+	}
+}
+
+// A run whose pinned configuration cannot continue a conversation cannot resume
+// its builder even with a usable checkpoint, exactly as for an operator's Resume.
+func TestKingdomDoesNotResumeABuilderItsRunCannotResume(t *testing.T) {
+	db, req := interruptedAttemptFixtureWith(t, true, false)
+	queued, scheduled, err := NewTransitionService(db, nil).RecordInterruptedAttemptRecovery(context.Background(), req)
+	if err != nil || !scheduled {
+		t.Fatalf("scheduled=%t err=%v", scheduled, err)
+	}
+	if trigger, _, checkpoint := restartRecoveryRow(t, db, queued.NodeRunID); trigger != RecoveryTriggerRestartRerun || checkpoint != "" {
+		t.Fatalf("an unresumable run was resumed: recovery=%s checkpoint=%s", trigger, checkpoint)
 	}
 }

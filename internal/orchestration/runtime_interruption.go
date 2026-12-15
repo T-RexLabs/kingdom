@@ -3,6 +3,8 @@ package orchestration
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"time"
 
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/state"
@@ -31,7 +33,19 @@ func runtimeInterruptedOutcome() opencode.ExecutionOutcome {
 }
 
 // interruptedByRuntimeStop reports whether a cancelled attempt was cancelled
-// by Kingdom's own stop.
-func interruptedByRuntimeStop(executionCtx context.Context, outcome opencode.ExecutionOutcome) bool {
-	return outcome.State == "cancelled" && errors.Is(context.Cause(executionCtx), errRuntimeStopping)
+// by Kingdom's own stop. An operator's pending cancellation keeps its meaning,
+// as it does in lost-handoff recovery; when that cannot be read, the attempt
+// stays cancelled rather than being continued.
+func (o *orchestrationLoop) interruptedByRuntimeStop(executionCtx context.Context, attemptID string, outcome opencode.ExecutionOutcome) bool {
+	if outcome.State != "cancelled" || !errors.Is(context.Cause(executionCtx), errRuntimeStopping) {
+		return false
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(executionCtx), 5*time.Second)
+	defer cancel()
+	var cancelPending bool
+	if err := o.db.QueryRowContext(readCtx, `SELECT EXISTS(SELECT 1 FROM attempt_cancel_outbox WHERE attempt_id = ? AND status = 'pending')`, attemptID).Scan(&cancelPending); err != nil {
+		slog.Warn("could not tell a stop from a cancellation; the attempt stays cancelled", "attempt_id", attemptID, "error", err)
+		return false
+	}
+	return !cancelPending
 }
