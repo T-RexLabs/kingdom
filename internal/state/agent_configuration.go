@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"kingdom/internal/core/rolecomm"
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/prompts"
 )
 
@@ -103,11 +105,13 @@ func NeutralAgentVoice() AgentVoice {
 	return AgentVoice{Source: AgentVoiceSource{Kind: AgentVoiceKindNeutral}}
 }
 
+// AgentRoleIDs lists the roles that run a model and so have agent settings.
+// The human Operator and roles whose steps the runtime records itself have none.
 func AgentRoleIDs() []string {
-	roles := CanonicalRoleIDs()
-	result := make([]string, 0, len(roles))
-	for _, roleID := range roles {
-		if strings.TrimSpace(roleID) != "" && roleID != "operator" {
+	modelRoles := workflow.ProviderBackedRoleIDs()
+	var result []string
+	for _, roleID := range CanonicalRoleIDs() {
+		if slices.Contains(modelRoles, roleID) {
 			result = append(result, roleID)
 		}
 	}

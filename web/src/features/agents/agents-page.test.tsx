@@ -43,8 +43,8 @@ vi.mock("@/theme", async () => {
     useThemeCopy: () => "The Court",
     useTheme: () => themeContext({ catalog: { items: themeCatalogItemsMock() }, refreshCatalog: refreshThemeCatalogMock }),
     useRoleIdentity: (role: string) => ({
-      name: role === "governance" ? "Regent" : "Operator",
-      canonicalName: role === "governance" ? "Governance" : "Operator",
+      name: ({ reviewer: "Inspector", governance: "Regent" } as Record<string, string>)[role] ?? "Operator",
+      canonicalName: ({ reviewer: "Reviewer", governance: "Governance" } as Record<string, string>)[role] ?? "Operator",
       lore: "A clear path forward.",
     }),
   };
@@ -62,7 +62,7 @@ describe("agents page", () => {
         prompt_catalog_digest: promptCatalogDigest,
         workspace: { voice: { source: { kind: "neutral-v1" } }, row_version: 1 },
         roles: [{
-          role_id: "governance",
+          role_id: "reviewer",
           default_guidance: "Default role guidance.",
           guidance_override: null,
           effective_guidance: "Default role guidance.",
@@ -76,8 +76,8 @@ describe("agents page", () => {
     useAgentsMock.mockReturnValue({
       data: {
         items: [
-          { agent_id: "g1", role_id: "governance", status: "busy" },
-          { agent_id: "g2", role_id: "governance", status: "busy" },
+          { agent_id: "g1", role_id: "reviewer", status: "busy" },
+          { agent_id: "g2", role_id: "reviewer", status: "busy" },
           { agent_id: "human", role_id: "operator", status: "idle" },
         ],
       },
@@ -88,8 +88,8 @@ describe("agents page", () => {
       data: {
         items: [
           {
-            role_id: "governance",
-            description: "Approves plans and records decisions.",
+            role_id: "reviewer",
+            description: "Reads the builder's changes and checks them against the Work Order and the plan.",
           },
           { role_id: "operator", description: "Human operator." },
         ],
@@ -104,7 +104,7 @@ describe("agents page", () => {
       screen.getByText("Meet the agents and their responsibilities", { exact: true }),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByRole("button", { name: "About Regent" }),
+      screen.getAllByRole("button", { name: "About Inspector" }),
     ).toHaveLength(1);
     expect(screen.getByText("Running")).toHaveAttribute("title", "2 Running");
     expect(screen.queryByText("Operator")).not.toBeInTheDocument();
@@ -157,9 +157,9 @@ describe("agents page", () => {
   });
   it("keeps the canonical responsibility available alongside lore", async () => {
     render(<AgentsPage />);
-    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Approves plans and records decisions.",
+      "Reads the builder's changes and checks them against the Work Order and the plan.",
     );
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "A clear path forward.",
@@ -168,7 +168,7 @@ describe("agents page", () => {
     const guidanceTooltip = screen.getByRole("button", { name: "About agent guidance" });
     await userEvent.hover(guidanceTooltip);
     expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "These settings do not change plan approval or final acceptance.",
+      "Guidance and communication style changes apply to new runs.",
     );
     expect(screen.queryByText("Current Work")).not.toBeInTheDocument();
     expect(
@@ -177,7 +177,7 @@ describe("agents page", () => {
   });
   it("prefills default guidance, resets an unsaved edit in place, and saves nullable overrides", async () => {
     render(<AgentsPage />);
-    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
     const guidance = screen.getByLabelText("Agent Guidance");
     expect(guidance).toHaveValue("Default role guidance.");
     await userEvent.clear(guidance);
@@ -189,7 +189,7 @@ describe("agents page", () => {
     await userEvent.type(guidance, "Keep decisions concise.");
     await userEvent.click(screen.getByRole("button", { name: "Save Settings" }));
     expect(updateRoleMock).toHaveBeenCalledWith(expect.objectContaining({
-      roleId: "governance",
+      roleId: "reviewer",
       body: {
         expected_row_version: 0,
         expected_prompt_catalog_digest: promptCatalogDigest,
@@ -229,7 +229,7 @@ describe("agents page", () => {
       body: expect.objectContaining({ voice: { kind: "custom", instruction: "Use a steady, practical tone." } }),
     }));
 
-    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("button", { name: "Communication Style" })).toHaveTextContent("Neutral · neutral-v1");
     expect(dialog.getByText("Using workspace style")).toBeInTheDocument();
@@ -262,7 +262,7 @@ describe("agents page", () => {
       instruction: "Use a steady workspace tone.",
     };
     render(<AgentsPage />);
-    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("button", { name: "Communication Style" })).toHaveTextContent("Custom - Workspace");
 
@@ -272,7 +272,7 @@ describe("agents page", () => {
   it("resets saved guidance directly without clearing a saved communication style override", async () => {
     const query = useAgentConfigurationMock();
     query.data.roles[0] = {
-      role_id: "governance",
+      role_id: "reviewer",
       default_guidance: "Default role guidance.",
       guidance_override: "Current role guidance.",
       effective_guidance: "Current role guidance.",
@@ -282,10 +282,10 @@ describe("agents page", () => {
     };
     resetRoleMock.mockResolvedValue({ row_version: 5, effective_guidance: "Default role guidance." });
     render(<AgentsPage />);
-    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
     await userEvent.click(screen.getByRole("button", { name: "Reset Agent Guidance" }));
     expect(resetRoleMock).toHaveBeenCalledWith(expect.objectContaining({
-      roleId: "governance",
+      roleId: "reviewer",
       body: { expected_row_version: 4, expected_prompt_catalog_digest: promptCatalogDigest },
     }));
     expect(updateRoleMock).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe("agents page", () => {
   it("prevents guidance edits while a saved reset is pending", async () => {
     const query = useAgentConfigurationMock();
     query.data.roles[0] = {
-      role_id: "governance",
+      role_id: "reviewer",
       default_guidance: "Default role guidance.",
       guidance_override: "Current role guidance.",
       effective_guidance: "Current role guidance.",
@@ -305,7 +305,7 @@ describe("agents page", () => {
     let finishReset!: (value: { row_version: number; effective_guidance: string }) => void;
     resetRoleMock.mockImplementation(() => new Promise((resolve) => { finishReset = resolve; }));
     render(<AgentsPage />);
-    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
     const guidance = screen.getByLabelText("Agent Guidance");
     await userEvent.click(screen.getByRole("button", { name: "Reset Agent Guidance" }));
     expect(guidance).toBeDisabled();
@@ -333,6 +333,23 @@ describe("agents page", () => {
       ).not.toBeInTheDocument();
     },
   );
+  it("explains that a role Kingdom records itself has no agent settings", async () => {
+    useAgentsMock.mockReturnValue({
+      data: { items: [{ agent_id: "g1", role_id: "governance", status: "idle" }] },
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    useRolesMock.mockReturnValue({
+      data: { items: [{ role_id: "governance", description: "Approves the plan and closes the Work Order." }] },
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    render(<AgentsPage />);
+    await userEvent.click(screen.getByRole("button", { name: "About Regent" }));
+    expect(screen.getByText(/has no agent settings/)).toBeInTheDocument();
+    expect(screen.queryByText("Loading agent settings…")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Agent Guidance")).not.toBeInTheDocument();
+  });
   it("reports an unavailable registry instead of implying nobody is working", () => {
     useAgentsMock.mockReturnValue({
       error: new Error("offline"),

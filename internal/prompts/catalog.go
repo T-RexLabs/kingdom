@@ -215,9 +215,12 @@ func (c Catalog) Validate(requiredRoleIDs []string) error {
 	return nil
 }
 
+// validateRole requires a mailbox template for every role. A role that runs a
+// model has a protected instruction and default guidance; a role whose steps
+// the runtime records itself has neither.
 func validateRole(roleID string, role RoleDefinition) error {
-	if strings.TrimSpace(role.ProtectedInstructionTemplate) == "" || strings.TrimSpace(role.DefaultGuidance) == "" {
-		return fmt.Errorf("prompt role %q requires protected instruction and default guidance", roleID)
+	if (strings.TrimSpace(role.ProtectedInstructionTemplate) == "") != (strings.TrimSpace(role.DefaultGuidance) == "") {
+		return fmt.Errorf("prompt role %q requires both protected instruction and default guidance, or neither", roleID)
 	}
 	return validateMailboxTemplate(roleID, role.MailboxTemplate)
 }
@@ -431,6 +434,9 @@ func (c Catalog) ProtectedRoleInstruction(roleID string) (string, error) {
 	role, ok := c.RolePolicy.Roles[roleID]
 	if !ok {
 		return "", fmt.Errorf("prompt role %q is not defined", roleID)
+	}
+	if strings.TrimSpace(role.ProtectedInstructionTemplate) == "" {
+		return "", fmt.Errorf("prompt role %q does not run a model", roleID)
 	}
 	content, err := renderInstruction(role.ProtectedInstructionTemplate, map[string]string{"RoleID": roleID})
 	if err != nil {

@@ -461,8 +461,13 @@ function AgentDetails({
               <Button variant="outline" size="sm" onClick={onRetrySettings}>Try Again</Button>
             </div>
           )}
-          {!settingsError && !configuration && (
+          {!settingsError && !configuration && settingsLoading && (
             <p role="status" className="text-sm text-foreground-muted">Loading agent settings…</p>
+          )}
+          {!settingsError && !configuration && !settingsLoading && (
+            <p className="text-sm text-foreground-muted">
+              Kingdom records this role's decisions itself, without a model, so it has no agent settings.
+            </p>
           )}
           {configuration && (
             <>
@@ -637,9 +642,6 @@ function communicationStyleLabel(
 }
 
 function agentGuidanceHelp(roleID: string): string {
-  if (roleID === "governance") {
-    return "Governance decisions are recorded by Kingdom without a model session. These settings do not change plan approval or final acceptance.";
-  }
   return roleID === "plan-author"
     ? "Guidance and communication style changes apply to new runs and planning sessions. Guidance sets the agent’s working approach; communication style affects phrasing."
     : "Guidance and communication style changes apply to new runs. Guidance sets the agent’s working approach; communication style affects phrasing.";
