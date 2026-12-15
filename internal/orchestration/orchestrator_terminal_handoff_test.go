@@ -1979,3 +1979,105 @@ func writeServerStopEvidence(t *testing.T, runtimeRoot string, result processgua
 		t.Fatal(err)
 	}
 }
+
+// interruptedByStoppedProcess leaves attempt 1 running as a stopped process
+// would, restarts Kingdom's recovery over it and returns the attempt.
+func interruptedByStoppedProcess(t *testing.T, h terminalHandoffHarness, partialFilesKept bool) executionstore.ProviderInvocation {
+	t.Helper()
+	ctx := context.Background()
+	invocation := h.addInvocation(t, 1)
+	h.runningHandoffJob(t, invocation, 1)
+	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+	if err := h.requests.authority.CloseAdmission(ctx, binding.Identity); err != nil {
+		t.Fatal(err)
+	}
+	h.loop.provider = checkpointTestProvider{Provider: h.loop.provider, capture: func(context.Context, providerexecution.RequestIdentity) (opencode.SessionCheckpoint, error) {
+		return opencode.SessionCheckpoint{MessageID: "msg_before_stop", MessagesSHA256: strings.Repeat("a", 64)}, nil
+	}}
+	if partialFilesKept {
+		target, err := h.fsStore.GetExecutionTarget(ctx, invocation.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.fsStore.UpdateExecutionTargetState(ctx, invocation.RunID, "attempt_dirty", target.TrustedSnapshotID, invocation.AttemptID, terminalHandoffFixtureNow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.store.ExpireProviderExecutionLeases(ctx, "2026-03-01T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
+	if err != nil || !found || settlement.FailureReasonCode != state.ReasonCodeRuntimeInterrupted {
+		t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
+	}
+	if _, err := h.loop.drainExecutionOutbox(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if executions := h.requests.executions(invocation.ProviderInvocationID); executions != 0 {
+		t.Fatalf("recovery repeated the interrupted request %d times", executions)
+	}
+	return invocation
+}
+
+// A process that stopped mid-step leaves its attempt running. Startup records
+// that its process stopped, so recovery settles it as interrupted and Kingdom
+// continues the builder from its checkpoint instead of failing the run.
+func TestStartupContinuesABuilderStepItsStoppedProcessLeftRunning(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	invocation := interruptedByStoppedProcess(t, h, true)
+	var trigger, status, runStatus string
+	if err := h.db.QueryRow(`SELECT r.trigger, nr.node_status, wr.run_status FROM node_attempt_recoveries r
+		JOIN node_runs nr ON nr.node_run_id = r.target_node_run_id JOIN workflow_runs wr ON wr.run_id = r.run_id
+		WHERE r.source_attempt_id = ?`, invocation.AttemptID).Scan(&trigger, &status, &runStatus); err != nil {
+		t.Fatalf("no continuation was queued: %v", err)
+	}
+	if trigger != state.RecoveryTriggerRestartResume || status != "ready" || runStatus != "running" {
+		t.Fatalf("continuation trigger=%s status=%s run=%s", trigger, status, runStatus)
+	}
+}
+
+// Without its partial files a builder cannot resume, and starting it again
+// could repeat what it changed, so the step fails and the operator decides.
+func TestStartupFailsABuilderStepWhosePartialFilesWereNotKept(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	invocation := interruptedByStoppedProcess(t, h, false)
+	if recoveries := countTestRows(t, h.db, `SELECT COUNT(*) FROM node_attempt_recoveries`); recoveries != 0 {
+		t.Fatalf("a builder without its partial files was continued: %d", recoveries)
+	}
+	var status string
+	if err := h.db.QueryRow(`SELECT node_status FROM node_runs WHERE node_run_id = ?`, invocation.NodeRunID).Scan(&status); err != nil || status != "failed" {
+		t.Fatalf("step status=%s err=%v", status, err)
+	}
+}
+
+// A worker that is alive but cannot save the provider's answer marks its own
+// recovery. That is not a stop of Kingdom, so the step is not continued.
+func TestLostHandoffOfALiveWorkerIsNotTakenForAStop(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newTerminalHandoffHarness(t)
+	invocation := h.addInvocation(t, 1)
+	job := h.runningHandoffJob(t, invocation, 1)
+	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
+	if err := h.requests.authority.CloseAdmission(ctx, binding.Identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.markProviderTerminalRecoveryRequired(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.ExpireProviderExecutionLeases(ctx, "2026-03-01T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.settleLostProviderTerminalHandoffs(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	settlement, found, err := h.store.GetProviderCompletionSettlementByInvocation(ctx, invocation.ProviderInvocationID)
+	if err != nil || !found || settlement.FailureReasonCode != "provider_terminal_handoff_lost" {
+		t.Fatalf("settlement found=%t %#v err=%v", found, settlement, err)
+	}
+}

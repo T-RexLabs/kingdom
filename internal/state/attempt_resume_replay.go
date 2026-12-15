@@ -37,7 +37,7 @@ func LoadAttemptResumeInput(ctx context.Context, db *sql.DB, targetNodeRunID str
 		JOIN node_runs target ON target.node_run_id=r.target_node_run_id AND target.run_id=r.run_id AND target.node_id=r.node_id
 		JOIN attempt_executions source ON source.attempt_id=r.source_attempt_id AND source.node_run_id=r.source_node_run_id AND source.run_id=r.run_id
 		JOIN node_runs predecessor ON predecessor.node_run_id=source.node_run_id AND predecessor.run_id=r.run_id AND predecessor.node_id=r.node_id
-		WHERE r.target_node_run_id=? AND r.trigger='operator_resume' AND r.checkpoint_source_attempt_id=r.source_attempt_id`, targetNodeRunID).Scan(&sourceAttemptID); err != nil {
+		WHERE r.target_node_run_id=? AND r.checkpoint_source_attempt_id=r.source_attempt_id`, targetNodeRunID).Scan(&sourceAttemptID); err != nil {
 		return AttemptResumeInput{}, err
 	}
 	return loadResumeSourceInput(ctx, tx, sourceAttemptID)
@@ -229,7 +229,7 @@ func resumeSourceAttemptTx(ctx context.Context, tx *sql.Tx, runID, nodeID string
 		seen[sourceID] = true
 		var pinned string
 		err := tx.QueryRowContext(ctx, `SELECT r.checkpoint_source_attempt_id FROM attempt_executions ae
-			JOIN node_attempt_recoveries r ON r.target_node_run_id=ae.node_run_id AND r.run_id=ae.run_id AND r.trigger='operator_resume'
+			JOIN node_attempt_recoveries r ON r.target_node_run_id=ae.node_run_id AND r.run_id=ae.run_id AND r.checkpoint_source_attempt_id IS NOT NULL
 			WHERE ae.attempt_id=? AND ae.state IN ('committed_failure','committed_cancelled')
 			AND NOT EXISTS(SELECT 1 FROM provider_invocations pi WHERE pi.attempt_id=ae.attempt_id)`, sourceID).Scan(&pinned)
 		if errors.Is(err, sql.ErrNoRows) {

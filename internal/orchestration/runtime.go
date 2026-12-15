@@ -343,7 +343,7 @@ func (r *Runtime) Start(ctx context.Context) (startErr error) {
 	}
 
 	periodicCtx, cancel := context.WithCancel(ctx)
-	dispatchCtx, cancelDispatch := context.WithCancel(ctx)
+	dispatchCtx, cancelDispatch := runtimeStopContext(ctx)
 	completionCtx, cancelCompletion := context.WithCancel(ctx)
 	r.started = true
 	r.cancelPeriodic = cancel

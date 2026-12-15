@@ -792,6 +792,9 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 		heartbeatResult := heartbeat.stopAndWait()
 		applyExecuteResponseToAsyncResult(&job, response, execErr)
 		job.outcome = normalizeExecutionOutcome(job.outcome, job.err)
+		if interruptedByRuntimeStop(executionCtx, job.outcome) {
+			job.outcome = runtimeInterruptedOutcome()
+		}
 		job.launchObserved = launchObserved
 		job.launchObservedAt = strings.TrimSpace(launchObservedAt)
 		hasSettlementAuthority := heartbeatResult.err == nil && !heartbeatResult.authorityLost

@@ -23,7 +23,7 @@ func resumePredecessorBindings(ctx context.Context, q Reader, binding Binding, c
 	seen := map[string]struct{}{current.id: {}}
 	for {
 		var sourceAttemptID, sourceNodeRunID, runID, recoveryNodeID, checkpointSource string
-		err := q.QueryRowContext(ctx, `SELECT source_attempt_id,source_node_run_id,run_id,node_id,checkpoint_source_attempt_id FROM node_attempt_recoveries WHERE target_node_run_id=? AND trigger='operator_resume'`, child.node).Scan(&sourceAttemptID, &sourceNodeRunID, &runID, &recoveryNodeID, &checkpointSource)
+		err := q.QueryRowContext(ctx, `SELECT source_attempt_id,source_node_run_id,run_id,node_id,checkpoint_source_attempt_id FROM node_attempt_recoveries WHERE target_node_run_id=? AND checkpoint_source_attempt_id IS NOT NULL`, child.node).Scan(&sourceAttemptID, &sourceNodeRunID, &runID, &recoveryNodeID, &checkpointSource)
 		if errors.Is(err, sql.ErrNoRows) {
 			return allowed, nil
 		}

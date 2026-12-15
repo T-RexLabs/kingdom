@@ -896,19 +896,24 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 			o.emitCompletionLifecycleObservation(ctx, result, "complete_execution_skipped_terminalized", o.now().UTC().Format(time.RFC3339Nano), map[string]any{"run_status": fence.runStatus, "node_status": fence.nodeStatus})
 		}
 	default:
-		retryRecorded := false
+		nextAttemptRecorded := false
 		var transitionErr error
-		if result.attempt.ExecutionMode == executionstore.ExecutionModeProviderBacked && actualAttemptState == "committed_failure" && decision.LatestAttempt && !isWorkflowReworkFailure(terminalReasonCode) {
+		providerFailure := result.attempt.ExecutionMode == executionstore.ExecutionModeProviderBacked && actualAttemptState == "committed_failure" && decision.LatestAttempt
+		if providerFailure && terminalReasonCode == state.ReasonCodeRuntimeInterrupted {
+			// Kingdom's own stop is not a provider failure: the step continues
+			// when it can, and otherwise fails without a retry decision.
+			_, nextAttemptRecorded, transitionErr = o.transitionService().RecordInterruptedAttemptRecovery(ctx, state.InterruptedAttemptRecoveryRequest{Transition: transitionReq})
+		} else if providerFailure && !isWorkflowReworkFailure(terminalReasonCode) {
 			retryReq, planned, planErr := o.planAutomaticWorkOrderRetry(ctx, result, terminalReasonCode, now)
 			if planErr != nil {
 				return planErr
 			}
 			if planned {
 				_, _, transitionErr = o.transitionService().RecordAutomaticWorkOrderRetry(ctx, state.AutomaticWorkOrderRetryRecordRequest{Transition: transitionReq, Decision: retryReq})
-				retryRecorded = transitionErr == nil
+				nextAttemptRecorded = transitionErr == nil
 			}
 		}
-		if transitionErr == nil && !retryRecorded {
+		if transitionErr == nil && !nextAttemptRecorded {
 			transitionErr = o.transitionService().RecordNodeCompletion(ctx, state.NodeCompletionRecordRequest{
 				Transition:     transitionReq,
 				PlanningOutput: planningOutput,
