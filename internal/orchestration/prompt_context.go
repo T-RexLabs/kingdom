@@ -40,14 +40,6 @@ func promptPrepared(file *promptFile) promptDocument {
 	}
 	return promptSource(file.source())
 }
-func firstPromptFile(files ...*promptFile) *promptFile {
-	for _, file := range files {
-		if file != nil && file.size > 0 {
-			return file
-		}
-	}
-	return nil
-}
 
 func (o *orchestrationLoop) approvedPlanDocument(ctx context.Context, runID string) (promptDocument, error) {
 	revisions := state.NewRunPlanRevisionStore(o.db)
@@ -106,8 +98,7 @@ func (o *orchestrationLoop) advisorSynthesisDocument(ctx context.Context, runID 
 		if body.size == 0 {
 			continue
 		}
-		label := firstNonEmptyString(nullStringValue(record.AgentDisplayName), strings.TrimSpace(record.AgentID), strings.TrimSpace(record.NodeID))
-		responses = append(responses, promptSection(label, promptPrepared(body)))
+		responses = append(responses, promptSection(humanizePromptIdentifier(record.NodeID), promptPrepared(body)))
 	}
 	if len(responses) == 0 {
 		return promptDocument{}, nil
@@ -151,49 +142,22 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 				continue
 			}
 		}
-		label := fmt.Sprintf("%s - %s", firstNonEmptyString(nullStringValue(record.AgentDisplayName), humanizePromptIdentifier(record.NodeID)), failureReasonLabel(record.NodeID, record.NodeClass, reason))
+		label := fmt.Sprintf("%s - %s", humanizePromptIdentifier(record.NodeID), failureReasonLabel(record.NodeID, record.NodeClass, reason))
 		parts = append(parts, promptJoin("\n", promptLiteral(label), response))
 	}
 	return promptInstructions(parts...), nil
 }
 
+// builderInstructionDocument gives the builder the approved plan, any rework
+// requested of its last attempt, and the handoff instruction. A plan revised
+// after rework is a delta plan that states what changed.
 func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runID string, scoped, approved promptDocument, a *promptAssembly) (promptDocument, error) {
-	revisions := state.NewRunPlanRevisionStore(o.db)
-	current, found, err := revisions.CurrentRunPlanRevision(ctx, runID)
-	if err != nil {
-		return promptDocument{}, err
-	}
-	var latest, previous promptDocument
-	if found {
-		latest = promptSource(func(ctx context.Context) (io.ReadCloser, error) { return revisions.OpenContent(ctx, current) })
-		prior, ok, err := revisions.PreviousRunPlanRevision(ctx, runID, current.PlanRevisionID)
-		if err != nil {
-			return promptDocument{}, err
-		}
-		if ok {
-			previous = promptSource(func(ctx context.Context) (io.ReadCloser, error) { return revisions.OpenContent(ctx, prior) })
-		}
-	}
-	currentFile, err := a.prepare(promptFiltered(latest))
-	if err != nil {
-		return promptDocument{}, err
-	}
-	previousFile, err := a.prepare(promptFiltered(previous))
-	if err != nil {
-		return promptDocument{}, err
-	}
 	approvedFile, err := a.prepare(promptFiltered(approved))
 	if err != nil {
 		return promptDocument{}, err
 	}
-	currentPlan := firstPromptFile(currentFile, approvedFile)
-	previousPlan := firstPromptFile(previousFile, approvedFile, currentFile)
-	currentDoc := promptPrepared(currentPlan)
-	currentDoc.fallback = "none"
-	plans := []promptDocument{promptSection("Approved Plan", currentDoc)}
-	if previousPlan != nil && (currentPlan == nil || currentPlan.size != previousPlan.size || currentPlan.sha != previousPlan.sha) {
-		plans = []promptDocument{promptSection("Current Plan", currentDoc), promptSection("Previous Plan", promptPrepared(previousPlan))}
-	}
+	plan := promptPrepared(approvedFile)
+	plan.fallback = "none"
 	failure, err := o.failureContextDocument(ctx, runID, a)
 	if err != nil {
 		return promptDocument{}, err
@@ -208,7 +172,7 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	if err != nil {
 		return promptDocument{}, err
 	}
-	return promptInstructions(promptJoin("\n\n", plans...), promptJoin("\n\n", promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
+	return promptInstructions(promptSection("Approved Plan", plan), promptJoin("\n\n", promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
 }
 
 func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID, nodeID, nodeClass string, attempt int, delegator, delegate string, approved promptDocument, a *promptAssembly) (promptDocument, string, error) {

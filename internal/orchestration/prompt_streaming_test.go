@@ -361,7 +361,7 @@ func TestAdvisorDispatchDoesNotReintroduceDefaultGuidanceAsUpstreamContext(t *te
 		t.Fatal("complete canonical work order missing")
 	}
 	system := invocationConfig.SystemPrompt
-	for _, required := range []string{guidance, "You are the Usability Advisor", "You can read the project's files but cannot change them or run commands.", "State material uncertainty."} {
+	for _, required := range []string{guidance, "You are the Usability Advisor", "You can read the project's files but cannot change them or run commands.", "State material uncertainty and missing evidence."} {
 		if !strings.Contains(system, required) {
 			t.Errorf("system prompt missing protected/custom content %q", required)
 		}
@@ -404,7 +404,7 @@ func TestPlanDispatchUsesPinnedContractWithoutFabricatedUpstreamGuidance(t *test
 		t.Fatal("complete canonical work order missing")
 	}
 	system := invocationConfig.SystemPrompt
-	for _, required := range []string{guidance, "You are the Plan Author", "Produce execution-ready planning output, not an approval memo.", "State material uncertainty."} {
+	for _, required := range []string{guidance, "You are the Plan Author", "Produce execution-ready planning output, not an approval memo.", "State material uncertainty and missing evidence."} {
 		if !strings.Contains(system, required) {
 			t.Errorf("system prompt missing protected/custom content %q", required)
 		}

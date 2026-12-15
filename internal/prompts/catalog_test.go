@@ -98,7 +98,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		{"risk-advisor", "responsible for security, safety, and resilience", "Judge proposals by trust boundaries, abuse resistance"},
 		{"systems-advisor", "responsible for performance, scalability, resource efficiency, and maintainability", "what wastes CPU, memory, storage, network, or operator attention"},
 		{"usability-advisor", "responsible for the practical needs of the people who use the result", "who pays the day-2 cost"},
-		{"builder", "Implement and verify work order intent, the approved plan, acceptance criteria, and active rework", "Preserve the accepted architecture and public contracts unless the work order changes them."},
+		{"builder", "Address every requested rework item.", "Preserve the accepted architecture and public contracts unless the work order changes them."},
 		{"reviewer", "Evaluate submitted implementation against the work order, approved plan, and accepted rework", "whether the chosen implementation shape is sound"},
 		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, usability, accessibility, and operator-visible behavior"},
 		{"security-validator", "Validate those failure modes with actual evidence within policy limits.", "Exercise hostile inputs and negative paths"},
@@ -144,7 +144,7 @@ func TestAdvisorConsultationKeepsSharedResponseContractProtected(t *testing.T) {
 		}
 		for _, protected := range []string{
 			"Provide a decision-ready recommendation tied to your assigned advisory lens, with concise rationale.",
-			"State material uncertainty.",
+			"State material uncertainty and missing evidence.",
 			"You can read the project's files but cannot change them or run commands.",
 			"Return your advice, synthesis, or plan; do not present it as completed work.",
 			"When the work order leaves a detail open, choose what best serves its intent instead of leaving it for someone else to decide.",

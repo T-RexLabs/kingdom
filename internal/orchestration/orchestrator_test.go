@@ -337,7 +337,7 @@ func TestRenderSystemPromptCoordinatorStaysAtCoordinationAndSynthesis(t *testing
 
 	for _, expected := range []string{
 		"responsible for turning the counsel you receive into one coherent direction and explicit handoffs",
-		"Synthesize the counsel you received into one decision-ready brief for planning.",
+		"Synthesize the counsel you received into one decision-ready brief.",
 		"Counsel informs decisions; it is not a decision or approval authority.",
 		"Distinguish implementation work from genuine external dependencies.",
 		"Keep every handoff explicit in scope, owner, expected outcome, and major constraint.",

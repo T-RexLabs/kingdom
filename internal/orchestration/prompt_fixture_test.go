@@ -22,7 +22,7 @@ func joinInstructionBlocks(parts ...string) string {
 	return strings.Join(nonempty, "\n\n"+instructionSectionSeparator+"\n\n")
 }
 
-type executionFailureContext struct{ NodeID, NodeClass, ActorName, ReasonCode, Response string }
+type executionFailureContext struct{ NodeID, NodeClass, ReasonCode, Response string }
 
 func formatExecutionFailureContexts(contexts []executionFailureContext) string {
 	var parts []string
@@ -30,8 +30,7 @@ func formatExecutionFailureContexts(contexts []executionFailureContext) string {
 		if strings.TrimSpace(item.Response) == "" {
 			continue
 		}
-		label := firstNonEmptyString(strings.TrimSpace(item.ActorName), humanizePromptIdentifier(item.NodeID))
-		parts = append(parts, fmt.Sprintf("%s - %s\n%s", label, failureReasonLabel(item.NodeID, item.NodeClass, item.ReasonCode), strings.TrimSpace(item.Response)))
+		parts = append(parts, fmt.Sprintf("%s - %s\n%s", humanizePromptIdentifier(item.NodeID), failureReasonLabel(item.NodeID, item.NodeClass, item.ReasonCode), strings.TrimSpace(item.Response)))
 	}
 	return joinInstructionBlocks(parts...)
 }
@@ -140,7 +139,7 @@ func (o *orchestrationLoop) latestExecutionFailureContextsForRun(ctx context.Con
 			continue
 		}
 		text := promptFixtureText(ctx, o.executionOutputDocument(record))
-		result = append(result, executionFailureContext{NodeID: record.NodeID, NodeClass: record.NodeClass, ActorName: nullStringValue(record.AgentDisplayName), ReasonCode: reason, Response: formatFailureContextResponse(record.NodeID, record.NodeClass, reason, text)})
+		result = append(result, executionFailureContext{NodeID: record.NodeID, NodeClass: record.NodeClass, ReasonCode: reason, Response: formatFailureContextResponse(record.NodeID, record.NodeClass, reason, text)})
 	}
 	sort.SliceStable(result, func(i, j int) bool {
 		a, b := resolvedNodeClass(result[i].NodeID, result[i].NodeClass), resolvedNodeClass(result[j].NodeID, result[j].NodeClass)

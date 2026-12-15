@@ -10,7 +10,7 @@ import (
 // guidance only. Workflow nouns (work order, plan, implementation, rework,
 // files) and the runtime's own capabilities (reading files, running commands)
 // are not domain words.
-var domainWords = regexp.MustCompile(`(?i)\b(code|codes|tests?|testing|caches?|patch(?:es)?|compil(?:e|er|ation)|repositor(?:y|ies)|bugs?|refactor\w*|api|apis)\b`)
+var domainWords = regexp.MustCompile(`(?i)\b(code|codes|tests?|testing|caches?|patch(?:es)?|compil(?:e|er|ation)|repositor(?:y|ies)|bugs?|refactor\w*|api|apis|software|debug\w*|deploy\w*|databases?|scripts?|commits?)\b`)
 
 // ProtectedTextFindings reports software terms in protected prompt text and
 // names of roles other than ownRoleID. The human Operator may be named. A

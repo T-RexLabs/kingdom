@@ -5405,29 +5405,6 @@ func TestSubmittedWorkForRunCoversAllSuccessfulBuilderAttempts(t *testing.T) {
 	}
 }
 
-func TestFormatExecutionFailureContextsUsesAgentStyleHeaders(t *testing.T) {
-	t.Parallel()
-
-	formatted := formatExecutionFailureContexts([]executionFailureContext{
-		{NodeID: "execution_review", ActorName: "Reviewer Reviewer", ReasonCode: "execution_review_rework", Response: "Fix ownership fields."},
-		{NodeID: "quality_validation", ActorName: "Intelligence QA Validator", ReasonCode: "validation_gate_rework", Response: "Fix validator checks."},
-		{NodeID: "security_validation", ReasonCode: "validation_gate_rework", Response: "Close the open redirect."},
-	})
-	if !strings.Contains(formatted, "Security Validation - Validation Rework") {
-		t.Fatalf("expected a step without an agent name to be labelled by its step, got:\n%s", formatted)
-	}
-
-	if !strings.Contains(formatted, "Reviewer Reviewer - Rework Required") {
-		t.Fatalf("expected reviewer rework header, got:\n%s", formatted)
-	}
-	if !strings.Contains(formatted, "Intelligence QA Validator - Validation Rework") {
-		t.Fatalf("expected validator rework header, got:\n%s", formatted)
-	}
-	if strings.Contains(formatted, "execution_review") || strings.Contains(formatted, "quality_validation") {
-		t.Fatalf("expected node ids to be hidden from failure context headers, got:\n%s", formatted)
-	}
-}
-
 func TestAdvisorSynthesisInstructionUsesAdviceHeadersWithoutNumbering(t *testing.T) {
 	t.Parallel()
 
@@ -5453,7 +5430,7 @@ func TestAdvisorSynthesisInstructionUsesAdviceHeadersWithoutNumbering(t *testing
 	loop := orchestrationLoop{db: db}
 	instruction := loop.advisorSynthesisInstructionForRun(context.Background(), "run_advice_format")
 
-	if !strings.Contains(instruction, "Counsel Received:") || !strings.Contains(instruction, "Systems Advisor:") || !strings.Contains(instruction, "Risk Advisor:") {
+	if !strings.Contains(instruction, "Counsel Received:") || !strings.Contains(instruction, "Systems Consultation:") || !strings.Contains(instruction, "Risk Consultation:") {
 		t.Fatalf("expected advisor advice headers, got:\n%s", instruction)
 	}
 	if strings.Contains(instruction, "1)") || strings.Contains(instruction, "2)") {
@@ -7880,10 +7857,10 @@ func TestDelegatorInstructionForDispatchAdvisorySynthesisInjectsAllAdvisorRespon
 		t.Fatalf("expected advisor input packet heading, got %q", instruction)
 	}
 	for _, expected := range []string{
-		"Architecture Advisor:",
-		"Risk Advisor:",
-		"Systems Advisor:",
-		"Usability Advisor:",
+		"Architecture Consultation:",
+		"Risk Consultation:",
+		"Systems Consultation:",
+		"Usability Consultation:",
 		"Noble: prioritize diplomatic polish.",
 		"Clergy: tighten trust boundaries.",
 		"Burgher: keep MVP lean for quick value.",
@@ -7896,14 +7873,17 @@ func TestDelegatorInstructionForDispatchAdvisorySynthesisInjectsAllAdvisorRespon
 	if !strings.Contains(instruction, "\n\n----\n\n") {
 		t.Fatalf("expected advisor synthesis inputs to use separator blocks, got %q", instruction)
 	}
+	for _, finding := range testutil.ProtectedTextFindings(instruction, state.CanonicalRoleIDs(), "coordinator") {
+		t.Errorf("synthesis Run Context: %s", finding)
+	}
 	if strings.Contains(instruction, "Peasant old: this should not be selected.") {
 		t.Fatalf("expected latest advisor response per node, got %q", instruction)
 	}
 
-	burgherIndex := strings.Index(instruction, "Systems Advisor:")
-	clergyIndex := strings.Index(instruction, "Risk Advisor:")
-	nobleIndex := strings.Index(instruction, "Architecture Advisor:")
-	peasantIndex := strings.Index(instruction, "Usability Advisor:")
+	burgherIndex := strings.Index(instruction, "Systems Consultation:")
+	clergyIndex := strings.Index(instruction, "Risk Consultation:")
+	nobleIndex := strings.Index(instruction, "Architecture Consultation:")
+	peasantIndex := strings.Index(instruction, "Usability Consultation:")
 	if !(nobleIndex >= 0 && clergyIndex > nobleIndex && burgherIndex > clergyIndex && peasantIndex > burgherIndex) {
 		t.Fatalf("expected deterministic node ordering in advisory packet, got %q", instruction)
 	}
@@ -7941,7 +7921,7 @@ func TestDelegatorInstructionForDispatchAdvisorySynthesisPreservesScopedInstruct
 	}
 }
 
-func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlanAndFailureContext(t *testing.T) {
+func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlanAndRework(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -7982,12 +7962,9 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlan
 	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_builder_priority", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
 
 	for _, expected := range []string{
-		"Current Plan:",
-		"Council rework plan v2",
-		"Previous Plan:",
-		"Approved baseline plan v1",
+		"Approved Plan:\nCouncil rework plan v2",
 		"Rework Requested:",
-		"Reviewer - Rework Required",
+		"Execution Review - Rework Required",
 		"Trust boundary is breached in client-delivered data.",
 		"Required rework before pass:",
 		"Remove authenticated fields from public payloads.",
@@ -8004,14 +7981,16 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlan
 		t.Fatalf("expected relay pointer sections to be absent after relay hard-cut, got %q", instruction)
 	}
 
-	currentIndex := strings.Index(instruction, "Current Plan:")
-	previousIndex := strings.Index(instruction, "Previous Plan:")
-	reworkIndex := strings.Index(instruction, "Rework Requested:")
-	if !(currentIndex >= 0 && previousIndex > currentIndex && reworkIndex > previousIndex) {
+	// A plan revised after rework states its own changes, so the builder
+	// gets only the approved plan, never an earlier draft.
+	if strings.Count(instruction, "Approved Plan:") != 1 || strings.Contains(instruction, "Approved baseline plan v1") {
+		t.Fatalf("expected only the approved plan, got %q", instruction)
+	}
+	if strings.Index(instruction, "Rework Requested:") < strings.Index(instruction, "Approved Plan:") {
 		t.Fatalf("expected builder instruction sections in priority order, got %q", instruction)
 	}
-	if strings.Count(instruction, "Current Plan:") != 1 || strings.Contains(instruction, "Approved Plan:") {
-		t.Fatalf("expected exactly one current plan section, got %q", instruction)
+	for _, finding := range testutil.ProtectedTextFindings(instruction, state.CanonicalRoleIDs(), "builder") {
+		t.Errorf("builder Run Context: %s", finding)
 	}
 	if strings.Count(instruction, "Rework Requested:") != 1 {
 		t.Fatalf("expected exactly one rework section, got %q", instruction)
@@ -8021,7 +8000,7 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlan
 	}
 }
 
-func TestDelegatorInstructionForDispatchDelegatedExecutionOmitsBaselineWhenEquivalentToPrimary(t *testing.T) {
+func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlan(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -8047,7 +8026,7 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionOmitsBaselineWhenEquiv
 	if !strings.Contains(instruction, "Approved Plan:\nCouncil plan single-source") {
 		t.Fatalf("expected delegated execution instruction to include the approved plan, got %q", instruction)
 	}
-	if strings.Contains(instruction, "Previous Plan:") || strings.Contains(instruction, "Current Plan:") {
+	if strings.Count(instruction, "Approved Plan:") != 1 {
 		t.Fatalf("expected delegated execution instruction to omit equivalent baseline plan block, got %q", instruction)
 	}
 }
@@ -8154,9 +8133,9 @@ func TestLatestExecutionFailureContextsForRunUsesLatestOwnerFailureResponses(t *
 	}
 	formatted := formatExecutionFailureContexts(failureContexts)
 	for _, expected := range []string{
-		"Reviewer - Rework Required",
+		"Execution Review - Rework Required",
 		"Detailed reviewer failure body.",
-		"QA Validator - Validation Rework",
+		"Quality Validation - Validation Rework",
 		"Latest validator failure body with verdict token  REWORK token.",
 	} {
 		if !strings.Contains(formatted, expected) {
@@ -8201,7 +8180,7 @@ func TestLatestExecutionFailureContextsForRunExcludesNodesWithLatestSuccessRespo
 	if strings.Contains(formatted, "Old reviewer failure") {
 		t.Fatalf("expected reviewer node to be excluded when latest response is success, got %q", formatted)
 	}
-	if !strings.Contains(formatted, "QA Validator - Validation Rework") {
+	if !strings.Contains(formatted, "Quality Validation - Validation Rework") {
 		t.Fatalf("expected validator failure to remain included, got %q", formatted)
 	}
 }
@@ -8233,9 +8212,9 @@ func TestLatestExecutionFailureContextsForRunIncludesMultipleValidatorFailures(t
 	formatted := formatExecutionFailureContexts(failureContexts)
 
 	for _, expected := range []string{
-		"Security Validator - Validation Rework",
+		"Security Validation - Validation Rework",
 		"Security Validator failed due to unresolved threat model gaps.",
-		"QA Validator - Validation Rework",
+		"Quality Validation - Validation Rework",
 		"QA validator failed on auth boundary evidence.",
 	} {
 		if !strings.Contains(formatted, expected) {
@@ -8271,8 +8250,8 @@ func TestLatestExecutionFailureContextsForRunUsesCompactEmptyResponseMarker(t *t
 	formatted := formatExecutionFailureContexts(contexts)
 
 	for _, expected := range []string{
-		"QA Validator - Validation Rework",
-		"Reviewer - Rework Required",
+		"Quality Validation - Validation Rework",
+		"Execution Review - Rework Required",
 		"(empty response)",
 	} {
 		if !strings.Contains(formatted, expected) {
@@ -8316,9 +8295,9 @@ func TestLatestExecutionFailureContextsForRunPreservesNonEmptyInvalidVerdictBody
 	formatted := formatExecutionFailureContexts(loop.latestExecutionFailureContextsForRun(context.Background(), "run_invalid_body"))
 
 	for _, expected := range []string{
-		"QA Validator - Validation Rework",
+		"Quality Validation - Validation Rework",
 		"Validator found missing screenshot evidence",
-		"Reviewer - Rework Required",
+		"Execution Review - Rework Required",
 		"Reviewer requires stronger test evidence",
 	} {
 		if !strings.Contains(formatted, expected) {

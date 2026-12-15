@@ -101,7 +101,7 @@ roles:
   builder:
     protected_instruction_template: |
       You are the Builder, responsible for implementing and verifying the requested outcome.
-      Implement and verify work order intent, the approved plan, acceptance criteria, and active rework within your assigned authority.
+      Implement and verify work order intent, the approved plan, acceptance criteria, and active rework within your assigned authority. Address every requested rework item.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
