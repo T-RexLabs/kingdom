@@ -350,6 +350,13 @@ describe("agents page", () => {
     expect(screen.queryByText("Loading agent settings…")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Agent Guidance")).not.toBeInTheDocument();
   });
+  it("keeps waiting for settings that have not loaded instead of claiming the role has none", async () => {
+    useAgentConfigurationMock.mockReturnValue({ data: undefined, isLoading: false, refetch: vi.fn() });
+    render(<AgentsPage />);
+    await userEvent.click(screen.getByRole("button", { name: "About Inspector" }));
+    expect(screen.getByText("Loading agent settings…")).toBeInTheDocument();
+    expect(screen.queryByText(/has no agent settings/)).not.toBeInTheDocument();
+  });
   it("reports an unavailable registry instead of implying nobody is working", () => {
     useAgentsMock.mockReturnValue({
       error: new Error("offline"),

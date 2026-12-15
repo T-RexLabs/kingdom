@@ -156,6 +156,7 @@ export function AgentsPage() {
           promptCatalogDigest={configurationQuery.data?.prompt_catalog_digest}
           workspaceVoice={configurationQuery.data?.workspace.voice}
           settingsLoading={configurationQuery.isLoading}
+          settingsLoaded={!!configurationQuery.data}
           settingsError={configurationQuery.error}
           voiceOptions={voiceOptions}
           onRetrySettings={() => void configurationQuery.refetch()}
@@ -343,6 +344,7 @@ function AgentDetails({
   promptCatalogDigest,
   workspaceVoice,
   settingsLoading,
+  settingsLoaded,
   settingsError,
   voiceOptions,
   onRetrySettings,
@@ -353,6 +355,7 @@ function AgentDetails({
   promptCatalogDigest?: string;
   workspaceVoice?: components["schemas"]["AgentVoice"];
   settingsLoading: boolean;
+  settingsLoaded: boolean;
   settingsError: unknown;
   voiceOptions: VoiceOption[];
   onRetrySettings: () => void;
@@ -461,10 +464,10 @@ function AgentDetails({
               <Button variant="outline" size="sm" onClick={onRetrySettings}>Try Again</Button>
             </div>
           )}
-          {!settingsError && !configuration && settingsLoading && (
+          {!settingsError && !settingsLoaded && (
             <p role="status" className="text-sm text-foreground-muted">Loading agent settings…</p>
           )}
-          {!settingsError && !configuration && !settingsLoading && (
+          {settingsLoaded && !configuration && (
             <p className="text-sm text-foreground-muted">
               Kingdom records this role's decisions itself, without a model, so it has no agent settings.
             </p>

@@ -538,8 +538,13 @@ func loadRunAgentConfigurationSnapshot(ctx context.Context, db agentConfiguratio
 	if err := validateAgentVoice(snapshot.WorkspaceVoice); err != nil {
 		return AgentExecutionConfigurationSnapshot{}, fmt.Errorf("run agent configuration snapshot voice is invalid: %w", err)
 	}
+	// Each stored role is checked against the run's pinned catalog: runs
+	// started before a role lost its agent settings keep that role's entry.
 	for roleID, role := range snapshot.Roles {
-		if err := validateRoleGuidance(roleID, role.GuidanceText); err != nil {
+		if _, ok := catalog.RolePolicy.Roles[roleID]; !ok {
+			return AgentExecutionConfigurationSnapshot{}, fmt.Errorf("run agent configuration snapshot names unknown role %q", roleID)
+		}
+		if err := validateGuidanceText(role.GuidanceText); err != nil {
 			return AgentExecutionConfigurationSnapshot{}, err
 		}
 		if err := validateAgentVoice(role.Voice); err != nil {
@@ -671,8 +676,12 @@ func validateRoleGuidance(roleID, guidance string) error {
 		}
 	}
 	if !validRole {
-		return fmt.Errorf("role %q does not support agent guidance", roleID)
+		return fmt.Errorf("role %q has no agent settings", roleID)
 	}
+	return validateGuidanceText(guidance)
+}
+
+func validateGuidanceText(guidance string) error {
 	if utf8.RuneCountInString(guidance) > AgentGuidanceLimit {
 		return fmt.Errorf("role guidance exceeds %d characters", AgentGuidanceLimit)
 	}

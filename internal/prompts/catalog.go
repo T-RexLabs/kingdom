@@ -16,6 +16,8 @@ import (
 	"text/template"
 
 	"gopkg.in/yaml.v3"
+
+	"kingdom/internal/core/workflow"
 )
 
 //go:embed catalog/*.yaml
@@ -121,6 +123,11 @@ func LoadDefault(requiredRoleIDs []string) (Catalog, error) {
 	}
 	if err := catalog.Validate(requiredRoleIDs); err != nil {
 		return Catalog{}, err
+	}
+	for _, roleID := range workflow.ProviderBackedRoleIDs() {
+		if strings.TrimSpace(catalog.RolePolicy.Roles[roleID].ProtectedInstructionTemplate) == "" {
+			return Catalog{}, fmt.Errorf("prompt role %q runs a model and requires protected instruction and default guidance", roleID)
+		}
 	}
 	// Only new revisions must carry it; historical revisions stay valid.
 	if _, err := catalog.ResumeContinuationSection(); err != nil {

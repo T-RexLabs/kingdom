@@ -65,8 +65,12 @@ func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 	if err := db.QueryRow(`SELECT agent_model_selector_section_id, agent_model_selector_section_label, agent_model_selector_section_order, agent_model_selector_role_order, agent_model_selector_visible FROM roles WHERE role_id = 'governance'`).Scan(&groupID, &groupLabel, &groupOrder, &roleOrder, &overrideEligible); err != nil {
 		t.Fatalf("read governance override metadata: %v", err)
 	}
-	if groupID != "governance" || groupLabel != "Governance" || groupOrder != 10 || roleOrder != 10 || overrideEligible != 1 {
-		t.Fatalf("expected governance override metadata restored, got group=%q label=%q group_order=%d role_order=%d eligible=%d", groupID, groupLabel, groupOrder, roleOrder, overrideEligible)
+	// Governance never runs a model, so it has no model to choose.
+	if groupID != "governance" || groupLabel != "Governance" || groupOrder != 10 || roleOrder != 10 || overrideEligible != 0 {
+		t.Fatalf("expected governance override metadata restored without a model selector, got group=%q label=%q group_order=%d role_order=%d eligible=%d", groupID, groupLabel, groupOrder, roleOrder, overrideEligible)
+	}
+	if err := db.QueryRow(`SELECT agent_model_selector_visible FROM roles WHERE role_id = 'builder'`).Scan(&overrideEligible); err != nil || overrideEligible != 1 {
+		t.Fatalf("expected the builder, which runs a model, to have a model selector, got %d (%v)", overrideEligible, err)
 	}
 
 	if err := db.QueryRow(`SELECT display_name FROM roles WHERE role_id = 'risk-advisor'`).Scan(&display); err != nil {
