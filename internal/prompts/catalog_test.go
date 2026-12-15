@@ -1,6 +1,7 @@
 package prompts_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -170,11 +171,20 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 	}
 	for _, protected := range []string{
 		"Evaluate submitted implementation against the work order, approved plan, and accepted rework",
-		"If implementation evidence is missing, incomplete, or uncertain, choose VERDICT: REWORK.",
+		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
+		"You can read files but cannot run commands. Judge the implementation by reading it.",
+		"Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale.",
 		customGuidance,
 	} {
 		if !strings.Contains(prompt, protected) {
 			t.Errorf("composed reviewer prompt is missing protected/custom content %q", protected)
+		}
+	}
+	// A reviewer cannot run commands, so missing run evidence must never be its
+	// reason for rework; that loop ended only at the review cap.
+	for _, removed := range []string{"implementation evidence is missing", "evidence-supported review outcome"} {
+		if strings.Contains(prompt, removed) {
+			t.Errorf("composed reviewer prompt still asks for evidence it cannot see: %q", removed)
 		}
 	}
 	checks := catalog.FinalChecksSection("execution_review", true)
@@ -471,5 +481,29 @@ func TestResumeContinuationIsPinnedWithTheRunCatalog(t *testing.T) {
 	}
 	if _, err := historical.ResumeContinuationSection(); err == nil {
 		t.Fatal("revision pinned before Resume produced continuation text")
+	}
+}
+
+// Workflows differ in which steps follow a review, so the reviewer's protected
+// text describes only its own role and capabilities, never another role.
+func TestReviewerProtectedTextNamesNoOtherRole(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: "reviewer", NodeClass: "execution_review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, roleID := range catalog.RoleIDs() {
+		if roleID == "reviewer" || roleID == "operator" {
+			continue
+		}
+		words := strings.Split(roleID, "-")
+		for _, name := range []string{strings.Join(words, "[ -]"), words[len(words)-1]} {
+			if match := regexp.MustCompile(`(?i)\b` + name + `s?\b`).FindString(prompt); match != "" {
+				t.Errorf("reviewer protected text names role %s as %q", roleID, match)
+			}
+		}
 	}
 }

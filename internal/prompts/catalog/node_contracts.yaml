@@ -37,12 +37,14 @@ execution_review:
   inspection_workspace:
     - "Inspect this attempt's private copy of the implementation pinned when the attempt was admitted. Other attempts cannot change this copy."
     - "Report findings in your response; changes in this workspace are discarded and do not repair the implementation."
+    - "You can read files but cannot run commands. Judge the implementation by reading it."
+    - "Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale."
   response_format:
     - "You are issuing the final review outcome for this node now, not a progress update."
     - "RequiredControlLine: VERDICT: PASS|REWORK"
     - "Do not place any text before the verdict line."
     - "Include exactly one verdict line in the entire response; do not repeat or contradict it."
-    - "If implementation evidence is missing, incomplete, or uncertain, choose VERDICT: REWORK."
+    - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework."
     - "After the verdict line, give concise rationale and actionable rework guidance when needed."
 validation_gates:
   inspection_workspace:
