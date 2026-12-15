@@ -815,7 +815,7 @@ function isRecoveryPhase(value: unknown): value is RecoveryLike["phase"] {
 }
 
 function isRecoveryTrigger(value: unknown): value is RecoveryLike["trigger"] {
-	return value === "automatic_retry" || value === "operator_retry" || value === "operator_rerun" || value === "operator_resume";
+	return value === "automatic_retry" || value === "operator_retry" || value === "operator_rerun" || value === "operator_resume" || value === "restart_resume" || value === "restart_rerun";
 }
 
 function executionForEvent(event: TimelineEvent, lookups: TimelineLookups): RunExecution | undefined {

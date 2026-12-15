@@ -3593,7 +3593,7 @@ export interface components {
             /** @enum {string} */
             phase: "scheduled" | "paused" | "running" | "recovered" | "exhausted";
             /** @enum {string} */
-            trigger: "automatic_retry" | "operator_retry" | "operator_rerun" | "operator_resume";
+            trigger: "automatic_retry" | "operator_retry" | "operator_rerun" | "operator_resume" | "restart_resume" | "restart_rerun";
             reason_code: string;
             source_attempt_id: string;
             source_node_run_id: string;
@@ -3642,7 +3642,7 @@ export interface components {
             /** @enum {string} */
             phase: "scheduled" | "paused" | "running" | "recovered" | "exhausted";
             /** @enum {string} */
-            trigger: "automatic_retry" | "operator_retry" | "operator_rerun" | "operator_resume";
+            trigger: "automatic_retry" | "operator_retry" | "operator_rerun" | "operator_resume" | "restart_resume" | "restart_rerun";
             reason_code: string;
             source_attempt_id: string;
             source_node_run_id: string;
