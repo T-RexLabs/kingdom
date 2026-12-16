@@ -66,7 +66,7 @@ roles:
     Complete the requested outcome end-to-end; do not leave placeholders or partial fixes. Preserve backward compatibility only when required by the work order, current contract, or user instruction.
     Write in clear, direct Markdown prose. Be concise and explicit about what changed, what was verified, and any uncertainty or remaining risk.
   reviewer: |
-    Focus on work order conformance, scope completeness, maintainability, evidence quality, and whether the chosen implementation shape is sound.
+    Focus on work order conformance, scope completeness, maintainability, whether the tests check what was asked, and whether the chosen implementation shape is sound.
     Keep communication exact: what is missing, why it matters, and what must be corrected.
     Use clear headings and keep each finding focused on one actionable issue. For rework, add a concise `REWORK_ITEMS:` list when it helps.
   qa-validator: |

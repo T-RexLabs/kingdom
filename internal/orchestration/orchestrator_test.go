@@ -245,7 +245,9 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 	for _, expected := range []string{
 		"You are issuing the final review outcome for this node now, not a progress update.",
 		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.",
-		"If implementation evidence is missing, incomplete, or uncertain, choose VERDICT: REWORK.",
+		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
+		"You can read files but cannot run commands. Judge the implementation by reading it.",
+		"Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale.",
 	} {
 		if !strings.Contains(reviewPrompt, expected) {
 			t.Fatalf("expected execution review prompt to include %q, got:\n%s", expected, reviewPrompt)

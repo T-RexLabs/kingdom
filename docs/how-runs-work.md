@@ -50,7 +50,7 @@ Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml)
 | `systems-advisor` | Looks at performance, scale, resource use, and maintainability. |
 | `usability-advisor` | Looks at how easy the result will be to use, run, and support. |
 | `builder` | Makes the changes the approved plan describes. |
-| `reviewer` | Checks the builder's changes against the Work Order and the plan before validation starts. |
+| `reviewer` | Reads the builder's changes and checks them against the Work Order and the plan. |
 | `qa-validator` | Checks that the result works and that tests cover what was asked. |
 | `security-validator` | Checks the result for security problems. |
 | `resilience-validator` | Checks how the result handles failures and recovery. |

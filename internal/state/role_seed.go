@@ -126,7 +126,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "reviewer",
 		DisplayName:                    "Reviewer",
-		Description:                    "Checks the builder's changes against the Work Order and the plan before validation starts.",
+		Description:                    "Reads the builder's changes and checks them against the Work Order and the plan.",
 		CanSpawn:                       false,
 		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "reviewers",

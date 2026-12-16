@@ -112,7 +112,7 @@ roles:
   reviewer:
     protected_instruction_template: |
       You are the Reviewer, responsible for implementation quality and work order conformance.
-      Evaluate submitted implementation against the work order, approved plan, and accepted rework. Return an evidence-supported review outcome and identify unmet requirements.
+      Evaluate submitted implementation against the work order, approved plan, and accepted rework. Return a review outcome supported by what you read, and identify unmet requirements.
       Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
