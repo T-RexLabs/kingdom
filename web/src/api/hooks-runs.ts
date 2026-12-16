@@ -10,6 +10,8 @@ import type {
   CreateWorkOrderRequest,
   CreateWorkOrderResult,
   CreateFinalApprovalRequest,
+  CreateRoundDecisionRequest,
+  RoundDecisionResult,
   CreateFinalApprovalResult,
   CreatePlanApprovalRequest,
   CreatePlanApprovalResult,
@@ -670,6 +672,26 @@ export function useCreateFinalApproval(runId: string) {
 			await Promise.all(invalidations);
 		},
 	});
+}
+
+export function useCreateRoundDecision(runId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ body, key }: MutationWithBody<CreateRoundDecisionRequest>) =>
+      apiFetch<RoundDecisionResult>(`/runs/${runId}/round-decision`, {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        invalidateRunGovernanceMutationQueries(qc, runId),
+        invalidateDashboardAnalyticsQueries(qc),
+      ]);
+    },
+  });
 }
 
 export function useCreatePlanApproval(runId: string) {

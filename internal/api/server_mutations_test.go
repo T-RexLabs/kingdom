@@ -647,7 +647,6 @@ func TestServerCreateRunRejectsInvalidGateSettings(t *testing.T) {
 		"review limit below 1":     {"max_execution_review_cycles": 0},
 		"validation limit below 1": {"max_validation_rework_cycles": 0},
 		"limit for a removed step": {"reviews": false, "max_execution_review_cycles": 2},
-		"stop and ask":             {"when_rounds_run_out": "stop_and_ask"},
 		"unknown choice":           {"when_rounds_run_out": "until_approved"},
 	} {
 		body := map[string]any{

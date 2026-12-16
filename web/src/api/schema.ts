@@ -1605,6 +1605,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{id}/round-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the Operator's decision for a gate that used all its rounds under Stop and Ask Me. */
+        post: operations["createRoundDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{id}/plan-approval": {
         parameters: {
             query?: never;
@@ -3147,6 +3164,7 @@ export interface components {
             autonomous_approvals?: boolean;
             /** @description Stable identity for the current manual approval gate. Present only while a run is awaiting manual plan or final approval. */
             pending_approval_key?: string;
+            awaiting_round_decision?: components["schemas"]["RoundDecisionGate"];
             publish_mode?: components["schemas"]["RunPublishMode"];
             model_selection?: components["schemas"]["RunModelSelection"];
         };
@@ -3228,6 +3246,7 @@ export interface components {
             review_current_wave: number;
             validation_rework_waves: number;
             validation_current_wave: number;
+            round_decision?: components["schemas"]["RoundDecisionRequest"];
             /** @description Review used all its rounds and was not run again after the builder acted on its last findings. */
             review_not_rerun: boolean;
             /** @description Validation used all its rounds and was not run again after the builder acted on its last findings. */
@@ -3240,7 +3259,7 @@ export interface components {
             next_cursor?: string;
         };
         /** @enum {string} */
-        RunDisplayState: "pending" | "running" | "awaiting_plan_decision" | "awaiting_final_decision" | "succeeded" | "failed" | "cancelled";
+        RunDisplayState: "pending" | "running" | "awaiting_plan_decision" | "awaiting_round_decision" | "awaiting_final_decision" | "succeeded" | "failed" | "cancelled";
         ThinkingEffortOption: {
             value: string;
             label: string;
@@ -3792,6 +3811,35 @@ export interface components {
             /** @enum {string} */
             action: "confirm" | "rework";
             reason?: string;
+        };
+        /**
+         * @description The gate class a Stop and Ask Me run is waiting on, after it used all its rounds.
+         * @enum {string}
+         */
+        RoundDecisionGate: "execution_review" | "validation_gates";
+        /** @description Present while the run waits for the Operator because a gate used all its rounds under Stop and Ask Me. */
+        RoundDecisionRequest: {
+            gate: components["schemas"]["RoundDecisionGate"];
+            /** @description Rework rounds the gate has used, including extra rounds the Operator gave. */
+            rounds: number;
+            /** @description The gate's attempts from its last round that asked for changes; the builder has worked on them since. */
+            finding_attempt_ids: string[];
+        };
+        CreateRoundDecisionRequest: {
+            /**
+             * @description continue passes the gate without running it again for the rest of the run; one_more_round runs it once more.
+             * @enum {string}
+             */
+            decision: "continue" | "one_more_round";
+        };
+        RoundDecisionResult: {
+            decision_id: string;
+            run_id: string;
+            gate: components["schemas"]["RoundDecisionGate"];
+            /** @enum {string} */
+            decision: "continue" | "one_more_round";
+            /** Format: date-time */
+            created_at: string;
         };
         CreatePlanApprovalRequest: {
             /** @enum {string} */
@@ -7424,6 +7472,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateFinalApprovalResult"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    createRoundDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Required for cookie-authenticated mutations; bearer-authenticated calls omit it. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoundDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Round decision recorded. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundDecisionResult"];
                 };
             };
             400: components["responses"]["BadRequestError"];

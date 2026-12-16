@@ -4637,8 +4637,9 @@ ORDER BY from_node_id ASC, to_node_id ASC, on_condition ASC`, strings.TrimSpace(
 }
 
 // LoadRunLoopSettings reads a run's round limits, its choice for when rounds
-// run out, and which gate classes its workflow has.
-func LoadRunLoopSettings(ctx context.Context, q sqlQueryRower, runID string) (workflow.LoopSettings, error) {
+// run out, which gate classes its workflow has, and the Operator's round
+// decisions.
+func LoadRunLoopSettings(ctx context.Context, q sqlQuerier, runID string) (workflow.LoopSettings, error) {
 	var whenRoundsRunOut string
 	var hasExecutionReview int
 	var hasValidationGates int
@@ -4671,6 +4672,9 @@ GROUP BY wr.run_id`, strings.TrimSpace(runID)).Scan(
 	}
 	settings.HasExecutionReview = hasExecutionReview != 0
 	settings.HasValidationGates = hasValidationGates != 0
+	if err := loadRoundDecisions(ctx, q, strings.TrimSpace(runID), &settings); err != nil {
+		return workflow.LoopSettings{}, err
+	}
 	return settings, nil
 }
 

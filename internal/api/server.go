@@ -618,6 +618,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /runs/{id}/rerun-from/{nodeKey}", s.handleRerunFromNode)
 	mux.HandleFunc("POST /runs/{id}/plan-approval", s.handleCreatePlanApproval)
 	mux.HandleFunc("POST /runs/{id}/final-approval", s.handleCreateFinalApproval)
+	mux.HandleFunc("POST /runs/{id}/round-decision", s.handleCreateRoundDecision)
 	mux.HandleFunc("GET /artifacts/{id}", s.handleGetArtifact)
 	mux.HandleFunc("GET /artifacts/{id}/content", s.handleGetArtifactContent)
 	mux.HandleFunc("GET /events/stream", s.handleStreamEvents)

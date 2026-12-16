@@ -55,6 +55,20 @@ describe("governance notifier", () => {
 		vi.useRealTimers();
 	});
 
+	it("asks for a round decision even when approvals are automatic", () => {
+		mockRuns = [buildRun({ status: "running", display_state: "awaiting_round_decision", autonomous_approvals: true, pending_approval_key: undefined, awaiting_round_decision: "execution_review" })];
+		render(
+			<NotificationProvider>
+				<GovernanceNotifierMount />
+				<NotificationStack />
+			</NotificationProvider>,
+		);
+		act(() => {
+			vi.runAllTimers();
+		});
+		expect(screen.getByText("Round Limit Decision Required")).toBeInTheDocument();
+	});
+
 	it("keeps a dismissed final-approval notification hidden while only timestamps change", () => {
 		const view = render(
 			<NotificationProvider>
@@ -300,7 +314,7 @@ describe("governance notifier", () => {
 			vi.runAllTimers();
 		});
 
-		expect(screen.getByText("Pending Manual Approvals")).toBeInTheDocument();
+		expect(screen.getByText("Pending Decisions")).toBeInTheDocument();
 		expect(screen.getByText("1 plan approval, 2 final approvals across 3 runs. Latest: Final Latest.")).toBeInTheDocument();
 		expect(screen.getAllByRole("status")).toHaveLength(1);
 		fireEvent.click(screen.getByRole("button", { name: "Open Runs" }));

@@ -8,6 +8,8 @@ import type { Milestone, RawEventLabelResult, TimelineLookups } from "./timeline
 
 const SPECIAL_REASON_LABELS: Record<string, string> = {
   run_cancelled_by_user: "Run Cancelled by User",
+  round_decision_requested: "Round Decision Requested",
+  round_decision_recorded: "Round Decision Recorded",
 };
 
 const NOISE_REASON_CODES = new Set(["orchestration_progress"]);

@@ -67,3 +67,37 @@ func TestParseWhenRoundsRunOutRejectsUnknownChoices(t *testing.T) {
 		t.Fatal("expected an unknown choice to be rejected")
 	}
 }
+
+// Stop and Ask Me, as agreed: at the limit the gate waits for the Operator.
+// One More Round lets it run again and, if it still wants changes, the builder
+// acts on them before the Operator is asked again. Continue covers the gate for
+// the rest of the run.
+func TestStopAndAskAsksAtTheLimitAndFollowsTheOperator(t *testing.T) {
+	settings := LoopSettings{WhenRoundsRunOut: StopAndAsk, HasExecutionReview: true, MaxExecutionReviewCycles: 2}
+
+	if got := GateAtLimitFor(settings, NodeClassExecutionReview, 1); got != GateRuns {
+		t.Fatalf("below the limit: %v", got)
+	}
+	if got := GateAtLimitFor(settings, NodeClassExecutionReview, 2); got != GateAsks {
+		t.Fatalf("at the limit the gate must ask, got %v", got)
+	}
+
+	settings.ReviewDecisions = RoundDecisions{ExtraRounds: 1}
+	if got := GateAtLimitFor(settings, NodeClassExecutionReview, 2); got != GateRuns {
+		t.Fatalf("one more round must run the gate, got %v", got)
+	}
+	if queued, _ := CanQueueExecutionReviewRework(settings, 3); !queued {
+		t.Fatal("a rejection in the extra round must go back to the builder")
+	}
+	if got := GateAtLimitFor(settings, NodeClassExecutionReview, 3); got != GateAsks {
+		t.Fatalf("after the builder acts on the extra round, ask again, got %v", got)
+	}
+
+	settings.ReviewDecisions.Continued = true
+	if got := GateAtLimitFor(settings, NodeClassExecutionReview, 3); got != GateNotRerun {
+		t.Fatalf("continue must settle the gate without asking again, got %v", got)
+	}
+	if got := GateAtLimitFor(settings, NodeClassValidationGates, 3); got != GateRuns {
+		t.Fatalf("a review decision must not touch validation, got %v", got)
+	}
+}

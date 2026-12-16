@@ -490,8 +490,11 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	if err != nil {
 		return false, err
 	}
-	if workflow.GateAtLimitFor(settings, classID, failedRounds) != workflow.GateNotRerun {
+	switch workflow.GateAtLimitFor(settings, classID, failedRounds) {
+	case workflow.GateRuns:
 		return false, nil
+	case workflow.GateAsks:
+		return true, o.askForRoundDecision(ctx, run.RunID, settings, classID, failedRounds, now)
 	}
 	reasonCode := workflow.LoopCapAutoSuccessReasonCode(classID)
 	reasonText := loopCapAutoSuccessReasonText(classID)
@@ -582,6 +585,31 @@ func (o *orchestrationLoop) completeLoopCapAutoSuccessProjectionAfterConflict(ct
 	return nil
 }
 
+// askForRoundDecision makes the run wait for the Operator's decision on a gate
+// that has used its rounds under Stop and Ask Me. The gate's ready attempts stay
+// undispatched until the Operator answers.
+func (o *orchestrationLoop) askForRoundDecision(ctx context.Context, runID string, settings workflow.LoopSettings, nodeClass string, rounds int, now string) error {
+	gate := "review"
+	if nodeClass == workflow.NodeClassValidationGates {
+		gate = "validation"
+	}
+	_, err := o.transition.RequestRoundDecision(ctx, state.RoundDecisionRequest{
+		RunID:      runID,
+		NodeClass:  nodeClass,
+		Answers:    settings.DecisionsFor(nodeClass).ExtraRounds,
+		ReasonText: fmt.Sprintf("%s used its %d %s; waiting for the Operator's decision", gate, rounds, pluralRounds(rounds)),
+		OccurredAt: now,
+	})
+	return err
+}
+
+func pluralRounds(rounds int) string {
+	if rounds == 1 {
+		return "round"
+	}
+	return "rounds"
+}
+
 // notRerunResponse is the settled response of a gate Kingdom did not run again
 // because it had used all its rework rounds.
 func notRerunResponse(nodeClass string, rounds int) string {
@@ -589,11 +617,7 @@ func notRerunResponse(nodeClass string, rounds int) string {
 	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
 		gate = "Validation"
 	}
-	noun := "rounds"
-	if rounds == 1 {
-		noun = "round"
-	}
-	return fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked.", gate, rounds, noun)
+	return fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked.", gate, rounds, pluralRounds(rounds))
 }
 
 func loopCapAutoSuccessReasonText(nodeClass string) string {

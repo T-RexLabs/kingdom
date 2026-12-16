@@ -816,6 +816,7 @@ func (s *TransitionService) applyEntityState(ctx context.Context, tx *sql.Tx, re
 			         WHEN ? = 'awaiting_human_confirmation' THEN ''
 			         ELSE pending_approval_key
 			     END,
+			     awaiting_round_decision = CASE WHEN ? = 'running' THEN awaiting_round_decision ELSE '' END,
 			     row_version = row_version + 1,
 			     updated_at = ?
 			 WHERE run_id = ? AND run_status = ?`,
@@ -824,6 +825,7 @@ func (s *TransitionService) applyEntityState(ctx context.Context, tx *sql.Tx, re
 			pendingApprovalKey,
 			req.ToState,
 			req.FromState,
+			req.ToState,
 			req.OccurredAt,
 			req.RunID,
 			req.FromState,
@@ -1074,4 +1076,105 @@ func (s *TransitionService) insertEvent(ctx context.Context, tx *sql.Tx, req Tra
 		})
 	}
 	return err
+}
+
+// RequestRoundDecision makes a running run wait for the Operator's decision on
+// nodeClass. answers is how many answers for nodeClass the caller's settings
+// held: an answer recorded since then means the question is already settled,
+// so the request does nothing. It reports whether this call started the wait.
+func (s *TransitionService) RequestRoundDecision(ctx context.Context, req RoundDecisionRequest) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("request round decision: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	result, err := tx.ExecContext(ctx, `
+UPDATE workflow_runs
+SET awaiting_round_decision = ?, pending_approval_key = ?, updated_at = ?
+WHERE run_id = ? AND run_status = 'running' AND awaiting_round_decision = ''
+  AND (SELECT COUNT(*) FROM run_round_decisions WHERE run_id = ? AND node_class = ?) = ?`,
+		req.NodeClass, fmt.Sprintf("round:%s:%d", req.NodeClass, req.Answers), req.OccurredAt,
+		req.RunID, req.RunID, req.NodeClass, req.Answers)
+	if err != nil {
+		return false, fmt.Errorf("request round decision: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil || changed != 1 {
+		return false, err
+	}
+	if err := s.appendRoundDecisionEventTx(ctx, tx, roundDecisionEvent{
+		RunID: req.RunID, NodeClass: req.NodeClass, Decision: "requested", ActorID: "runtime_orchestrator", RoleID: "governance",
+		ReasonCode: "round_decision_requested", ReasonText: req.ReasonText, OccurredAt: req.OccurredAt,
+	}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("request round decision: %w", err)
+	}
+	return true, nil
+}
+
+// RoundDecisionRequest asks the Operator about a gate that used its rounds.
+type RoundDecisionRequest struct {
+	RunID      string
+	NodeClass  string
+	Answers    int
+	ReasonText string
+	OccurredAt string
+}
+
+// RecordRoundDecisionRequest is the Operator's answer to a pending round
+// decision.
+type RecordRoundDecisionRequest struct {
+	DecisionID string
+	RunID      string
+	Decision   RoundDecision
+	ActorID    string
+	RoleID     string
+	CreatedAt  string
+}
+
+// RecordRoundDecision records the answer and ends the wait. It returns the
+// gate class decided on, or ErrNoRoundDecisionPending.
+func (s *TransitionService) RecordRoundDecision(ctx context.Context, req RecordRoundDecisionRequest) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("record round decision: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Writing first takes the write lock before anything is read, so two
+	// answers at once settle as one answer and one ErrNoRoundDecisionPending.
+	result, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET updated_at = ? WHERE run_id = ? AND run_status = 'running' AND awaiting_round_decision <> ''`, req.CreatedAt, req.RunID)
+	if err != nil {
+		return "", fmt.Errorf("record round decision: %w", err)
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		if err != nil {
+			return "", fmt.Errorf("record round decision: %w", err)
+		}
+		return "", ErrNoRoundDecisionPending
+	}
+	var nodeClass string
+	if err := tx.QueryRowContext(ctx, `SELECT awaiting_round_decision FROM workflow_runs WHERE run_id = ?`, req.RunID).Scan(&nodeClass); err != nil {
+		return "", fmt.Errorf("record round decision: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO run_round_decisions (decision_id, run_id, node_class, decision, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		req.DecisionID, req.RunID, nodeClass, string(req.Decision), req.ActorID, req.CreatedAt); err != nil {
+		return "", fmt.Errorf("record round decision: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET awaiting_round_decision = '', pending_approval_key = '' WHERE run_id = ?`, req.RunID); err != nil {
+		return "", fmt.Errorf("record round decision: %w", err)
+	}
+	if err := s.appendRoundDecisionEventTx(ctx, tx, roundDecisionEvent{
+		RunID: req.RunID, NodeClass: nodeClass, Decision: string(req.Decision), ActorID: req.ActorID, RoleID: req.RoleID,
+		ReasonCode: "round_decision_recorded", ReasonText: "operator answered the round limit: " + strings.ReplaceAll(string(req.Decision), "_", " "), OccurredAt: req.CreatedAt,
+	}); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("record round decision: %w", err)
+	}
+	return nodeClass, nil
 }

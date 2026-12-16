@@ -737,6 +737,21 @@ describe("issue work order page", () => {
     expect(screen.getByText("Review Options").closest("summary")).toHaveTextContent("Reviews No Limit · Validations No Limit · Keep Going Until Approved");
   });
 
+  it("submits Stop and Ask Me and explains it", async () => {
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    await chooseWhenRoundsRunOut(user, "Stop and Ask Me");
+    expect(screen.getByText("The run pauses on the step so you can decide.")).toBeInTheDocument();
+    await selectGlobalModel(user);
+    await user.type(screen.getByLabelText("Title"), "Ask me");
+    await user.type(screen.getByLabelText("Work Brief"), "Pause at the limit");
+    await user.click(screen.getByRole("button", { name: "Issue Work Order" }));
+
+    const request = createRunMutate.mock.calls[0][0] as { body: Record<string, unknown> };
+    expect(request.body).toMatchObject({ when_rounds_run_out: "stop_and_ask" });
+  });
+
   it("switches each gate off on its own", async () => {
     const user = userEvent.setup();
     renderWithReviewOptions(<IssueWorkOrderPage />);
