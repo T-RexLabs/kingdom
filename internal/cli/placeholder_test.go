@@ -129,9 +129,9 @@ func TestExecuteCreateWorkOrderHelpIncludesPublishMode(t *testing.T) {
 		"builder=github-copilot/gpt-5.4-mini,reviewer=github-copilot/gpt-5.4-mini",
 		"--autonomous-approvals <value>",
 		"(default: true)",
-		"--max-execution-review-cycles <cycles>",
-		"(default: 2)",
-		"auto-succeeds review at the cap",
+		"--max-execution-review-cycles <rounds>",
+		"--when-rounds-run-out <pass_and_continue>",
+		"--no-reviews",
 		"--publish-mode <mode>",
 		"Global Flags for API Commands:",
 	)
@@ -163,15 +163,15 @@ func TestExecuteRunStartHelpIncludesPublishMode(t *testing.T) {
 		"example: github-copilot/gpt-5.4-mini",
 		"--agent-model-overrides <role=model>",
 		"(default: true)",
-		"--max-validation-rework-cycles <cycles>",
-		"(default: 2)",
-		"auto-succeeds validation at the cap",
+		"--max-validation-rework-cycles <rounds>",
+		"default: the workflow's",
+		"--no-validations",
 		"--publish-mode <mode>",
 	)
 	if strings.Contains(stdout.String(), "inherit") {
 		t.Fatalf("expected run start help to stop documenting inherit, got %q", stdout.String())
 	}
-	if strings.Index(stdout.String(), "--global-model <provider/model>") > strings.Index(stdout.String(), "--skip-reviews-and-validations") {
+	if strings.Index(stdout.String(), "--global-model <provider/model>") > strings.Index(stdout.String(), "--no-reviews") {
 		t.Fatalf("expected global model help before workflow toggles, got %q", stdout.String())
 	}
 	if stderr.Len() != 0 {
@@ -410,17 +410,18 @@ func TestExecuteCreateWorkOrderHumanOutput(t *testing.T) {
 			if _, ok := payload["workflow_id"]; ok {
 				t.Fatalf("did not expect workflow_id in create run request, got %#v", payload["workflow_id"])
 			}
-			if _, ok := payload["skip_reviews_and_validations"]; ok {
-				t.Fatalf("did not expect skip_reviews_and_validations in default create run request, got %#v", payload["skip_reviews_and_validations"])
+			for _, field := range []string{"reviews", "validations", "when_rounds_run_out"} {
+				if _, ok := payload[field]; ok {
+					t.Fatalf("did not expect %s in default create run request, got %#v", field, payload[field])
+				}
 			}
 			if got := payload["autonomous_approvals"]; got != true {
 				t.Fatalf("expected default autonomous_approvals=true, got %#v", got)
 			}
-			if got := payload["max_execution_review_cycles"]; got != float64(2) {
-				t.Fatalf("expected default max_execution_review_cycles=2, got %#v", got)
-			}
-			if got := payload["max_validation_rework_cycles"]; got != float64(2) {
-				t.Fatalf("expected default max_validation_rework_cycles=2, got %#v", got)
+			for _, field := range []string{"max_execution_review_cycles", "max_validation_rework_cycles"} {
+				if _, ok := payload[field]; ok {
+					t.Fatalf("round limits come from the workflow unless given, got %s=%#v", field, payload[field])
+				}
 			}
 			if got := payload["publish_mode"]; got != "direct" {
 				t.Fatalf("expected default publish mode direct, got %#v", got)
@@ -456,7 +457,7 @@ func TestExecuteCreateWorkOrderHumanOutput(t *testing.T) {
 	}
 }
 
-func TestExecuteCreateWorkOrderSendsSkipReviewFlag(t *testing.T) {
+func TestExecuteCreateWorkOrderSendsNoReviewsFlag(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -471,12 +472,15 @@ func TestExecuteCreateWorkOrderSendsSkipReviewFlag(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Fatalf("decode run request body: %v", err)
 			}
-			if got := payload["skip_reviews_and_validations"]; got != true {
-				t.Fatalf("expected skip_reviews_and_validations=true, got %#v", got)
+			if got := payload["reviews"]; got != false {
+				t.Fatalf("expected reviews=false, got %#v", got)
+			}
+			if _, ok := payload["validations"]; ok {
+				t.Fatalf("expected validations to be left to the default, got %#v", payload["validations"])
 			}
 			writeJSONResponse(t, w, http.StatusCreated, map[string]interface{}{
 				"run_id":      "run-456",
-				"workflow_id": "work-order-skip-review-validation-v1",
+				"workflow_id": "work-order-without-review-v1",
 				"status":      "running",
 				"created_at":  "2026-03-01T10:00:01Z",
 				"updated_at":  "2026-03-01T10:00:01Z",
@@ -491,7 +495,7 @@ func TestExecuteCreateWorkOrderSendsSkipReviewFlag(t *testing.T) {
 	stderr := &bytes.Buffer{}
 	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
 		"--server", server.URL + "/api/v1",
-		"create", "work-order", "--title", "Launch", "--text", "Build it", "--skip-reviews-and-validations",
+		"create", "work-order", "--title", "Launch", "--text", "Build it", "--no-reviews",
 	})
 
 	if exitCode != ExitSuccess {
@@ -618,76 +622,8 @@ func TestExecuteBadFlagShowsCommandHelp(t *testing.T) {
 	}
 }
 
-func TestExecuteForwardsZeroLoopOverrides(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name             string
-		args             []string
-		field            string
-		createsWorkOrder bool
-	}{
-		{name: "create work order review cycles", args: []string{"create", "work-order", "--title", "Launch", "--text", "Build it", "--max-execution-review-cycles", "0"}, field: "max_execution_review_cycles", createsWorkOrder: true},
-		{name: "run start validation cycles", args: []string{"run", "start", "--work-order-id", "work order-123", "--max-validation-rework-cycles", "0"}, field: "max_validation_rework_cycles"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var createRunRequest map[string]any
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case "/api/v1/work-orders":
-					if !tc.createsWorkOrder {
-						t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-					}
-					writeJSONResponse(t, w, http.StatusCreated, map[string]any{
-						"work_order_id": "work order-123",
-						"created_at":    "2026-03-01T10:00:00Z",
-					})
-				case "/api/v1/runs":
-					defer r.Body.Close()
-					if err := json.NewDecoder(r.Body).Decode(&createRunRequest); err != nil {
-						t.Fatalf("decode create run request: %v", err)
-					}
-					writeJSONResponse(t, w, http.StatusCreated, map[string]any{
-						"run_id":                       "run-123",
-						"workflow_id":                  "work-order-v1",
-						"work_order_id":                "work order-123",
-						"work_order_title":             "Launch",
-						"status":                       "pending",
-						"display_state":                "pending",
-						"plan_state":                   "draft",
-						"created_at":                   "2026-03-01T10:00:01Z",
-						"updated_at":                   "2026-03-01T10:00:01Z",
-						"last_activity_at":             "2026-03-01T10:00:01Z",
-						"publish_mode":                 "direct",
-						"model_selection":              map[string]any{"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"}},
-						"run_until_all_approve":        false,
-						"max_execution_review_cycles":  2,
-						"max_validation_rework_cycles": 2,
-					})
-				default:
-					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-				}
-			}))
-			defer server.Close()
-
-			stdout := &bytes.Buffer{}
-			stderr := &bytes.Buffer{}
-			args := append([]string{"--server", server.URL + "/api/v1"}, tc.args...)
-			args = append(args, "--global-model", "github-copilot/gpt-5.3-codex")
-			if exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, args); exitCode != ExitSuccess {
-				t.Fatalf("expected success exit code for a zero override, got %d stderr=%q", exitCode, stderr.String())
-			}
-			if got, ok := createRunRequest[tc.field].(float64); !ok || got != 0 {
-				t.Fatalf("expected CLI to forward zero %s, got %#v", tc.field, createRunRequest[tc.field])
-			}
-		})
-	}
-}
-
-func TestExecuteRunStartAllowsLoopOptionsWithSkipReviewsAndValidations(t *testing.T) {
-	t.Parallel()
-
+func runRequestFromCLI(t *testing.T, args ...string) (map[string]any, int, string) {
+	t.Helper()
 	var createRunRequest map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/runs" {
@@ -698,51 +634,77 @@ func TestExecuteRunStartAllowsLoopOptionsWithSkipReviewsAndValidations(t *testin
 			t.Fatalf("decode create run request: %v", err)
 		}
 		writeJSONResponse(t, w, http.StatusCreated, map[string]any{
-			"run_id":                       "run-123",
-			"workflow_id":                  "work-order-skip-review-validation-v1",
-			"work_order_id":                "work order-123",
-			"work_order_title":             "Launch",
-			"status":                       "pending",
-			"display_state":                "pending",
-			"plan_state":                   "draft",
-			"created_at":                   "2026-03-01T10:00:01Z",
-			"updated_at":                   "2026-03-01T10:00:01Z",
-			"last_activity_at":             "2026-03-01T10:00:01Z",
-			"publish_mode":                 "direct",
-			"model_selection":              map[string]any{"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"}},
-			"run_until_all_approve":        false,
-			"max_execution_review_cycles":  0,
-			"max_validation_rework_cycles": 0,
+			"run_id":           "run-123",
+			"workflow_id":      "work-order-v1",
+			"work_order_id":    "work order-123",
+			"work_order_title": "Launch",
+			"status":           "pending",
+			"display_state":    "pending",
+			"plan_state":       "draft",
+			"created_at":       "2026-03-01T10:00:01Z",
+			"updated_at":       "2026-03-01T10:00:01Z",
+			"last_activity_at": "2026-03-01T10:00:01Z",
+			"publish_mode":     "direct",
+			"model_selection":  map[string]any{"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"}},
 		})
 	}))
 	defer server.Close()
 
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
-	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{
-		"--server", server.URL + "/api/v1",
-		"run", "start",
-		"--work-order-id", "work order-123",
-		"--global-model", "github-copilot/gpt-5.3-codex",
-		"--skip-reviews-and-validations",
-		"--run-until-all-approve",
-		"--max-execution-review-cycles", "9",
-		"--max-validation-rework-cycles", "11",
-	})
+	full := append([]string{"--server", server.URL + "/api/v1", "run", "start", "--work-order-id", "work order-123", "--global-model", "github-copilot/gpt-5.3-codex"}, args...)
+	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, full)
+	return createRunRequest, exitCode, stderr.String()
+}
+
+// Round limits come from the workflow unless given, so a run started with kd
+// gets the same limits as one started in the web app.
+func TestExecuteSendsRoundLimitsOnlyWhenGiven(t *testing.T) {
+	t.Parallel()
+
+	request, exitCode, stderr := runRequestFromCLI(t)
 	if exitCode != ExitSuccess {
-		t.Fatalf("expected success exit code for generic skip-workflow payload, got %d stderr=%q", exitCode, stderr.String())
+		t.Fatalf("exit %d stderr=%q", exitCode, stderr)
 	}
-	if got, ok := createRunRequest["skip_reviews_and_validations"].(bool); !ok || !got {
-		t.Fatalf("expected CLI to forward skip_reviews_and_validations, got %#v", createRunRequest["skip_reviews_and_validations"])
+	for _, field := range []string{"max_execution_review_cycles", "max_validation_rework_cycles", "when_rounds_run_out", "reviews", "validations"} {
+		if value, ok := request[field]; ok {
+			t.Fatalf("expected %s to be left to the server, got %#v", field, value)
+		}
 	}
-	if got, ok := createRunRequest["run_until_all_approve"].(bool); !ok || !got {
-		t.Fatalf("expected CLI to forward run_until_all_approve, got %#v", createRunRequest["run_until_all_approve"])
+	for _, raw := range []string{"0", "-1", "two"} {
+		if _, exitCode, _ := runRequestFromCLI(t, "--max-execution-review-cycles", raw); exitCode != ExitUsage {
+			t.Fatalf("round limit %q: expected usage exit, got %d", raw, exitCode)
+		}
 	}
-	if got, ok := createRunRequest["max_execution_review_cycles"].(float64); !ok || got != 9 {
-		t.Fatalf("expected CLI to forward execution review cycles, got %#v", createRunRequest["max_execution_review_cycles"])
+	for _, choice := range []string{"until_approved", "stop_and_ask"} {
+		if _, exitCode, _ := runRequestFromCLI(t, "--when-rounds-run-out", choice); exitCode != ExitUsage {
+			t.Fatalf("--when-rounds-run-out %s: expected usage exit, got %d", choice, exitCode)
+		}
 	}
-	if got, ok := createRunRequest["max_validation_rework_cycles"].(float64); !ok || got != 11 {
-		t.Fatalf("expected CLI to forward validation rework cycles, got %#v", createRunRequest["max_validation_rework_cycles"])
+}
+
+func TestExecuteRunStartForwardsGateOptions(t *testing.T) {
+	t.Parallel()
+
+	request, exitCode, stderr := runRequestFromCLI(t,
+		"--no-validations",
+		"--when-rounds-run-out", "keep_going",
+		"--max-execution-review-cycles", "9",
+	)
+	if exitCode != ExitSuccess {
+		t.Fatalf("exit %d stderr=%q", exitCode, stderr)
+	}
+	if got := request["validations"]; got != false {
+		t.Fatalf("expected validations=false, got %#v", got)
+	}
+	if _, ok := request["reviews"]; ok {
+		t.Fatalf("expected reviews to be left to the default, got %#v", request["reviews"])
+	}
+	if got := request["when_rounds_run_out"]; got != "keep_going" {
+		t.Fatalf("expected when_rounds_run_out=keep_going, got %#v", got)
+	}
+	if got, ok := request["max_execution_review_cycles"].(float64); !ok || got != 9 {
+		t.Fatalf("expected max_execution_review_cycles=9, got %#v", request["max_execution_review_cycles"])
 	}
 }
 

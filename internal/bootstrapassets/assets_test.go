@@ -115,6 +115,7 @@ func TestFreshScaffoldContainsCanonicalMigrations(t *testing.T) {
 		"0012_drop_workspaces.up.sql",
 		"0013_restart_recovery.up.sql",
 		"0014_drop_governance_agent_settings.up.sql",
+		"0015_when_rounds_run_out.up.sql",
 	}
 	if len(entries) != len(want) {
 		t.Fatalf("fresh scaffold has %d migrations, want %d", len(entries), len(want))

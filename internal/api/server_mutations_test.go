@@ -428,7 +428,7 @@ func TestServerCreateRunPersistsLoopModeAndCycleOverrides(t *testing.T) {
 			"work_order_id":                workOrder.WorkOrderId,
 			"publish_mode":                 "direct",
 			"model_selection":              defaultTestRunModelSelectionBody(),
-			"run_until_all_approve":        true,
+			"when_rounds_run_out":          "keep_going",
 			"max_execution_review_cycles":  7,
 			"max_validation_rework_cycles": 9,
 		},
@@ -442,8 +442,11 @@ func TestServerCreateRunPersistsLoopModeAndCycleOverrides(t *testing.T) {
 	if err := json.Unmarshal(runRes.Body.Bytes(), &run); err != nil {
 		t.Fatalf("decode run: %v", err)
 	}
-	if run.RunUntilAllApprove == nil || !*run.RunUntilAllApprove {
-		t.Fatalf("expected run summary run_until_all_approve=true, got %#v", run.RunUntilAllApprove)
+	if run.WhenRoundsRunOut == nil || *run.WhenRoundsRunOut != gen.KeepGoing {
+		t.Fatalf("expected run summary when_rounds_run_out=keep_going, got %#v", run.WhenRoundsRunOut)
+	}
+	if run.Reviews == nil || !*run.Reviews || run.Validations == nil || !*run.Validations {
+		t.Fatalf("expected reviews and validations on, got %#v %#v", run.Reviews, run.Validations)
 	}
 	if run.AutonomousApprovals == nil || !*run.AutonomousApprovals {
 		t.Fatalf("expected run summary autonomous_approvals=true by default, got %#v", run.AutonomousApprovals)
@@ -455,12 +458,13 @@ func TestServerCreateRunPersistsLoopModeAndCycleOverrides(t *testing.T) {
 		t.Fatalf("expected run summary max_validation_rework_cycles=9, got %#v", run.MaxValidationReworkCycles)
 	}
 
-	var storedAutonomousApprovals, storedUntilAllApprove, storedReviewCycles, storedValidationCycles int
-	if err := db.QueryRow(`SELECT autonomous_approvals, run_until_all_approve, max_execution_review_cycles, max_validation_rework_cycles FROM workflow_runs WHERE run_id = ?`, run.RunId).Scan(&storedAutonomousApprovals, &storedUntilAllApprove, &storedReviewCycles, &storedValidationCycles); err != nil {
+	var storedAutonomousApprovals, storedReviewCycles, storedValidationCycles int
+	var storedWhenRoundsRunOut string
+	if err := db.QueryRow(`SELECT autonomous_approvals, when_rounds_run_out, max_execution_review_cycles, max_validation_rework_cycles FROM workflow_runs WHERE run_id = ?`, run.RunId).Scan(&storedAutonomousApprovals, &storedWhenRoundsRunOut, &storedReviewCycles, &storedValidationCycles); err != nil {
 		t.Fatalf("query run loop-mode fields: %v", err)
 	}
-	if storedAutonomousApprovals != 1 || storedUntilAllApprove != 1 || storedReviewCycles != 7 || storedValidationCycles != 9 {
-		t.Fatalf("unexpected stored loop mode values: autonomous=%d until=%d review=%d validation=%d", storedAutonomousApprovals, storedUntilAllApprove, storedReviewCycles, storedValidationCycles)
+	if storedAutonomousApprovals != 1 || storedWhenRoundsRunOut != "keep_going" || storedReviewCycles != 7 || storedValidationCycles != 9 {
+		t.Fatalf("unexpected stored loop mode values: autonomous=%d when=%s review=%d validation=%d", storedAutonomousApprovals, storedWhenRoundsRunOut, storedReviewCycles, storedValidationCycles)
 	}
 }
 
@@ -503,7 +507,7 @@ func TestServerCreateRunPersistsPublishMode(t *testing.T) {
 	}
 }
 
-func TestServerCreateRunDefaultsReviewLoopsToZeroWhenWorkflowOmitsQualityGates(t *testing.T) {
+func TestServerCreateRunWithoutGatesUsesTheVariantWithoutThem(t *testing.T) {
 	t.Parallel()
 
 	handler, db := newAPIServerForTestWithConfig(t, ServerConfig{ProjectRoot: repoRootForAPITests(t)})
@@ -513,11 +517,11 @@ func TestServerCreateRunDefaultsReviewLoopsToZeroWhenWorkflowOmitsQualityGates(t
 		method: http.MethodPost,
 		path:   "/api/v1/workflows/publish",
 		body: map[string]any{
-			"workflow_id": workflow.SkipReviewValidationWorkflowID,
+			"workflow_id": workflow.BuiltInWorkflowID(false, false),
 			"version":     "no-quality-gates-v1",
 			"definition_json": map[string]any{
 				"version":     "v1",
-				"workflow_id": workflow.SkipReviewValidationWorkflowID,
+				"workflow_id": workflow.BuiltInWorkflowID(false, false),
 				"nodes": []map[string]any{
 					{
 						"node_id":       "kickoff",
@@ -551,13 +555,12 @@ func TestServerCreateRunDefaultsReviewLoopsToZeroWhenWorkflowOmitsQualityGates(t
 		method: http.MethodPost,
 		path:   "/api/v1/runs",
 		body: map[string]any{
-			"work_order_id":                workOrderID,
-			"publish_mode":                 "direct",
-			"skip_reviews_and_validations": true,
-			"model_selection":              defaultTestRunModelSelectionBody(),
-			"run_until_all_approve":        true,
-			"max_execution_review_cycles":  9,
-			"max_validation_rework_cycles": 11,
+			"work_order_id":       workOrderID,
+			"publish_mode":        "direct",
+			"reviews":             false,
+			"validations":         false,
+			"model_selection":     defaultTestRunModelSelectionBody(),
+			"when_rounds_run_out": "keep_going",
 		},
 		idempotencyKey: "idem-no-quality-gates-run",
 	})
@@ -569,8 +572,11 @@ func TestServerCreateRunDefaultsReviewLoopsToZeroWhenWorkflowOmitsQualityGates(t
 	if err := json.Unmarshal(runRes.Body.Bytes(), &run); err != nil {
 		t.Fatalf("decode run summary: %v", err)
 	}
-	if run.RunUntilAllApprove == nil || *run.RunUntilAllApprove {
-		t.Fatalf("expected no-loop workflow to normalize run_until_all_approve=false, got %#v", run.RunUntilAllApprove)
+	if run.WorkflowId != workflow.BuiltInWorkflowID(false, false) {
+		t.Fatalf("expected the variant without gates, got %q", run.WorkflowId)
+	}
+	if run.Reviews == nil || *run.Reviews || run.Validations == nil || *run.Validations {
+		t.Fatalf("expected reviews and validations off, got %#v %#v", run.Reviews, run.Validations)
 	}
 	if run.MaxExecutionReviewCycles == nil || *run.MaxExecutionReviewCycles != 0 {
 		t.Fatalf("expected no-loop workflow to normalize max_execution_review_cycles=0, got %#v", run.MaxExecutionReviewCycles)
@@ -579,19 +585,19 @@ func TestServerCreateRunDefaultsReviewLoopsToZeroWhenWorkflowOmitsQualityGates(t
 		t.Fatalf("expected no-loop workflow to normalize max_validation_rework_cycles=0, got %#v", run.MaxValidationReworkCycles)
 	}
 
-	var storedUntilAllApprove, storedReviewCycles, storedValidationCycles int
-	if err := db.QueryRow(`SELECT run_until_all_approve, max_execution_review_cycles, max_validation_rework_cycles FROM workflow_runs WHERE run_id = ?`, run.RunId).Scan(&storedUntilAllApprove, &storedReviewCycles, &storedValidationCycles); err != nil {
-		t.Fatalf("query normalized no-quality-gates loop settings: %v", err)
+	var storedReviewCycles, storedValidationCycles int
+	if err := db.QueryRow(`SELECT max_execution_review_cycles, max_validation_rework_cycles FROM workflow_runs WHERE run_id = ?`, run.RunId).Scan(&storedReviewCycles, &storedValidationCycles); err != nil {
+		t.Fatalf("query loop settings: %v", err)
 	}
-	if storedUntilAllApprove != 0 || storedReviewCycles != 0 || storedValidationCycles != 0 {
-		t.Fatalf("expected no-loop workflow to persist normalized loop settings, got until=%d review=%d validation=%d", storedUntilAllApprove, storedReviewCycles, storedValidationCycles)
+	if storedReviewCycles != 0 || storedValidationCycles != 0 {
+		t.Fatalf("a run without gates has no round limits, got review=%d validation=%d", storedReviewCycles, storedValidationCycles)
 	}
 }
 
-func TestServerCreateRunPersistsZeroCycleOverridesWhenQualityGatesExist(t *testing.T) {
+func TestServerCreateRunRejectsInvalidGateSettings(t *testing.T) {
 	t.Parallel()
 
-	handler, db := newAPIServerForTestWithConfig(t, ServerConfig{ProjectRoot: repoRootForAPITests(t)})
+	handler, _ := newAPIServerForTestWithConfig(t, ServerConfig{ProjectRoot: repoRootForAPITests(t)})
 
 	workOrderID := seedWorkOrder(t, handler)
 	publishRes := performJSONRequest(t, handler, requestSpec{
@@ -636,39 +642,26 @@ func TestServerCreateRunPersistsZeroCycleOverridesWhenQualityGatesExist(t *testi
 		t.Fatalf("expected publish 201, got %d (%s)", publishRes.Code, publishRes.Body.String())
 	}
 
-	runRes := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/runs",
-		body: map[string]any{
-			"work_order_id":                workOrderID,
-			"publish_mode":                 "direct",
-			"model_selection":              defaultTestRunModelSelectionBody(),
-			"max_execution_review_cycles":  0,
-			"max_validation_rework_cycles": 0,
-		},
-		idempotencyKey: "idem-loop-mode-zero-run",
-	})
-	if runRes.Code != http.StatusCreated {
-		t.Fatalf("expected run 201, got %d (%s)", runRes.Code, runRes.Body.String())
-	}
-
-	var run gen.RunSummary
-	if err := json.Unmarshal(runRes.Body.Bytes(), &run); err != nil {
-		t.Fatalf("decode run summary: %v", err)
-	}
-	if run.MaxExecutionReviewCycles == nil || *run.MaxExecutionReviewCycles != 0 {
-		t.Fatalf("expected zero review cap override to be preserved, got %#v", run.MaxExecutionReviewCycles)
-	}
-	if run.MaxValidationReworkCycles == nil || *run.MaxValidationReworkCycles != 0 {
-		t.Fatalf("expected zero validation cap override to be preserved, got %#v", run.MaxValidationReworkCycles)
-	}
-
-	var storedReviewCycles, storedValidationCycles int
-	if err := db.QueryRow(`SELECT max_execution_review_cycles, max_validation_rework_cycles FROM workflow_runs WHERE run_id = ?`, run.RunId).Scan(&storedReviewCycles, &storedValidationCycles); err != nil {
-		t.Fatalf("query normalized loop caps: %v", err)
-	}
-	if storedReviewCycles != 0 || storedValidationCycles != 0 {
-		t.Fatalf("expected zero loop caps to be persisted, got review=%d validation=%d", storedReviewCycles, storedValidationCycles)
+	seedWorkflow(t, handler, workflow.BuiltInWorkflowID(false, true))
+	for name, fields := range map[string]map[string]any{
+		"review limit below 1":     {"max_execution_review_cycles": 0},
+		"validation limit below 1": {"max_validation_rework_cycles": 0},
+		"limit for a removed step": {"reviews": false, "max_execution_review_cycles": 2},
+		"stop and ask":             {"when_rounds_run_out": "stop_and_ask"},
+		"unknown choice":           {"when_rounds_run_out": "until_approved"},
+	} {
+		body := map[string]any{
+			"work_order_id":   workOrderID,
+			"publish_mode":    "direct",
+			"model_selection": defaultTestRunModelSelectionBody(),
+		}
+		for key, value := range fields {
+			body[key] = value
+		}
+		res := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/runs", body: body, idempotencyKey: "idem-invalid-gates-" + strings.ReplaceAll(name, " ", "-")})
+		if res.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d (%s)", name, res.Code, res.Body.String())
+		}
 	}
 }
 

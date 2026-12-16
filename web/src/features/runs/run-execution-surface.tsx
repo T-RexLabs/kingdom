@@ -6,6 +6,7 @@ import type {
 } from "@/api/hooks";
 import { RunExecutionPicker } from "./run-execution-picker";
 import { RunExecutionActivity } from "./run-execution-activity";
+import { RunNotRerunNotice } from "./run-not-rerun-notice";
 import { RunAttemptTasks } from "./run-attempt-tasks";
 import { RoleIdentity } from "@/theme";
 import {
@@ -328,7 +329,18 @@ export function RunExecutionSurface({
             />
           </div>
         )}
+        {execution?.not_rerun && (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <RunNotRerunNotice
+              key={selectedID}
+              runId={run.run_id}
+              attempts={attempts}
+              attempt={execution.attempt}
+            />
+          </div>
+        )}
         {node?.execution_ownership === "provider_backed" &&
+          !execution?.not_rerun &&
           (selectedID || !isHistoryLoading) && (
             <div className="min-h-0 flex-1">
               <RunExecutionActivity

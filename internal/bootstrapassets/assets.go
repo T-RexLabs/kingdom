@@ -1,6 +1,7 @@
 package bootstrapassets
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/dbmigrations"
 	"kingdom/policies"
 )
@@ -75,34 +77,54 @@ func ReadWorkflowSeed(name string) ([]byte, error) {
 	return raw, nil
 }
 
+// ListWorkflowSeeds returns each bundled workflow followed by its gate
+// variants (without review, without validation, without both), which are
+// derived from it rather than kept as files.
 func ListWorkflowSeeds() ([]WorkflowSeed, error) {
 	names, err := listAssetFiles(embeddedFiles, workflowAssetDir)
 	if err != nil {
 		return nil, fmt.Errorf("list workflow seeds: %w", err)
 	}
 
-	seeds := make([]WorkflowSeed, 0, len(names))
+	var seeds []WorkflowSeed
 	for _, name := range names {
 		raw, err := readAssetFile(name)
 		if err != nil {
 			return nil, fmt.Errorf("read workflow seed %q: %w", name, err)
 		}
 
-		var definition map[string]any
-		if err := json.Unmarshal(raw, &definition); err != nil {
+		var definition workflow.Definition
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&definition); err != nil {
 			return nil, fmt.Errorf("decode workflow seed %q: %w", name, err)
 		}
-
-		workflowID, _ := definition["workflow_id"].(string)
-		workflowID = strings.TrimSpace(workflowID)
-		if workflowID == "" {
+		if strings.TrimSpace(definition.WorkflowID) == "" {
 			return nil, fmt.Errorf("workflow seed %q is missing workflow_id", name)
 		}
 
-		seeds = append(seeds, WorkflowSeed{Name: name, WorkflowID: workflowID, Definition: definition})
+		for _, seedDefinition := range append([]workflow.Definition{definition}, workflow.GateVariants(definition)...) {
+			seed, err := newWorkflowSeed(seedDefinition)
+			if err != nil {
+				return nil, fmt.Errorf("encode workflow seed %q: %w", seedDefinition.WorkflowID, err)
+			}
+			seeds = append(seeds, seed)
+		}
 	}
 
 	return seeds, nil
+}
+
+func newWorkflowSeed(definition workflow.Definition) (WorkflowSeed, error) {
+	raw, err := json.Marshal(definition)
+	if err != nil {
+		return WorkflowSeed{}, err
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return WorkflowSeed{}, err
+	}
+	return WorkflowSeed{Name: definition.WorkflowID + ".json", WorkflowID: definition.WorkflowID, Definition: fields}, nil
 }
 
 func writeDir(source fs.FS, sourceDir string, targetDir string, force bool) error {

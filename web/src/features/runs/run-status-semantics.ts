@@ -5,14 +5,17 @@ export type AttemptEventIconKey = "activity" | "play" | "check" | "x" | "rotate"
 
 const REWORK_REASON_CODES = new Set(["execution_review_rework", "validation_gate_rework"]);
 
-const CAP_AUTO_SUCCEEDED_LABELS = new Set([
-	"Auto-Succeeded at Cap",
-	"Review Auto-Succeeded at Cap",
-	"Validation Auto-Succeeded at Cap",
-	"Cap Auto-Succeeded",
-	"Review Cap Auto-Succeeded",
-	"Validation Cap Auto-Succeeded",
-]);
+// Kingdom records these when a review or validation gate has used all its
+// rounds and is settled without running again.
+const NOT_RERUN_REASON_LABELS: Record<string, string> = {
+	execution_review_cap_auto_succeeded: "Review Not Rerun, Limit Reached",
+	validation_gate_cap_auto_succeeded: "Validation Not Rerun, Limit Reached",
+};
+const NOT_RERUN_LABELS = new Set(Object.values(NOT_RERUN_REASON_LABELS));
+
+export function notRerunReasonLabel(reasonCode?: string | null): string | undefined {
+	return NOT_RERUN_REASON_LABELS[normalizedToken(reasonCode)];
+}
 
 export function normalizedRunStatusTone(state: unknown): RunStatusTone | undefined {
 	switch (normalizedToken(state)) {
@@ -26,6 +29,7 @@ export function normalizedRunStatusTone(state: unknown): RunStatusTone | undefin
 		case "cancelled":
 		case "skipped":
 		case "rework":
+		case "not_rerun":
 			return normalizedToken(state) as RunStatusTone;
 		case "paused":
 			return "paused";
@@ -45,7 +49,10 @@ export function isExecutionReworkOutcome(outcome?: { failure_code?: string | nul
 	return normalizedToken(outcome.output_verdict) === "rework" || isReworkReasonCode(outcome.failure_code);
 }
 
-export function executionDisplayStatus(outcome?: { status?: string | null; failure_code?: string | null; output_verdict?: string | null } | null): string {
+export function executionDisplayStatus(outcome?: { status?: string | null; failure_code?: string | null; output_verdict?: string | null; not_rerun?: boolean | null } | null): string {
+	if (outcome?.not_rerun) {
+		return "not_rerun";
+	}
 	const status = typeof outcome?.status === "string" ? outcome.status.trim() : "";
 	if (status.toLowerCase() === "failed" && isExecutionReworkOutcome(outcome)) {
 		return "rework";
@@ -246,7 +253,7 @@ export function reworkRequestLabel(reasonCode?: string | null): string {
 }
 
 export function badgeToneForLabel(label: string | undefined, fallbackTone: RunStatusTone): RunStatusTone {
-	return isCapAutoSucceededLabel(label) ? "running" : fallbackTone;
+	return NOT_RERUN_LABELS.has((label ?? "").trim()) ? "not_rerun" : fallbackTone;
 }
 
 	export function timelineEventTone(event: Pick<TimelineEvent, "event_type" | "reason_code" | "payload_json">): RunStatusTone {
@@ -308,10 +315,6 @@ export function badgeToneForLabel(label: string | undefined, fallbackTone: RunSt
 		default:
 			return "neutral";
 	}
-}
-
-function isCapAutoSucceededLabel(label?: string | null): boolean {
-	return CAP_AUTO_SUCCEEDED_LABELS.has((label ?? "").trim());
 }
 
 function normalizedToken(value: unknown): string {

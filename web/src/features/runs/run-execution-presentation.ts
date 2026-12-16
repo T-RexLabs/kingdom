@@ -35,7 +35,7 @@ export type RecoveryLike = Pick<RunRecoveryState, "phase" | "trigger" | "reason_
 // into operator copy. Presentation consumers must not infer recovery from attempt order.
 export function presentRunNodeExecution(
 	node: { status: string; failure?: RunExecutionFailure; recovery?: RunRecoveryState },
-	execution?: Pick<RunExecution, "status" | "failure_code" | "failure_text" | "handoff_state"> & { output_verdict?: string } | null,
+	execution?: Pick<RunExecution, "status" | "failure_code" | "failure_text" | "handoff_state" | "not_rerun"> & { output_verdict?: string } | null,
 ): RunNodeExecutionPresentation {
 	const recovery = node.recovery;
 	const failure = node.failure ?? failureFromExecution(execution);
@@ -49,6 +49,9 @@ export function presentRunNodeExecution(
 	}
 	if (recovery) {
 		return { ...labels, status, ...presentRecovery(recovery, execution?.handoff_state) };
+	}
+	if (status === "not_rerun") {
+		return { ...labels, status, tone: "not_rerun", iconKey: "check", heading: "Not Rerun", description: "This step used all its rounds, so Kingdom didn't run it again." };
 	}
 	if (status === "rework" || isExecutionReworkOutcome(execution)) {
 		return { ...labels, status: "rework", tone: "rework", iconKey: "rotate", heading: "Rework Requested", description: "Changes were requested for this step." };

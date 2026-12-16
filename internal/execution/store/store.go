@@ -17,6 +17,7 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/verdict"
+	coreworkflow "kingdom/internal/core/workflow"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/sqlitex"
 )
@@ -162,7 +163,20 @@ type RunExecutionRecord struct {
 	CancellationPending      bool
 	CancellationHandoffState sql.NullString
 	StopRetryAvailable       bool
+	// NotRerun marks an attempt Kingdom settled without running because its
+	// review or validation gate had used all its rounds.
+	NotRerun bool
 }
+
+// notRerunSelectExpr is true for the attempt of node run ae.node_run_id when
+// Kingdom settled it without running because its gate had used all its
+// rounds.
+var notRerunSelectExpr = fmt.Sprintf(`EXISTS(SELECT 1 FROM events nre
+	WHERE nre.node_run_id = ae.node_run_id
+	  AND nre.event_type = 'attempt.succeeded'
+	  AND nre.reason_code IN ('%s', '%s'))`,
+	coreworkflow.LoopCapAutoSuccessReasonCode(coreworkflow.NodeClassExecutionReview),
+	coreworkflow.LoopCapAutoSuccessReasonCode(coreworkflow.NodeClassValidationGates))
 
 // RunAttemptTokenUsage is the aggregate token evidence recorded for one
 // physical attempt across its provider invocations.
@@ -561,6 +575,7 @@ func (s *Store) GetRunExecutionDetail(ctx context.Context, runID, attemptID stri
 	             AND aco.reason_code = 'agent_unresponsive'
 	             AND aco.handoff_state IN ('awaiting_quiescence', 'cancellation_dispatched', 'stop_retry_dispatched')
 	       ) THEN 1 ELSE 0 END AS stop_retry_available,
+	       `+notRerunSelectExpr+` AS not_rerun,
 	       COALESCE(lao.payload_json, '') AS payload_json,
 	       NULLIF(TRIM(ae.active_provider_invocation_id), '') AS active_provider_invocation_id,
 	       NULLIF(TRIM(api.created_at), '') AS active_provider_invocation_at,
@@ -608,6 +623,7 @@ func (s *Store) GetRunExecutionDetail(ctx context.Context, runID, attemptID stri
 		&rec.CancellationPending,
 		&rec.CancellationHandoffState,
 		&rec.StopRetryAvailable,
+		&rec.NotRerun,
 		&payloadJSON,
 		&activeProviderInvocationID,
 		&activeProviderInvocationAt,

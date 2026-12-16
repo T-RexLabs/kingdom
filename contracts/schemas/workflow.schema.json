@@ -37,11 +37,11 @@
       "properties": {
         "max_execution_review_cycles": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "max_validation_rework_cycles": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         }
       }
     }

@@ -7,7 +7,7 @@ import {
 } from "@/api/hooks";
 import { modelDisplayLabel } from "@/features/work-orders/provider-model-selection";
 import { roleTitle } from "@/lib/utils";
-import { isSkipReviewValidationWorkflowId } from "@/lib/workflows";
+import { gateRoundsLabel, WHEN_ROUNDS_RUN_OUT_LABELS } from "./gate-settings";
 
 export function WorkOrderSettings({
   run,
@@ -22,11 +22,7 @@ export function WorkOrderSettings({
     run.model_selection?.role_overrides,
     roles,
   );
-  const reviewFlow = isSkipReviewValidationWorkflowId(run.workflow_id)
-    ? "Review and Validation Skipped"
-    : run.run_until_all_approve
-      ? "Until All Approve"
-      : "Capped Review and Validation";
+  const hasGates = run.reviews !== false || run.validations !== false;
 
   return (
     <section
@@ -45,7 +41,6 @@ export function WorkOrderSettings({
               : "Autonomous"
           }
         />
-        <Setting label="Review Flow" value={reviewFlow} />
         <Setting
           label="Publish Target"
           value={
@@ -54,6 +49,20 @@ export function WorkOrderSettings({
               : "Direct to Project"
           }
         />
+        <Setting
+          label="Reviews"
+          value={gateRoundsLabel(run.reviews !== false, run.max_execution_review_cycles, run.when_rounds_run_out)}
+        />
+        <Setting
+          label="Validations"
+          value={gateRoundsLabel(run.validations !== false, run.max_validation_rework_cycles, run.when_rounds_run_out)}
+        />
+        {hasGates && run.when_rounds_run_out && (
+          <Setting
+            label="When Rounds Run Out"
+            value={WHEN_ROUNDS_RUN_OUT_LABELS[run.when_rounds_run_out]}
+          />
+        )}
       </dl>
       <div className="space-y-4">
         <h3 className="text-sm font-medium text-foreground">Agent Models</h3>

@@ -73,7 +73,6 @@ const run = {
   updated_at: "2026-03-01T10:01:00Z",
   last_activity_at: "2026-03-01T10:01:00Z",
   autonomous_approvals: true,
-  run_until_all_approve: false,
   publish_mode: "direct",
   model_selection: { global: { model: "model" }, role_overrides: {} },
   tab_counts: {

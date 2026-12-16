@@ -2,7 +2,10 @@ package cli
 
 import (
 	"flag"
+	"fmt"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	kingdom "kingdom/internal/orchestration"
@@ -43,29 +46,23 @@ type summonLogsOptions struct {
 }
 
 type createWorkOrderOptions struct {
-	title                     string
-	text                      string
-	metadataRaw               string
-	skipReviewsAndValidations bool
-	autonomousApprovalsRaw    string
-	runUntilAllApprove        bool
-	maxExecutionReviewCycles  int
-	maxValidationReworkCycles int
-	publishModeRaw            string
-	globalModel               string
-	agentModelOverridesRaw    string
+	title                  string
+	text                   string
+	metadataRaw            string
+	gates                  runGateOptions
+	autonomousApprovalsRaw string
+	publishModeRaw         string
+	globalModel            string
+	agentModelOverridesRaw string
 }
 
 type runStartOptions struct {
-	workOrderID               string
-	skipReviewsAndValidations bool
-	autonomousApprovalsRaw    string
-	runUntilAllApprove        bool
-	maxExecutionReviewCycles  int
-	maxValidationReworkCycles int
-	publishModeRaw            string
-	globalModel               string
-	agentModelOverridesRaw    string
+	workOrderID            string
+	gates                  runGateOptions
+	autonomousApprovalsRaw string
+	publishModeRaw         string
+	globalModel            string
+	agentModelOverridesRaw string
 }
 
 type runStatusOptions struct {
@@ -170,10 +167,7 @@ func bindCreateWorkOrderFlags(flags *flag.FlagSet, opts *createWorkOrderOptions)
 	flags.StringVar(&opts.publishModeRaw, "publish-mode", defaultPublishModeForCLI(), "publish `mode`: direct or git_worktree")
 	flags.StringVar(&opts.autonomousApprovalsRaw, "autonomous-approvals", "true", "run autonomous approvals `value`: true or false")
 	flags.StringVar(&opts.metadataRaw, "metadata-json", "", "optional work order metadata JSON `object`")
-	flags.BoolVar(&opts.skipReviewsAndValidations, "skip-reviews-and-validations", false, "skip execution review and validation")
-	flags.BoolVar(&opts.runUntilAllApprove, "run-until-all-approve", false, "continue reviewer and validator loops until pass")
-	flags.IntVar(&opts.maxExecutionReviewCycles, "max-execution-review-cycles", 2, "max execution review `cycles`; `0` auto-succeeds review at the cap")
-	flags.IntVar(&opts.maxValidationReworkCycles, "max-validation-rework-cycles", 2, "max validation rework `cycles`; `0` auto-succeeds validation at the cap")
+	bindRunGateFlags(flags, &opts.gates)
 }
 
 func bindRunStartFlags(flags *flag.FlagSet, opts *runStartOptions) {
@@ -185,10 +179,48 @@ func bindRunStartFlags(flags *flag.FlagSet, opts *runStartOptions) {
 	flags.StringVar(&opts.agentModelOverridesRaw, "agent-model-overrides", "", "optional `role=model` overrides (example: builder=github-copilot/gpt-5.4-mini,reviewer=github-copilot/gpt-5.4-mini)")
 	flags.StringVar(&opts.publishModeRaw, "publish-mode", defaultPublishModeForCLI(), "publish `mode`: direct or git_worktree")
 	flags.StringVar(&opts.autonomousApprovalsRaw, "autonomous-approvals", "true", "run autonomous approvals `value`: true or false")
-	flags.BoolVar(&opts.skipReviewsAndValidations, "skip-reviews-and-validations", false, "skip execution review and validation")
-	flags.BoolVar(&opts.runUntilAllApprove, "run-until-all-approve", false, "continue reviewer and validator loops until pass")
-	flags.IntVar(&opts.maxExecutionReviewCycles, "max-execution-review-cycles", 2, "max execution review `cycles`; `0` auto-succeeds review at the cap")
-	flags.IntVar(&opts.maxValidationReworkCycles, "max-validation-rework-cycles", 2, "max validation rework `cycles`; `0` auto-succeeds validation at the cap")
+	bindRunGateFlags(flags, &opts.gates)
+}
+
+// runGateOptions are a run's review and validation settings. Round limits
+// left unset use the workflow's own.
+type runGateOptions struct {
+	noReviews           bool
+	noValidations       bool
+	whenRoundsRunOut    string
+	maxReviewRounds     optionalRounds
+	maxValidationRounds optionalRounds
+}
+
+func bindRunGateFlags(flags *flag.FlagSet, opts *runGateOptions) {
+	flags.BoolVar(&opts.noReviews, "no-reviews", false, "run without the review step")
+	flags.BoolVar(&opts.noValidations, "no-validations", false, "run without the validation steps")
+	flags.StringVar(&opts.whenRoundsRunOut, "when-rounds-run-out", "", "when review or validation has used all its rounds: `pass_and_continue` (default) or keep_going")
+	flags.Var(&opts.maxReviewRounds, "max-execution-review-cycles", "review `rounds` before the limit applies (default: the workflow's)")
+	flags.Var(&opts.maxValidationRounds, "max-validation-rework-cycles", "validation `rounds` before the limit applies (default: the workflow's)")
+}
+
+// optionalRounds is a round limit flag that is sent only when given.
+type optionalRounds struct {
+	value int
+	set   bool
+}
+
+func (o *optionalRounds) String() string {
+	if o == nil || !o.set {
+		return ""
+	}
+	return strconv.Itoa(o.value)
+}
+
+func (o *optionalRounds) Set(raw string) error {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < 1 {
+		return fmt.Errorf("must be a whole number of at least 1")
+	}
+	o.value = value
+	o.set = true
+	return nil
 }
 
 func bindRunStatusFlags(flags *flag.FlagSet, opts *runStatusOptions) {

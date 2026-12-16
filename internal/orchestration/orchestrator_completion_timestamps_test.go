@@ -230,10 +230,12 @@ func TestCompletionExitRecordsProjectionFailureTime(t *testing.T) {
 	}
 }
 
-func TestCompletionLoopCapsPreserveZeroAndUnlimitedModes(t *testing.T) {
-	for _, gate := range []struct{ class, role, reason string }{
-		{"execution_review", "reviewer", "execution_review_cap_auto_succeeded"},
-		{"validation_gates", "qa-validator", "validation_gate_cap_auto_succeeded"},
+// A gate whose rounds are used up is settled without running, unless the run
+// keeps going until it approves.
+func TestCompletionGateAtLimitIsNotRerunUnlessKeepGoing(t *testing.T) {
+	for _, gate := range []struct{ class, role, reason, rework string }{
+		{"execution_review", "reviewer", "execution_review_cap_auto_succeeded", "execution_review_rework"},
+		{"validation_gates", "qa-validator", "validation_gate_cap_auto_succeeded", "validation_gate_rework"},
 	} {
 		for _, unlimited := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/unlimited_%t", gate.class, unlimited), func(t *testing.T) {
@@ -243,9 +245,19 @@ func TestCompletionLoopCapsPreserveZeroAndUnlimitedModes(t *testing.T) {
 					NodeRunID: "node_run_cap", NodeID: "custom_gate", NodeClass: gate.class,
 					RequiredRole: gate.role, AgentID: "agent_gate", RoleIDs: []string{gate.role},
 				})
-				if _, err := db.Exec(`UPDATE workflow_runs SET max_execution_review_cycles = 0,
-					max_validation_rework_cycles = 0, run_until_all_approve = ? WHERE run_id = 'run_cap'`, unlimited); err != nil {
-					t.Fatal(err)
+				whenRoundsRunOut := "pass_and_continue"
+				if unlimited {
+					whenRoundsRunOut = "keep_going"
+				}
+				for _, statement := range []string{
+					`UPDATE workflow_runs SET max_execution_review_cycles = 1, max_validation_rework_cycles = 1, when_rounds_run_out = '` + whenRoundsRunOut + `' WHERE run_id = 'run_cap'`,
+					`UPDATE node_runs SET attempt = 2, wave = 2 WHERE node_run_id = 'node_run_cap'`,
+					`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('node_run_cap_1', 'run_cap', 'custom_gate', 1, 1, 'failed', '` + gate.role + `', 'agent_gate', 1, '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z')`,
+					`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_cap:custom_gate:1', 'run_cap', 'node_run_cap_1', 'committed_failure', 'provider_backed', 'server_response', '` + gate.rework + `', 'rework requested', '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z')`,
+				} {
+					if _, err := db.Exec(statement); err != nil {
+						t.Fatal(err)
+					}
 				}
 				loop := orchestrationLoop{db: db, transition: state.NewTransitionService(db, nil),
 					events: state.NewAttemptEventIngestor(db, nil), executionStore: executionstore.New(db),
@@ -253,10 +265,10 @@ func TestCompletionLoopCapsPreserveZeroAndUnlimitedModes(t *testing.T) {
 				autoSucceeded, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(),
 					runSnapshot{RunID: "run_cap", RunStatus: "running", PlanState: "approved"},
 					nodeDefinition{NodeID: "custom_gate", RequiredRole: gate.role, NodeClass: gate.class},
-					nodeAttempt{NodeRunID: "node_run_cap", NodeID: "custom_gate", Attempt: 1, Wave: 1, RequiredRole: gate.role, AgentID: "agent_gate"},
+					nodeAttempt{NodeRunID: "node_run_cap", NodeID: "custom_gate", Attempt: 2, Wave: 2, RequiredRole: gate.role, AgentID: "agent_gate"},
 					"2026-09-30T12:00:00Z")
 				if err != nil || autoSucceeded == unlimited {
-					t.Fatalf("zero-cap auto-success: unlimited=%t autoSucceeded=%t err=%v", unlimited, autoSucceeded, err)
+					t.Fatalf("gate at its limit: keepGoing=%t notRerun=%t err=%v", unlimited, autoSucceeded, err)
 				}
 				processed, err := loop.drainExecutionOutbox(context.Background())
 				if err != nil {
@@ -268,17 +280,17 @@ func TestCompletionLoopCapsPreserveZeroAndUnlimitedModes(t *testing.T) {
 				}
 				if unlimited {
 					if status != "ready" || processed != 0 {
-						t.Fatalf("unlimited mode must leave the gate ready for provider dispatch: status=%s processed=%d", status, processed)
+						t.Fatalf("keep going must leave the gate ready for provider dispatch: status=%s processed=%d", status, processed)
 					}
 					return
 				}
 				if status != "succeeded" || processed != 1 {
-					t.Fatalf("finite zero cap must publish auto-success: status=%s processed=%d", status, processed)
+					t.Fatalf("a gate at its limit must be settled without running: status=%s processed=%d", status, processed)
 				}
 				var reason string
 				var count int
 				if err := db.QueryRow(`SELECT COUNT(*), MIN(reason_code) FROM events
-					WHERE attempt_id = 'run_cap:custom_gate:1' AND event_type = 'attempt.succeeded'`).Scan(&count, &reason); err != nil {
+					WHERE attempt_id = 'run_cap:custom_gate:2' AND event_type = 'attempt.succeeded'`).Scan(&count, &reason); err != nil {
 					t.Fatal(err)
 				}
 				if count != 1 || reason != gate.reason {

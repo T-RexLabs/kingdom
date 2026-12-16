@@ -2855,7 +2855,9 @@ export interface components {
          *       "default_publish_mode": "direct",
          *       "git_repo": false,
          *       "git_worktree_available": false,
-         *       "git_worktree_reason": "project root is not a valid git working tree"
+         *       "git_worktree_reason": "project root is not a valid git working tree",
+         *       "default_max_execution_review_cycles": 5,
+         *       "default_max_validation_rework_cycles": 5
          *     }
          */
         WorkspaceCapabilities: {
@@ -2864,6 +2866,10 @@ export interface components {
             git_repo: boolean;
             git_worktree_available: boolean;
             git_worktree_reason?: string;
+            /** @description Review rounds a new run gets when it sets none, from the bundled workflow. */
+            default_max_execution_review_cycles?: number;
+            /** @description Validation rounds a new run gets when it sets none, from the bundled workflow. */
+            default_max_validation_rework_cycles?: number;
         };
         PlanningSessionListResponse: {
             next_cursor?: string;
@@ -3041,12 +3047,17 @@ export interface components {
             published_at: string;
         };
         /**
+         * @description What a run does when a review or validation gate has used all its rounds and the builder has acted on its last findings. pass_and_continue (the default) does not run the gate again; stop_and_ask pauses for the Operator; keep_going runs the gate until it approves.
+         * @enum {string}
+         */
+        WhenRoundsRunOut: "pass_and_continue" | "stop_and_ask" | "keep_going";
+        /**
          * @example {
          *       "work_order_id": "work_order_123",
-         *       "skip_reviews_and_validations": true,
-         *       "run_until_all_approve": true,
+         *       "reviews": true,
+         *       "validations": false,
+         *       "when_rounds_run_out": "pass_and_continue",
          *       "max_execution_review_cycles": 2,
-         *       "max_validation_rework_cycles": 2,
          *       "autonomous_approvals": false,
          *       "publish_mode": "direct",
          *       "model_selection": {
@@ -3059,13 +3070,14 @@ export interface components {
          */
         CreateRunRequest: {
             work_order_id: string;
-            /** @description When true, Kingdom uses the built-in alternate workflow that routes builder output directly to completion. */
-            skip_reviews_and_validations?: boolean;
-            /** @description When true, review and validation loops continue until approval. Workflows without execution review or validation nodes normalize this to false. */
-            run_until_all_approve?: boolean;
-            /** @description Review-cycle cap override. `0` keeps execution-review nodes in the workflow but auto-succeeds the first ready review wave immediately. Workflows without review nodes report `0`. */
+            /** @description When false, the run's workflow has no review step. Defaults to true. */
+            reviews?: boolean;
+            /** @description When false, the run's workflow has no validation steps. Defaults to true. */
+            validations?: boolean;
+            when_rounds_run_out?: components["schemas"]["WhenRoundsRunOut"];
+            /** @description Review rounds before the limit applies. Defaults to the workflow's limit. */
             max_execution_review_cycles?: number;
-            /** @description Validation rework cap override. `0` keeps validation-gate nodes in the workflow but auto-succeeds the first ready validation wave immediately. Workflows without validation nodes report `0`. */
+            /** @description Validation rounds before the limit applies. Defaults to the workflow's limit. */
             max_validation_rework_cycles?: number;
             autonomous_approvals?: boolean;
             publish_mode: components["schemas"]["RunPublishMode"];
@@ -3088,7 +3100,9 @@ export interface components {
          *       "last_activity_at": "2026-04-30T12:29:00Z",
          *       "start_state": "observed",
          *       "started_at": "2026-04-30T12:11:00Z",
-         *       "run_until_all_approve": true,
+         *       "reviews": true,
+         *       "validations": true,
+         *       "when_rounds_run_out": "pass_and_continue",
          *       "max_execution_review_cycles": 2,
          *       "max_validation_rework_cycles": 2,
          *       "autonomous_approvals": false,
@@ -3121,10 +3135,14 @@ export interface components {
              */
             started_at?: string;
             start_state: components["schemas"]["RunStartState"];
-            run_until_all_approve?: boolean;
-            /** @description Stored review-cycle cap. Workflows without execution-review nodes report `0`. */
+            /** @description Whether the run's workflow has a review step. */
+            reviews?: boolean;
+            /** @description Whether the run's workflow has validation steps. */
+            validations?: boolean;
+            when_rounds_run_out?: components["schemas"]["WhenRoundsRunOut"];
+            /** @description Review rounds before the limit applies. `0` when the run has no review step. */
             max_execution_review_cycles?: number;
-            /** @description Stored validation-cycle cap. Workflows without validation-gate nodes report `0`. */
+            /** @description Validation rounds before the limit applies. `0` when the run has no validation steps. */
             max_validation_rework_cycles?: number;
             autonomous_approvals?: boolean;
             /** @description Stable identity for the current manual approval gate. Present only while a run is awaiting manual plan or final approval. */
@@ -3171,7 +3189,9 @@ export interface components {
          *       "last_activity_at": "2026-04-30T12:29:00Z",
          *       "start_state": "observed",
          *       "started_at": "2026-04-30T12:11:00Z",
-         *       "run_until_all_approve": true,
+         *       "reviews": true,
+         *       "validations": true,
+         *       "when_rounds_run_out": "pass_and_continue",
          *       "max_execution_review_cycles": 2,
          *       "max_validation_rework_cycles": 2,
          *       "autonomous_approvals": false,
@@ -3193,8 +3213,8 @@ export interface components {
          *       "review_current_wave": 1,
          *       "validation_rework_waves": 0,
          *       "validation_current_wave": 0,
-         *       "review_auto_succeeded_count": 0,
-         *       "validation_auto_succeeded_count": 0,
+         *       "review_not_rerun": false,
+         *       "validation_not_rerun": false,
          *       "failed_nodes": [],
          *       "stream_cursor": {
          *         "event_id": "evt_123",
@@ -3208,8 +3228,10 @@ export interface components {
             review_current_wave: number;
             validation_rework_waves: number;
             validation_current_wave: number;
-            review_auto_succeeded_count: number;
-            validation_auto_succeeded_count: number;
+            /** @description Review used all its rounds and was not run again after the builder acted on its last findings. */
+            review_not_rerun: boolean;
+            /** @description Validation used all its rounds and was not run again after the builder acted on its last findings. */
+            validation_not_rerun: boolean;
             failed_nodes: components["schemas"]["RunGraphNode"][];
             stream_cursor?: components["schemas"]["RunStreamCursor"];
         };
@@ -3387,7 +3409,7 @@ export interface components {
             /** @enum {string|null} */
             verdict_type?: "review" | "validation" | null;
             /** @enum {string|null} */
-            verdict_status?: "pass" | "rework" | "invalid" | "auto_succeeded" | null;
+            verdict_status?: "pass" | "rework" | "invalid" | "not_rerun" | null;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "critical";
             /** Format: date-time */
@@ -3426,7 +3448,7 @@ export interface components {
             /** @enum {string|null} */
             verdict_type?: "review" | "validation" | null;
             /** @enum {string|null} */
-            verdict_status?: "pass" | "rework" | "invalid" | "auto_succeeded" | null;
+            verdict_status?: "pass" | "rework" | "invalid" | "not_rerun" | null;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "critical";
             /** Format: date-time */
@@ -3443,7 +3465,7 @@ export interface components {
         RunGraphNode: {
             node_id: string;
             /** @enum {string} */
-            state: "pending" | "ready" | "starting" | "running" | "succeeded" | "failed" | "rework" | "blocked" | "cancelled" | "skipped";
+            state: "pending" | "ready" | "starting" | "running" | "succeeded" | "failed" | "rework" | "not_rerun" | "blocked" | "cancelled" | "skipped";
             required_role: string;
             /** @enum {string} */
             execution_ownership: "provider_backed" | "runtime_owned";
@@ -3519,6 +3541,8 @@ export interface components {
             /** @enum {string} */
             handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
+            /** @description Kingdom settled this review or validation attempt without running it, because its gate had used all its rounds and the builder had acted on its last findings. */
+            not_rerun?: boolean;
         };
         RunExecutionDetail: components["schemas"]["RunExecution"] & {
             provider_invocation_id?: string;
@@ -3691,6 +3715,8 @@ export interface components {
             /** @enum {string} */
             handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
+            /** @description Kingdom settled this attempt without running it, because its gate had used all its rounds. */
+            not_rerun?: boolean;
             superseded: boolean;
             /** Format: date-time */
             superseded_at?: string;

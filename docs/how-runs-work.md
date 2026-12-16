@@ -59,9 +59,15 @@ Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml)
 
 With `governance.autonomous_approvals: true`, Kingdom approves the plan and final result automatically. Set it to `false` to pause at both gates so you can approve or ask for changes.
 
-Plan rework returns the work to planning. Review and validation rework can send it back through another build and review cycle. The default workflow sets the usual cycle caps, and you can change them for a Work Order. The separate `run_until_all_approve` option keeps review and validation going until they pass.
+Plan rework returns the work to planning. Review and validation can each send the work back to the builder for another round.
 
-The **Skip Reviews and Validations** workflow omits those checks by design. Choose it only when that is what you want.
+Under **Review Options** on a Work Order:
+
+* **Reviews** and **Validations** switch each check on or off. A switched-off check isn't part of the run.
+* **Review Rounds** and **Validation Rounds** limit how often each check can send the work back. The default is 5; a workflow can set its own.
+* **When Rounds Run Out** decides what happens once a check has used its last round. The builder always acts on that round's findings first.
+  * **Pass and Continue** (the default): the check isn't run again for the rest of the run. Its step shows **Not Rerun** with the last response the builder worked on, because the changes made after it haven't been checked.
+  * **Keep Going Until Approved**: there is no limit, and the check runs until it approves. This can use many more tokens.
 
 ## See what changed
 

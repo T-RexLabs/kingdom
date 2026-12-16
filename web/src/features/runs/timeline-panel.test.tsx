@@ -64,7 +64,7 @@ describe("timeline panel", () => {
 		]).map((milestone) => milestone.id)).toEqual(["milestone-2", "milestone-1"]);
 	});
 
-  it("shows explicit labels for loop cap auto-succeed and cancel events", () => {
+  it("shows explicit labels for not-rerun and cancel events", () => {
     render(
       <TimelinePanel
         events={[
@@ -90,11 +90,11 @@ describe("timeline panel", () => {
       />,
     );
 
-    expect(screen.getByText("Review Cap Auto-Succeeded")).toBeInTheDocument();
+    expect(screen.getByText("Review Not Rerun, Limit Reached")).toBeInTheDocument();
     expect(screen.getByText("Run Cancelled by User")).toBeInTheDocument();
   });
 
-  it("treats mixed validator waves with later cap auto-success as succeeded milestones", () => {
+  it("shows a validator settled at its limit as Not Rerun, not Succeeded", () => {
     const events = [
       {
         event_id: "evt-qa-failed",
@@ -140,9 +140,8 @@ describe("timeline panel", () => {
     const milestones = synthesizeMilestones(events, graph.nodes, graph.edges, lookups);
     const validationMilestone = milestones.find((milestone) => milestone.kind === "fan_out");
 
-    expect(validationMilestone?.status).toBe("succeeded");
-    expect(validationMilestone?.badge).toBe("Validation Cap Auto-Succeeded");
-    expect(validationMilestone?.children?.map((child) => child.status)).toEqual(["succeeded", "succeeded"]);
+    expect(validationMilestone?.status).toBe("not_rerun");
+    expect(validationMilestone?.children?.map((child) => child.status)).toEqual(["not_rerun", "succeeded"]);
   });
 
 	it("classifies review and validation rework outcomes separately from failures", () => {

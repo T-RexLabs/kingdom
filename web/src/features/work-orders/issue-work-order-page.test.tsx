@@ -62,6 +62,8 @@ let mockWorkspaceCapabilities = {
   git_repo: true,
   git_worktree_available: true,
   git_worktree_reason: undefined as string | undefined,
+  default_max_execution_review_cycles: 5 as number | undefined,
+  default_max_validation_rework_cycles: 5 as number | undefined,
 };
 
 vi.mock("@tanstack/react-router", () => ({
@@ -190,6 +192,8 @@ describe("issue work order page", () => {
       git_repo: true,
       git_worktree_available: true,
       git_worktree_reason: undefined,
+      default_max_execution_review_cycles: 5,
+      default_max_validation_rework_cycles: 5,
     };
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -265,7 +269,7 @@ describe("issue work order page", () => {
     await user.click(screen.getByRole("switch", { name: "Require Human Approval" }));
     expect(screen.getByRole("switch", { name: "Require Human Approval" })).toHaveAttribute("aria-checked", "true");
     await user.click(screen.getByText("Review Options"));
-    expect(screen.getByRole("switch", { name: "Skip Reviews and Validations" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Reviews" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: /Role Models/i }));
     expect(screen.getByRole("switch", { name: "Use for All Agents" })).toBeVisible();
   });
@@ -478,10 +482,10 @@ describe("issue work order page", () => {
     expect(screen.getByRole("button", { name: "Start New Work Order" })).toBeEnabled();
     expect(screen.getByLabelText("Title")).toBeDisabled();
     expect(screen.getByLabelText("Work Brief")).toBeDisabled();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeEnabled();
+    expect(screen.getByLabelText("Review Rounds")).toBeEnabled();
 
-    await user.clear(screen.getByLabelText("Max Review Cycles"));
-    await user.type(screen.getByLabelText("Max Review Cycles"), "7");
+    await user.clear(screen.getByLabelText("Review Rounds"));
+    await user.type(screen.getByLabelText("Review Rounds"), "7");
     await user.click(screen.getByRole("button", { name: "Start Run" }));
 
     await waitFor(() => expect(navigate).toHaveBeenCalled());
@@ -513,7 +517,7 @@ describe("issue work order page", () => {
 
     expect(screen.getByRole("button", { name: "Start Run" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Start New Work Order" })).toBeEnabled();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeEnabled();
+    expect(screen.getByLabelText("Review Rounds")).toBeEnabled();
 
     await user.click(screen.getByRole("button", { name: "Start Run" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
@@ -547,7 +551,7 @@ describe("issue work order page", () => {
     expect(screen.queryByRole("button", { name: "Discard Recovery" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toBeDisabled();
     expect(screen.getByLabelText("Work Brief")).toBeDisabled();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeDisabled();
+    expect(screen.getByLabelText("Review Rounds")).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Resolve Work Order Request" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
@@ -583,7 +587,7 @@ describe("issue work order page", () => {
     expect(screen.queryByRole("button", { name: "Discard Recovery" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toBeDisabled();
     expect(screen.getByLabelText("Work Brief")).toBeDisabled();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeDisabled();
+    expect(screen.getByLabelText("Review Rounds")).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Retry Run Start" }));
     await waitFor(() =>
@@ -662,7 +666,7 @@ describe("issue work order page", () => {
 
     expect(createWorkOrderMutate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Start Run" })).toBeEnabled();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeEnabled();
+    expect(screen.getByLabelText("Review Rounds")).toBeEnabled();
 
     await user.click(screen.getByRole("button", { name: "Start Run" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
@@ -690,6 +694,8 @@ describe("issue work order page", () => {
       git_repo: false,
       git_worktree_available: false,
       git_worktree_reason: "project root is not a valid git working tree",
+      default_max_execution_review_cycles: undefined,
+      default_max_validation_rework_cycles: undefined,
     };
 
     renderWithReviewOptions(<IssueWorkOrderPage />);
@@ -712,98 +718,87 @@ describe("issue work order page", () => {
     expect(createRunMutate.mock.calls[0][0]).toMatchObject({ body: { publish_mode: "git_worktree" } });
   });
 
-  it("disables cycle inputs and shows warning when run-until-all-approve is enabled", async () => {
+  async function chooseWhenRoundsRunOut(user: ReturnType<typeof userEvent.setup>, label: string) {
+    await user.click(screen.getByRole("button", { name: "When Rounds Run Out" }));
+    await user.click(screen.getByRole("option", { name: label }));
+  }
+
+  it("hides round limits and warns about tokens when the run keeps going until approved", async () => {
     const user = userEvent.setup();
     renderWithReviewOptions(<IssueWorkOrderPage />);
 
-    await user.click(screen.getByRole("switch", { name: "Run Until All Approve" }));
+    expect(screen.getByText("The builder acts on the last round's findings; the step then isn't run again.")).toBeInTheDocument();
+    await chooseWhenRoundsRunOut(user, "Keep Going Until Approved");
 
-    expect(screen.getByText("Uses more tokens: review and validation keep running until they pass.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeDisabled();
-    expect(screen.getByLabelText("Max Validation Cycles")).toBeDisabled();
+    expect(screen.getByText("Uses more tokens: review and validation run until they approve.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Review Rounds")).toBeDisabled();
+    expect(screen.getByLabelText("Validation Rounds")).toBeDisabled();
+    expect(screen.getByLabelText("Review Rounds")).toHaveAttribute("placeholder", "No limit");
+    expect(screen.getByText("Review Options").closest("summary")).toHaveTextContent("Reviews No Limit · Validations No Limit · Keep Going Until Approved");
   });
 
-  it("switches to skip-review workflow and greys out review controls", async () => {
+  it("switches each gate off on its own", async () => {
     const user = userEvent.setup();
     renderWithReviewOptions(<IssueWorkOrderPage />);
 
-    await user.click(screen.getByRole("switch", { name: "Run Until All Approve" }));
-    await user.click(screen.getByRole("switch", { name: "Skip Reviews and Validations" }));
+    await user.click(screen.getByRole("switch", { name: "Reviews" }));
 
-    expect(screen.getByText("Review and validation are skipped. Builder output proceeds directly to completion for this run.")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Run Until All Approve" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("switch", { name: "Run Until All Approve" })).toBeDisabled();
-    expect(screen.getByLabelText("Max Review Cycles")).toBeDisabled();
-    expect(screen.getByLabelText("Max Validation Cycles")).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Reviews" })).toHaveAccessibleDescription("This run has no review step.");
+    expect(screen.queryByLabelText("Review Rounds")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Validation Rounds")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "When Rounds Run Out" })).toBeVisible();
+
+    await user.click(screen.getByRole("switch", { name: "Validations" }));
+    expect(screen.getByRole("button", { name: "When Rounds Run Out" })).toBeDisabled();
+    expect(screen.getByText("This run has no reviews or validations.")).toBeVisible();
+    expect(screen.getByText("Review Options").closest("summary")).toHaveTextContent("Reviews Off · Validations Off");
   });
 
-	it("preserves zero-valued cycle inputs on blur and explains immediate auto-success", async () => {
-		const user = userEvent.setup();
-		renderWithReviewOptions(<IssueWorkOrderPage />);
-
-		const reviewInput = screen.getByLabelText("Max Review Cycles");
-		await user.clear(reviewInput);
-		await user.type(reviewInput, "0");
-		await user.tab();
-		expect(reviewInput).toHaveValue(0);
-
-		const validationInput = screen.getByLabelText("Max Validation Cycles");
-		await user.clear(validationInput);
-		await user.type(validationInput, "0");
-		await user.tab();
-		expect(validationInput).toHaveValue(0);
-		expect(screen.getByText("Set either cap to 0 to auto-succeed the first ready review or validation wave without provider dispatch.")).toBeInTheDocument();
-	});
-
-	it("submits zero-valued cycle inputs to the runtime unchanged", async () => {
-		const user = userEvent.setup();
-		renderWithReviewOptions(<IssueWorkOrderPage />);
-
-		await selectGlobalModel(user);
-		await user.clear(screen.getByLabelText("Title"));
-		await user.type(screen.getByLabelText("Title"), "Zero cap work order");
-		await user.clear(screen.getByLabelText("Work Brief"));
-		await user.type(screen.getByLabelText("Work Brief"), "Use immediate review auto-success");
-
-		const reviewInput = screen.getByLabelText("Max Review Cycles");
-		await user.clear(reviewInput);
-		await user.type(reviewInput, "0");
-		await user.tab();
-
-		const validationInput = screen.getByLabelText("Max Validation Cycles");
-		await user.clear(validationInput);
-		await user.type(validationInput, "0");
-		await user.tab();
-
-		await user.click(screen.getByRole("button", { name: "Issue Work Order" }));
-
-		expect(createRunMutate).toHaveBeenCalledTimes(1);
-		expect(createRunMutate.mock.calls[0][0]).toMatchObject({
-			body: {
-				max_execution_review_cycles: 0,
-				max_validation_rework_cycles: 0,
-			},
-		});
-	});
-
-  it("defaults bounded cycle inputs to five", async () => {
+  it("shows the workflow's round limits until the Operator sets their own", async () => {
+    const user = userEvent.setup();
     renderWithReviewOptions(<IssueWorkOrderPage />);
 
-    expect(screen.getByLabelText("Max Review Cycles")).toHaveValue(5);
-    expect(screen.getByLabelText("Max Validation Cycles")).toHaveValue(5);
+    const reviewInput = screen.getByLabelText("Review Rounds");
+    expect(reviewInput).toHaveValue(null);
+    expect(reviewInput).toHaveAttribute("placeholder", "Default: 5");
+    expect(screen.getByLabelText("Validation Rounds")).toHaveAttribute("placeholder", "Default: 5");
+    expect(screen.getByText("Review Options").closest("summary")).toHaveTextContent("Reviews 5 Rounds · Validations 5 Rounds · Pass and Continue");
+
+    await user.type(reviewInput, "0");
+    await user.tab();
+    expect(reviewInput).toHaveValue(null);
+
+    await user.type(reviewInput, "2");
+    expect(screen.getByText("Review Options").closest("summary")).toHaveTextContent("Reviews 2 Rounds");
+  });
+
+  it("sends round limits only when the Operator sets them", async () => {
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    await selectGlobalModel(user);
+    await user.type(screen.getByLabelText("Title"), "Round limits");
+    await user.type(screen.getByLabelText("Work Brief"), "Set one limit");
+    await user.type(screen.getByLabelText("Validation Rounds"), "3");
+    await user.click(screen.getByRole("button", { name: "Issue Work Order" }));
+
+    expect(createRunMutate).toHaveBeenCalledTimes(1);
+    const request = createRunMutate.mock.calls[0][0] as { body: Record<string, unknown> };
+    expect(request.body).toMatchObject({ max_validation_rework_cycles: 3, when_rounds_run_out: "pass_and_continue" });
+    expect(request.body).not.toHaveProperty("max_execution_review_cycles");
   });
 
   it("keeps cycle inputs editable without forcing leading zeroes", async () => {
     const user = userEvent.setup();
     renderWithReviewOptions(<IssueWorkOrderPage />);
 
-    const reviewInput = screen.getByLabelText("Max Review Cycles");
+    const reviewInput = screen.getByLabelText("Review Rounds");
     await user.clear(reviewInput);
     expect(reviewInput).toHaveValue(null);
     await user.type(reviewInput, "10");
     expect(reviewInput).toHaveValue(10);
 
-    const validationInput = screen.getByLabelText("Max Validation Cycles");
+    const validationInput = screen.getByLabelText("Validation Rounds");
     await user.clear(validationInput);
     expect(validationInput).toHaveValue(null);
     await user.type(validationInput, "12");
@@ -815,11 +810,12 @@ describe("issue work order page", () => {
     for (const label of ["Require Human Approval", "Use Git Worktree"]) {
       expect(screen.getByRole("switch", { name: label }).closest("details")).toBeNull();
     }
-    for (const label of ["Skip Reviews and Validations", "Run Until All Approve"]) {
+    for (const label of ["Reviews", "Validations"]) {
       expect(screen.getByRole("switch", { name: label }).closest("details")).toBe(screen.getByText("Review Options").closest("details"));
     }
-    expect(screen.getByLabelText("Max Review Cycles")).toBeVisible();
-    expect(screen.getByLabelText("Max Validation Cycles")).toBeVisible();
+    expect(screen.getByRole("button", { name: "When Rounds Run Out" }).closest("details")).toBe(screen.getByText("Review Options").closest("details"));
+    expect(screen.getByLabelText("Review Rounds")).toBeVisible();
+    expect(screen.getByLabelText("Validation Rounds")).toBeVisible();
     expect(screen.queryByLabelText("Workflow ID")).not.toBeInTheDocument();
   });
 
@@ -1133,14 +1129,16 @@ describe("issue work order page", () => {
 	    }));
 	    const request = createRunMutate.mock.calls[0][0] as { body: Record<string, unknown> };
 	    expect(request.body).not.toHaveProperty("workflow_id");
-	    expect(request.body).not.toHaveProperty("skip_reviews_and_validations");
+	    expect(request.body).not.toHaveProperty("reviews");
+	    expect(request.body).not.toHaveProperty("validations");
 	  });
 
-	  it("submits the skip-review intent when the toggle is enabled", async () => {
+	  it("submits a switched-off review without its round limit", async () => {
 	    const user = userEvent.setup();
 	    renderWithReviewOptions(<IssueWorkOrderPage />);
 
-    await user.click(screen.getByRole("switch", { name: "Skip Reviews and Validations" }));
+    await user.type(screen.getByLabelText("Review Rounds"), "4");
+    await user.click(screen.getByRole("switch", { name: "Reviews" }));
     await selectGlobalModel(user);
     await user.type(screen.getByLabelText("Title"), "Skip quality gates");
     await user.type(screen.getByLabelText("Work Brief"), "Go straight to closure");
@@ -1150,11 +1148,12 @@ describe("issue work order page", () => {
 	    const request = createRunMutate.mock.calls[0][0] as { body: Record<string, unknown> };
 	    expect(request).toMatchObject({
 	      body: {
-	        skip_reviews_and_validations: true,
+	        reviews: false,
+	        when_rounds_run_out: "pass_and_continue",
 	      },
 	    });
 	    expect(request.body).not.toHaveProperty("workflow_id");
-	    expect(request.body).not.toHaveProperty("run_until_all_approve");
+	    expect(request.body).not.toHaveProperty("validations");
 	    expect(request.body).not.toHaveProperty("max_execution_review_cycles");
 	    expect(request.body).not.toHaveProperty("max_validation_rework_cycles");
 	  });

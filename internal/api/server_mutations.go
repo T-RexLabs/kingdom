@@ -210,15 +210,9 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workflowID := workflow.BuiltInWorkflowID(req.SkipReviewsAndValidations != nil && *req.SkipReviewsAndValidations)
+	workflowID := workflow.BuiltInWorkflowID(req.Reviews == nil || *req.Reviews, req.Validations == nil || *req.Validations)
 
-	var workflowDefinitionID string
-	var definitionJSON string
-	err := s.db.QueryRowContext(
-		r.Context(),
-		`SELECT workflow_definition_id, definition_json FROM workflow_definitions WHERE workflow_name = ? ORDER BY created_at DESC LIMIT 1`,
-		workflowID,
-	).Scan(&workflowDefinitionID, &definitionJSON)
+	workflowDefinitionID, parsedDefinition, err := s.latestWorkflowDefinition(r.Context(), workflowID)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "workflow not found", "api.create_run", map[string]any{"workflow_id": workflowID})
 		return
@@ -248,23 +242,12 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		s.writeInternalError(w, "lookup work order title failed")
 		return
 	}
-	maxExecutionReviewCycles := 0
-	maxValidationReworkCycles := 0
-	runUntilAllApprove := false
 	autonomousApprovals := s.autonomousApprovalsDefault
-	parsedDefinition, parseErr := workflow.ParseDefinitionJSON([]byte(definitionJSON))
-	if parseErr != nil {
-		s.writeInternalError(w, "decode workflow definition failed")
-		return
-	}
 	resolvedLoopSettings, loopErr := resolveCreateRunLoopSettings(parsedDefinition, req)
 	if loopErr != nil {
 		s.writeBadRequest(w, loopErr.Error())
 		return
 	}
-	maxExecutionReviewCycles = resolvedLoopSettings.MaxExecutionReviewCycles
-	maxValidationReworkCycles = resolvedLoopSettings.MaxValidationReworkCycles
-	runUntilAllApprove = resolvedLoopSettings.RunUntilAllApprove
 	if req.AutonomousApprovals != nil {
 		autonomousApprovals = *req.AutonomousApprovals
 	}
@@ -300,7 +283,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 
 	_, err = tx.ExecContext(
 		r.Context(),
-		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, rework_cycle_count, autonomous_approvals, model_selection_json, publish_mode, run_until_all_approve, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at)
+		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, rework_cycle_count, autonomous_approvals, model_selection_json, publish_mode, when_rounds_run_out, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at)
 		 VALUES (?, NULL, ?, ?, 'pending', 'draft', 0, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 		runID,
 		req.WorkOrderId,
@@ -308,9 +291,9 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		boolToInt(autonomousApprovals),
 		modelSelectionJSON,
 		publishMode,
-		boolToInt(runUntilAllApprove),
-		maxExecutionReviewCycles,
-		maxValidationReworkCycles,
+		string(resolvedLoopSettings.WhenRoundsRunOut),
+		resolvedLoopSettings.MaxExecutionReviewCycles,
+		resolvedLoopSettings.MaxValidationReworkCycles,
 		now,
 		now,
 	)
@@ -362,6 +345,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	committed = true
 
+	gates := runGateSettings(resolvedLoopSettings)
 	writeJSON(w, http.StatusCreated, gen.RunSummary{
 		RunId:                     runID,
 		WorkflowId:                workflowID,
@@ -375,9 +359,11 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		StartState:                gen.RunStartStateNotStarted,
 		LastActivityAt:            mustParseRFC3339(now),
 		UpdatedAt:                 mustParseRFC3339(now),
-		RunUntilAllApprove:        &runUntilAllApprove,
-		MaxExecutionReviewCycles:  &maxExecutionReviewCycles,
-		MaxValidationReworkCycles: &maxValidationReworkCycles,
+		Reviews:                   &gates.reviews,
+		Validations:               &gates.validations,
+		WhenRoundsRunOut:          &gates.whenRoundsRunOut,
+		MaxExecutionReviewCycles:  &gates.maxReviewRounds,
+		MaxValidationReworkCycles: &gates.maxValidationRounds,
 		PublishMode:               refRunPublishMode(gen.RunPublishMode(publishMode)),
 		ModelSelection:            normalizedModelSelection,
 	})
@@ -402,22 +388,67 @@ func (s *Server) confirmRunCreationAfterCommitError(ctx context.Context, runID, 
 	return true, nil
 }
 
+// latestWorkflowDefinition returns the most recently published definition of
+// workflowID. It returns sql.ErrNoRows when none is published.
+func (s *Server) latestWorkflowDefinition(ctx context.Context, workflowID string) (string, workflow.Definition, error) {
+	var workflowDefinitionID string
+	var definitionJSON string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT workflow_definition_id, definition_json FROM workflow_definitions WHERE workflow_name = ? ORDER BY created_at DESC LIMIT 1`,
+		workflowID,
+	).Scan(&workflowDefinitionID, &definitionJSON); err != nil {
+		return "", workflow.Definition{}, err
+	}
+	definition, err := workflow.ParseDefinitionJSON([]byte(definitionJSON))
+	if err != nil {
+		return "", workflow.Definition{}, fmt.Errorf("decode workflow definition %q: %w", workflowID, err)
+	}
+	return workflowDefinitionID, definition, nil
+}
+
+// resolveCreateRunLoopSettings applies a run request's gate settings to its
+// workflow. The OpenAPI contract already bounds each value; this checks what
+// depends on the workflow.
 func resolveCreateRunLoopSettings(definition workflow.Definition, req gen.CreateRunRequest) (workflow.LoopSettings, error) {
-	if req.MaxExecutionReviewCycles != nil {
-		if *req.MaxExecutionReviewCycles < 0 {
-			return workflow.LoopSettings{}, fmt.Errorf("max_execution_review_cycles must be greater than or equal to zero when provided")
-		}
-	}
-	if req.MaxValidationReworkCycles != nil {
-		if *req.MaxValidationReworkCycles < 0 {
-			return workflow.LoopSettings{}, fmt.Errorf("max_validation_rework_cycles must be greater than or equal to zero when provided")
-		}
-	}
-	return workflow.ResolveRunLoopSettings(definition, workflow.LoopSettingsOverrides{
-		RunUntilAllApprove:        req.RunUntilAllApprove,
+	overrides := workflow.LoopSettingsOverrides{
 		MaxExecutionReviewCycles:  req.MaxExecutionReviewCycles,
 		MaxValidationReworkCycles: req.MaxValidationReworkCycles,
-	}), nil
+	}
+	if req.WhenRoundsRunOut != nil {
+		choice := workflow.WhenRoundsRunOut(*req.WhenRoundsRunOut)
+		if choice == workflow.StopAndAsk {
+			return workflow.LoopSettings{}, fmt.Errorf("when_rounds_run_out stop_and_ask is not available yet")
+		}
+		overrides.WhenRoundsRunOut = &choice
+	}
+	settings := workflow.ResolveRunLoopSettings(definition, overrides)
+	if req.MaxExecutionReviewCycles != nil && !settings.HasExecutionReview {
+		return workflow.LoopSettings{}, fmt.Errorf("max_execution_review_cycles needs the run to have a review step")
+	}
+	if req.MaxValidationReworkCycles != nil && !settings.HasValidationGates {
+		return workflow.LoopSettings{}, fmt.Errorf("max_validation_rework_cycles needs the run to have validation steps")
+	}
+	return settings, nil
+}
+
+// runGateSettingsFields are a run's review and validation settings as its
+// summary reports them.
+type runGateSettingsFields struct {
+	reviews             bool
+	validations         bool
+	whenRoundsRunOut    gen.WhenRoundsRunOut
+	maxReviewRounds     int
+	maxValidationRounds int
+}
+
+func runGateSettings(settings workflow.LoopSettings) runGateSettingsFields {
+	return runGateSettingsFields{
+		reviews:             settings.HasExecutionReview,
+		validations:         settings.HasValidationGates,
+		whenRoundsRunOut:    gen.WhenRoundsRunOut(settings.WhenRoundsRunOut),
+		maxReviewRounds:     settings.MaxExecutionReviewCycles,
+		maxValidationRounds: settings.MaxValidationReworkCycles,
+	}
 }
 
 func refRunPublishMode(mode gen.RunPublishMode) *gen.RunPublishMode {

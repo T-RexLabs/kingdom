@@ -4636,25 +4636,26 @@ ORDER BY from_node_id ASC, to_node_id ASC, on_condition ASC`, strings.TrimSpace(
 	return graph, nil
 }
 
-func loadRunLoopSettingsTx(ctx context.Context, tx *sql.Tx, runID string) (workflow.LoopSettings, error) {
-	var runUntilAllApprove int
-	var maxExecutionReviewCycles int
-	var maxValidationReworkCycles int
+// LoadRunLoopSettings reads a run's round limits, its choice for when rounds
+// run out, and which gate classes its workflow has.
+func LoadRunLoopSettings(ctx context.Context, q sqlQueryRower, runID string) (workflow.LoopSettings, error) {
+	var whenRoundsRunOut string
 	var hasExecutionReview int
 	var hasValidationGates int
-	err := tx.QueryRowContext(ctx, `
-SELECT COALESCE(wr.run_until_all_approve, 0),
-       COALESCE(wr.max_execution_review_cycles, 0),
-       COALESCE(wr.max_validation_rework_cycles, 0),
+	settings := workflow.LoopSettings{}
+	err := q.QueryRowContext(ctx, `
+SELECT wr.when_rounds_run_out,
+       wr.max_execution_review_cycles,
+       wr.max_validation_rework_cycles,
        COALESCE(MAX(CASE WHEN wn.node_class = 'execution_review' THEN 1 ELSE 0 END), 0),
        COALESCE(MAX(CASE WHEN wn.node_class = 'validation_gates' THEN 1 ELSE 0 END), 0)
 FROM workflow_runs wr
 LEFT JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id
 WHERE wr.run_id = ?
-GROUP BY wr.run_id, wr.run_until_all_approve, wr.max_execution_review_cycles, wr.max_validation_rework_cycles`, strings.TrimSpace(runID)).Scan(
-		&runUntilAllApprove,
-		&maxExecutionReviewCycles,
-		&maxValidationReworkCycles,
+GROUP BY wr.run_id`, strings.TrimSpace(runID)).Scan(
+		&whenRoundsRunOut,
+		&settings.MaxExecutionReviewCycles,
+		&settings.MaxValidationReworkCycles,
 		&hasExecutionReview,
 		&hasValidationGates,
 	)
@@ -4664,13 +4665,13 @@ GROUP BY wr.run_id, wr.run_until_all_approve, wr.max_execution_review_cycles, wr
 	if err != nil {
 		return workflow.LoopSettings{}, fmt.Errorf("load run loop settings: %w", err)
 	}
-	return workflow.NormalizeLoopSettings(workflow.LoopSettings{
-		RunUntilAllApprove:        runUntilAllApprove != 0,
-		HasExecutionReview:        hasExecutionReview != 0,
-		HasValidationGates:        hasValidationGates != 0,
-		MaxExecutionReviewCycles:  maxExecutionReviewCycles,
-		MaxValidationReworkCycles: maxValidationReworkCycles,
-	}), nil
+	settings.WhenRoundsRunOut, err = workflow.ParseWhenRoundsRunOut(whenRoundsRunOut)
+	if err != nil {
+		return workflow.LoopSettings{}, fmt.Errorf("load run loop settings: %w", err)
+	}
+	settings.HasExecutionReview = hasExecutionReview != 0
+	settings.HasValidationGates = hasValidationGates != 0
+	return settings, nil
 }
 
 func requiredRoleForRunNodeTx(ctx context.Context, tx *sql.Tx, runID, nodeID string) (string, error) {

@@ -96,7 +96,7 @@ export function RunExecutionPicker({
               : []),
             ...options.map((item) => ({
               value: item.attempt_id,
-              label: `Attempt ${item.attempt} · ${executionDisplayStatus(item) === "rework" ? "Rework Requested" : statusLabel(item.status)}${item.attempt_id === current?.attempt_id ? " · Current" : ""}`,
+              label: `Attempt ${item.attempt} · ${executionDisplayStatus(item) === "rework" ? "Rework Requested" : statusLabel(executionDisplayStatus(item))}${item.attempt_id === current?.attempt_id ? " · Current" : ""}`,
             })),
           ]}
         />

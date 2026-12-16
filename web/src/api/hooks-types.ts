@@ -23,6 +23,7 @@ export type MutationKeyOnly = { key: string };
  */
 export type RunSummary = components["schemas"]["RunSummary"];
 export type RunDetailSummary = components["schemas"]["RunDetailSummary"];
+export type WhenRoundsRunOut = components["schemas"]["WhenRoundsRunOut"];
 export type RunTabCounts = components["schemas"]["RunTabCounts"];
 export type RunPlanSnapshot = components["schemas"]["RunPlanSnapshot"];
 export type RunPlanReview = components["schemas"]["RunPlanReview"];

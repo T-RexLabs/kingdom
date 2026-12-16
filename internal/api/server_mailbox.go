@@ -498,7 +498,7 @@ func mailboxVerdictSummary(_ any, nodeID, reasonCode string) (string, string) {
 	case "llm_invalid_response":
 		return typeLabel, "invalid"
 	case "execution_review_cap_auto_succeeded", "validation_gate_cap_auto_succeeded":
-		return typeLabel, "auto_succeeded"
+		return typeLabel, "not_rerun"
 	}
 
 	return typeLabel, ""

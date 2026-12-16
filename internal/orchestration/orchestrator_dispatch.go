@@ -486,26 +486,16 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	if err != nil {
 		return false, err
 	}
-	failedReviewCycles := 0
-	failedValidationWaves := 0
-	if settings.HasExecutionReview && classID == workflow.NodeClassExecutionReview {
-		failedReviewCycles, err = o.reviewReworkCycleCountBeforeWaveForNodeIDs(ctx, run.RunID, participantNodeIDs, attempt.Wave)
-		if err != nil {
-			return false, err
-		}
+	failedRounds, err := state.CountFailedRoundsBeforeWave(ctx, o.db, run.RunID, classID, participantNodeIDs, attempt.Wave)
+	if err != nil {
+		return false, err
 	}
-	if settings.HasValidationGates && classID == workflow.NodeClassValidationGates {
-		failedValidationWaves, err = o.validationReworkWaveCountBeforeWaveForNodeIDs(ctx, run.RunID, participantNodeIDs, attempt.Wave)
-		if err != nil {
-			return false, err
-		}
-	}
-	if !workflow.ReadyNodeAutoSucceedsAtLoopCap(settings, classID, attempt.Wave, failedReviewCycles, failedValidationWaves) {
+	if workflow.GateAtLimitFor(settings, classID, failedRounds) != workflow.GateNotRerun {
 		return false, nil
 	}
 	reasonCode := workflow.LoopCapAutoSuccessReasonCode(classID)
 	reasonText := loopCapAutoSuccessReasonText(classID)
-	responseText := loopCapAutoSuccessResponse(classID)
+	responseText := notRerunResponse(classID, failedRounds)
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
 	terminalSeq := o.nextEventSeq(ctx, attemptID)
 	delegatorID, _ := delegationPathForNode(node.NodeID, node.RequiredRole)
@@ -592,18 +582,25 @@ func (o *orchestrationLoop) completeLoopCapAutoSuccessProjectionAfterConflict(ct
 	return nil
 }
 
-func loopCapAutoSuccessResponse(nodeClass string) string {
+// notRerunResponse is the settled response of a gate Kingdom did not run again
+// because it had used all its rework rounds.
+func notRerunResponse(nodeClass string, rounds int) string {
+	gate := "Review"
 	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
-		return "Validation cycle cap reached; auto-succeeded."
+		gate = "Validation"
 	}
-	return "Review cycle cap reached; auto-succeeded."
+	noun := "rounds"
+	if rounds == 1 {
+		noun = "round"
+	}
+	return fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked.", gate, rounds, noun)
 }
 
 func loopCapAutoSuccessReasonText(nodeClass string) string {
 	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
-		return "validation cycle cap reached; node auto-succeeded before dispatch"
+		return "validation used all its rounds; not run again"
 	}
-	return "review cycle cap reached; node auto-succeeded before dispatch"
+	return "review used all its rounds; not run again"
 }
 
 func (o *orchestrationLoop) commitRuntimeOwnedCompletion(ctx context.Context, job asyncExecutionResult) error {

@@ -1,87 +1,85 @@
 import type { RunDetailSummary } from "@/api/hooks";
-import { isSkipReviewValidationWorkflowId } from "@/lib/workflows";
 
 type ReworkRun = Pick<
   RunDetailSummary,
-  | "workflow_id"
-  | "run_until_all_approve"
+  | "reviews"
+  | "validations"
+  | "when_rounds_run_out"
   | "review_rework_cycles"
   | "validation_rework_waves"
   | "max_execution_review_cycles"
   | "max_validation_rework_cycles"
-  | "review_auto_succeeded_count"
-  | "validation_auto_succeeded_count"
+  | "review_not_rerun"
+  | "validation_not_rerun"
 >;
 
 export function RunReworkSummary({ run }: { run: ReworkRun }) {
+  const keepGoing = run.when_rounds_run_out === "keep_going";
   return (
-    <section aria-label="Review and validation rework" className="text-xs">
-      {isSkipReviewValidationWorkflowId(run.workflow_id) ? (
-        <p className="text-foreground-muted">
-          Review and Validation{" "}
-          <span className="ml-2 text-foreground">Skipped</span>
-        </p>
-      ) : (
-        <dl className="flex flex-wrap gap-x-6 gap-y-2">
-          <ReworkCount
-            label="Review Rework"
-            count={run.review_rework_cycles}
-            cap={run.max_execution_review_cycles}
-            uncapped={run.run_until_all_approve}
-            autoSucceeded={run.review_auto_succeeded_count}
-          />
-          <ReworkCount
-            label="Validation Rework"
-            count={run.validation_rework_waves}
-            cap={run.max_validation_rework_cycles}
-            uncapped={run.run_until_all_approve}
-            autoSucceeded={run.validation_auto_succeeded_count}
-          />
-        </dl>
-      )}
+    <section aria-label="Review and validation rounds" className="text-xs">
+      <dl className="flex flex-wrap gap-x-6 gap-y-2">
+        <GateRounds
+          label="Review Rounds"
+          gate="Review"
+          enabled={run.reviews !== false}
+          rounds={run.review_rework_cycles}
+          limit={run.max_execution_review_cycles}
+          keepGoing={keepGoing}
+          notRerun={run.review_not_rerun}
+        />
+        <GateRounds
+          label="Validation Rounds"
+          gate="Validation"
+          enabled={run.validations !== false}
+          rounds={run.validation_rework_waves}
+          limit={run.max_validation_rework_cycles}
+          keepGoing={keepGoing}
+          notRerun={run.validation_not_rerun}
+        />
+      </dl>
     </section>
   );
 }
 
-function ReworkCount({
+function GateRounds({
   label,
-  count,
-  cap,
-  uncapped,
-  autoSucceeded,
+  gate,
+  enabled,
+  rounds,
+  limit,
+  keepGoing,
+  notRerun,
 }: {
   label: string;
-  count: number;
-  cap?: number;
-  uncapped?: boolean;
-  autoSucceeded: number;
+  gate: string;
+  enabled: boolean;
+  rounds: number;
+  limit?: number;
+  keepGoing: boolean;
+  notRerun: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
       <dt className="text-foreground-muted">{label}</dt>
       <dd className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
-        <span
-          title={
-            uncapped
-              ? "No rework cap; continues until approval or manual cancellation."
-              : cap === undefined
-                ? "The rework cap was not recorded."
-                : `${count} rework requests; cap ${cap}.`
-          }
-        >
-          {count}{" "}
-          <span className="text-foreground-muted">
-            {uncapped
-              ? "· No Cap"
-              : cap === undefined
-                ? "· Cap Not Recorded"
-                : `/ ${cap}`}
+        {!enabled ? (
+          <span title={`This run has no ${gate.toLowerCase()} step.`}>Off</span>
+        ) : (
+          <span
+            title={
+              keepGoing
+                ? `${gate} keeps going until it approves.`
+                : `${rounds} rework ${rounds === 1 ? "round" : "rounds"} requested; limit ${limit ?? "not recorded"}.`
+            }
+          >
+            {rounds}{" "}
+            <span className="text-foreground-muted">
+              {keepGoing ? "· No Limit" : limit === undefined ? "· Limit Not Recorded" : `/ ${limit}`}
+            </span>
           </span>
-        </span>
-        {autoSucceeded > 0 && (
-          <span className="text-status-blocked">
-            {autoSucceeded} Auto-Succeeded at Cap
-          </span>
+        )}
+        {notRerun && (
+          <span className="text-status-blocked">Not Rerun After Limit</span>
         )}
       </dd>
     </div>

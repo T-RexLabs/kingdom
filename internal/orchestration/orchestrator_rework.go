@@ -2,7 +2,6 @@ package orchestration
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"sort"
 	"strings"
@@ -251,60 +250,6 @@ func (o *orchestrationLoop) queuePendingNodeWave(ctx context.Context, runID stri
 	return result.Queued, nil
 }
 
-func (o *orchestrationLoop) canStartExecutionReworkCycle(ctx context.Context, runID string) (bool, bool, error) {
-	settings, err := o.loadLoopSettingsForRun(ctx, runID)
-	if err != nil {
-		return false, false, err
-	}
-	failedValidationWaves, err := o.validationReworkWaveCount(ctx, runID)
-	if err != nil {
-		return false, false, err
-	}
-	started, capReached := workflow.CanStartValidationReworkCycle(settings, failedValidationWaves)
-	return started, capReached, nil
-}
-
-func (o *orchestrationLoop) canStartExecutionReviewCycle(ctx context.Context, runID string) (bool, bool, error) {
-	settings, err := o.loadLoopSettingsForRun(ctx, runID)
-	if err != nil {
-		return false, false, err
-	}
-	failedReviewCycles, err := o.reviewReworkCycleCount(ctx, runID)
-	if err != nil {
-		return false, false, err
-	}
-	started, capReached := workflow.CanStartExecutionReviewCycle(settings, failedReviewCycles)
-	return started, capReached, nil
-}
-
-func (o *orchestrationLoop) reviewReworkCycleCount(ctx context.Context, runID string) (int, error) {
-	if o == nil || o.db == nil {
-		return 0, fmt.Errorf("database is not configured")
-	}
-	return state.CountReviewReworkWaves(ctx, o.db, runID)
-}
-
-func (o *orchestrationLoop) reviewReworkCycleCountBeforeWave(ctx context.Context, runID string, wave int) (int, error) {
-	if o == nil || o.db == nil {
-		return 0, fmt.Errorf("database is not configured")
-	}
-	return state.CountReviewReworkWavesBeforeWave(ctx, o.db, runID, wave)
-}
-
-func (o *orchestrationLoop) validationReworkWaveCount(ctx context.Context, runID string) (int, error) {
-	if o == nil || o.db == nil {
-		return 0, fmt.Errorf("database is not configured")
-	}
-	return state.CountValidationReworkWaves(ctx, o.db, runID)
-}
-
-func (o *orchestrationLoop) validationReworkWaveCountBeforeWave(ctx context.Context, runID string, wave int) (int, error) {
-	if o == nil || o.db == nil {
-		return 0, fmt.Errorf("database is not configured")
-	}
-	return state.CountValidationReworkWavesBeforeWave(ctx, o.db, runID, wave)
-}
-
 func (o *orchestrationLoop) reviewReworkCycleCountForNodeIDs(ctx context.Context, runID string, nodeIDs []string) (int, error) {
 	if o == nil || o.db == nil {
 		return 0, fmt.Errorf("database is not configured")
@@ -312,25 +257,11 @@ func (o *orchestrationLoop) reviewReworkCycleCountForNodeIDs(ctx context.Context
 	return state.CountReviewReworkWavesForNodeIDs(ctx, o.db, runID, nodeIDs)
 }
 
-func (o *orchestrationLoop) reviewReworkCycleCountBeforeWaveForNodeIDs(ctx context.Context, runID string, nodeIDs []string, wave int) (int, error) {
-	if o == nil || o.db == nil {
-		return 0, fmt.Errorf("database is not configured")
-	}
-	return state.CountReviewReworkWavesBeforeWaveForNodeIDs(ctx, o.db, runID, nodeIDs, wave)
-}
-
 func (o *orchestrationLoop) validationReworkWaveCountForNodeIDs(ctx context.Context, runID string, nodeIDs []string) (int, error) {
 	if o == nil || o.db == nil {
 		return 0, fmt.Errorf("database is not configured")
 	}
 	return state.CountValidationReworkWavesForNodeIDs(ctx, o.db, runID, nodeIDs)
-}
-
-func (o *orchestrationLoop) validationReworkWaveCountBeforeWaveForNodeIDs(ctx context.Context, runID string, nodeIDs []string, wave int) (int, error) {
-	if o == nil || o.db == nil {
-		return 0, fmt.Errorf("database is not configured")
-	}
-	return state.CountValidationReworkWavesBeforeWaveForNodeIDs(ctx, o.db, runID, nodeIDs, wave)
 }
 
 func (o *orchestrationLoop) reviewWaveOutcomeForWave(ctx context.Context, runID string, wave int) (state.ReviewWaveOutcome, error) {
@@ -448,42 +379,5 @@ func (o *orchestrationLoop) enqueueNodeAttempt(ctx context.Context, runID, nodeI
 }
 
 func (o *orchestrationLoop) loadLoopSettingsForRun(ctx context.Context, runID string) (workflow.LoopSettings, error) {
-	var runUntilAllApprove int
-	var maxExecutionReviewCycles sql.NullInt64
-	var maxValidationReworkCycles sql.NullInt64
-	var hasExecutionReview int
-	var hasValidationGates int
-	err := o.db.QueryRowContext(ctx, `
-SELECT COALESCE(wr.run_until_all_approve, 0),
-       wr.max_execution_review_cycles,
-       wr.max_validation_rework_cycles,
-       COALESCE(MAX(CASE WHEN wn.node_class = 'execution_review' THEN 1 ELSE 0 END), 0),
-       COALESCE(MAX(CASE WHEN wn.node_class = 'validation_gates' THEN 1 ELSE 0 END), 0)
-FROM workflow_runs wr
-LEFT JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id
-WHERE wr.run_id = ?
-GROUP BY wr.run_id, wr.run_until_all_approve, wr.max_execution_review_cycles, wr.max_validation_rework_cycles`, runID).Scan(
-		&runUntilAllApprove,
-		&maxExecutionReviewCycles,
-		&maxValidationReworkCycles,
-		&hasExecutionReview,
-		&hasValidationGates,
-	)
-	if err != nil {
-		return workflow.LoopSettings{}, err
-	}
-	return workflow.NormalizeLoopSettings(workflow.LoopSettings{
-		RunUntilAllApprove:        runUntilAllApprove != 0,
-		HasExecutionReview:        hasExecutionReview != 0,
-		HasValidationGates:        hasValidationGates != 0,
-		MaxExecutionReviewCycles:  nullableLoopCap(maxExecutionReviewCycles),
-		MaxValidationReworkCycles: nullableLoopCap(maxValidationReworkCycles),
-	}), nil
-}
-
-func nullableLoopCap(value sql.NullInt64) int {
-	if !value.Valid {
-		return -1
-	}
-	return int(value.Int64)
+	return state.LoadRunLoopSettings(ctx, o.db, runID)
 }

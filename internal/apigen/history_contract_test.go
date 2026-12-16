@@ -83,16 +83,18 @@ func TestContentCeilingsRemovedButInstallationLimitsPreserved(t *testing.T) {
 	if candidates.MaxItems == nil || *candidates.MaxItems != 1000 {
 		t.Fatal("installation candidate response limit changed")
 	}
-	for _, schemaName := range []string{"CreateRunRequest", "RunSummary"} {
+	for schemaName, minimum := range map[string]float64{"CreateRunRequest": 1, "RunSummary": 0} {
 		schema := spec.Components.Schemas[schemaName].Value
 		for _, property := range []string{"max_execution_review_cycles", "max_validation_rework_cycles"} {
 			field := schema.Properties[property].Value
-			if field.Min == nil || *field.Min != 0 {
-				t.Fatalf("%s.%s must preserve explicit zero loop caps", schemaName, property)
+			if field.Min == nil || *field.Min != minimum {
+				t.Fatalf("%s.%s minimum must be %v", schemaName, property, minimum)
 			}
 		}
-		if schema.Properties["run_until_all_approve"] == nil || schema.Properties["autonomous_approvals"] == nil {
-			t.Fatalf("%s lost governance controls", schemaName)
+		for _, property := range []string{"reviews", "validations", "when_rounds_run_out", "autonomous_approvals"} {
+			if schema.Properties[property] == nil {
+				t.Fatalf("%s lost the %s control", schemaName, property)
+			}
 		}
 	}
 	if spec.Paths.Value("/work-orders").Post.Responses.Status(413) != nil {
