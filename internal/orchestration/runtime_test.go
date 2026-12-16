@@ -5138,51 +5138,13 @@ func TestBuildNodePromptExecutionReviewOmitsHydratedPathMetadata(t *testing.T) {
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_prompt_no_hydrated', 'work-order-v1', '1', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_prompt_no_hydrated', NULL, 'work_order_prompt_no_hydrated', 'wfdef_prompt_no_hydrated', 'running', 'approved', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
 	loop := orchestrationLoop{db: db}
-	prompt := loop.buildNodePrompt(context.Background(), "run_prompt_no_hydrated", "execution_review", "nr_execution_review_no_hydrated_1", "reviewer", "execution_review", "work_order", "plan-author", "plan", "review", "")
+	prompt := loop.buildNodePrompt(context.Background(), "run_prompt_no_hydrated", "execution_review", "nr_execution_review_no_hydrated_1", "reviewer", "execution_review", "work_order", "plan", "review", "")
 	if strings.Contains(prompt, "HydratedArtifactsPath:") {
 		t.Fatalf("expected hydrated metadata to be removed from execution review prompt, got:\n%s", prompt)
 	}
 }
 
-func TestBuildNodePromptExecutionRolesIgnoreRuntimeManagedPaths(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedMinimumGraph(t, db)
-	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_prompt_runtime_paths', 'Prompt work order', 'text', '{}', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_prompt_runtime_paths', 'work-order-v1', '1', '{}', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_prompt_runtime_paths', NULL, 'work_order_prompt_runtime_paths', 'wfdef_prompt_runtime_paths', 'running', 'approved', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-	loop := orchestrationLoop{db: db}
-
-	for _, tc := range []struct {
-		name      string
-		nodeID    string
-		nodeRunID string
-		roleID    string
-		nodeClass string
-	}{
-		{name: "builder", nodeID: "implementation", nodeRunID: "nr_runtime_paths_builder", roleID: "builder", nodeClass: workflow.NodeClassDelegatedExecution},
-		{name: "review", nodeID: "execution_review", nodeRunID: "nr_runtime_paths_review", roleID: "reviewer", nodeClass: workflow.NodeClassExecutionReview},
-		{name: "validation", nodeID: "quality_validation", nodeRunID: "nr_runtime_paths_validation", roleID: "qa-validator", nodeClass: workflow.NodeClassValidationGates},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			prompt := loop.buildNodePrompt(context.Background(), "run_prompt_runtime_paths", tc.nodeID, tc.nodeRunID, tc.roleID, tc.nodeClass, "work_order", "plan-author", "plan", "review", "")
-			for _, expected := range []string{
-				"Protected Runtime Paths:",
-				"Treat `.kingdom/` and `kingdom-artifacts/` as Kingdom-managed runtime/operator state",
-				"Ignore those paths when checking whether only the intended project files changed",
-				"Never delete, modify, or `clean up` those runtime-managed paths",
-			} {
-				if !strings.Contains(prompt, expected) {
-					t.Fatalf("expected prompt to include %q, got:\n%s", expected, prompt)
-				}
-			}
-		})
-	}
-}
-
-func TestBuilderEvidenceManifestUsesCanonicalPathsWithoutHydratedPrefix(t *testing.T) {
+func TestSubmittedWorkUsesCanonicalPathsWithoutHydratedPrefix(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -5198,7 +5160,7 @@ func TestBuilderEvidenceManifestUsesCanonicalPathsWithoutHydratedPrefix(t *testi
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at) VALUES ('run_manifest_no_hydrated:implementation:1', 'run_manifest_no_hydrated', 'nr_manifest_no_hydrated_builder_1', 'committed_success', 'provider_backed', 'server_response', '', NULL, 1, 'session_manifest_no_hydrated_builder_1', '%s', '%s', '%s', '', '', '%s', '%s')`, now, now, now, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO artifacts (mode_bits, artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, sha256, size_bytes, producer_role, created_at) VALUES (420, 'artifact_manifest_no_hydrated_new', 'run_manifest_no_hydrated', 'nr_manifest_no_hydrated_builder_1', 'run_manifest_no_hydrated:implementation:1', 'deliverable', 'write', 'bar.txt', 'text/plain', 'bar.txt', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 3, 'builder', '%s')`, now))
 	loop := orchestrationLoop{db: db}
-	manifest := loop.builderEvidenceManifestForRun(context.Background(), "run_manifest_no_hydrated")
+	manifest := loop.submittedWorkForRun(context.Background(), "run_manifest_no_hydrated")
 	if !strings.Contains(manifest, "  - bar.txt") {
 		t.Fatalf("expected manifest to include canonical artifact path, got:\n%s", manifest)
 	}
@@ -5270,7 +5232,7 @@ func TestIsNoisyManifestPathUsesCanonicalPreviewPolicy(t *testing.T) {
 	}
 }
 
-func TestBuilderEvidenceManifestForRunIncludesLatestBuilderEvidence(t *testing.T) {
+func TestSubmittedWorkForRunListsTheLatestDeliveredFiles(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -5302,10 +5264,10 @@ func TestBuilderEvidenceManifestForRunIncludesLatestBuilderEvidence(t *testing.T
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at, read_at) VALUES ('msg_manifest_builder_response', 'run_manifest', 'agent_builder_manifest', 'agent_reviewer_manifest', 'thread_manifest_builder', 'status_update', 'normal', '{"communication_type":"response_received","node_id":"implementation","response_full":"Builder implemented auth dashboard and tests."}', '%s', NULL)`, now))
 
 	loop := orchestrationLoop{db: db}
-	manifest := loop.builderEvidenceManifestForRun(context.Background(), "run_manifest")
+	manifest := loop.submittedWorkForRun(context.Background(), "run_manifest")
 
-	if !strings.Contains(manifest, "Latest Builder Node: implementation") {
-		t.Fatalf("expected latest builder node metadata, got:\n%s", manifest)
+	if !strings.Contains(manifest, "Attempt: run_manifest:implementation:") {
+		t.Fatalf("expected the submitting attempt, got:\n%s", manifest)
 	}
 	if strings.Contains(manifest, "LatestBuilderResponseExcerpt:") {
 		t.Fatalf("expected manifest to omit latest builder response excerpt, got:\n%s", manifest)
@@ -5313,14 +5275,8 @@ func TestBuilderEvidenceManifestForRunIncludesLatestBuilderEvidence(t *testing.T
 	if !strings.Contains(manifest, "src/server.js") || !strings.Contains(manifest, "test/auth-dashboard.test.js") {
 		t.Fatalf("expected manifest to include artifact paths, got:\n%s", manifest)
 	}
-	if !strings.Contains(manifest, "Deliverable Artifact Count: 2") {
+	if !strings.Contains(manifest, "Delivered Files: 2") {
 		t.Fatalf("expected manifest to count unique non-noisy deliverables, got:\n%s", manifest)
-	}
-	if !strings.Contains(manifest, "Deliverable Files (up to 10):") {
-		t.Fatalf("expected manifest to use truncated deliverable list label, got:\n%s", manifest)
-	}
-	if strings.Contains(manifest, "KeyDeliverableFiles:") {
-		t.Fatalf("expected legacy key deliverable list label to be removed, got:\n%s", manifest)
 	}
 	if strings.Contains(manifest, "node_modules/loupe/lib/map.js") {
 		t.Fatalf("expected manifest to exclude noisy node_modules path, got:\n%s", manifest)
@@ -5342,7 +5298,7 @@ func TestBuilderEvidenceManifestForRunIncludesLatestBuilderEvidence(t *testing.T
 	}
 }
 
-func TestBuildNodePromptIncludesBuilderEvidenceManifestForExecutionReview(t *testing.T) {
+func TestBuildNodePromptIncludesSubmittedWorkForExecutionReview(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -5362,20 +5318,20 @@ func TestBuildNodePromptIncludesBuilderEvidenceManifestForExecutionReview(t *tes
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at, read_at) VALUES ('msg_prompt_manifest_builder_response', 'run_prompt_manifest', 'agent_builder_prompt_manifest', 'agent_reviewer_prompt_manifest', 'thread_prompt_manifest', 'status_update', 'normal', '{"communication_type":"response_received","node_id":"implementation","response_full":"Builder evidence is available."}', '%s', NULL)`, now))
 
 	loop := orchestrationLoop{db: db}
-	prompt := loop.buildNodePrompt(context.Background(), "run_prompt_manifest", "execution_review", "nr_execution_review_prompt_manifest_1", "reviewer", "execution_review", "work_order", "plan-author", "plan", "review", "")
+	prompt := loop.buildNodePrompt(context.Background(), "run_prompt_manifest", "execution_review", "nr_execution_review_prompt_manifest_1", "reviewer", "execution_review", "work_order", "plan", "review", "")
 
-	if !strings.Contains(prompt, "Builder Evidence Summary:") {
-		t.Fatalf("expected execution review prompt to include builder evidence manifest, got:\n%s", prompt)
+	if !strings.Contains(prompt, "Submitted Work:\nAttempt: run_prompt_manifest:implementation:1\nDelivered Files: 1\n  - src/server.js") {
+		t.Fatalf("expected execution review prompt to include the submitted work, got:\n%s", prompt)
 	}
-	if !strings.Contains(prompt, "Builder Evidence Summary:\nLatest Builder Node:") {
-		t.Fatalf("expected prompt to include plain-language builder evidence summary block, got:\n%s", prompt)
+	if strings.Contains(prompt, "Builder") {
+		t.Fatalf("expected the submitted work to name no role, got:\n%s", prompt)
 	}
 	if strings.Contains(prompt, "HydratedArtifactsPath:") {
 		t.Fatalf("expected execution review prompt to omit hydrated path metadata, got:\n%s", prompt)
 	}
 }
 
-func TestBuilderEvidenceManifestForRunCapsKeyFilesAtTenWithEllipsis(t *testing.T) {
+func TestSubmittedWorkForRunCapsFilesAtTenWithEllipsis(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -5399,16 +5355,10 @@ func TestBuilderEvidenceManifestForRunCapsKeyFilesAtTenWithEllipsis(t *testing.T
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO artifacts (mode_bits, artifact_id, run_id, node_run_id, attempt_id, artifact_kind, name, mime, path, sha256, size_bytes, producer_role, created_at) VALUES (420, 'artifact_manifest_cap_duplicate', 'run_manifest_cap', 'nr_builder_manifest_cap_1', 'run_manifest_cap:implementation:1', 'deliverable', 'file-01-copy.md', 'text/markdown', 'docs/file-01.md', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 10, 'builder', '%s')`, now))
 
 	loop := orchestrationLoop{db: db}
-	manifest := loop.builderEvidenceManifestForRun(context.Background(), "run_manifest_cap")
+	manifest := loop.submittedWorkForRun(context.Background(), "run_manifest_cap")
 
-	if !strings.Contains(manifest, "Deliverable Artifact Count: 12") {
+	if !strings.Contains(manifest, "Delivered Files: 12") {
 		t.Fatalf("expected manifest to count unique non-noisy deliverables, got:\n%s", manifest)
-	}
-	if !strings.Contains(manifest, "Deliverable Files (up to 10):") {
-		t.Fatalf("expected manifest to use truncated deliverable list label, got:\n%s", manifest)
-	}
-	if strings.Contains(manifest, "KeyDeliverableFiles:") {
-		t.Fatalf("expected legacy key deliverable list label to be removed, got:\n%s", manifest)
 	}
 	if strings.Count(manifest, "  - docs/") != 10 {
 		t.Fatalf("expected 10 key deliverable entries, got:\n%s", manifest)
@@ -5422,7 +5372,7 @@ func TestBuilderEvidenceManifestForRunCapsKeyFilesAtTenWithEllipsis(t *testing.T
 }
 
 // The second attempt continued from the files of the first one.
-func TestBuilderEvidenceManifestForRunCoversAllSuccessfulBuilderAttempts(t *testing.T) {
+func TestSubmittedWorkForRunCoversAllSuccessfulBuilderAttempts(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -5442,35 +5392,16 @@ func TestBuilderEvidenceManifestForRunCoversAllSuccessfulBuilderAttempts(t *test
 	mustExec(t, db, `INSERT INTO artifacts (mode_bits, artifact_id, run_id, node_run_id, attempt_id, artifact_kind, artifact_action, name, mime, path, sha256, size_bytes, producer_role, created_at) VALUES (420, 'artifact_manifest_latest_new', 'run_manifest_latest', 'nr_manifest_latest_builder_2', 'run_manifest_latest:implementation:2', 'deliverable', 'write', 'bar.txt', 'text/plain', 'bar.txt', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 3, 'builder', '2026-03-01T12:11:00Z')`)
 
 	loop := orchestrationLoop{db: db}
-	manifest := loop.builderEvidenceManifestForRun(context.Background(), "run_manifest_latest")
+	manifest := loop.submittedWorkForRun(context.Background(), "run_manifest_latest")
 
-	if !strings.Contains(manifest, "Latest Builder Attempt: run_manifest_latest:implementation:2") {
+	if !strings.Contains(manifest, "Attempt: run_manifest_latest:implementation:2") {
 		t.Fatalf("expected manifest to identify latest successful builder attempt, got:\n%s", manifest)
 	}
-	if !strings.Contains(manifest, "Deliverable Artifact Count: 2") {
+	if !strings.Contains(manifest, "Delivered Files: 2") {
 		t.Fatalf("expected manifest to count the deliverables of both attempts, got:\n%s", manifest)
 	}
 	if !strings.Contains(manifest, "  - bar.txt\n  - foo.txt") {
 		t.Fatalf("expected manifest to list both files, newest first, got:\n%s", manifest)
-	}
-}
-
-func TestFormatExecutionFailureContextsUsesAgentStyleHeaders(t *testing.T) {
-	t.Parallel()
-
-	formatted := formatExecutionFailureContexts([]executionFailureContext{
-		{NodeID: "execution_review", ActorName: "Reviewer Reviewer", ReasonCode: "execution_review_rework", Response: "Fix ownership fields."},
-		{NodeID: "quality_validation", ActorName: "Intelligence QA Validator", ReasonCode: "validation_gate_rework", Response: "Fix validator checks."},
-	})
-
-	if !strings.Contains(formatted, "Reviewer Reviewer - Rework Required") {
-		t.Fatalf("expected reviewer rework header, got:\n%s", formatted)
-	}
-	if !strings.Contains(formatted, "Intelligence QA Validator - Validation Rework") {
-		t.Fatalf("expected validator rework header, got:\n%s", formatted)
-	}
-	if strings.Contains(formatted, "execution_review") || strings.Contains(formatted, "quality_validation") {
-		t.Fatalf("expected node ids to be hidden from failure context headers, got:\n%s", formatted)
 	}
 }
 
@@ -5499,7 +5430,7 @@ func TestAdvisorSynthesisInstructionUsesAdviceHeadersWithoutNumbering(t *testing
 	loop := orchestrationLoop{db: db}
 	instruction := loop.advisorSynthesisInstructionForRun(context.Background(), "run_advice_format")
 
-	if !strings.Contains(instruction, "Advisor Responses:") || !strings.Contains(instruction, "Systems Advisor:") || !strings.Contains(instruction, "Risk Advisor:") {
+	if !strings.Contains(instruction, "Counsel Received:") || !strings.Contains(instruction, "Systems Consultation:") || !strings.Contains(instruction, "Risk Consultation:") {
 		t.Fatalf("expected advisor advice headers, got:\n%s", instruction)
 	}
 	if strings.Contains(instruction, "1)") || strings.Contains(instruction, "2)") {
@@ -7705,16 +7636,17 @@ func TestDelegatorInstructionForDispatchPrefersLatestScopedInstruction(t *testin
 
 	loop := orchestrationLoop{db: db}
 	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_instruction", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
-	if !strings.Contains(instruction, "Primary Rework Plan:") {
-		t.Fatalf("expected delegated execution instruction scaffold, got %q", instruction)
+	if strings.Count(instruction, "Approved Plan:") != 1 {
+		t.Fatalf("expected exactly one plan section, got %q", instruction)
 	}
-	if !strings.Contains(instruction, "Scoped Delegator Instruction:") || !strings.Contains(instruction, "Latest scoped instruction for berserker") {
+	if !strings.Contains(instruction, "Handoff:") || !strings.Contains(instruction, "Latest scoped instruction for berserker") {
 		t.Fatalf("expected delegated execution instruction to retain latest scoped instruction text, got %q", instruction)
 	}
-	if strings.Count(instruction, "Primary Rework Plan:") != 1 {
-		t.Fatalf("expected exactly one primary plan section, got %q", instruction)
+	// A first attempt has no rework to point at.
+	if strings.Contains(strings.ToLower(instruction), "rework") {
+		t.Fatalf("expected a first attempt without rework to carry no rework wording, got %q", instruction)
 	}
-	if strings.Count(instruction, "Scoped Delegator Instruction:") != 1 {
+	if strings.Count(instruction, "Handoff:") != 1 {
 		t.Fatalf("expected exactly one scoped instruction section, got %q", instruction)
 	}
 
@@ -7919,26 +7851,16 @@ func TestDelegatorInstructionForDispatchAdvisorySynthesisInjectsAllAdvisorRespon
 	loop := orchestrationLoop{db: db}
 	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_synthesis_injection", "advisory_synthesis", 1, "agent_governance", "agent_coordinator")
 
-	if !strings.Contains(instruction, "Synthesize all advisor counsel") {
-		t.Fatalf("expected synthesis directive in advisory instruction, got %q", instruction)
-	}
-	for _, expected := range []string{
-		"advisor responses as counsel and evidence",
-		"using counsel to fill unspecified details",
-		"do not invent approval gates",
-	} {
-		if !strings.Contains(instruction, expected) {
-			t.Fatalf("expected advisory synthesis instruction to include %q, got %q", expected, instruction)
-		}
-	}
-	if !strings.Contains(instruction, "Advisor Responses:") {
+	// How to synthesize is the protected advisory synthesis contract; the Run
+	// Context carries only the counsel itself.
+	if !strings.HasPrefix(instruction, "Counsel Received:") {
 		t.Fatalf("expected advisor input packet heading, got %q", instruction)
 	}
 	for _, expected := range []string{
-		"Architecture Advisor:",
-		"Risk Advisor:",
-		"Systems Advisor:",
-		"Usability Advisor:",
+		"Architecture Consultation:",
+		"Risk Consultation:",
+		"Systems Consultation:",
+		"Usability Consultation:",
 		"Noble: prioritize diplomatic polish.",
 		"Clergy: tighten trust boundaries.",
 		"Burgher: keep MVP lean for quick value.",
@@ -7951,14 +7873,17 @@ func TestDelegatorInstructionForDispatchAdvisorySynthesisInjectsAllAdvisorRespon
 	if !strings.Contains(instruction, "\n\n----\n\n") {
 		t.Fatalf("expected advisor synthesis inputs to use separator blocks, got %q", instruction)
 	}
+	for _, finding := range testutil.ProtectedTextFindings(instruction, state.CanonicalRoleIDs(), "coordinator") {
+		t.Errorf("synthesis Run Context: %s", finding)
+	}
 	if strings.Contains(instruction, "Peasant old: this should not be selected.") {
 		t.Fatalf("expected latest advisor response per node, got %q", instruction)
 	}
 
-	burgherIndex := strings.Index(instruction, "Systems Advisor:")
-	clergyIndex := strings.Index(instruction, "Risk Advisor:")
-	nobleIndex := strings.Index(instruction, "Architecture Advisor:")
-	peasantIndex := strings.Index(instruction, "Usability Advisor:")
+	burgherIndex := strings.Index(instruction, "Systems Consultation:")
+	clergyIndex := strings.Index(instruction, "Risk Consultation:")
+	nobleIndex := strings.Index(instruction, "Architecture Consultation:")
+	peasantIndex := strings.Index(instruction, "Usability Consultation:")
 	if !(nobleIndex >= 0 && clergyIndex > nobleIndex && burgherIndex > clergyIndex && peasantIndex > burgherIndex) {
 		t.Fatalf("expected deterministic node ordering in advisory packet, got %q", instruction)
 	}
@@ -7991,12 +7916,12 @@ func TestDelegatorInstructionForDispatchAdvisorySynthesisPreservesScopedInstruct
 	if !strings.Contains(instruction, "Royal synthesis directive: merge counsel into three strategic options.") {
 		t.Fatalf("expected scoped instruction to remain in synthesis prompt, got %q", instruction)
 	}
-	if !strings.Contains(instruction, "Advisor Responses:") || !strings.Contains(instruction, "Noble keep: preserve ceremony and governance fit.") {
+	if !strings.Contains(instruction, "Counsel Received:") || !strings.Contains(instruction, "Noble keep: preserve ceremony and governance fit.") {
 		t.Fatalf("expected advisor packet appended to scoped synthesis instruction, got %q", instruction)
 	}
 }
 
-func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlanAndFailureContext(t *testing.T) {
+func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlanAndRework(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -8037,13 +7962,9 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlan
 	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_builder_priority", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
 
 	for _, expected := range []string{
-		"Primary Rework Plan:",
-		"Council rework plan v2",
-		"Approved Plan Baseline:",
-		"Approved baseline plan v1",
-		"Address all Failure Context items first.",
-		"Failure Context:",
-		"Reviewer - Rework Required",
+		"Approved Plan:\nCouncil rework plan v2",
+		"Rework Requested:",
+		"Execution Review - Rework Required",
 		"Trust boundary is breached in client-delivered data.",
 		"Required rework before pass:",
 		"Remove authenticated fields from public payloads.",
@@ -8060,30 +7981,26 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionPrioritizesCouncilPlan
 		t.Fatalf("expected relay pointer sections to be absent after relay hard-cut, got %q", instruction)
 	}
 
-	primaryIndex := strings.Index(instruction, "Primary Rework Plan:")
-	baselineIndex := strings.Index(instruction, "Approved Plan Baseline:")
-	failureIndex := strings.Index(instruction, "Failure Context:")
-	if !(primaryIndex >= 0 && baselineIndex > primaryIndex && failureIndex > baselineIndex) {
+	// A plan revised after rework states its own changes, so the builder
+	// gets only the approved plan, never an earlier draft.
+	if strings.Count(instruction, "Approved Plan:") != 1 || strings.Contains(instruction, "Approved baseline plan v1") {
+		t.Fatalf("expected only the approved plan, got %q", instruction)
+	}
+	if strings.Index(instruction, "Rework Requested:") < strings.Index(instruction, "Approved Plan:") {
 		t.Fatalf("expected builder instruction sections in priority order, got %q", instruction)
 	}
-	if strings.Count(instruction, "Primary Rework Plan:") != 1 {
-		t.Fatalf("expected exactly one primary plan section, got %q", instruction)
+	for _, finding := range testutil.ProtectedTextFindings(instruction, state.CanonicalRoleIDs(), "builder") {
+		t.Errorf("builder Run Context: %s", finding)
 	}
-	if strings.Count(instruction, "Failure Context:") != 1 {
-		t.Fatalf("expected exactly one failure context section, got %q", instruction)
-	}
-	if !strings.Contains(instruction, "Address all Failure Context items first.\n\nFailure Context:") {
-		t.Fatalf("expected failure-priority line and failure context in one block, got %q", instruction)
-	}
-	if strings.Contains(instruction, "Address all Failure Context items first.\n\n----\n\nFailure Context:") {
-		t.Fatalf("expected no separator between failure-priority line and failure context, got %q", instruction)
+	if strings.Count(instruction, "Rework Requested:") != 1 {
+		t.Fatalf("expected exactly one rework section, got %q", instruction)
 	}
 	if !strings.Contains(instruction, "\n\n----\n\n") {
 		t.Fatalf("expected grouped separator blocks in delegated execution instruction, got %q", instruction)
 	}
 }
 
-func TestDelegatorInstructionForDispatchDelegatedExecutionOmitsBaselineWhenEquivalentToPrimary(t *testing.T) {
+func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlan(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -8106,10 +8023,10 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionOmitsBaselineWhenEquiv
 	loop := orchestrationLoop{db: db}
 	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_builder_equivalent", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
 
-	if !strings.Contains(instruction, "Primary Rework Plan:") || !strings.Contains(instruction, "Council plan single-source") {
-		t.Fatalf("expected delegated execution instruction to include primary plan, got %q", instruction)
+	if !strings.Contains(instruction, "Approved Plan:\nCouncil plan single-source") {
+		t.Fatalf("expected delegated execution instruction to include the approved plan, got %q", instruction)
 	}
-	if strings.Contains(instruction, "Approved Plan Baseline:") {
+	if strings.Count(instruction, "Approved Plan:") != 1 {
 		t.Fatalf("expected delegated execution instruction to omit equivalent baseline plan block, got %q", instruction)
 	}
 }
@@ -8173,13 +8090,13 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionDropsComposedScopedIns
 	loop := orchestrationLoop{db: db}
 	instruction := loop.delegatorInstructionForDispatch(context.Background(), "run_scope_compose", "implementation", 1, "agent_plan_author", "agent_builder_berserker")
 
-	if strings.Count(instruction, "Primary Rework Plan:") != 1 {
-		t.Fatalf("expected exactly one primary plan section after scoped sanitization, got %q", instruction)
+	if strings.Count(instruction, "Approved Plan:") != 1 {
+		t.Fatalf("expected exactly one plan section after scoped sanitization, got %q", instruction)
 	}
 	if strings.Contains(instruction, "legacy nested failure") {
 		t.Fatalf("expected nested composed scoped instruction to be dropped, got %q", instruction)
 	}
-	if strings.Contains(instruction, "Scoped Delegator Instruction:") {
+	if strings.Contains(instruction, "Handoff:") {
 		t.Fatalf("expected composed scoped inheritance payload to be excluded, got %q", instruction)
 	}
 }
@@ -8216,9 +8133,9 @@ func TestLatestExecutionFailureContextsForRunUsesLatestOwnerFailureResponses(t *
 	}
 	formatted := formatExecutionFailureContexts(failureContexts)
 	for _, expected := range []string{
-		"Reviewer - Rework Required",
+		"Execution Review - Rework Required",
 		"Detailed reviewer failure body.",
-		"QA Validator - Validation Rework",
+		"Quality Validation - Validation Rework",
 		"Latest validator failure body with verdict token  REWORK token.",
 	} {
 		if !strings.Contains(formatted, expected) {
@@ -8263,7 +8180,7 @@ func TestLatestExecutionFailureContextsForRunExcludesNodesWithLatestSuccessRespo
 	if strings.Contains(formatted, "Old reviewer failure") {
 		t.Fatalf("expected reviewer node to be excluded when latest response is success, got %q", formatted)
 	}
-	if !strings.Contains(formatted, "QA Validator - Validation Rework") {
+	if !strings.Contains(formatted, "Quality Validation - Validation Rework") {
 		t.Fatalf("expected validator failure to remain included, got %q", formatted)
 	}
 }
@@ -8295,9 +8212,9 @@ func TestLatestExecutionFailureContextsForRunIncludesMultipleValidatorFailures(t
 	formatted := formatExecutionFailureContexts(failureContexts)
 
 	for _, expected := range []string{
-		"Security Validator - Validation Rework",
+		"Security Validation - Validation Rework",
 		"Security Validator failed due to unresolved threat model gaps.",
-		"QA Validator - Validation Rework",
+		"Quality Validation - Validation Rework",
 		"QA validator failed on auth boundary evidence.",
 	} {
 		if !strings.Contains(formatted, expected) {
@@ -8333,8 +8250,8 @@ func TestLatestExecutionFailureContextsForRunUsesCompactEmptyResponseMarker(t *t
 	formatted := formatExecutionFailureContexts(contexts)
 
 	for _, expected := range []string{
-		"QA Validator - Validation Rework",
-		"Reviewer - Rework Required",
+		"Quality Validation - Validation Rework",
+		"Execution Review - Rework Required",
 		"(empty response)",
 	} {
 		if !strings.Contains(formatted, expected) {
@@ -8378,9 +8295,9 @@ func TestLatestExecutionFailureContextsForRunPreservesNonEmptyInvalidVerdictBody
 	formatted := formatExecutionFailureContexts(loop.latestExecutionFailureContextsForRun(context.Background(), "run_invalid_body"))
 
 	for _, expected := range []string{
-		"QA Validator - Validation Rework",
+		"Quality Validation - Validation Rework",
 		"Validator found missing screenshot evidence",
-		"Reviewer - Rework Required",
+		"Execution Review - Rework Required",
 		"Reviewer requires stronger test evidence",
 	} {
 		if !strings.Contains(formatted, expected) {

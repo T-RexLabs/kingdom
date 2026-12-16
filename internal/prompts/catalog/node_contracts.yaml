@@ -1,33 +1,30 @@
 plan_drafting:
   planning_constraints:
     - "Produce execution-ready planning output, not an approval memo. Return plan deltas, acceptance criteria, dependency notes, and verification scope as applicable."
-    - "Preserve gates required by the work order, runtime policy, or accepted architecture. Do not defer implementation for internal research, design review, security review, or ratification, and do not invent additional approval gates."
+    - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not defer implementation for internal research, design review, security review, or ratification, and do not invent additional approval gates."
     - "If a mandatory slice depends on an unavailable external decision or resource, isolate that dependency and plan all independent work. Do not block the whole plan while feasible implementation or verification work exists."
-    - "If explicit requirements conflict with each other or with accepted architecture, state the conflict and the nearest compliant option instead of silently rewriting either."
+    - "If explicit requirements conflict with each other or with decisions already accepted, state the conflict and the nearest compliant option instead of silently rewriting either."
 advisory_synthesis:
   planning_constraints:
-    - "Advisor responses are counsel for synthesis, not decisions or approval authority."
-    - "Preserve gates required by the work order, runtime policy, or accepted architecture. Do not invent approval or ratification gates."
-    - "If a mandatory requirement depends on an unavailable external decision or resource, identify the affected slice and the work that can proceed independently. Do not block independently feasible work."
+    - "Synthesize the counsel you received into one decision-ready brief."
+    - "Counsel informs decisions; it is not a decision or approval authority."
+    - "Merge aligned counsel into one coherent direction, and call out material tradeoffs and conflicts."
+    - "Preserve the work order's explicit requirements and decisions already accepted; use counsel to fill unspecified details, and state material assumptions."
+    - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not invent approval or ratification gates."
+    - "Separate work that can proceed now, including investigation, safeguards, and verification, from genuinely unavailable external decisions or resources. Do not block independently feasible work."
+    - "Keep the brief strategic and concrete."
 advisor_consultation:
   advisor_response:
     - "Provide a decision-ready recommendation tied to your assigned advisory lens, with concise rationale."
-    - "Provide counsel only; you do not have implementation or approval authority."
 shared:
   authority_and_evidence:
-    - "Preserve explicit work order requirements, the approved plan when applicable, applicable Operator rework feedback, accepted architecture, and public contracts. Advisory and coordination guidance inform decisions but do not change those baselines or create approval authority."
-    - "Preserve the policy-defined authority of each role. Prompts, Agent Guidance, and Communication Style do not grant permissions or authority over runtime-owned decisions."
-    - "Keep evidence and status truthful. Do not claim code changes, delivered files, test execution, or produced artifacts that did not occur. State material uncertainty and missing evidence."
+    - "Preserve the work order's explicit requirements, the approved plan when there is one, the Operator's rework feedback, and decisions already accepted. Guidance from earlier steps informs your work but does not change these requirements or create approval authority."
+    - "Keep evidence and status truthful. Do not claim work, results, or checks that did not happen. State material uncertainty and missing evidence."
+    - "When the work order leaves a detail open, choose what best serves its intent instead of leaving it for someone else to decide."
     - "State assumptions that materially affect recommendations, scope, externally visible behavior, security, data, cost, or acceptance."
   response_only:
-    - "You may inspect current project files when needed, within policy limits."
-    - "Do not create, edit, rename, or delete project files for this node."
-    - "Return advice, synthesis, or planning output only. Do not claim implementation work, code changes, file delivery, test execution, or produced artifacts as completed work."
-    - "Implementation changes belong to delegated execution after plan approval."
-  protected_paths:
-    - "Treat `.kingdom/` and `kingdom-artifacts/` as Kingdom-managed runtime/operator state, not work order deliverables."
-    - "Ignore those paths when checking whether only the intended project files changed, unless the work order explicitly targets them."
-    - "Never delete, modify, or `clean up` those runtime-managed paths as part of work order work or rework."
+    - "You can read the project's files but cannot change them or run commands."
+    - "Return your advice, synthesis, or plan; do not present it as completed work."
   resume_continuation:
     - "Kingdom stopped your previous attempt at this step before it finished. This message continues that conversation in a new attempt."
     - "The workspace holds the partial files saved when the attempt stopped. They are unverified progress, not accepted output."
@@ -35,9 +32,7 @@ shared:
     - "Inspect the current files before relying on earlier conclusions, then finish the remaining work under the same task, contract, and response requirements."
 execution_review:
   inspection_workspace:
-    - "Inspect this attempt's private copy of the implementation pinned when the attempt was admitted. Other attempts cannot change this copy."
-    - "Report findings in your response; changes in this workspace are discarded and do not repair the implementation."
-    - "You can read files but cannot run commands. Judge the implementation by reading it."
+    - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it."
     - "Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale."
   response_format:
     - "You are issuing the final review outcome for this node now, not a progress update."
@@ -48,10 +43,9 @@ execution_review:
     - "After the verdict line, give concise rationale and actionable rework guidance when needed."
 validation_gates:
   inspection_workspace:
-    - "Inspect this attempt's private copy of the implementation pinned when the attempt was admitted. Other attempts cannot change this copy."
-    - "Report findings in your response; changes in this workspace are discarded and do not repair the implementation."
-    - "Generated dependencies and caches are not implementation content and may be absent. Use the project's documented setup and test commands to prepare this private environment when required."
-    - "Record the checks actually run and their results. Explain any environment limitation that prevents validation; do not report an unexecuted check as passing."
+    - "You can read files and run commands in this attempt's private copy of the implementation. Changes you make are discarded and do not repair the implementation."
+    - "Generated content may be absent from this copy; recreate it with the project's own setup when a check needs it."
+    - "Record the checks actually run and their results. Explain any limitation that prevents validation; do not report a check you did not run as passing."
   response_format:
     - "You are issuing the final validation outcome for this node now, not a progress update."
     - "RequiredControlLine: VERDICT: PASS|REWORK"
@@ -62,17 +56,11 @@ validation_gates:
 default:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
-    - "Kingdom settles this node from the validated terminal provider response."
 review:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
-    - "Kingdom settles this node from the validated terminal provider response."
     - "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
 validation:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
-    - "Kingdom settles this node from the validated terminal provider response."
     - "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
-runtime_owned:
-  final_checks:
-    - "This is a runtime-owned transition; do not invoke provider completion tools."

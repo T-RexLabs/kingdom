@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/prompts"
 	"kingdom/internal/state"
@@ -23,7 +22,7 @@ func joinInstructionBlocks(parts ...string) string {
 	return strings.Join(nonempty, "\n\n"+instructionSectionSeparator+"\n\n")
 }
 
-type executionFailureContext struct{ NodeID, NodeClass, ActorName, ReasonCode, Response string }
+type executionFailureContext struct{ NodeID, NodeClass, ReasonCode, Response string }
 
 func formatExecutionFailureContexts(contexts []executionFailureContext) string {
 	var parts []string
@@ -31,15 +30,14 @@ func formatExecutionFailureContexts(contexts []executionFailureContext) string {
 		if strings.TrimSpace(item.Response) == "" {
 			continue
 		}
-		label := firstNonEmptyString(strings.TrimSpace(item.ActorName), humanizedFailureActorName(item.NodeID), "Unknown Agent")
-		parts = append(parts, fmt.Sprintf("%s - %s\n%s", label, failureReasonLabel(item.NodeID, item.NodeClass, item.ReasonCode), strings.TrimSpace(item.Response)))
+		parts = append(parts, fmt.Sprintf("%s - %s\n%s", humanizePromptIdentifier(item.NodeID), failureReasonLabel(item.NodeID, item.NodeClass, item.ReasonCode), strings.TrimSpace(item.Response)))
 	}
 	return joinInstructionBlocks(parts...)
 }
 
 // Test-only representation of provider-visible system and streamed context
 // prompts. Runtime dispatch builds these through their separate canonical paths.
-func (o *orchestrationLoop) buildNodePrompt(ctx context.Context, runID, nodeID, nodeRunID, roleID, nodeClass, workOrderText, delegatorRoleID, approvedPlan, delegatorInstruction, priorWithholdContext string) string {
+func (o *orchestrationLoop) buildNodePrompt(ctx context.Context, runID, nodeID, nodeRunID, roleID, nodeClass, workOrderText, approvedPlan, delegatorInstruction, priorWithholdContext string) string {
 	classID := resolvedNodeClass(nodeID, nodeClass)
 	catalog, err := state.CanonicalPromptCatalog()
 	if err != nil {
@@ -57,10 +55,9 @@ func (o *orchestrationLoop) buildNodePrompt(ctx context.Context, runID, nodeID, 
 	if err != nil {
 		return ""
 	}
-	behavior := workflow.BehaviorForNode(nodeID, nodeClass)
-	finalChecks := catalog.FinalChecksSection(classID, behavior.ProviderCompletionMode == workflow.ProviderCompletionModeServerResponse)
+	finalChecks := catalog.FinalChecksSection(classID)
 	contextDoc := o.buildNodeContextDocument(
-		ctx, runID, nodeID, nodeClass, delegatorRoleID, finalChecks,
+		ctx, runID, nodeID, nodeClass, finalChecks,
 		promptLiteral(workOrderText), promptLiteral(approvedPlan), promptLiteral(delegatorInstruction),
 	)
 	return joinInstructionBlocks(systemPrompt, promptFixtureText(ctx, contextDoc)) + "\n"
@@ -142,7 +139,7 @@ func (o *orchestrationLoop) latestExecutionFailureContextsForRun(ctx context.Con
 			continue
 		}
 		text := promptFixtureText(ctx, o.executionOutputDocument(record))
-		result = append(result, executionFailureContext{NodeID: record.NodeID, NodeClass: record.NodeClass, ActorName: nullStringValue(record.AgentDisplayName), ReasonCode: reason, Response: formatFailureContextResponse(record.NodeID, record.NodeClass, reason, text)})
+		result = append(result, executionFailureContext{NodeID: record.NodeID, NodeClass: record.NodeClass, ReasonCode: reason, Response: formatFailureContextResponse(record.NodeID, record.NodeClass, reason, text)})
 	}
 	sort.SliceStable(result, func(i, j int) bool {
 		a, b := resolvedNodeClass(result[i].NodeID, result[i].NodeClass), resolvedNodeClass(result[j].NodeID, result[j].NodeClass)

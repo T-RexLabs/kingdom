@@ -8,7 +8,7 @@
 | --- | --- |
 | `roles.yaml` | Protected role instructions and system-owned mailbox templates |
 | `default_guidance.yaml` | Substantive editable working defaults for each role |
-| `node_contracts.yaml` | Shared authority/evidence, the resumed-attempt continuation, and node-class planning, path, inspection, response, and final-check requirements |
+| `node_contracts.yaml` | Shared authority/evidence, the resumed-attempt continuation, and node-class planning, workspace, response, and final-check requirements |
 | `planning_modes.yaml` | Planning invocation context, shared safety, and the `reply`, `formalize`, and `generate_title` contracts and final checks |
 | `communication_styles.yaml` | Built-in Neutral style and protected Communication Style framing |
 
@@ -16,9 +16,17 @@
 
 ## Protected And Editable Content
 
-Protected Role Instructions contain role identity, distinct discipline, and the minimum useful duty that must survive a completely replaced guidance draft. Reviewer and validator role instructions also state the exact first-line verdict requirement; node contracts retain its detailed protocol and Final Checks repeat it after context. Kingdom Contracts own accepted requirement/architecture/rework baselines, authority, evidence integrity, workspace restrictions, node obligations, exact response formats, and final checks. Users cannot edit either source in the Agents page.
+Protected Role Instructions contain role identity, distinct discipline, and the minimum useful duty that must survive a completely replaced guidance draft. Reviewer and validator role instructions also state the exact first-line verdict requirement; node contracts retain its detailed protocol and Final Checks repeat it after context. Kingdom Contracts own the accepted requirement, decision, and rework baselines, evidence integrity, what the role can do in its workspace, node obligations, exact response formats, and final checks. Users cannot edit either source in the Agents page.
 
-Working methods belong in Default Agent Guidance: diagnostic questions, engineering practices, research and test selection, decomposition, emphasis, and optional report organization. Split mixed clauses into their mandatory duty and editable method. Preserve every unique requirement when moving it, and consolidate repeated clauses only when their meaning is retained. Do not protect a working preference merely because it was previously part of a role prompt.
+Protected text must hold for any kind of work, so a role can be retargeted, for example to financial investigations or book writing, by editing its guidance only:
+
+- Use Kingdom's workflow words (work order, plan, implementation, rework, files, Operator) and never a domain's words such as code, tests, caches, or patches.
+- Name no role except the human Operator. Workflows differ in which roles run and in what order, so describe an input by what it is ("the counsel you received"), not by who wrote it, and never promise a later step.
+- Do not restate what the runtime enforces, such as tool permissions, private workspaces, or protected paths. A rule the runtime enforces becomes at most one line saying what the role can do ("You can read files but cannot run commands").
+
+`TestProtectedTextIsDomainNeutralAndNamesNoOtherRole` and `TestRunContextIsDomainNeutralAndNamesNoOtherRole` check the first two rules.
+
+Working methods belong in Default Agent Guidance: a role's detailed checklist, domain practices such as testing or dependency setup, diagnostic questions, research and test selection, decomposition, emphasis, and optional report organization. Split mixed clauses into their mandatory duty and editable method. Preserve every unique requirement when moving it, and consolidate repeated clauses only when their meaning is retained. Do not protect a working preference merely because it was previously part of a role prompt.
 
 Default Agent Guidance is the substantive, prefilled working guidance shown for a role. User guidance is inserted without a scope wrapper. Conflicting guidance may produce poor model results; runtime permissions, workflow transitions, and response validation remain enforced. A saved role override replaces that guidance for new work; resetting removes the override and restores the catalog default. Communication Style can be selected for the workspace or overridden for one role. It may affect phrasing only. Workspace Custom and role Custom text are stored independently. Style and guidance supplied by a user or theme are inserted as literal text, never evaluated as templates.
 
@@ -28,7 +36,7 @@ Operator is a human role and is excluded from editable agent settings. Governanc
 
 ## Runtime Composition And Snapshots
 
-For execution, Kingdom resolves the catalog and effective role settings from the run's immutable snapshot. The provider system prompt is composed from Protected Role Instruction, Communication Style, Agent Guidance, and the applicable Kingdom Contract, including the required response format. Assignment, work order, approved plan, upstream guidance, and evidence are streamed as Run Context at their existing workflow stage. Kingdom appends the snapshot-resolved Final Checks after that context as the final section immediately before the provider responds. This keeps the concise checks visible after potentially large run context without making them editable or removing the higher-priority response contract from the system prompt.
+For execution, Kingdom resolves the catalog and effective role settings from the run's immutable snapshot. The provider system prompt is composed from Protected Role Instruction, Communication Style, Agent Guidance, and the applicable Kingdom Contract, including the required response format. Assignment, work order, approved plan, upstream guidance, counsel, rework requests, and the submitted work are streamed as Run Context at their existing workflow stage. Run Context section titles are structure kept in orchestration; any instruction sentence belongs in the catalog. Kingdom appends the snapshot-resolved Final Checks after that context as the final section immediately before the provider responds. This keeps the concise checks visible after potentially large run context without making them editable or removing the higher-priority response contract from the system prompt.
 
 For planning, the selected mode contract is composed with the captured Plan Author settings in the system prompt. Transcript and project/external context are streamed at the planning workflow stage, followed by the pinned mode-specific Final Checks as the final section. Reply and regenerate share one contract; formalize and title generation have distinct protected output and reminder lists. Do not put run-node settlement language in planning checks or buffer the full transcript to append them.
 

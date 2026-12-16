@@ -45,39 +45,8 @@ WHERE wr.run_id = ?`, runID).Scan(&workOrderTitle)
 	return workOrderTitle, nil
 }
 
-func currentAssignmentForNodeClass(nodeClass, delegatorRoleID string) string {
-	lines := []string{fmt.Sprintf("- Assignment: %s", humanizeNodeClass(nodeClass))}
-	if trimmedDelegatorRole := strings.TrimSpace(delegatorRoleID); trimmedDelegatorRole != "" {
-		lines = append(lines, fmt.Sprintf("- Upstream Role: %s", humanizePromptIdentifier(trimmedDelegatorRole)))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func humanizeNodeClass(nodeClass string) string {
-	switch strings.TrimSpace(nodeClass) {
-	case workflow.NodeClassWorkIntake:
-		return "Work Intake"
-	case workflow.NodeClassAdvisorConsultation:
-		return "Advisory Consultation"
-	case workflow.NodeClassAdvisorySynthesis:
-		return "Advisory Synthesis"
-	case workflow.NodeClassPlanDrafting:
-		return "Plan Drafting"
-	case workflow.NodeClassPlanDecision:
-		return "Governance Plan Decision"
-	case workflow.NodeClassExecutionKickoff:
-		return "Execution Kickoff"
-	case workflow.NodeClassDelegatedExecution:
-		return "Delegated Execution"
-	case workflow.NodeClassExecutionReview:
-		return "Execution Review"
-	case workflow.NodeClassValidationGates:
-		return "Validation Gates"
-	case workflow.NodeClassCompletion:
-		return "Completion"
-	default:
-		return humanizePromptIdentifier(nodeClass)
-	}
+func currentAssignmentForNodeClass(nodeClass string) string {
+	return fmt.Sprintf("- Assignment: %s", humanizePromptIdentifier(nodeClass))
 }
 
 func humanizePromptIdentifier(value string) string {
@@ -334,26 +303,6 @@ func failureReasonLabel(nodeID, nodeClass, reasonCode string) string {
 	default:
 		return "Action Required"
 	}
-}
-
-func humanizedFailureActorName(nodeID string) string {
-	trimmed := strings.TrimSpace(nodeID)
-	if trimmed == "" {
-		return ""
-	}
-	if strings.HasPrefix(trimmed, "execution_review") {
-		return "Reviewer Reviewer"
-	}
-	if strings.HasPrefix(trimmed, "quality_validation") {
-		return "Intelligence QA Validator"
-	}
-	if strings.HasPrefix(trimmed, "security_validation") {
-		return "Intelligence Security Validator"
-	}
-	if strings.HasPrefix(trimmed, "validation_gates") {
-		return "Intelligence Validator"
-	}
-	return ""
 }
 
 func isOwnerFailureReasonCode(reasonCode string) bool {
