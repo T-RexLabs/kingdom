@@ -262,7 +262,7 @@ func TestCompletionGateAtLimitIsNotRerunUnlessKeepGoing(t *testing.T) {
 				loop := orchestrationLoop{db: db, transition: state.NewTransitionService(db, nil),
 					events: state.NewAttemptEventIngestor(db, nil), executionStore: executionstore.New(db),
 					now: func() time.Time { return time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC) }}
-				autoSucceeded, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(),
+				autoSucceeded, err := loop.maybeSettleGateNotRerun(context.Background(),
 					runSnapshot{RunID: "run_cap", RunStatus: "running", PlanState: "approved"},
 					nodeDefinition{NodeID: "custom_gate", RequiredRole: gate.role, NodeClass: gate.class},
 					nodeAttempt{NodeRunID: "node_run_cap", NodeID: "custom_gate", Attempt: 2, Wave: 2, RequiredRole: gate.role, AgentID: "agent_gate"},

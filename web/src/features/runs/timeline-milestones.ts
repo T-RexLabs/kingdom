@@ -310,7 +310,9 @@ export function synthesizeMilestones(
 		const sorted = [...selectMilestoneEventsForVisibleLineage(nodeEventList, currentNodeRunID, visibleLineageState)].sort(compareTimelineEventSequence);
     const latestSucceededEvent = latestNodeLifecycleEvent(sorted, "attempt.succeeded");
     const latestFailedEvent = latestNodeLifecycleEvent(sorted, "attempt.failed");
-		const effectiveState = executionLifecycleStatus(execution)
+		// The server marks a ready gate that waits for the Operator's round decision.
+		const effectiveState = (graphState === "awaiting_decision" ? "awaiting_decision" : undefined)
+			?? executionLifecycleStatus(execution)
 			?? latestNodeLifecycleState(sorted, currentNodeRunID)
 			?? graphNodeLifecycleStatus(graphState)
 			?? "neutral";
@@ -355,7 +357,7 @@ export function synthesizeMilestones(
 	} else if (effectiveState === "running") {
 		status = "running";
 		kind = "node_running";
-    } else if (effectiveState === "ready" || effectiveState === "pending" || effectiveState === "neutral") {
+    } else if (effectiveState === "ready" || effectiveState === "pending" || effectiveState === "neutral" || effectiveState === "awaiting_decision") {
       status = effectiveState;
       kind = "node_queued";
 	} else if (effectiveState === "blocked" || effectiveState === "paused") {
@@ -389,6 +391,7 @@ export function synthesizeMilestones(
 	} else if (kind === "node_queued") {
 		  const lead = latestNodeLifecycleEvent(sorted, "attempt.final_rework_queued")
 			? "Final Governance Rework Queued"
+			: effectiveState === "awaiting_decision" ? "Waiting for your decision"
 			: effectiveState === "ready" ? "Queued" : effectiveState === "pending" ? "Pending" : "Awaiting update";
 		  detailText = lead;
 	} else if (kind === "node_blocked") {
@@ -452,6 +455,7 @@ export function synthesizeMilestones(
     const skipped = statusCounts.skipped;
 	    const rework = statusCounts.rework;
 	    const notRerun = statusCounts.not_rerun;
+	    const awaitingDecision = statusCounts.awaiting_decision;
 	    const total = childMilestones.length;
 
 		const earliest = childMilestones.reduce((value, milestone) => {
@@ -493,6 +497,11 @@ export function synthesizeMilestones(
 	      } else {
 	        summaryDetail = `${succeeded} of ${total} succeeded, ${starting} launching`;
 	      }
+	    } else if (awaitingDecision > 0) {
+	      status = "awaiting_decision";
+	      summaryDetail = awaitingDecision === total
+	        ? "Waiting for your decision"
+	        : `${succeeded} of ${total} succeeded, ${awaitingDecision} waiting for your decision`;
 	    } else if (ready > 0) {
 	      status = "ready";
 	      summaryDetail = `${succeeded} of ${total} succeeded, ${ready} queued`;

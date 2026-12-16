@@ -127,7 +127,7 @@ func TestStopAndAskFollowsTheOperatorsDecision(t *testing.T) {
 			if _, err := loop.transition.RecordRoundDecision(context.Background(), state.RecordRoundDecisionRequest{DecisionID: "decision-1", RunID: "run_ask", Decision: tc.decision, ActorID: "operator", RoleID: "operator", CreatedAt: "2026-03-01T12:01:00Z"}); err != nil {
 				t.Fatal(err)
 			}
-			handled, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(), runSnapshot{RunID: "run_ask", RunStatus: "running", PlanState: "approved"},
+			handled, err := loop.maybeSettleGateNotRerun(context.Background(), runSnapshot{RunID: "run_ask", RunStatus: "running", PlanState: "approved"},
 				nodeDefinition{NodeID: "review", RequiredRole: "reviewer", NodeClass: "execution_review"},
 				nodeAttempt{NodeRunID: "nr_ask_2", NodeID: "review", Attempt: 2, Wave: 2, RequiredRole: "reviewer", AgentID: "agent_reviewer"},
 				"2026-03-01T12:01:10Z")
@@ -235,7 +235,7 @@ func TestStopAndAskValidatorsShareOneQuestion(t *testing.T) {
 	loop := roundDecisionLoop(t, db, &sequenceExecutionAdapter{outputs: []string{"VERDICT: PASS"}})
 	ctx := context.Background()
 	settle := func(nodeID, nodeRunID, role, agent string) bool {
-		handled, err := loop.maybeAutoSucceedLoopCappedReadyNode(ctx, runSnapshot{RunID: "run_v", RunStatus: "running", PlanState: "approved"},
+		handled, err := loop.maybeSettleGateNotRerun(ctx, runSnapshot{RunID: "run_v", RunStatus: "running", PlanState: "approved"},
 			nodeDefinition{NodeID: nodeID, RequiredRole: role, NodeClass: "validation_gates"},
 			nodeAttempt{NodeRunID: nodeRunID, NodeID: nodeID, Attempt: 2, Wave: 2, RequiredRole: role, AgentID: agent}, "2026-03-01T12:00:10Z")
 		if err != nil {

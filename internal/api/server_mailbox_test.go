@@ -567,7 +567,7 @@ func TestServerRunMailboxMessageDetailCarriesStructuredVerdictFields(t *testing.
 	}
 }
 
-func TestServerRunMailboxMessagesPreferAutoSucceededReasonOverStaleExplicitReworkVerdict(t *testing.T) {
+func TestServerRunMailboxMessagesPreferNotRerunReasonOverStaleExplicitReworkVerdict(t *testing.T) {
 	t.Parallel()
 
 	handler, db := newAPIServerForTest(t)

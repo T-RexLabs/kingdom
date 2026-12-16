@@ -738,6 +738,35 @@ describe("timeline milestones", () => {
     ]);
   });
 
+  it("shows validations waiting for the Operator's round decision", () => {
+    const nodes: RunGraphNode[] = [
+      { node_id: "implementation", required_role: "builder", execution_ownership: "provider_backed", state: "succeeded" },
+      { node_id: "quality_validation", required_role: "qa-validator", execution_ownership: "provider_backed", state: "awaiting_decision" },
+      { node_id: "security_validation", required_role: "security-validator", execution_ownership: "provider_backed", state: "awaiting_decision" },
+    ];
+    const events: TimelineEvent[] = ["quality_validation", "security_validation"].map((nodeId, index) => ({
+      event_id: `evt-${nodeId}`,
+      run_event_seq: index + 1,
+      attempt_seq: index + 1,
+      event_type: "node.state_changed",
+      emitted_at: `2026-03-18T11:4${index}:00Z`,
+      payload_json: { node_id: nodeId, node_run_id: `nr-${nodeId}`, state: "ready" },
+    }));
+    const lookups = buildTimelineLookups(events, nodes);
+    const milestones = synthesizeMilestones(events, nodes, [
+      { from: "implementation", to: "quality_validation", on: "success" },
+      { from: "implementation", to: "security_validation", on: "success" },
+    ], lookups);
+
+    const fanOut = milestones.find((milestone) => milestone.kind === "fan_out");
+    expect(fanOut?.status).toBe("awaiting_decision");
+    expect(fanOut?.detail).toBe("Waiting for your decision");
+    expect(fanOut?.children?.map((child) => [child.status, child.detail])).toEqual([
+      ["awaiting_decision", "Waiting for your decision"],
+      ["awaiting_decision", "Waiting for your decision"],
+    ]);
+  });
+
   it("counts a step not rerun beside a step that ran", () => {
     const nodes: RunGraphNode[] = [
       { node_id: "implementation", required_role: "builder", execution_ownership: "provider_backed", state: "succeeded" },

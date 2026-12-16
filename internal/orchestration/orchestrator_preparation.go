@@ -37,8 +37,8 @@ func (o *orchestrationLoop) dispatchNodeAttempt(ctx context.Context, run runSnap
 	if err != nil || pending {
 		return err
 	}
-	autoSucceeded, err := o.maybeAutoSucceedLoopCappedReadyNode(ctx, run, node, attempt, now)
-	if err != nil || autoSucceeded {
+	settled, err := o.maybeSettleGateNotRerun(ctx, run, node, attempt, now)
+	if err != nil || settled {
 		return err
 	}
 	spec := executionSpecForNode(node.NodeID, node.NodeClass)

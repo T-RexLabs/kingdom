@@ -163,7 +163,7 @@ type TransitionService struct {
 }
 
 type transitionApplyOptions struct {
-	LoopCapParticipantNodeIDs []string
+	GateNotRerunParticipantNodeIDs []string
 }
 
 const (
@@ -579,12 +579,12 @@ func (s *TransitionService) notRerunAllowed(ctx context.Context, tx *sql.Tx, req
 	if err != nil {
 		return false, err
 	}
-	participantNodeIDs := normalizeLoopCapParticipantNodeIDs(opts.LoopCapParticipantNodeIDs)
+	participantNodeIDs := normalizeGateNotRerunParticipantNodeIDs(opts.GateNotRerunParticipantNodeIDs)
 	if len(participantNodeIDs) == 0 {
-		return false, fmt.Errorf("loop cap auto-success participant node ids are required")
+		return false, fmt.Errorf("gate not-rerun participant node ids are required")
 	}
-	if !containsLoopCapParticipantNode(participantNodeIDs, nodeID) {
-		return false, fmt.Errorf("loop cap auto-success participant node ids must include node %q", nodeID)
+	if !containsGateNotRerunParticipantNode(participantNodeIDs, nodeID) {
+		return false, fmt.Errorf("gate not-rerun participant node ids must include node %q", nodeID)
 	}
 	wave, err := nodeWaveForNodeRunTx(ctx, tx, req.NodeRunID.String)
 	if err != nil {
@@ -597,7 +597,7 @@ func (s *TransitionService) notRerunAllowed(ctx context.Context, tx *sql.Tx, req
 	return workflow.GateAtLimitFor(settings, trimmedNodeClass, failedRounds) == workflow.GateNotRerun, nil
 }
 
-func containsLoopCapParticipantNode(nodeIDs []string, nodeID string) bool {
+func containsGateNotRerunParticipantNode(nodeIDs []string, nodeID string) bool {
 	trimmedNodeID := strings.TrimSpace(nodeID)
 	for _, candidate := range nodeIDs {
 		if candidate == trimmedNodeID {

@@ -933,7 +933,7 @@ func TestStoreFinalizeTerminalWritesSettledAttemptStateAndUpsertsTheExistingTerm
 	}); err != nil {
 		t.Fatalf("observe terminal: %v", err)
 	}
-	// A loop-cap transition records the terminal event before the attempt is finalized.
+	// A not-rerun transition records the terminal event before the attempt is finalized.
 	mustExec(t, db, `INSERT INTO attempt_event_log (attempt_event_id, attempt_id, run_id, node_run_id, seq, event_type, reason_code, payload_json, created_at)
 		VALUES ('attempt_event:run_1:work_intake:1:2', 'run_1:work_intake:1', 'run_1', 'nr_1', 2, 'attempt.succeeded', 'execution_completed', '{"status":"raw"}', '2026-03-01T12:00:02Z')`)
 
