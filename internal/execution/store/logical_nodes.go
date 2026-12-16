@@ -242,7 +242,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 			&current.State, &currentExecutionMode, &current.LogicalSessionID, &current.ProviderSessionID, &current.QueuedAt, &current.ActivityAt,
 			&current.ProgressEventType, &current.ProgressReasonCode, &current.ProgressAt, &current.LaunchStartedAt, &current.StartedAt, &current.UpdatedAt,
 			&current.TerminalObservedAt, &current.CommittedAt, &current.FailureCode, &current.FailureText,
-			&current.CancellationPending, &current.CancellationHandoffState, &current.StopRetryAvailable, &current.NotRerun,
+			&current.CancellationPending, &current.CancellationHandoffState, &current.StopRetryAvailable, &current.NotRerunCause,
 			&recovery.Phase, &recovery.Trigger, &recovery.ReasonCode, &recovery.SourceAttemptID, &recovery.SourceNodeRunID, &recovery.TargetAttemptID,
 			&recovery.TargetNodeRunID, &recovery.RetryIndex, &recovery.RetryMax, &recovery.ScheduledAt, &recovery.LastUpdatedAt, &recovery.OperatorText,
 		); err != nil {
@@ -429,7 +429,7 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 			&record.RequiredRole, &record.AgentID, &record.State, &executionMode, &record.LogicalSessionID, &record.ProviderSessionID,
 			&record.QueuedAt, &record.ActivityAt, &record.ProgressEventType, &record.ProgressReasonCode, &record.ProgressAt, &record.LaunchStartedAt,
 			&record.StartedAt, &record.UpdatedAt, &record.TerminalObservedAt, &record.CommittedAt, &record.FailureCode, &record.FailureText,
-			&record.CancellationPending, &record.CancellationHandoffState, &record.StopRetryAvailable, &record.NotRerun,
+			&record.CancellationPending, &record.CancellationHandoffState, &record.StopRetryAvailable, &record.NotRerunCause,
 			&record.SupersededAt, &record.ProviderInvocationID, &usageCount, &usage.InputTokens, &usage.OutputTokens, &usage.TotalTokens, &usage.ReasoningTokens, &usage.CacheReadTokens, &usage.CacheWriteTokens, &relationshipsJSON); err != nil {
 			return RunNodeAttemptsPage{}, fmt.Errorf("scan node attempt for run=%q node=%q: %w", runID, nodeID, err)
 		}

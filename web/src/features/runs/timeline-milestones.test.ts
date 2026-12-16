@@ -701,7 +701,41 @@ describe("timeline milestones", () => {
     const fanOut = milestones.find((milestone) => milestone.kind === "fan_out");
     expect(fanOut?.status).toBe("not_rerun");
     expect(fanOut?.detail).toBe("Used all their rounds; not run again");
+    expect(fanOut?.children?.map((child) => child.detail)).toEqual([
+      "Used all its rounds; not run again",
+      "Used all its rounds; not run again",
+    ]);
     expect(fanOut?.badge).toBeUndefined();
+  });
+
+  it("says the Operator continued when both validations were not rerun for that reason", () => {
+    const nodes: RunGraphNode[] = [
+      { node_id: "implementation", required_role: "builder", execution_ownership: "provider_backed", state: "succeeded" },
+      { node_id: "quality_validation", required_role: "qa-validator", execution_ownership: "provider_backed", state: "not_rerun" },
+      { node_id: "security_validation", required_role: "security-validator", execution_ownership: "provider_backed", state: "not_rerun" },
+    ];
+    const events: TimelineEvent[] = ["quality_validation", "security_validation"].map((nodeId, index) => ({
+      event_id: `evt-${nodeId}`,
+      run_event_seq: index + 1,
+      attempt_seq: index + 1,
+      event_type: "attempt.succeeded",
+      reason_code: "validation_gate_operator_continued",
+      emitted_at: `2026-03-18T11:4${index}:00Z`,
+      payload_json: { node_id: nodeId, node_run_id: `nr-${nodeId}`, status: "ok" },
+    }));
+    const lookups = buildTimelineLookups(events, nodes);
+    const milestones = synthesizeMilestones(events, nodes, [
+      { from: "implementation", to: "quality_validation", on: "success" },
+      { from: "implementation", to: "security_validation", on: "success" },
+    ], lookups);
+
+    const fanOut = milestones.find((milestone) => milestone.kind === "fan_out");
+    expect(fanOut?.status).toBe("not_rerun");
+    expect(fanOut?.detail).toBe("You continued without them; not run again");
+    expect(fanOut?.children?.map((child) => child.detail)).toEqual([
+      "You continued without it; not run again",
+      "You continued without it; not run again",
+    ]);
   });
 
   it("counts a step not rerun beside a step that ran", () => {

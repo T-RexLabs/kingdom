@@ -1,7 +1,7 @@
 import type { RunExecution, RunGraphEdge, RunGraphNode, TimelineEvent } from "@/api/hooks";
 import { formatElapsedDuration, nodeLabel } from "@/lib/utils";
 import type { RunStatusTone } from "./run-detail-tones";
-import { attemptEventLabelFragment, executionDisplayStatus, isReworkTimelineEvent, normalizedRunStatusTone, notRerunReasonLabel, reworkRequestLabel } from "./run-status-semantics";
+import { attemptEventLabelFragment, executionDisplayStatus, isReworkTimelineEvent, normalizedRunStatusTone, notRerunCauseOfReasonCode, notRerunReasonLabel, reworkRequestLabel } from "./run-status-semantics";
 import { operatorFacingExecutionFailureText } from "./execution-failure-copy";
 import { presentRecoveryTimeline, type RecoveryLike } from "./run-execution-presentation";
 import type { Milestone, RawEventLabelResult, TimelineLookups } from "./timeline-types";
@@ -326,6 +326,7 @@ export function synthesizeMilestones(
     let kind: Milestone["kind"];
     let detail: string | undefined;
     let badge: string | undefined;
+    let notRerunCause: Milestone["notRerunCause"];
 
 	if (effectiveState === "failed") {
 	  status = "failed";
@@ -340,7 +341,8 @@ export function synthesizeMilestones(
 	} else if (effectiveState === "not_rerun") {
 	  status = "not_rerun";
 	  kind = "node_completed";
-	  detail = "Used all its rounds; not run again";
+	  notRerunCause = execution?.not_rerun ?? notRerunCauseOfReasonCode(latestSucceededEvent?.reason_code) ?? "limit_reached";
+	  detail = notRerunCause === "operator_continued" ? "You continued without it; not run again" : "Used all its rounds; not run again";
 	} else if (effectiveState === "succeeded") {
 	  status = "succeeded";
       kind = "node_completed";
@@ -376,7 +378,7 @@ export function synthesizeMilestones(
 			? detail ?? "Rework requested"
 			: detail ? `Failed - ${detail}` : "Failed";
 		} else if (kind === "node_completed") {
-		  detailText = "Succeeded";
+		  detailText = detail ?? "Succeeded";
 		} else if (kind === "node_running") {
 			const lead = status === "starting"
 				? "Launching"
@@ -412,6 +414,7 @@ export function synthesizeMilestones(
       endTimestamp: earliest !== latest ? latest : undefined,
       events: sorted,
       badge,
+      notRerunCause,
     };
   }
 
@@ -504,9 +507,13 @@ export function synthesizeMilestones(
 	      summaryDetail = `${succeeded} of ${total} succeeded, ${skipped} skipped`;
     } else if (notRerun > 0) {
       status = "not_rerun";
-      summaryDetail = notRerun === total
-        ? "Used all their rounds; not run again"
-        : `${succeeded} of ${total} succeeded, ${notRerun} not run again`;
+      if (notRerun < total) {
+        summaryDetail = `${succeeded} of ${total} succeeded, ${notRerun} not run again`;
+      } else if (childMilestones.every((milestone) => milestone.notRerunCause === "operator_continued")) {
+        summaryDetail = "You continued without them; not run again";
+      } else {
+        summaryDetail = "Used all their rounds; not run again";
+      }
     } else {
       status = "succeeded";
 	      summaryDetail = `All ${total} succeeded`;
@@ -971,6 +978,7 @@ function countMilestoneStatuses(milestones: Milestone[]): Record<RunStatusTone, 
 		skipped: 0,
 		rework: 0,
 		not_rerun: 0,
+		awaiting_decision: 0,
 		neutral: 0,
 	};
 	for (const milestone of milestones) {

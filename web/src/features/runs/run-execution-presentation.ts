@@ -29,6 +29,13 @@ export type RunNodeExecutionPresentation = {
 	timeline?: RecoveryTimelineInput;
 };
 
+/** Why Kingdom didn't run a review or validation step again, in one sentence. */
+export function notRerunDescription(cause?: RunExecution["not_rerun"] | null): string {
+	return cause === "operator_continued"
+		? "You chose to continue without this step, so Kingdom didn't run it again."
+		: "This step used all its rounds, so Kingdom didn't run it again.";
+}
+
 export type RecoveryLike = Pick<RunRecoveryState, "phase" | "trigger" | "reason_code" | "retry_index" | "retry_max" | "scheduled_at">;
 
 // This is the sole Phase 9 translation of canonical failure and recovery state
@@ -50,8 +57,11 @@ export function presentRunNodeExecution(
 	if (recovery) {
 		return { ...labels, status, ...presentRecovery(recovery, execution?.handoff_state) };
 	}
+	if (node.status === "awaiting_decision") {
+		return { ...labels, status: node.status, tone: "awaiting_decision", iconKey: "alert", heading: "Waiting for You", description: "This step has used all its rounds. Choose how to continue in the decision at the top of the run." };
+	}
 	if (status === "not_rerun") {
-		return { ...labels, status, tone: "not_rerun", iconKey: "check", heading: "Not Rerun", description: "This step used all its rounds, so Kingdom didn't run it again." };
+		return { ...labels, status, tone: "not_rerun", iconKey: "check", heading: "Not Rerun", description: notRerunDescription(execution?.not_rerun) };
 	}
 	if (status === "rework" || isExecutionReworkOutcome(execution)) {
 		return { ...labels, status: "rework", tone: "rework", iconKey: "rotate", heading: "Rework Requested", description: "Changes were requested for this step." };

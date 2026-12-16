@@ -1,6 +1,7 @@
 import type { RunNodeAttemptHistoryItem } from "@/api/hooks";
 import { useRunExecution } from "@/api/hooks-runs";
 import { RunFinalResponse } from "./run-conversation";
+import { notRerunDescription } from "./run-execution-presentation";
 
 /** The attempt this step last ran before attempt, whatever its verdict. */
 function lastRunAttemptBefore(attempts: RunNodeAttemptHistoryItem[], attempt: number): RunNodeAttemptHistoryItem | undefined {
@@ -11,24 +12,26 @@ function lastRunAttemptBefore(attempts: RunNodeAttemptHistoryItem[], attempt: nu
 
 /**
  * A review or validation attempt Kingdom settled without running, because the
- * step had used all its rounds. It shows the step's last response, which the
- * builder worked on afterwards.
+ * step had used all its rounds or the Operator continued without it. It shows
+ * the step's last response, which the builder worked on afterwards.
  */
 export function RunNotRerunNotice({
   runId,
   attempts,
   attempt,
+  cause,
 }: {
   runId: string;
   attempts: RunNodeAttemptHistoryItem[];
   attempt: number;
+  cause: NonNullable<RunNodeAttemptHistoryItem["not_rerun"]>;
 }) {
   const previous = lastRunAttemptBefore(attempts, attempt);
   const previousDetail = useRunExecution(runId, previous?.attempt_id);
   return (
     <section aria-label="Not rerun" className="space-y-2 py-5">
       <p className="text-sm text-foreground-muted">
-        This step used all its rounds, so Kingdom didn&apos;t run it again.
+        {notRerunDescription(cause)}
         {previous
           ? ` Its last response, from attempt ${previous.attempt}, is below. Changes made after it haven't been checked.`
           : " Changes made after its last round haven't been checked."}

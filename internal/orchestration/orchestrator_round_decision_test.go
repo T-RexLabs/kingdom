@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil/testdb"
@@ -142,6 +144,39 @@ func TestStopAndAskFollowsTheOperatorsDecision(t *testing.T) {
 				t.Fatalf("a second answer must find nothing pending, got %v", err)
 			}
 		})
+	}
+}
+
+// After Continue, the review is settled with the Operator as its cause: its
+// reason code, the attempt's not-rerun cause and its response all say so.
+func TestStopAndAskContinueRecordsTheOperatorAsTheCause(t *testing.T) {
+	t.Parallel()
+	db := testdb.Open(t)
+	seedReviewAtLimit(t, db)
+	loop := roundDecisionLoop(t, db, &sequenceExecutionAdapter{outputs: []string{"VERDICT: PASS"}})
+	dispatchReadyReview(t, loop)
+	if _, err := loop.transition.RecordRoundDecision(context.Background(), state.RecordRoundDecisionRequest{DecisionID: "decision-1", RunID: "run_ask", Decision: state.RoundDecisionContinue, ActorID: "operator", RoleID: "operator", CreatedAt: "2026-03-01T12:01:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	dispatchReadyReview(t, loop)
+
+	var reasonCode string
+	if err := db.QueryRow(`SELECT reason_code FROM events WHERE node_run_id = 'nr_ask_2' AND event_type = 'attempt.succeeded'`).Scan(&reasonCode); err != nil {
+		t.Fatal(err)
+	}
+	if reasonCode != workflow.NotRerunReasonCode(workflow.NodeClassExecutionReview, workflow.OperatorContinued) {
+		t.Fatalf("reason code = %q, want the Operator's", reasonCode)
+	}
+	detail, found, err := executionstore.New(db).GetRunExecutionDetail(context.Background(), "run_ask", "run_ask:review:2")
+	if err != nil || !found || detail.NotRerunCause != workflow.OperatorContinued {
+		t.Fatalf("attempt cause: found=%t cause=%q err=%v", found, detail.NotRerunCause, err)
+	}
+	var response string
+	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_ask' AND json_extract(payload_json, '$.communication_type') = 'response_received'`).Scan(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(response, "You chose to continue without review") {
+		t.Fatalf("response = %q", response)
 	}
 }
 

@@ -6,7 +6,7 @@ import { TestThemeProvider } from "@/test/theme-provider";
 import { RunDetailPage } from "./run-detail-page";
 import type { ReactNode, Ref } from "react";
 import { ApiError } from "@/api/client";
-import type { RunExecution, RunExecutionDetail, RunNodeExecution } from "@/api/hooks";
+import type { RunDetailSummary, RunExecution, RunExecutionDetail, RunNodeExecution } from "@/api/hooks";
 import { liveExecutionProjectionKey } from "./run-live-execution-projection";
 import { liveTimelineQueryKey, liveTimelineSyncQueryKey } from "./run-live-timeline";
 import { runSurfaceFreshnessQueryKey } from "./run-surface-freshness";
@@ -75,10 +75,10 @@ const mockRun = {
   review_current_wave: 0,
   validation_rework_waves: 0,
   validation_current_wave: 0,
-  review_not_rerun: false,
-  validation_not_rerun: false,
   max_execution_review_cycles: 5,
   max_validation_rework_cycles: 5,
+  review_not_rerun: undefined as RunDetailSummary["review_not_rerun"],
+  validation_not_rerun: undefined as RunDetailSummary["validation_not_rerun"],
 	 tab_counts: {
 	   dag_nodes: 6,
 	   agents: 3,
@@ -278,9 +278,9 @@ describe("run detail page", () => {
     mockRun.reviews = true;
     mockRun.validations = true;
     mockRun.review_rework_cycles = 0;
-    mockRun.review_not_rerun = false;
+    mockRun.review_not_rerun = undefined;
     mockRun.validation_rework_waves = 0;
-    mockRun.validation_not_rerun = false;
+    mockRun.validation_not_rerun = undefined;
     mockRun.tab_counts.dag_nodes = 6;
 	    mockRun.tab_counts.agents = 3;
 	    mockRun.tab_counts.activity_events = 50;
@@ -1812,7 +1812,7 @@ describe("run detail page", () => {
   it("marks a gate not rerun after its limit only when that happened", () => {
     const { rerender } = render(<RunDetailPage />);
     expect(screen.queryByText("Not Rerun After Limit")).not.toBeInTheDocument();
-    mockRun.review_not_rerun = true;
+    mockRun.review_not_rerun = "limit_reached";
     rerender(<RunDetailPage />);
     const summary = screen.getByRole("region", { name: "Review and validation rounds" });
     expect(within(summary).getByText("Review Rounds").parentElement).toHaveTextContent("Not Rerun After Limit");

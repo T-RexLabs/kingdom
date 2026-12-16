@@ -105,9 +105,13 @@ export function RunExecutionSurface({
   const execution =
     selectedDetail ?? (selectedID === current?.attempt_id ? current : history);
   const historical = !!selectedID && selectedID !== current?.attempt_id;
+  // A step waiting for the Operator's round decision shows that state while
+  // following its last attempt, whose findings the decision is about.
+  const awaitingDecision =
+    awaitingNextAttempt && node?.status === "awaiting_decision";
   const presentation = node
     ? presentRunNodeExecution(
-        historical
+        historical && !awaitingDecision
           ? {
               status: execution?.status ?? "pending",
               failure: history?.failure,
@@ -160,9 +164,11 @@ export function RunExecutionSurface({
       {awaitingNextAttempt ? (
         <p className="rounded-lg border border-border px-4 py-3 text-xs text-foreground-muted">
           Showing attempt {execution?.attempt ?? ""}.{" "}
-          {isTerminalRunStatus(run.status)
-            ? "The next attempt did not start."
-            : "The next attempt has not started yet."}
+          {awaitingDecision
+            ? "This step is waiting for your decision at the top of the run."
+            : isTerminalRunStatus(run.status)
+              ? "The next attempt did not start."
+              : "The next attempt has not started yet."}
         </p>
       ) : (
         historical && (
@@ -336,6 +342,7 @@ export function RunExecutionSurface({
               runId={run.run_id}
               attempts={attempts}
               attempt={execution.attempt}
+              cause={execution.not_rerun}
             />
           </div>
         )}

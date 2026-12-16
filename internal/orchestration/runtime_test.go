@@ -6760,23 +6760,23 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(nodes) != 1 || nodes[0].Current == nil || !nodes[0].Current.NotRerun {
+	if len(nodes) != 1 || nodes[0].Current == nil || nodes[0].Current.NotRerunCause != workflow.LimitReached {
 		t.Fatalf("the review settled at its limit must be reported as not rerun, got %+v", nodes)
 	}
 	store := executionstore.New(db)
 	detail, found, err := store.GetRunExecutionDetail(context.Background(), "run_dispatch_review_cap", attemptID)
-	if err != nil || !found || !detail.NotRerun {
-		t.Fatalf("attempt detail must report not rerun: found=%t notRerun=%t err=%v", found, detail.NotRerun, err)
+	if err != nil || !found || detail.NotRerunCause != workflow.LimitReached {
+		t.Fatalf("attempt detail must report not rerun at the limit: found=%t notRerun=%q err=%v", found, detail.NotRerunCause, err)
 	}
 	page, err := store.ListRunNodeAttemptsPage(context.Background(), "run_dispatch_review_cap", nodes[0].NodeID, 0, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	notRerun := map[int]bool{}
+	notRerun := map[int]workflow.NotRerunCause{}
 	for _, item := range page.Items {
-		notRerun[item.Attempt] = item.NotRerun
+		notRerun[item.Attempt] = item.NotRerunCause
 	}
-	if !notRerun[3] || notRerun[1] || notRerun[2] {
+	if notRerun[3] != workflow.LimitReached || notRerun[1] != "" || notRerun[2] != "" {
 		t.Fatalf("attempt history must mark only the settled attempt as not rerun, got %v", notRerun)
 	}
 }
@@ -6844,7 +6844,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	attempt := nodeAttempt{NodeRunID: "nr_dispatch_review_cap_conflict_2", NodeID: "custom_review_gate", Attempt: 2, Wave: 2, RequiredRole: "reviewer", AgentID: "agent_review_conflict_reviewer"}
 	attemptID := composeAttemptID("run_dispatch_review_cap_conflict", "custom_review_gate", 2)
 	terminalSeq := 1
-	reasonCode := workflow.LoopCapAutoSuccessReasonCode(workflow.NodeClassExecutionReview)
+	reasonCode := workflow.NotRerunReasonCode(workflow.NodeClassExecutionReview, workflow.LimitReached)
 	terminalPayload, err := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, reasonCode, map[string]any{"status": "ok"})
 	if err != nil {
 		t.Fatalf("marshal terminal payload: %v", err)
@@ -6857,7 +6857,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		attemptID:  attemptID,
 		delegator:  deterministicAgentIDForRole("plan-author"),
 		occurredAt: now,
-		outputText: notRerunResponse(workflow.NodeClassExecutionReview, 1),
+		outputText: notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1),
 		outcome: opencode.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
@@ -6934,7 +6934,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap_conflict' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message after conflict recovery: %v", err)
 	}
-	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, 1) {
+	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1) {
 		t.Fatalf("unexpected response_full after conflict recovery: %q", responseFull)
 	}
 
@@ -6968,7 +6968,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	attempt := nodeAttempt{NodeRunID: "nr_dispatch_review_cap_missing_outbox_conflict_2", NodeID: "custom_review_gate", Attempt: 2, Wave: 2, RequiredRole: "reviewer", AgentID: "agent_review_conflict_missing_outbox_reviewer"}
 	attemptID := composeAttemptID("run_dispatch_review_cap_missing_outbox_conflict", "custom_review_gate", 2)
 	terminalSeq := 1
-	reasonCode := workflow.LoopCapAutoSuccessReasonCode(workflow.NodeClassExecutionReview)
+	reasonCode := workflow.NotRerunReasonCode(workflow.NodeClassExecutionReview, workflow.LimitReached)
 	terminalPayload, err := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, reasonCode, map[string]any{"status": "ok"})
 	if err != nil {
 		t.Fatalf("marshal terminal payload: %v", err)
@@ -6981,7 +6981,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 		attemptID:  attemptID,
 		delegator:  deterministicAgentIDForRole("plan-author"),
 		occurredAt: now,
-		outputText: notRerunResponse(workflow.NodeClassExecutionReview, 1),
+		outputText: notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1),
 		outcome: opencode.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
@@ -7045,7 +7045,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap_missing_outbox_conflict' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message after missing-outbox conflict recovery: %v", err)
 	}
-	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, 1) {
+	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1) {
 		t.Fatalf("unexpected response_full after missing-outbox conflict recovery: %q", responseFull)
 	}
 

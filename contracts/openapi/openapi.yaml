@@ -5496,8 +5496,6 @@ components:
               review_current_wave,
               validation_rework_waves,
               validation_current_wave,
-              review_not_rerun,
-              validation_not_rerun,
                failed_nodes,
             ]
           properties:
@@ -5518,11 +5516,9 @@ components:
             round_decision:
               $ref: "#/components/schemas/RoundDecisionRequest"
             review_not_rerun:
-              type: boolean
-              description: Review used all its rounds and was not run again after the builder acted on its last findings.
+              $ref: "#/components/schemas/NotRerunCause"
             validation_not_rerun:
-              type: boolean
-              description: Validation used all its rounds and was not run again after the builder acted on its last findings.
+              $ref: "#/components/schemas/NotRerunCause"
             failed_nodes:
               type: array
               items:
@@ -5563,8 +5559,6 @@ components:
         review_current_wave: 1
         validation_rework_waves: 0
         validation_current_wave: 0
-        review_not_rerun: false
-        validation_not_rerun: false
         failed_nodes: []
         stream_cursor:
           event_id: evt_123
@@ -6045,7 +6039,9 @@ components:
           # recorded as `failed` with a rework failure code, because the
           # workflow engine treats it as a loop-back. Reporting that as a
           # failure reads as a broken step, so the graph reports it as rework.
-          enum: [pending, ready, starting, running, succeeded, failed, rework, not_rerun, blocked, cancelled, skipped]
+          # `awaiting_decision` is the same kind of projection: a ready review
+          # or validation node of the gate a Stop and Ask Me run waits on.
+          enum: [pending, ready, starting, running, succeeded, failed, rework, not_rerun, awaiting_decision, blocked, cancelled, skipped]
         required_role:
           type: string
           minLength: 1
@@ -6225,8 +6221,7 @@ components:
         stop_retry_available:
           type: boolean
         not_rerun:
-          type: boolean
-          description: Kingdom settled this review or validation attempt without running it, because its gate had used all its rounds and the builder had acted on its last findings.
+          $ref: "#/components/schemas/NotRerunCause"
 
     RunExecutionDetail:
       allOf:
@@ -6441,7 +6436,9 @@ components:
           enum: [provider_backed, runtime_owned]
         status:
           type: string
-          enum: [pending, ready, starting, running, blocked, succeeded, failed, cancelled, skipped]
+          # `awaiting_decision` is a projection, as on the graph: a ready
+          # node of the gate a Stop and Ask Me run waits on.
+          enum: [pending, ready, starting, running, blocked, succeeded, failed, cancelled, skipped, awaiting_decision]
         current_execution:
           $ref: "#/components/schemas/RunExecution"
         attempt_count:
@@ -6623,8 +6620,7 @@ components:
         stop_retry_available:
           type: boolean
         not_rerun:
-          type: boolean
-          description: Kingdom settled this attempt without running it, because its gate had used all its rounds.
+          $ref: "#/components/schemas/NotRerunCause"
         superseded:
           type: boolean
         superseded_at:
@@ -6832,6 +6828,11 @@ components:
         reason:
           type: string
           minLength: 1
+
+    NotRerunCause:
+      type: string
+      enum: [limit_reached, operator_continued]
+      description: Why Kingdom settled a review or validation without running it again, after the builder acted on its last findings. Present only when it did.
 
     RoundDecisionGate:
       type: string

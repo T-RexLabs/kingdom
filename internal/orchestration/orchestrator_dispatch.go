@@ -496,9 +496,10 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	case workflow.GateAsks:
 		return true, o.askForRoundDecision(ctx, run.RunID, settings, classID, failedRounds, now)
 	}
-	reasonCode := workflow.LoopCapAutoSuccessReasonCode(classID)
-	reasonText := loopCapAutoSuccessReasonText(classID)
-	responseText := notRerunResponse(classID, failedRounds)
+	cause := workflow.NotRerunCauseFor(settings, classID)
+	reasonCode := workflow.NotRerunReasonCode(classID, cause)
+	reasonText := notRerunReasonText(classID, cause)
+	responseText := notRerunResponse(classID, cause, failedRounds)
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
 	terminalSeq := o.nextEventSeq(ctx, attemptID)
 	delegatorID, _ := delegationPathForNode(node.NodeID, node.RequiredRole)
@@ -610,21 +611,31 @@ func pluralRounds(rounds int) string {
 	return "rounds"
 }
 
-// notRerunResponse is the settled response of a gate Kingdom did not run again
-// because it had used all its rework rounds.
-func notRerunResponse(nodeClass string, rounds int) string {
-	gate := "Review"
-	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
-		gate = "Validation"
+// notRerunResponse is the settled response of a gate Kingdom did not run
+// again, because it had used all its rework rounds or the Operator continued
+// without it.
+func notRerunResponse(nodeClass string, cause workflow.NotRerunCause, rounds int) string {
+	gate := gateName(nodeClass)
+	opening := fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again.", gate, rounds, pluralRounds(rounds))
+	if cause == workflow.OperatorContinued {
+		opening = fmt.Sprintf("You chose to continue without %s, so Kingdom didn't run it again.", strings.ToLower(gate))
 	}
-	return fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked.", gate, rounds, pluralRounds(rounds))
+	return opening + " The builder worked on its last findings; they haven't been checked."
 }
 
-func loopCapAutoSuccessReasonText(nodeClass string) string {
-	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
-		return "validation used all its rounds; not run again"
+func notRerunReasonText(nodeClass string, cause workflow.NotRerunCause) string {
+	gate := strings.ToLower(gateName(nodeClass))
+	if cause == workflow.OperatorContinued {
+		return "the Operator continued without " + gate + "; not run again"
 	}
-	return "review used all its rounds; not run again"
+	return gate + " used all its rounds; not run again"
+}
+
+func gateName(nodeClass string) string {
+	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
+		return "Validation"
+	}
+	return "Review"
 }
 
 func (o *orchestrationLoop) commitRuntimeOwnedCompletion(ctx context.Context, job asyncExecutionResult) error {

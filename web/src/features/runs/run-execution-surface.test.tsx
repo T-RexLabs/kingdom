@@ -258,6 +258,14 @@ describe("focused execution inspector", () => {
     expect(screen.queryByText(/next attempt/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select attempt" })).toHaveTextContent("Attempt 3 · Active · Current");
   });
+  it("shows a step waiting for the Operator's round decision with its last round's attempt", () => {
+    renderSurface({
+      nodes: [node({ status: "awaiting_decision", attempt_count: 1, current_execution: undefined })],
+    });
+    expect(screen.getByText("Showing attempt 1. This step is waiting for your decision at the top of the run.")).toBeVisible();
+    expect(screen.getByText("Waiting for You")).toBeVisible();
+    expect(screen.queryByText(/next attempt/)).not.toBeInTheDocument();
+  });
   it("says the next attempt did not start once the run has ended", () => {
     renderSurface({
       run: { ...run, status: "cancelled" },

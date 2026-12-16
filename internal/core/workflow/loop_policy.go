@@ -164,19 +164,71 @@ func (settings LoopSettings) DecisionsFor(nodeClass string) RoundDecisions {
 	}
 }
 
-// LoopCapAutoSuccessReasonCode is the reason code recorded when a gate is not
-// run again after its round limit.
-func LoopCapAutoSuccessReasonCode(nodeClass string) string {
-	switch strings.TrimSpace(nodeClass) {
-	case NodeClassExecutionReview:
-		return "execution_review_cap_auto_succeeded"
-	case NodeClassValidationGates:
-		return "validation_gate_cap_auto_succeeded"
-	default:
-		return ""
+// NotRerunCause is why Kingdom settled a gate without running it again.
+type NotRerunCause string
+
+const (
+	// LimitReached: the gate used all its rounds.
+	LimitReached NotRerunCause = "limit_reached"
+	// OperatorContinued: the Operator chose to continue without the gate.
+	OperatorContinued NotRerunCause = "operator_continued"
+)
+
+// NotRerunCauseFor is the cause of a gate that GateAtLimitFor settles as
+// GateNotRerun.
+func NotRerunCauseFor(settings LoopSettings, nodeClass string) NotRerunCause {
+	if settings.DecisionsFor(nodeClass).Continued {
+		return OperatorContinued
 	}
+	return LimitReached
 }
 
-func IsLoopCapAutoSuccessReasonCode(nodeClass, reasonCode string) bool {
-	return strings.TrimSpace(reasonCode) == LoopCapAutoSuccessReasonCode(nodeClass)
+// notRerunReasonCodes are the recorded reason codes per gate class and cause.
+// The limit codes predate the causes and stay as recorded.
+var notRerunReasonCodes = map[string]map[NotRerunCause]string{
+	NodeClassExecutionReview: {
+		LimitReached:      "execution_review_cap_auto_succeeded",
+		OperatorContinued: "execution_review_operator_continued",
+	},
+	NodeClassValidationGates: {
+		LimitReached:      "validation_gate_cap_auto_succeeded",
+		OperatorContinued: "validation_gate_operator_continued",
+	},
+}
+
+// NotRerunReasonCode is the reason code recorded when a gate of nodeClass is
+// not run again for cause; empty for other classes.
+func NotRerunReasonCode(nodeClass string, cause NotRerunCause) string {
+	return notRerunReasonCodes[strings.TrimSpace(nodeClass)][cause]
+}
+
+// NotRerunCauseOfReasonCode reads the cause back from a reason code recorded
+// for a gate of nodeClass.
+func NotRerunCauseOfReasonCode(nodeClass, reasonCode string) (NotRerunCause, bool) {
+	reasonCode = strings.TrimSpace(reasonCode)
+	for cause, code := range notRerunReasonCodes[strings.TrimSpace(nodeClass)] {
+		if code == reasonCode {
+			return cause, true
+		}
+	}
+	return "", false
+}
+
+// NotRerunReasonCodes lists every not-rerun reason code with its gate class
+// and cause, for readers that match recorded events.
+func NotRerunReasonCodes() []NotRerunReasonCodeEntry {
+	entries := make([]NotRerunReasonCodeEntry, 0, 4)
+	for _, class := range []string{NodeClassExecutionReview, NodeClassValidationGates} {
+		for _, cause := range []NotRerunCause{LimitReached, OperatorContinued} {
+			entries = append(entries, NotRerunReasonCodeEntry{NodeClass: class, Cause: cause, ReasonCode: NotRerunReasonCode(class, cause)})
+		}
+	}
+	return entries
+}
+
+// NotRerunReasonCodeEntry is one row of NotRerunReasonCodes.
+type NotRerunReasonCodeEntry struct {
+	NodeClass  string
+	Cause      NotRerunCause
+	ReasonCode string
 }

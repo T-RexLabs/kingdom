@@ -6,8 +6,18 @@ const node = (overrides: Partial<RunNodeExecution>): Pick<RunNodeExecution, "sta
 
 describe("run execution presentation", () => {
 	it("presents a gate settled at its limit as Not Rerun, not Succeeded", () => {
-		const presentation = presentRunNodeExecution(node({ status: "succeeded" }), { status: "succeeded", not_rerun: true });
+		const presentation = presentRunNodeExecution(node({ status: "succeeded" }), { status: "succeeded", not_rerun: "limit_reached" });
 		expect(presentation).toMatchObject({ status: "not_rerun", tone: "not_rerun", heading: "Not Rerun", description: "This step used all its rounds, so Kingdom didn't run it again." });
+	});
+
+	it("says the Operator continued without a gate it settled", () => {
+		const presentation = presentRunNodeExecution(node({ status: "succeeded" }), { status: "succeeded", not_rerun: "operator_continued" });
+		expect(presentation).toMatchObject({ status: "not_rerun", tone: "not_rerun", heading: "Not Rerun", description: "You chose to continue without this step, so Kingdom didn't run it again." });
+	});
+
+	it("presents the gate a run waits on as Waiting for You", () => {
+		const presentation = presentRunNodeExecution(node({ status: "awaiting_decision" }));
+		expect(presentation).toMatchObject({ status: "awaiting_decision", tone: "awaiting_decision", heading: "Waiting for You" });
 	});
 
   it("keeps canonical cancellation above retained failure and recovery diagnostics", () => {

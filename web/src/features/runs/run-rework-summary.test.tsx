@@ -10,8 +10,6 @@ const run = {
   validation_rework_waves: 1,
   max_execution_review_cycles: 5,
   max_validation_rework_cycles: 3,
-  review_not_rerun: false,
-  validation_not_rerun: false,
 };
 
 describe("run rework summary", () => {
@@ -33,8 +31,13 @@ describe("run rework summary", () => {
     expect(screen.getByText("Validation Rounds").parentElement).toHaveTextContent("1 / 3");
   });
   it("marks the gate that was not run again after its limit", () => {
-    render(<RunReworkSummary run={{ ...run, review_rework_cycles: 5, review_not_rerun: true }} />);
+    render(<RunReworkSummary run={{ ...run, review_rework_cycles: 5, review_not_rerun: "limit_reached" }} />);
     expect(screen.getByText("Review Rounds").parentElement).toHaveTextContent("5 / 5Not Rerun After Limit");
     expect(screen.getByText("Validation Rounds").parentElement).not.toHaveTextContent("Not Rerun");
+  });
+  it("says the Operator continued without a gate", () => {
+    render(<RunReworkSummary run={{ ...run, validation_rework_waves: 3, validation_not_rerun: "operator_continued" }} />);
+    expect(screen.getByText("Validation Rounds").parentElement).toHaveTextContent("3 / 3Continued Without Validation");
+    expect(screen.queryByText("Not Rerun After Limit")).not.toBeInTheDocument();
   });
 });
