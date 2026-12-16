@@ -757,8 +757,8 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	const defaultValidationRounds = workspaceCapabilities.data?.default_max_validation_rework_cycles;
 	const keepGoing = whenRoundsRunOut === "keep_going";
 	const reviewOptionsSummary = [
-	  `Reviews ${gateRoundsLabel(reviews, parseRoundsInput(reviewRoundsInput) ?? defaultReviewRounds, whenRoundsRunOut)}`,
-	  `Validations ${gateRoundsLabel(validations, parseRoundsInput(validationRoundsInput) ?? defaultValidationRounds, whenRoundsRunOut)}`,
+	  `Reviews ${gateRoundsLabel(reviews, parseRoundsInput(reviewRoundsInput) ?? defaultReviewRounds, whenRoundsRunOut, "Default Rounds")}`,
+	  `Validations ${gateRoundsLabel(validations, parseRoundsInput(validationRoundsInput) ?? defaultValidationRounds, whenRoundsRunOut, "Default Rounds")}`,
 	  ...(reviews || validations ? [WHEN_ROUNDS_RUN_OUT_LABELS[whenRoundsRunOut]] : []),
 	].join(" · ");
 	const canSubmit = isCompleted || (isRecoveringRun ? canRetryRunStart : isRecoveringWorkOrder && workOrderRecoveryMode !== "fresh" ? true : canIssueWorkOrder);

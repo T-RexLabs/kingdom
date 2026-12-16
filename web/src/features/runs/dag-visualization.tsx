@@ -55,7 +55,7 @@ export function DAGVisualization({
   // finished and the next one was reached, so a branch not taken stays waiting), and an edge still waiting.
   const edgeColor = (edge: { from: string; to: string }) =>
     activeNodes.has(edge.to) ? "var(--theme-dag-edge-active)"
-      : states.get(edge.from) === "succeeded" && states.get(edge.to) !== "pending" ? "var(--theme-dag-edge-completed)"
+      : passedWorkOn(states.get(edge.from)) && states.get(edge.to) !== "pending" ? "var(--theme-dag-edge-completed)"
         : "var(--theme-dag-edge)";
 
   useLayoutEffect(() => {
@@ -410,4 +410,9 @@ export function DAGVisualization({
       </p>
     </section>
   );
+}
+
+/** A step that passed its work on: it succeeded, or it was settled without running again after its round limit. */
+function passedWorkOn(state?: string): boolean {
+  return state === "succeeded" || state === "not_rerun";
 }

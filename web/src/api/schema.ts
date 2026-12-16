@@ -3409,7 +3409,7 @@ export interface components {
             /** @enum {string|null} */
             verdict_type?: "review" | "validation" | null;
             /** @enum {string|null} */
-            verdict_status?: "pass" | "rework" | "invalid" | "auto_succeeded" | null;
+            verdict_status?: "pass" | "rework" | "invalid" | "not_rerun" | null;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "critical";
             /** Format: date-time */
@@ -3448,7 +3448,7 @@ export interface components {
             /** @enum {string|null} */
             verdict_type?: "review" | "validation" | null;
             /** @enum {string|null} */
-            verdict_status?: "pass" | "rework" | "invalid" | "auto_succeeded" | null;
+            verdict_status?: "pass" | "rework" | "invalid" | "not_rerun" | null;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "critical";
             /** Format: date-time */

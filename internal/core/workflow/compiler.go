@@ -20,10 +20,9 @@ import (
 	"kingdom/internal/core/schemas"
 )
 
-const (
-	defaultMaxExecutionReviewCycles  = 2
-	defaultMaxValidationReworkCycles = 2
-)
+// defaultRoundLimit is how many rework rounds a review or validation gate gets
+// when a workflow does not set its own limit.
+const defaultRoundLimit = 5
 
 type CompileStage string
 
@@ -119,10 +118,10 @@ func decodeWorkflowYAML(raw []byte) (Definition, error) {
 
 func normalizeDefinition(definition *Definition) {
 	if definition.Metadata.MaxExecutionReviewCycles == nil && definitionHasNodeClass(definition.Nodes, "execution_review") {
-		definition.Metadata.MaxExecutionReviewCycles = refInt(defaultMaxExecutionReviewCycles)
+		definition.Metadata.MaxExecutionReviewCycles = refInt(defaultRoundLimit)
 	}
 	if definition.Metadata.MaxValidationReworkCycles == nil && definitionHasNodeClass(definition.Nodes, "validation_gates") {
-		definition.Metadata.MaxValidationReworkCycles = refInt(defaultMaxValidationReworkCycles)
+		definition.Metadata.MaxValidationReworkCycles = refInt(defaultRoundLimit)
 	}
 
 	for i := range definition.Edges {

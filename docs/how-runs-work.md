@@ -64,7 +64,7 @@ Plan rework returns the work to planning. Review and validation can each send th
 Under **Review Options** on a Work Order:
 
 * **Reviews** and **Validations** switch each check on or off. A switched-off check isn't part of the run.
-* **Review Rounds** and **Validation Rounds** limit how often each check can send the work back. The workflow sets the default, which is 5.
+* **Review Rounds** and **Validation Rounds** limit how often each check can send the work back. The default is 5; a workflow can set its own.
 * **When Rounds Run Out** decides what happens once a check has used its last round. The builder always acts on that round's findings first.
   * **Pass and Continue** (the default): the check isn't run again for the rest of the run. Its step shows **Not Rerun** with the last response the builder worked on, because the changes made after it haven't been checked.
   * **Keep Going Until Approved**: there is no limit, and the check runs until it approves. This can use many more tokens.

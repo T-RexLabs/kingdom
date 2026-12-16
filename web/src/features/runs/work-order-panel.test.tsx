@@ -158,7 +158,7 @@ describe("work order panel", () => {
     expect(within(settings).queryByText("run-1")).not.toBeInTheDocument();
   });
 
-  it("falls back to raw ids and skip-review wording when lookup data is unavailable", async () => {
+  it("falls back to raw ids and shows switched-off gates when lookup data is unavailable", async () => {
     useProviderModelsMock.mockReturnValue({
       data: undefined,
       isLoading: true,

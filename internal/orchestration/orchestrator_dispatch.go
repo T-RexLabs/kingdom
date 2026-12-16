@@ -490,7 +490,7 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	if err != nil {
 		return false, err
 	}
-	if workflow.GateAtLimitFor(settings, classID, attempt.Wave, failedRounds) != workflow.GateNotRerun {
+	if workflow.GateAtLimitFor(settings, classID, failedRounds) != workflow.GateNotRerun {
 		return false, nil
 	}
 	reasonCode := workflow.LoopCapAutoSuccessReasonCode(classID)

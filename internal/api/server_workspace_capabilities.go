@@ -1,8 +1,6 @@
 package api
 
 import (
-	"database/sql"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -22,15 +20,12 @@ func (s *Server) handleGetWorkspaceCapabilities(w http.ResponseWriter, r *http.R
 	if reason := strings.TrimSpace(topology.FailureReason); reason != "" {
 		response.GitWorktreeReason = &reason
 	}
-	_, definition, err := s.latestWorkflowDefinition(r.Context(), workflow.DefaultWorkflowID)
-	switch {
-	case err == nil:
+	// The default round limits are optional: without a readable bundled
+	// workflow the form shows its own placeholder, and the rest still answers.
+	if _, definition, err := s.latestWorkflowDefinition(r.Context(), workflow.DefaultWorkflowID); err == nil {
 		settings := workflow.ResolveRunLoopSettings(definition, workflow.LoopSettingsOverrides{})
 		response.DefaultMaxExecutionReviewCycles = &settings.MaxExecutionReviewCycles
 		response.DefaultMaxValidationReworkCycles = &settings.MaxValidationReworkCycles
-	case !errors.Is(err, sql.ErrNoRows):
-		s.writeInternalError(w, "read workflow defaults failed")
-		return
 	}
 	writeJSON(w, http.StatusOK, response)
 }

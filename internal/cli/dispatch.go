@@ -1786,8 +1786,8 @@ func applyRunGateOptions(request *gen.CreateRunRequest, gates runGateOptions) er
 	}
 	if strings.TrimSpace(gates.whenRoundsRunOut) != "" {
 		choice, err := workflow.ParseWhenRoundsRunOut(gates.whenRoundsRunOut)
-		if err != nil {
-			return fmt.Errorf("--when-rounds-run-out: %w", err)
+		if err != nil || choice == workflow.StopAndAsk {
+			return fmt.Errorf("--when-rounds-run-out must be pass_and_continue or keep_going")
 		}
 		whenRoundsRunOut := gen.WhenRoundsRunOut(choice)
 		request.WhenRoundsRunOut = &whenRoundsRunOut

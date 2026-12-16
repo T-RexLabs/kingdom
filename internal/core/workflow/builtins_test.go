@@ -98,3 +98,23 @@ func TestBuiltInWorkflowIDNamesTheVariantForTheChosenGates(t *testing.T) {
 		}
 	}
 }
+
+// Without a review step, validation rework still goes back to the builder and
+// both validators count as one round.
+func TestValidationLoopScopeWithoutReviewReplaysFromTheBuilder(t *testing.T) {
+	variant := GateVariants(gatedWorkOrder())[0]
+	graph, err := NewParser(nil).ParseDefinition(variant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, ok, err := ResolveExecutionLoopScopePlan(graph, "quality_validation")
+	if err != nil || !ok {
+		t.Fatalf("resolve: ok=%t err=%v", ok, err)
+	}
+	if !reflect.DeepEqual(plan.ParticipantNodeIDs, []string{"quality_validation", "security_validation"}) {
+		t.Fatalf("participants = %v", plan.ParticipantNodeIDs)
+	}
+	if !reflect.DeepEqual(plan.ReplayAnchorNodeIDs, []string{"implementation"}) {
+		t.Fatalf("replay anchors = %v, want the builder", plan.ReplayAnchorNodeIDs)
+	}
+}

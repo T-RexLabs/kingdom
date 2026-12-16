@@ -5888,7 +5888,7 @@ components:
           nullable: true
         verdict_status:
           type: string
-          enum: [pass, rework, invalid, auto_succeeded]
+          enum: [pass, rework, invalid, not_rerun]
           nullable: true
         priority:
           type: string
@@ -5970,7 +5970,7 @@ components:
           nullable: true
         verdict_status:
           type: string
-          enum: [pass, rework, invalid, auto_succeeded]
+          enum: [pass, rework, invalid, not_rerun]
           nullable: true
         priority:
           type: string

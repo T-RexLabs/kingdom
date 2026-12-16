@@ -592,7 +592,7 @@ func (s *TransitionService) loopCapAutoSuccessAllowed(ctx context.Context, tx *s
 	if err != nil {
 		return false, err
 	}
-	return workflow.GateAtLimitFor(settings, trimmedNodeClass, wave, failedRounds) == workflow.GateNotRerun, nil
+	return workflow.GateAtLimitFor(settings, trimmedNodeClass, failedRounds) == workflow.GateNotRerun, nil
 }
 
 func containsLoopCapParticipantNode(nodeIDs []string, nodeID string) bool {

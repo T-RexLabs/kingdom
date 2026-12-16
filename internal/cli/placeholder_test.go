@@ -676,8 +676,10 @@ func TestExecuteSendsRoundLimitsOnlyWhenGiven(t *testing.T) {
 			t.Fatalf("round limit %q: expected usage exit, got %d", raw, exitCode)
 		}
 	}
-	if _, exitCode, _ := runRequestFromCLI(t, "--when-rounds-run-out", "until_approved"); exitCode != ExitUsage {
-		t.Fatalf("unknown --when-rounds-run-out: expected usage exit, got %d", exitCode)
+	for _, choice := range []string{"until_approved", "stop_and_ask"} {
+		if _, exitCode, _ := runRequestFromCLI(t, "--when-rounds-run-out", choice); exitCode != ExitUsage {
+			t.Fatalf("--when-rounds-run-out %s: expected usage exit, got %d", choice, exitCode)
+		}
 	}
 }
 

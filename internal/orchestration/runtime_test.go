@@ -6763,6 +6763,22 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 	if len(nodes) != 1 || nodes[0].Current == nil || !nodes[0].Current.NotRerun {
 		t.Fatalf("the review settled at its limit must be reported as not rerun, got %+v", nodes)
 	}
+	store := executionstore.New(db)
+	detail, found, err := store.GetRunExecutionDetail(context.Background(), "run_dispatch_review_cap", attemptID)
+	if err != nil || !found || !detail.NotRerun {
+		t.Fatalf("attempt detail must report not rerun: found=%t notRerun=%t err=%v", found, detail.NotRerun, err)
+	}
+	page, err := store.ListRunNodeAttemptsPage(context.Background(), "run_dispatch_review_cap", nodes[0].NodeID, 0, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notRerun := map[int]bool{}
+	for _, item := range page.Items {
+		notRerun[item.Attempt] = item.NotRerun
+	}
+	if !notRerun[3] || notRerun[1] || notRerun[2] {
+		t.Fatalf("attempt history must mark only the settled attempt as not rerun, got %v", notRerun)
+	}
 }
 
 // A failed branch at the cap must not auto-succeed a sibling branch: the cap

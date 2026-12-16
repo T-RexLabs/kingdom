@@ -1,6 +1,7 @@
 package bootstrapassets
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -93,7 +94,9 @@ func ListWorkflowSeeds() ([]WorkflowSeed, error) {
 		}
 
 		var definition workflow.Definition
-		if err := json.Unmarshal(raw, &definition); err != nil {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&definition); err != nil {
 			return nil, fmt.Errorf("decode workflow seed %q: %w", name, err)
 		}
 		if strings.TrimSpace(definition.WorkflowID) == "" {

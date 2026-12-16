@@ -7,7 +7,7 @@ export const WHEN_ROUNDS_RUN_OUT_LABELS: Record<WhenRoundsRunOut, string> = {
 };
 
 /** How a review or validation gate's setting reads in a summary: Off, its round limit, or No Limit. */
-export function gateRoundsLabel(enabled: boolean, rounds: number | undefined, whenRoundsRunOut: WhenRoundsRunOut | undefined): string {
+export function gateRoundsLabel(enabled: boolean, rounds: number | undefined, whenRoundsRunOut: WhenRoundsRunOut | undefined, unknownRounds = "Limit Not Recorded"): string {
   if (!enabled) {
     return "Off";
   }
@@ -15,7 +15,7 @@ export function gateRoundsLabel(enabled: boolean, rounds: number | undefined, wh
     return "No Limit";
   }
   if (rounds === undefined) {
-    return "Limit Not Recorded";
+    return unknownRounds;
   }
   return `${rounds} ${rounds === 1 ? "Round" : "Rounds"}`;
 }

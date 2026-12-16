@@ -243,6 +243,10 @@ describe("workflow DAG", () => {
     const finished = render(<DAGVisualization graph={graph} nodes={[]} />);
     expect(edge(finished.container)).toHaveAttribute("stroke", "var(--theme-dag-edge-completed)");
     finished.unmount();
+    const notRerun = { ...graph, nodes: graph.nodes.map((node, index) => (index === 0 ? { ...node, state: "not_rerun" as const } : node)) };
+    const passedOn = render(<DAGVisualization graph={notRerun} nodes={[]} />);
+    expect(edge(passedOn.container)).toHaveAttribute("stroke", "var(--theme-dag-edge-completed)");
+    passedOn.unmount();
     const waiting = { ...graph, nodes: graph.nodes.map((node) => ({ ...node, state: "pending" as const })) };
     const { container } = render(<DAGVisualization graph={waiting} nodes={[]} />);
     expect(edge(container)).toHaveAttribute("stroke", "var(--theme-dag-edge)");

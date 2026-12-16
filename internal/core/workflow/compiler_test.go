@@ -97,11 +97,11 @@ edges:
 		t.Fatalf("compile failed: %v", err)
 	}
 
-	if result.Definition.Metadata.MaxExecutionReviewCycles == nil || *result.Definition.Metadata.MaxExecutionReviewCycles != 2 {
-		t.Fatalf("expected normalized max_execution_review_cycles=2, got %#v", result.Definition.Metadata.MaxExecutionReviewCycles)
+	if result.Definition.Metadata.MaxExecutionReviewCycles == nil || *result.Definition.Metadata.MaxExecutionReviewCycles != defaultRoundLimit {
+		t.Fatalf("expected the default review round limit, got %#v", result.Definition.Metadata.MaxExecutionReviewCycles)
 	}
-	if result.Definition.Metadata.MaxValidationReworkCycles == nil || *result.Definition.Metadata.MaxValidationReworkCycles != 2 {
-		t.Fatalf("expected normalized max_validation_rework_cycles=2, got %#v", result.Definition.Metadata.MaxValidationReworkCycles)
+	if result.Definition.Metadata.MaxValidationReworkCycles == nil || *result.Definition.Metadata.MaxValidationReworkCycles != defaultRoundLimit {
+		t.Fatalf("expected the default validation round limit, got %#v", result.Definition.Metadata.MaxValidationReworkCycles)
 	}
 }
 

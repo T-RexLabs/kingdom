@@ -536,7 +536,7 @@ func TestServerRunMailboxMessageDetailCarriesStructuredVerdictFields(t *testing.
 		"thread-review-detail",
 		"status_update",
 		"normal",
-		`{"message_source":"communication","communication_type":"response_received","node_id":"execution_review","reason_code":"execution_review_cap_auto_succeeded","response_full":"Review cycle cap reached; auto-succeeded."}`,
+		`{"message_source":"communication","communication_type":"response_received","node_id":"execution_review","reason_code":"execution_review_cap_auto_succeeded","response_full":"Review used its 2 rounds, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked."}`,
 		"2026-03-03T10:02:00Z",
 	)
 
@@ -557,13 +557,13 @@ func TestServerRunMailboxMessageDetailCarriesStructuredVerdictFields(t *testing.
 		t.Fatalf("decode mailbox detail payload: %v", err)
 	}
 	if detail.ReasonCode == nil || *detail.ReasonCode != "execution_review_cap_auto_succeeded" {
-		t.Fatalf("expected auto-succeeded reason code, got %#v", detail.ReasonCode)
+		t.Fatalf("expected the not-rerun reason code, got %#v", detail.ReasonCode)
 	}
 	if detail.VerdictType == nil || *detail.VerdictType != "review" {
 		t.Fatalf("expected review verdict_type, got %#v", detail.VerdictType)
 	}
-	if detail.VerdictStatus == nil || *detail.VerdictStatus != "auto_succeeded" {
-		t.Fatalf("expected auto_succeeded verdict_status, got %#v", detail.VerdictStatus)
+	if detail.VerdictStatus == nil || *detail.VerdictStatus != "not_rerun" {
+		t.Fatalf("expected not_rerun verdict_status, got %#v", detail.VerdictStatus)
 	}
 }
 
@@ -611,13 +611,13 @@ func TestServerRunMailboxMessagesPreferAutoSucceededReasonOverStaleExplicitRewor
 	}
 	item := payload.Items[0]
 	if item.MessageID != "msg-validation-cap-overrides-rework" {
-		t.Fatalf("expected auto-succeeded validation message first, got %q", item.MessageID)
+		t.Fatalf("expected the not-rerun validation message first, got %q", item.MessageID)
 	}
 	if item.VerdictType == nil || *item.VerdictType != "validation" {
 		t.Fatalf("expected validation verdict_type, got %#v", item.VerdictType)
 	}
-	if item.VerdictStatus == nil || *item.VerdictStatus != "auto_succeeded" {
-		t.Fatalf("expected auto_succeeded verdict_status, got %#v", item.VerdictStatus)
+	if item.VerdictStatus == nil || *item.VerdictStatus != "not_rerun" {
+		t.Fatalf("expected not_rerun verdict_status, got %#v", item.VerdictStatus)
 	}
 }
 

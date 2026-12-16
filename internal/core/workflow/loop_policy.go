@@ -86,9 +86,10 @@ const (
 )
 
 // GateAtLimitFor decides whether a ready gate of nodeClass runs, given the
-// rework rounds that gate requested before this wave.
-func GateAtLimitFor(settings LoopSettings, nodeClass string, wave, failedRoundsBefore int) GateAtLimit {
-	if wave <= 0 || settings.WhenRoundsRunOut == KeepGoing {
+// rework rounds that gate requested before this wave. A gate's first wave
+// always runs, because its limit is at least 1.
+func GateAtLimitFor(settings LoopSettings, nodeClass string, failedRoundsBefore int) GateAtLimit {
+	if settings.WhenRoundsRunOut == KeepGoing {
 		return GateRuns
 	}
 	limit, ok := roundLimit(settings, nodeClass)

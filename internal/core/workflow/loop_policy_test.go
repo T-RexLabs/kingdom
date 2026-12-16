@@ -7,20 +7,19 @@ func TestGateAtLimitForRunsUntilTheLimitThenNotRerun(t *testing.T) {
 		name       string
 		settings   LoopSettings
 		nodeClass  string
-		wave       int
 		failed     int
 		wantAction GateAtLimit
 	}{
-		{"review below limit runs", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 2, 1, GateRuns},
-		{"review at limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 3, 2, GateNotRerun},
-		{"review past limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 5, 3, GateNotRerun},
-		{"first review always runs", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassExecutionReview, 1, 0, GateRuns},
-		{"validation at limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasValidationGates: true, MaxValidationReworkCycles: 1}, NodeClassValidationGates, 2, 1, GateNotRerun},
-		{"keep going always runs", LoopSettings{WhenRoundsRunOut: KeepGoing, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassExecutionReview, 9, 8, GateRuns},
-		{"other classes always run", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassDelegatedExecution, 3, 3, GateRuns},
+		{"review below limit runs", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 1, GateRuns},
+		{"review at limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 2, GateNotRerun},
+		{"review past limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 3, GateNotRerun},
+		{"first review always runs", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassExecutionReview, 0, GateRuns},
+		{"validation at limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasValidationGates: true, MaxValidationReworkCycles: 1}, NodeClassValidationGates, 1, GateNotRerun},
+		{"keep going always runs", LoopSettings{WhenRoundsRunOut: KeepGoing, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassExecutionReview, 8, GateRuns},
+		{"other classes always run", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassDelegatedExecution, 3, GateRuns},
 	}
 	for _, tc := range cases {
-		if got := GateAtLimitFor(tc.settings, tc.nodeClass, tc.wave, tc.failed); got != tc.wantAction {
+		if got := GateAtLimitFor(tc.settings, tc.nodeClass, tc.failed); got != tc.wantAction {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.wantAction)
 		}
 	}
