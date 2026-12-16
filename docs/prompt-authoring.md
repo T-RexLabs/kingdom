@@ -32,7 +32,7 @@ Default Agent Guidance is the substantive, prefilled working guidance shown for 
 
 Planning sessions use one Plan Author identity with protected invocation context. The same captured Plan Author Communication Style and Agent Guidance apply to discussion, formalization, and title generation. Defaults are phase-aware; editable research/discovery/decomposition methods apply when relevant to the selected task. The selected mode and exact output contract take precedence over guidance and style.
 
-Operator is a human role and is excluded from editable agent settings. Governance work intake, plan decision, and completion, plus Plan Author execution kickoff, are runtime-owned transitions. Governance guidance does not control approvals or closure, and this catalog does not introduce model sessions for those transitions. Mailbox templates describe recorded runtime events; they are system-owned and never editable guidance.
+Only roles that run a model have prompt text and agent settings; `workflow.ProviderBackedRoleIDs` lists them. Operator is the human role. Governance work intake, plan decision, and completion, plus Plan Author execution kickoff, are runtime-owned transitions that Kingdom records without a model, so Operator and Governance have mailbox templates only, and Governance has no agent settings and no model choice when issuing a Work Order. Mailbox templates describe recorded runtime events; they are system-owned and never editable guidance.
 
 ## Runtime Composition And Snapshots
 

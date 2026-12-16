@@ -155,7 +155,7 @@ export function AgentsPage() {
           configuration={selectedRoleConfiguration}
           promptCatalogDigest={configurationQuery.data?.prompt_catalog_digest}
           workspaceVoice={configurationQuery.data?.workspace.voice}
-          settingsLoading={configurationQuery.isLoading}
+          settingsLoaded={!!configurationQuery.data}
           settingsError={configurationQuery.error}
           voiceOptions={voiceOptions}
           onRetrySettings={() => void configurationQuery.refetch()}
@@ -342,7 +342,7 @@ function AgentDetails({
   configuration,
   promptCatalogDigest,
   workspaceVoice,
-  settingsLoading,
+  settingsLoaded,
   settingsError,
   voiceOptions,
   onRetrySettings,
@@ -352,7 +352,7 @@ function AgentDetails({
   configuration?: AgentRoleConfiguration;
   promptCatalogDigest?: string;
   workspaceVoice?: components["schemas"]["AgentVoice"];
-  settingsLoading: boolean;
+  settingsLoaded: boolean;
   settingsError: unknown;
   voiceOptions: VoiceOption[];
   onRetrySettings: () => void;
@@ -461,8 +461,13 @@ function AgentDetails({
               <Button variant="outline" size="sm" onClick={onRetrySettings}>Try Again</Button>
             </div>
           )}
-          {!settingsError && !configuration && (
+          {!settingsError && !settingsLoaded && (
             <p role="status" className="text-sm text-foreground-muted">Loading agent settings…</p>
+          )}
+          {settingsLoaded && !configuration && (
+            <p className="text-sm text-foreground-muted">
+              Kingdom records this role's decisions itself, without a model, so it has no agent settings.
+            </p>
           )}
           {configuration && (
             <>
@@ -482,7 +487,7 @@ function AgentDetails({
                   className="min-h-36 w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm font-normal leading-relaxed text-foreground"
                   maxLength={8000}
                   value={currentDraft.guidanceText}
-                  disabled={mutation.isPending || resetMutation.isPending || settingsLoading}
+                  disabled={mutation.isPending || resetMutation.isPending}
                   onChange={(event) => updateDraft({ guidanceText: event.currentTarget.value, guidanceOverride: event.currentTarget.value })}
                 />
               </div>
@@ -492,7 +497,7 @@ function AgentDetails({
                   label="Communication Style"
                   value={currentDraft.voiceValue}
                   options={styleOptions}
-                  disabled={mutation.isPending || settingsLoading || resetMutation.isPending}
+                  disabled={mutation.isPending || resetMutation.isPending}
                   onChange={(value) => updateDraft({
                     voiceValue: value,
                     voiceInstruction: value === "custom:role"
@@ -514,7 +519,7 @@ function AgentDetails({
                     className="min-h-24 w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm leading-relaxed text-foreground"
                     maxLength={2000}
                     value={currentDraft.voiceInstruction}
-                    disabled={mutation.isPending || settingsLoading || resetMutation.isPending}
+                    disabled={mutation.isPending || resetMutation.isPending}
                     onChange={(event) => updateDraft({ voiceInstruction: event.currentTarget.value })}
                   />
                 )}
@@ -637,9 +642,6 @@ function communicationStyleLabel(
 }
 
 function agentGuidanceHelp(roleID: string): string {
-  if (roleID === "governance") {
-    return "Governance decisions are recorded by Kingdom without a model session. These settings do not change plan approval or final acceptance.";
-  }
   return roleID === "plan-author"
     ? "Guidance and communication style changes apply to new runs and planning sessions. Guidance sets the agent’s working approach; communication style affects phrasing."
     : "Guidance and communication style changes apply to new runs. Guidance sets the agent’s working approach; communication style affects phrasing.";

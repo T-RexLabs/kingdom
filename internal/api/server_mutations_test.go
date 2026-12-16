@@ -797,31 +797,42 @@ func TestServerCreateRunPersistsModelSelection(t *testing.T) {
 	}
 }
 
-func TestServerCreateRunRejectsUnknownAgentModelOverrideRole(t *testing.T) {
+// Only roles that run a model have a model to choose; Governance and the
+// Operator have none.
+func TestServerCreateRunRejectsModelOverrideForRoleWithoutModel(t *testing.T) {
 	t.Parallel()
 
-	handler, _ := newAPIServerForTest(t)
+	mockCatalog := staticProviderModelCatalog{items: []gen.ProviderModel{{
+		Id:           "github-copilot/gpt-5.3-codex",
+		ProviderId:   "github-copilot",
+		ProviderName: "GitHub Copilot",
+		ModelName:    "GPT-5.3-Codex",
+	}}}
+	handler, _ := newAPIServerForTestWithConfig(t, ServerConfig{ProviderModelCatalog: mockCatalog})
 	workOrderID := seedWorkOrder(t, handler)
 	seedWorkflow(t, handler, workflow.DefaultWorkflowID)
 
-	runRes := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodPost,
-		path:   "/api/v1/runs",
-		body: map[string]any{
-			"work_order_id": workOrderID,
-			"publish_mode":  "direct",
-			"model_selection": map[string]any{
-				"role_overrides": map[string]any{
-					"unknown-role": map[string]any{
-						"model": "github-copilot/gpt-5.3-codex",
+	for _, roleID := range []string{"unknown-role", "governance", "operator"} {
+		runRes := performJSONRequest(t, handler, requestSpec{
+			method: http.MethodPost,
+			path:   "/api/v1/runs",
+			body: map[string]any{
+				"work_order_id": workOrderID,
+				"publish_mode":  "direct",
+				"model_selection": map[string]any{
+					"global": map[string]any{"model": "github-copilot/gpt-5.3-codex"},
+					"role_overrides": map[string]any{
+						roleID: map[string]any{
+							"model": "github-copilot/gpt-5.3-codex",
+						},
 					},
 				},
 			},
-		},
-		idempotencyKey: "idem-model-role-check",
-	})
-	if runRes.Code != http.StatusBadRequest {
-		t.Fatalf("expected run 400 for unknown role override, got %d (%s)", runRes.Code, runRes.Body.String())
+			idempotencyKey: "idem-model-role-check-" + roleID,
+		})
+		if runRes.Code != http.StatusBadRequest || !strings.Contains(runRes.Body.String(), "does not run a model") {
+			t.Fatalf("expected run 400 for %s model override, got %d (%s)", roleID, runRes.Code, runRes.Body.String())
+		}
 	}
 }
 

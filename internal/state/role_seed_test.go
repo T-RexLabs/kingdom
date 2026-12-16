@@ -37,7 +37,7 @@ func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 	if _, err := db.Exec(`UPDATE roles SET description = 'Wrong description' WHERE role_id = 'governance'`); err != nil {
 		t.Fatalf("mutate role description: %v", err)
 	}
-	if _, err := db.Exec(`UPDATE roles SET agent_model_selector_section_id = '', agent_model_selector_section_label = '', agent_model_selector_section_order = 0, agent_model_selector_role_order = 0 WHERE role_id = 'governance'`); err != nil {
+	if _, err := db.Exec(`UPDATE roles SET agent_model_selector_section_id = '', agent_model_selector_section_label = '', agent_model_selector_section_order = 0, agent_model_selector_role_order = 0, agent_model_selector_visible = 0 WHERE role_id = 'coordinator'`); err != nil {
 		t.Fatalf("mutate role model override metadata: %v", err)
 	}
 
@@ -62,11 +62,15 @@ func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 
 	var groupID, groupLabel string
 	var groupOrder, roleOrder, overrideEligible int
-	if err := db.QueryRow(`SELECT agent_model_selector_section_id, agent_model_selector_section_label, agent_model_selector_section_order, agent_model_selector_role_order, agent_model_selector_visible FROM roles WHERE role_id = 'governance'`).Scan(&groupID, &groupLabel, &groupOrder, &roleOrder, &overrideEligible); err != nil {
-		t.Fatalf("read governance override metadata: %v", err)
+	if err := db.QueryRow(`SELECT agent_model_selector_section_id, agent_model_selector_section_label, agent_model_selector_section_order, agent_model_selector_role_order, agent_model_selector_visible FROM roles WHERE role_id = 'coordinator'`).Scan(&groupID, &groupLabel, &groupOrder, &roleOrder, &overrideEligible); err != nil {
+		t.Fatalf("read coordinator override metadata: %v", err)
 	}
-	if groupID != "governance" || groupLabel != "Governance" || groupOrder != 10 || roleOrder != 10 || overrideEligible != 1 {
-		t.Fatalf("expected governance override metadata restored, got group=%q label=%q group_order=%d role_order=%d eligible=%d", groupID, groupLabel, groupOrder, roleOrder, overrideEligible)
+	if groupID != "coordinator" || groupLabel != "Coordinator" || groupOrder != 30 || roleOrder != 10 || overrideEligible != 1 {
+		t.Fatalf("expected coordinator override metadata restored, got group=%q label=%q group_order=%d role_order=%d eligible=%d", groupID, groupLabel, groupOrder, roleOrder, overrideEligible)
+	}
+	// Governance never runs a model, so it has no model to choose.
+	if err := db.QueryRow(`SELECT agent_model_selector_visible FROM roles WHERE role_id = 'governance'`).Scan(&overrideEligible); err != nil || overrideEligible != 0 {
+		t.Fatalf("expected governance to have no model selector, got %d (%v)", overrideEligible, err)
 	}
 
 	if err := db.QueryRow(`SELECT display_name FROM roles WHERE role_id = 'risk-advisor'`).Scan(&display); err != nil {

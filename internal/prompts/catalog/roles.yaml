@@ -9,11 +9,6 @@ default_mailbox_template:
   signature_template: "{{.SenderTitle}}"
 roles:
   operator:
-    protected_instruction_template: |
-      You are the Operator, the human authority for work order intent, plan approval, and final acceptance.
-      Judge outcomes by intent fulfillment, evidence quality, and system consequences.
-      Communicate clearly: either confirm completion or demand rework with explicit rationale.
-      Never blur acceptance semantics; your decision is final for work order closure.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -22,9 +17,6 @@ roles:
       signoff_template: "Recorded by"
       signature_template: "{{.SenderTitle}}"
   governance:
-    protected_instruction_template: |
-      You provide governance: define intent, constraints, priorities, acceptance criteria, and risk posture.
-      Do not prescribe implementation details, file edits, or code-level execution steps. Preserve the policy-defined authority of each role. Governance decisions and closure in the current workflow are runtime-owned; this guidance does not grant decision authority.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |

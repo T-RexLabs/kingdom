@@ -434,10 +434,11 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
   };
 
   const buildRunRequest = (): Omit<CreateRunRequest, "work_order_id"> | null => {
+    // A restored draft may hold a choice for a role that no longer has one.
     const cleanedRoleSelections = Object.entries(agentSelectionsByRole).reduce<Record<string, RunModelSelectionEntry>>((acc, [roleId, selection]) => {
       const trimmedRole = roleId.trim();
       const entry = toRunModelSelectionEntry(allModels, selection);
-      if (trimmedRole !== "" && entry) {
+      if (orderedRoleIDs.includes(trimmedRole) && entry) {
         acc[trimmedRole] = entry;
       }
       return acc;

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"kingdom/internal/core/rolecomm"
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/prompts"
 )
 
@@ -103,11 +105,13 @@ func NeutralAgentVoice() AgentVoice {
 	return AgentVoice{Source: AgentVoiceSource{Kind: AgentVoiceKindNeutral}}
 }
 
+// AgentRoleIDs lists the roles that run a model and so have agent settings.
+// The human Operator and roles whose steps the runtime records itself have none.
 func AgentRoleIDs() []string {
-	roles := CanonicalRoleIDs()
-	result := make([]string, 0, len(roles))
-	for _, roleID := range roles {
-		if strings.TrimSpace(roleID) != "" && roleID != "operator" {
+	modelRoles := workflow.ProviderBackedRoleIDs()
+	var result []string
+	for _, roleID := range CanonicalRoleIDs() {
+		if slices.Contains(modelRoles, roleID) {
 			result = append(result, roleID)
 		}
 	}
@@ -534,8 +538,13 @@ func loadRunAgentConfigurationSnapshot(ctx context.Context, db agentConfiguratio
 	if err := validateAgentVoice(snapshot.WorkspaceVoice); err != nil {
 		return AgentExecutionConfigurationSnapshot{}, fmt.Errorf("run agent configuration snapshot voice is invalid: %w", err)
 	}
+	// Each stored role is checked against the run's pinned catalog: runs
+	// started before a role lost its agent settings keep that role's entry.
 	for roleID, role := range snapshot.Roles {
-		if err := validateRoleGuidance(roleID, role.GuidanceText); err != nil {
+		if _, ok := catalog.RolePolicy.Roles[roleID]; !ok {
+			return AgentExecutionConfigurationSnapshot{}, fmt.Errorf("run agent configuration snapshot names unknown role %q", roleID)
+		}
+		if err := validateGuidanceText(role.GuidanceText); err != nil {
 			return AgentExecutionConfigurationSnapshot{}, err
 		}
 		if err := validateAgentVoice(role.Voice); err != nil {
@@ -609,7 +618,7 @@ func LoadPlanningAgentConfiguration(ctx context.Context, db *sql.DB, sessionID s
 	if snapshot.Version != 1 || snapshot.PromptCatalogDigest != digest {
 		return PlanningPromptConfigurationSnapshot{}, fmt.Errorf("planning agent configuration snapshot is unsupported")
 	}
-	if err := validateRoleGuidance("plan-author", snapshot.Role.GuidanceText); err != nil {
+	if err := validateGuidanceText(snapshot.Role.GuidanceText); err != nil {
 		return PlanningPromptConfigurationSnapshot{}, fmt.Errorf("planning agent configuration snapshot guidance is invalid: %w", err)
 	}
 	if err := validateAgentVoice(snapshot.Role.Voice); err != nil {
@@ -667,8 +676,12 @@ func validateRoleGuidance(roleID, guidance string) error {
 		}
 	}
 	if !validRole {
-		return fmt.Errorf("role %q does not support agent guidance", roleID)
+		return fmt.Errorf("role %q has no agent settings", roleID)
 	}
+	return validateGuidanceText(guidance)
+}
+
+func validateGuidanceText(guidance string) error {
 	if utf8.RuneCountInString(guidance) > AgentGuidanceLimit {
 		return fmt.Errorf("role guidance exceeds %d characters", AgentGuidanceLimit)
 	}

@@ -1,9 +1,11 @@
 package prompts_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/prompts"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
@@ -17,10 +19,16 @@ func TestEmbeddedCatalogLoadsAndRoundTripsByDigest(t *testing.T) {
 	if got, want := len(catalog.RolePolicy.Roles), len(state.CanonicalRoleIDs()); got != want {
 		t.Fatalf("role count = %d, want %d", got, want)
 	}
+	// Only roles that run a model have prompt text; the others' steps are
+	// recorded by the runtime, so text for them would never be sent.
 	for roleID, role := range catalog.RolePolicy.Roles {
-		if role.ProtectedInstructionTemplate == "" || role.DefaultGuidance == "" {
-			t.Errorf("role %q is missing its protected instruction or default guidance", roleID)
+		runsModel := slices.Contains(workflow.ProviderBackedRoleIDs(), roleID)
+		if hasText := role.ProtectedInstructionTemplate != "" && role.DefaultGuidance != ""; hasText != runsModel {
+			t.Errorf("role %q: has prompt text %t, runs a model %t", roleID, hasText, runsModel)
 		}
+	}
+	if _, err := catalog.ProtectedRoleInstruction("governance"); err == nil {
+		t.Error("a role that never runs a model must have no protected instruction")
 	}
 	raw, digest, err := catalog.Revision()
 	if err != nil {
@@ -91,7 +99,6 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct{ role, duty, method string }{
-		{"governance", "Governance decisions and closure in the current workflow are runtime-owned", "long-horizon judgment"},
 		{"coordinator", "responsible for turning the counsel you receive into one coherent direction and explicit handoffs", "Keep every handoff explicit in scope, owner, expected outcome, and major constraint."},
 		{"plan-author", "responsible for execution-ready planning", "Decompose work into execution-ready implementation slices."},
 		{"architecture-advisor", "responsible for system coherence and requirement fit", "Ask: does this actually solve what was requested"},

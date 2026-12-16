@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -329,5 +330,74 @@ func TestAgentConfigurationSnapshotsAreRequiredForPersistedWork(t *testing.T) {
 	}
 	if _, err := LoadPlanningAgentConfiguration(ctx, db, "missing-session"); err == nil {
 		t.Fatal("a planning session without its required settings snapshot must be rejected")
+	}
+}
+
+// Runs captured while Governance still had agent settings keep its entry in
+// their pinned snapshot; they must keep loading after Governance lost them.
+func TestRunSnapshotWithARoleThatLostAgentSettingsStillLoads(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	if err := EnsureCanonicalRoles(ctx, db, time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work', 'Settings', 'Test', '{}', '2026-12-16T12:00:00Z')`,
+		`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('workflow', 'test', 'v1', '{}', '2026-12-16T12:00:00Z')`,
+		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('current', NULL, 'work', 'workflow', 'pending', 'draft', 1, '2026-12-16T12:00:00Z', '2026-12-16T12:00:00Z')`,
+		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('earlier', NULL, 'work', 'workflow', 'running', 'approved', 1, '2026-12-16T12:00:00Z', '2026-12-16T12:00:00Z')`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CaptureRunAgentConfigurationSnapshotTx(ctx, tx, "current", "2026-12-16T12:00:01Z"); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var raw, digest string
+	if err := db.QueryRowContext(ctx, `SELECT snapshot_json, prompt_catalog_digest FROM run_agent_configuration_snapshots WHERE run_id='current'`).Scan(&raw, &digest); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot map[string]any
+	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	roles := snapshot["roles"].(map[string]any)
+	if _, ok := roles["governance"]; ok {
+		t.Fatal("new snapshots must not capture settings for a role that never runs a model")
+	}
+	roles["governance"] = map[string]any{"guidance_text": "Rule with long-horizon judgment.", "voice": map[string]any{"source": map[string]any{"kind": "neutral-v1"}}}
+	earlier, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO run_agent_configuration_snapshots (run_id, snapshot_version, snapshot_json, prompt_catalog_digest, created_at) VALUES ('earlier', 1, ?, ?, '2026-12-16T12:00:01Z')`, string(earlier), digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadRunAgentConfigurationSnapshot(ctx, db, "earlier"); err != nil {
+		t.Fatalf("a run captured before Governance lost its settings must still load: %v", err)
+	}
+	// A role the pinned catalog does not define is still rejected.
+	roles["unknown-role"] = roles["governance"]
+	unknown, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('stray', NULL, 'work', 'workflow', 'running', 'approved', 1, '2026-12-16T12:00:00Z', '2026-12-16T12:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO run_agent_configuration_snapshots (run_id, snapshot_version, snapshot_json, prompt_catalog_digest, created_at) VALUES ('stray', 1, ?, ?, '2026-12-16T12:00:01Z')`, string(unknown), digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadRunAgentConfigurationSnapshot(ctx, db, "stray"); err == nil {
+		t.Fatal("a snapshot naming a role its pinned catalog lacks must fail")
 	}
 }

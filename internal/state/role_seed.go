@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"kingdom/internal/core/workflow"
 )
 
 const canonicalRoleSeedRetryWindow = 3 * time.Second
@@ -16,7 +19,6 @@ type CanonicalRole struct {
 	DisplayName                    string
 	Description                    string
 	CanSpawn                       bool
-	AgentModelSelectorVisible      bool
 	AgentModelSelectorSectionID    string
 	AgentModelSelectorSectionLabel string
 	AgentModelSelectorSectionOrder int
@@ -25,33 +27,22 @@ type CanonicalRole struct {
 
 var canonicalRoles = []CanonicalRole{
 	{
-		RoleID:                         "operator",
-		DisplayName:                    "Operator",
-		Description:                    "You. You issue Work Orders and, with manual approvals on, approve the plan and the finished work.",
-		CanSpawn:                       false,
-		AgentModelSelectorVisible:      false,
-		AgentModelSelectorSectionID:    "operators",
-		AgentModelSelectorSectionLabel: "Operators",
-		AgentModelSelectorSectionOrder: 0,
-		AgentModelSelectorRoleOrder:    10,
+		RoleID:      "operator",
+		DisplayName: "Operator",
+		Description: "You. You issue Work Orders and, with manual approvals on, approve the plan and the finished work.",
+		CanSpawn:    false,
 	},
 	{
-		RoleID:                         "governance",
-		DisplayName:                    "Governance",
-		Description:                    "Approves the plan, asks for rework when needed, and closes the Work Order.",
-		CanSpawn:                       true,
-		AgentModelSelectorVisible:      true,
-		AgentModelSelectorSectionID:    "governance",
-		AgentModelSelectorSectionLabel: "Governance",
-		AgentModelSelectorSectionOrder: 10,
-		AgentModelSelectorRoleOrder:    10,
+		RoleID:      "governance",
+		DisplayName: "Governance",
+		Description: "Approves the plan, asks for rework when needed, and closes the Work Order.",
+		CanSpawn:    true,
 	},
 	{
 		RoleID:                         "coordinator",
 		DisplayName:                    "Coordinator",
 		Description:                    "Combines the advisors' input, settles open questions, and gives the next roles clear direction.",
 		CanSpawn:                       true,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "coordinator",
 		AgentModelSelectorSectionLabel: "Coordinator",
 		AgentModelSelectorSectionOrder: 30,
@@ -62,7 +53,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Plan Author",
 		Description:                    "Turns the Work Order into a plan the builder can follow, broken into steps, and updates it during rework.",
 		CanSpawn:                       true,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "plan-author",
 		AgentModelSelectorSectionLabel: "Plan Author",
 		AgentModelSelectorSectionOrder: 40,
@@ -73,7 +63,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Architecture Advisor",
 		Description:                    "Checks that the request fits the existing design and the way the project already works.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
 		AgentModelSelectorSectionLabel: "Advisors",
 		AgentModelSelectorSectionOrder: 20,
@@ -84,7 +73,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Risk Advisor",
 		Description:                    "Looks at security, trust boundaries, and what could break if something goes wrong.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
 		AgentModelSelectorSectionLabel: "Advisors",
 		AgentModelSelectorSectionOrder: 20,
@@ -95,7 +83,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Systems Advisor",
 		Description:                    "Looks at performance, scale, resource use, and maintainability.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
 		AgentModelSelectorSectionLabel: "Advisors",
 		AgentModelSelectorSectionOrder: 20,
@@ -106,7 +93,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Usability Advisor",
 		Description:                    "Looks at how easy the result will be to use, run, and support.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "advisors",
 		AgentModelSelectorSectionLabel: "Advisors",
 		AgentModelSelectorSectionOrder: 20,
@@ -117,7 +103,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Builder",
 		Description:                    "Makes the changes the approved plan describes.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "builder",
 		AgentModelSelectorSectionLabel: "Builder",
 		AgentModelSelectorSectionOrder: 50,
@@ -128,7 +113,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Reviewer",
 		Description:                    "Reads the builder's changes and checks them against the Work Order and the plan.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "reviewers",
 		AgentModelSelectorSectionLabel: "Reviewers",
 		AgentModelSelectorSectionOrder: 60,
@@ -139,7 +123,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "QA Validator",
 		Description:                    "Checks that the result works and that tests cover what was asked.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "validators",
 		AgentModelSelectorSectionLabel: "Validators",
 		AgentModelSelectorSectionOrder: 70,
@@ -150,7 +133,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Security Validator",
 		Description:                    "Checks the result for security problems.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "validators",
 		AgentModelSelectorSectionLabel: "Validators",
 		AgentModelSelectorSectionOrder: 70,
@@ -161,7 +143,6 @@ var canonicalRoles = []CanonicalRole{
 		DisplayName:                    "Resilience Validator",
 		Description:                    "Checks how the result handles failures and recovery.",
 		CanSpawn:                       false,
-		AgentModelSelectorVisible:      true,
 		AgentModelSelectorSectionID:    "validators",
 		AgentModelSelectorSectionLabel: "Validators",
 		AgentModelSelectorSectionOrder: 70,
@@ -192,11 +173,14 @@ func EnsureCanonicalRoles(ctx context.Context, db *sql.DB, now time.Time) error 
 	}
 
 	ts := now.UTC().Format(time.RFC3339)
+	modelRoles := workflow.ProviderBackedRoleIDs()
 	for _, role := range canonicalRoles {
 		if strings.TrimSpace(role.RoleID) == "" {
 			continue
 		}
-		if err := validateCanonicalRole(role); err != nil {
+		// Only roles that run a model have a model to choose.
+		runsModel := slices.Contains(modelRoles, role.RoleID)
+		if err := validateCanonicalRole(role, runsModel); err != nil {
 			return fmt.Errorf("validate canonical role %q: %w", role.RoleID, err)
 		}
 
@@ -205,7 +189,7 @@ func EnsureCanonicalRoles(ctx context.Context, db *sql.DB, now time.Time) error 
 			canSpawn = 1
 		}
 		agentModelSelectorVisible := 0
-		if role.AgentModelSelectorVisible {
+		if runsModel {
 			agentModelSelectorVisible = 1
 		}
 
@@ -217,7 +201,7 @@ func EnsureCanonicalRoles(ctx context.Context, db *sql.DB, now time.Time) error 
 	return nil
 }
 
-func validateCanonicalRole(role CanonicalRole) error {
+func validateCanonicalRole(role CanonicalRole, agentModelSelectorVisible bool) error {
 	if strings.TrimSpace(role.RoleID) == "" {
 		return fmt.Errorf("role_id is required")
 	}
@@ -230,7 +214,7 @@ func validateCanonicalRole(role CanonicalRole) error {
 	if role.AgentModelSelectorRoleOrder < 0 {
 		return fmt.Errorf("agent_model_selector_role_order must be >= 0")
 	}
-	if !role.AgentModelSelectorVisible {
+	if !agentModelSelectorVisible {
 		return nil
 	}
 	if strings.TrimSpace(role.AgentModelSelectorSectionID) == "" {

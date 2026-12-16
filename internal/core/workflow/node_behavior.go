@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -153,6 +154,24 @@ func BehaviorForNodeContract(nodeClass, requiredRole string) (NodeBehavior, erro
 		return NodeBehavior{}, fmt.Errorf("required_role %q is not allowed for node_class %q", requiredRole, resolvedClass)
 	}
 	return contract.behavior, nil
+}
+
+// ProviderBackedRoleIDs lists, sorted, the roles that run a model for some
+// node class. Other roles' steps are recorded by the runtime itself.
+func ProviderBackedRoleIDs() []string {
+	var roles []string
+	for _, contract := range canonicalNodeContracts {
+		if contract.behavior.ExecutionOwnership != NodeExecutionOwnershipProviderBacked {
+			continue
+		}
+		for role := range contract.requiredRoles {
+			if !slices.Contains(roles, role) {
+				roles = append(roles, role)
+			}
+		}
+	}
+	slices.Sort(roles)
+	return roles
 }
 
 func ExecutionAnalyticsIncludedNodeClasses() []string {
