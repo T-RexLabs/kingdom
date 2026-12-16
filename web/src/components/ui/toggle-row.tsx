@@ -8,6 +8,7 @@ export function ToggleRow({
   onChange,
   info,
   description,
+  describedBy,
   disabled = false,
   className,
 }: {
@@ -16,6 +17,8 @@ export function ToggleRow({
   onChange: (next: boolean) => void;
   info?: string;
   description?: string;
+  /** The ID of a description rendered outside the row. */
+  describedBy?: string;
   disabled?: boolean;
   className?: string;
 }) {
@@ -34,7 +37,7 @@ export function ToggleRow({
           aria-checked={checked}
           aria-disabled={disabled}
           aria-label={label}
-          aria-describedby={description ? descriptionId : undefined}
+          aria-describedby={description ? descriptionId : describedBy}
           disabled={disabled}
           onClick={() => onChange(!checked)}
           className={cn(

@@ -749,7 +749,8 @@ describe("issue work order page", () => {
     expect(screen.getByRole("button", { name: "When Rounds Run Out" })).toBeVisible();
 
     await user.click(screen.getByRole("switch", { name: "Validations" }));
-    expect(screen.queryByRole("button", { name: "When Rounds Run Out" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "When Rounds Run Out" })).toBeDisabled();
+    expect(screen.getByText("This run has no reviews or validations.")).toBeVisible();
     expect(screen.getByText("Review Options").closest("summary")).toHaveTextContent("Reviews Off · Validations Off");
   });
 

@@ -19,13 +19,13 @@ import {
   type WhenRoundsRunOut,
 } from "@/api/hooks";
 import { ChevronDown, CircleAlert, Loader2, RefreshCw, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { SelectField } from "@/components/ui/select-field";
 import { ModelSelectField } from "./model-select-field";
 import { findProviderModel, normalizeThinkingEffortSelection } from "./provider-model-selection";
 import { ThinkingEffortField } from "./thinking-effort-field";
 import { ToggleRow } from "@/components/ui/toggle-row";
-import { fieldClass, fieldLabelClass } from "@/components/ui/field-styles";
+import { fieldClass } from "@/components/ui/field-styles";
 import { gateRoundsLabel, WHEN_ROUNDS_RUN_OUT_LABELS } from "@/features/runs/gate-settings";
 import { ProviderModelCatalogNotice } from "./provider-model-catalog-state";
 import { useProviderModelCatalogController } from "./use-provider-model-catalog";
@@ -1057,42 +1057,44 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                   <span>Review Options</span>
                   <span className="ml-2 text-foreground">{reviewOptionsSummary}</span>
                 </summary>
-                <div className="space-y-4 border-l border-border pl-5 pt-2">
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    <GateRoundsField
-                      gate="Review"
-                      enabled={reviews}
-                      onEnabledChange={setReviews}
-                      roundsInput={reviewRoundsInput}
-                      onRoundsInputChange={setReviewRoundsInput}
-                      defaultRounds={defaultReviewRounds}
-                      keepGoing={keepGoing}
-                      disabled={runControlsLocked}
-                    />
-                    <GateRoundsField
-                      gate="Validation"
-                      enabled={validations}
-                      onEnabledChange={setValidations}
-                      roundsInput={validationRoundsInput}
-                      onRoundsInputChange={setValidationRoundsInput}
-                      defaultRounds={defaultValidationRounds}
-                      keepGoing={keepGoing}
-                      disabled={runControlsLocked}
-                    />
-                  </div>
-                  {(reviews || validations) && (
-                    <div className="max-w-md space-y-1.5">
+                <div className="border-l border-border pl-5 pt-2">
+                  <div className="space-y-4 sm:w-fit">
+                    <div className="grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-x-6 gap-y-3 sm:grid-cols-[11rem_10rem_8rem] sm:gap-x-8">
+                      <GateRoundsField
+                        gate="Review"
+                        enabled={reviews}
+                        onEnabledChange={setReviews}
+                        roundsInput={reviewRoundsInput}
+                        onRoundsInputChange={setReviewRoundsInput}
+                        defaultRounds={defaultReviewRounds}
+                        keepGoing={keepGoing}
+                        disabled={runControlsLocked}
+                      />
+                      <GateRoundsField
+                        gate="Validation"
+                        enabled={validations}
+                        onEnabledChange={setValidations}
+                        roundsInput={validationRoundsInput}
+                        onRoundsInputChange={setValidationRoundsInput}
+                        defaultRounds={defaultValidationRounds}
+                        keepGoing={keepGoing}
+                        disabled={runControlsLocked}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
                       <SelectField
                         id="when-rounds-run-out"
                         label="When Rounds Run Out"
                         value={whenRoundsRunOut}
-                        disabled={runControlsLocked}
+                        disabled={runControlsLocked || !(reviews || validations)}
                         options={WHEN_ROUNDS_RUN_OUT_CHOICES.map((choice) => ({ value: choice, label: WHEN_ROUNDS_RUN_OUT_LABELS[choice] }))}
                         onChange={(value) => setWhenRoundsRunOut(value as WhenRoundsRunOut)}
                       />
-                      <p className="text-xs text-foreground-subtle">{WHEN_ROUNDS_RUN_OUT_HELP[whenRoundsRunOut]}</p>
+                      <p className="min-w-full text-xs text-foreground-subtle sm:w-0">
+                        {reviews || validations ? WHEN_ROUNDS_RUN_OUT_HELP[whenRoundsRunOut] : "This run has no reviews or validations."}
+                      </p>
                     </div>
-                  )}
+                  </div>
                 </div>
               </details>
             </section>
@@ -1143,7 +1145,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
   );
 }
 
-/** A review or validation switch with its round limit. */
+/** A review or validation switch with its round limit, as one row of the gate grid. */
 function GateRoundsField({
   gate,
   enabled,
@@ -1164,19 +1166,21 @@ function GateRoundsField({
   disabled: boolean;
 }) {
   const inputId = `${gate.toLowerCase()}-rounds`;
+  const offNoteId = useId();
   const roundsDisabled = disabled || !enabled || keepGoing;
   return (
-    <div className="space-y-2">
+    <>
       <ToggleRow
         label={`${gate}s`}
         checked={enabled}
         onChange={onEnabledChange}
         disabled={disabled}
-        description={enabled ? undefined : `This run has no ${gate.toLowerCase()} step.`}
+        describedBy={enabled ? undefined : offNoteId}
+        className="col-span-2 sm:col-span-1"
       />
-      {enabled && (
-        <div className={roundsDisabled ? "opacity-55" : ""}>
-          <label htmlFor={inputId} className={fieldLabelClass}>
+      {enabled ? (
+        <>
+          <label htmlFor={inputId} className={`text-sm font-medium ${roundsDisabled ? "opacity-55" : ""}`}>
             {gate} Rounds
           </label>
           <input
@@ -1186,14 +1190,18 @@ function GateRoundsField({
             min={1}
             inputMode="numeric"
             value={keepGoing ? "" : roundsInput}
-            placeholder={keepGoing ? "No limit" : defaultRounds === undefined ? "Workflow default" : `Default: ${defaultRounds}`}
+            placeholder={keepGoing ? "No limit" : defaultRounds === undefined ? "Default" : `Default: ${defaultRounds}`}
             onChange={(event) => onRoundsInputChange(event.target.value)}
             onBlur={() => onRoundsInputChange(String(parseRoundsInput(roundsInput) ?? ""))}
             disabled={roundsDisabled}
-            className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-foreground-subtle`}
+            className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-foreground-subtle ${roundsDisabled ? "opacity-55" : ""}`}
           />
-        </div>
+        </>
+      ) : (
+        <p id={offNoteId} className="col-span-2 text-xs text-foreground-muted">
+          This run has no {gate.toLowerCase()} step.
+        </p>
       )}
-    </div>
+    </>
   );
 }
