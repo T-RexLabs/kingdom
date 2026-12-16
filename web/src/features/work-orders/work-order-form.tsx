@@ -44,7 +44,7 @@ function parseRoundsInput(rawValue: string): number | undefined {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 
-const WHEN_ROUNDS_RUN_OUT_CHOICES: WhenRoundsRunOut[] = ["pass_and_continue", "keep_going"];
+const WHEN_ROUNDS_RUN_OUT_CHOICES: WhenRoundsRunOut[] = ["pass_and_continue", "stop_and_ask", "keep_going"];
 
 const WHEN_ROUNDS_RUN_OUT_HELP: Record<WhenRoundsRunOut, string> = {
   pass_and_continue: "The builder acts on the last round's findings; the step then isn't run again.",

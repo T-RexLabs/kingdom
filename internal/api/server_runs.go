@@ -57,9 +57,10 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	var publishMode string
 	var modelSelectionJSON string
 	var pendingApprovalKey sql.NullString
+	var awaitingRoundDecision string
 	err = tx.QueryRowContext(
 		r.Context(),
-		`SELECT wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.created_at, wr.updated_at, ra.last_activity_at,
+		`SELECT wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.awaiting_round_decision, wr.created_at, wr.updated_at, ra.last_activity_at,
 		        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), COALESCE(wr.model_selection_json, '{}'), `+state.PendingApprovalKeySelectExpr("wr")+`, `+state.RunStartedAtSelectExpr("wr")+`, `+state.RunStartStateSelectExpr("wr")+`
 		 FROM workflow_runs wr
 		 JOIN run_activity ra ON ra.run_id = wr.run_id
@@ -67,7 +68,7 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		 JOIN work_orders d ON d.work_order_id = wr.work_order_id
 		 WHERE wr.run_id = ?`,
 		runID,
-	).Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+	).Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.get_run", map[string]any{"run_id": runID})
 		return
@@ -86,11 +87,19 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	}
 	autonomousApprovals := autonomousApprovalsInt != 0
 	summary.AutonomousApprovals = &autonomousApprovals
-	summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState)))
+	summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState), awaitingRoundDecision))
+	summary.AwaitingRoundDecision = roundDecisionGate(string(summary.Status), awaitingRoundDecision)
 	loopSettings, err := state.LoadRunLoopSettings(r.Context(), tx, runID)
 	if err != nil {
 		s.writeInternalError(w, "fetch run failed")
 		return
+	}
+	if summary.AwaitingRoundDecision != nil {
+		summary.RoundDecision, err = roundDecisionRequest(r.Context(), tx, runID, *summary.AwaitingRoundDecision, loopSettings)
+		if err != nil {
+			s.writeInternalError(w, "fetch run failed")
+			return
+		}
 	}
 	gates := runGateSettings(loopSettings)
 	summary.Reviews = &gates.reviews
@@ -597,7 +606,7 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	baseSelect := `wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.created_at, wr.updated_at, ra.last_activity_at,
+	baseSelect := `wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.awaiting_round_decision, wr.created_at, wr.updated_at, ra.last_activity_at,
 	        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), COALESCE(wr.model_selection_json, '{}'), ` + state.PendingApprovalKeySelectExpr("wr") + `, ` + state.RunStartedAtSelectExpr("wr") + `, ` + state.RunStartStateSelectExpr("wr")
 	baseJoins := `
 	 JOIN run_activity ra ON ra.run_id = wr.run_id
@@ -691,11 +700,12 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		var publishMode string
 		var modelSelectionJSON string
 		var pendingApprovalKey sql.NullString
+		var awaitingRoundDecision string
 		var scanErr error
 		if searchEnabled {
-			scanErr = rows.Scan(&matchPriority, &summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+			scanErr = rows.Scan(&matchPriority, &summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 		} else {
-			scanErr = rows.Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+			scanErr = rows.Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 		}
 		if scanErr != nil {
 			s.writeInternalError(w, "list runs failed")
@@ -710,7 +720,8 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		autonomousApprovals := autonomousApprovalsInt != 0
 		summary.AutonomousApprovals = &autonomousApprovals
-		summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState)))
+		summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState), awaitingRoundDecision))
+		summary.AwaitingRoundDecision = roundDecisionGate(string(summary.Status), awaitingRoundDecision)
 		summary.PublishMode = refRunPublishMode(gen.RunPublishMode(workspace.NormalizePublishMode(publishMode)))
 		modelSelection, decodeErr := decodeRunModelSelection(modelSelectionJSON)
 		if decodeErr != nil {
@@ -858,9 +869,9 @@ func runStateFilterClause(value string) string {
 	case runStateFilterPending:
 		return "wr.run_status = 'pending'"
 	case runStateFilterRunning:
-		return "wr.run_status = 'running' AND NOT " + state.ManualPlanApprovalActiveSelectExpr("wr")
+		return "wr.run_status = 'running' AND NOT " + state.ManualPlanApprovalActiveSelectExpr("wr") + " AND NOT " + state.RoundDecisionActiveSelectExpr("wr")
 	case runStateFilterAwaitingHumanDecision:
-		return "wr.autonomous_approvals = 0 AND " + state.ManualApprovalActiveSelectExpr("wr")
+		return "((wr.autonomous_approvals = 0 AND " + state.ManualApprovalActiveSelectExpr("wr") + ") OR " + state.RoundDecisionActiveSelectExpr("wr") + ")"
 	case runStateFilterSucceeded:
 		return "wr.run_status = 'succeeded'"
 	case runStateFilterFailed:

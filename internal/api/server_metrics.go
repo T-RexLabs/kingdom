@@ -618,6 +618,7 @@ func loadDashboardRecentRuns(ctx context.Context, q sqlReadQuerier, since string
 		        COALESCE(NULLIF(d.work_order_title, ''), wr.run_id),
 		        wr.run_status,
 		        wr.plan_state,
+		        wr.awaiting_round_decision,
 		        wr.created_at,
 		        wr.updated_at,
 		        ra.last_activity_at,
@@ -653,6 +654,7 @@ func scanRunSummaryRows(rows *sql.Rows, limit int) ([]gen.RunSummary, error) {
 		var lastActivityAt string
 		var startedAt sql.NullString
 		var autonomousApprovalsInt int
+		var awaitingRoundDecision string
 		if err := rows.Scan(
 			&summary.RunId,
 			&summary.WorkflowId,
@@ -660,6 +662,7 @@ func scanRunSummaryRows(rows *sql.Rows, limit int) ([]gen.RunSummary, error) {
 			&summary.WorkOrderTitle,
 			&summary.Status,
 			&summary.PlanState,
+			&awaitingRoundDecision,
 			&createdAt,
 			&updatedAt,
 			&lastActivityAt,
@@ -678,7 +681,8 @@ func scanRunSummaryRows(rows *sql.Rows, limit int) ([]gen.RunSummary, error) {
 		}
 		autonomousApprovals := autonomousApprovalsInt != 0
 		summary.AutonomousApprovals = &autonomousApprovals
-		summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState)))
+		summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState), awaitingRoundDecision))
+		summary.AwaitingRoundDecision = roundDecisionGate(string(summary.Status), awaitingRoundDecision)
 		items = append(items, summary)
 	}
 	if err := rows.Err(); err != nil {
@@ -829,6 +833,7 @@ func loadAnalyticsRecentRuns(ctx context.Context, q sqlReadQuerier, since, until
 		        COALESCE(NULLIF(d.work_order_title, ''), wr.run_id),
 		        wr.run_status,
 		        wr.plan_state,
+		        wr.awaiting_round_decision,
 		        wr.created_at,
 		        wr.updated_at,
 		        ra.last_activity_at,

@@ -13,11 +13,18 @@ import { useRetainedData } from "@/lib/use-retained-data";
 import { ArrowUpRight, Search, Plus, Shield } from "lucide-react";
 import { Virtuoso } from "react-virtuoso";
 import { ThemeIcon, useThemeCopy } from "@/theme";
-import { describeManualGovernanceState } from "./manual-governance-state";
+import { pendingDecisionStage, type PendingDecisionStage } from "./manual-governance-state";
 import {
   runDisplayBadgeStatus,
   runDisplayStateLabel,
 } from "./run-display-state";
+
+
+const DECISION_REQUIRED_LABELS: Record<PendingDecisionStage, string> = {
+  plan: "Plan Decision Required",
+  round_limit: "Round Limit Decision Required",
+  final: "Final Decision Required",
+};
 
 export function RunsPage() {
   const workName = useThemeCopy("workOrder.singular");
@@ -196,10 +203,7 @@ export function RunsPage() {
                 data={items}
                 increaseViewportBy={200}
                 itemContent={(_index, run) => {
-                  const governance = describeManualGovernanceState(run);
-                  const needsDecision =
-                    governance.isAwaitingPlanApproval ||
-                    governance.isAwaitingFinalApproval;
+                  const decisionStage = pendingDecisionStage(run);
                   return (
                     <Link
                       to="/runs/$runId"
@@ -243,12 +247,10 @@ export function RunsPage() {
                             Updated <RelativeTime iso={run.last_activity_at} />
                           </span>
                         </div>
-                        {needsDecision && (
+                        {decisionStage && (
                           <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-accent">
                             <Shield size={12} />
-                            {governance.isAwaitingPlanApproval
-                              ? "Plan Decision Required"
-                              : "Final Decision Required"}
+                            {DECISION_REQUIRED_LABELS[decisionStage]}
                           </span>
                         )}
                       </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunExecution, RunGraphNode, TimelineEvent } from "@/api/hooks-types";
-import { buildRawEventLabel, buildTimelineLookups, synthesizeMilestones } from "./timeline-milestones";
+import { buildRawEventLabel, buildTimelineLookups, specialReasonLabel, synthesizeMilestones } from "./timeline-milestones";
 
 describe("timeline milestones", () => {
   it.each([
@@ -1159,4 +1159,12 @@ describe("timeline milestones", () => {
 			}),
 		]));
 	});
+});
+
+describe("round decision timeline labels", () => {
+  it("names a round decision request and answer", () => {
+    const event = (reason_code: string) => ({ event_id: reason_code, run_event_seq: 1, attempt_seq: 1, event_type: "approval.recorded", reason_code, emitted_at: "2026-12-16T10:00:00Z", payload_json: {} });
+    expect(specialReasonLabel(event("round_decision_requested"))).toBe("Round Decision Requested");
+    expect(specialReasonLabel(event("round_decision_recorded"))).toBe("Round Decision Recorded");
+  });
 });

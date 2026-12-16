@@ -503,6 +503,45 @@ describe("useRunsCollectionEventStream", () => {
 		expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["runs", "collection", "running", 1, null], exact: true, refetchType: "active" });
 	});
 
+	it("moves a run waiting for a round decision out of Running, whatever its approval setting", async () => {
+		const run = {
+			run_id: "run-1",
+			workflow_id: "wf-1",
+			work_order_id: "work order-1",
+			work_order_title: "Waiting run",
+			status: "running",
+			plan_state: "approved",
+			display_state: "running",
+			created_at: "2026-03-01T10:00:00Z",
+			updated_at: "2026-03-01T10:00:00Z",
+			last_activity_at: "2026-03-01T10:00:00Z",
+			start_state: "not_started",
+			autonomous_approvals: true,
+			publish_mode: "direct",
+		};
+		observeCollectionQuery(["runs", "collection", "running", 25, null], { items: [run] });
+		observeCollectionQuery(["runs", "collection", "awaiting_human_decision", 25, null], { items: [] });
+
+		await applyRunsCollectionStreamEvent(queryClient as ReturnType<typeof import("@tanstack/react-query").useQueryClient>, {
+			id: "evt-round-decision",
+			type: "message",
+			data: JSON.stringify({
+				...run,
+				event_type: "approval.recorded",
+				display_state: "awaiting_round_decision",
+				awaiting_round_decision: "execution_review",
+				pending_approval_key: "round:execution_review:0",
+				updated_at: "2026-03-01T10:05:00Z",
+				last_activity_at: "2026-03-01T10:05:00Z",
+			}),
+		});
+
+		expect(queryClient.getQueryData(["runs", "collection", "running", 25, null])).toMatchObject({ items: [] });
+		expect(queryClient.getQueryData(["runs", "collection", "awaiting_human_decision", 25, null])).toMatchObject({
+			items: [{ run_id: "run-1", awaiting_round_decision: "execution_review" }],
+		});
+	});
+
 	it("keeps finite collections referentially stable on semantically identical updates", async () => {
 		const queryKey = ["runs", "collection", null, 25, null] as const;
 		const item = {

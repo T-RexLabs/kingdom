@@ -328,6 +328,8 @@ func (r *Runtime) run(ctx context.Context, args []string) error {
 		return r.handleApprovalsPlanDecide(ctx, args[2:])
 	case len(args) >= 2 && sameHelpPath(args[:2], []string{"approvals", "decide"}):
 		return r.handleApprovalsDecide(ctx, args[2:])
+	case len(args) >= 2 && sameHelpPath(args[:2], []string{"approvals", "round-decide"}):
+		return r.handleApprovalsRoundDecide(ctx, args[2:])
 	default:
 		return usageError{err: errors.New("invalid command"), helpTopic: nearestHelpTopic(args)}
 	}
@@ -357,6 +359,7 @@ var cliCommandRoutes = []commandRoute{
 	{path: []string{"approvals", "list"}},
 	{path: []string{"approvals", "plan-decide"}},
 	{path: []string{"approvals", "decide"}},
+	{path: []string{"approvals", "round-decide"}},
 }
 
 func validateCLIRoute(args []string) *usageError {
@@ -1356,6 +1359,45 @@ func (r *Runtime) handleApprovalsDecide(ctx context.Context, args []string) erro
 	return err
 }
 
+// handleApprovalsRoundDecide answers a run waiting under Stop and Ask Me
+// because a review or validation used all its rounds.
+func (r *Runtime) handleApprovalsRoundDecide(ctx context.Context, args []string) error {
+	opts := roundDecisionOptions{}
+	flags := newFlagSet("approvals round-decide")
+	bindRoundDecisionFlags(flags, &opts)
+	if err := parseLeafFlags(flags, args, []string{"approvals", "round-decide"}); err != nil {
+		return err
+	}
+	if strings.TrimSpace(opts.runID) == "" {
+		return usageError{err: errors.New("--run-id is required"), helpTopic: []string{"approvals", "round-decide"}}
+	}
+	decision := gen.CreateRoundDecisionRequestDecision(strings.ToLower(strings.TrimSpace(opts.decision)))
+	if decision != gen.CreateRoundDecisionRequestDecisionContinue && decision != gen.CreateRoundDecisionRequestDecisionOneMoreRound {
+		return usageError{err: errors.New("--decision must be continue or one_more_round"), helpTopic: []string{"approvals", "round-decide"}}
+	}
+
+	client, err := r.newResponsesClient()
+	if err != nil {
+		return err
+	}
+	key, err := r.newIdempotencyKey("round-decide")
+	if err != nil {
+		return err
+	}
+	response, err := client.CreateRoundDecisionWithResponse(ctx, opts.runID, &gen.CreateRoundDecisionParams{IdempotencyKey: key}, gen.CreateRoundDecisionRequest{Decision: decision})
+	if err != nil {
+		return err
+	}
+	if response.JSON201 == nil {
+		return unwrapAPIError(response.StatusCode(), response.JSON400, response.JSONDefault, response.Body)
+	}
+	if r.config.JSONOutput {
+		return writeJSON(r.stdout, response.JSON201)
+	}
+	_, err = fmt.Fprintf(r.stdout, "round decision recorded: run=%s gate=%s decision=%s\n", response.JSON201.RunId, response.JSON201.Gate, response.JSON201.Decision)
+	return err
+}
+
 func (r *Runtime) handleApprovalsPlanDecide(ctx context.Context, args []string) error {
 	opts := approvalDecisionOptions{}
 	flags := newFlagSet("approvals plan-decide")
@@ -1786,8 +1828,8 @@ func applyRunGateOptions(request *gen.CreateRunRequest, gates runGateOptions) er
 	}
 	if strings.TrimSpace(gates.whenRoundsRunOut) != "" {
 		choice, err := workflow.ParseWhenRoundsRunOut(gates.whenRoundsRunOut)
-		if err != nil || choice == workflow.StopAndAsk {
-			return fmt.Errorf("--when-rounds-run-out must be pass_and_continue or keep_going")
+		if err != nil {
+			return fmt.Errorf("--when-rounds-run-out must be pass_and_continue, stop_and_ask or keep_going")
 		}
 		whenRoundsRunOut := gen.WhenRoundsRunOut(choice)
 		request.WhenRoundsRunOut = &whenRoundsRunOut

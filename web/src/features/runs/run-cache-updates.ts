@@ -174,6 +174,7 @@ export function buildRunSummaryFromCollectionEvent(data: Record<string, unknown>
 	const lastActivityAt = readString(data.last_activity_at);
 	const autonomousApprovals = readBoolean(data.autonomous_approvals);
 	const pendingApprovalKey = readString(data.pending_approval_key);
+	const awaitingRoundDecision = readString(data.awaiting_round_decision);
 	const publishMode = readString(data.publish_mode);
 	const start = readRunStartProjection(data);
 	if (!runId || !workflowId || !workOrderId || !workOrderTitle || !status || !planState || !displayState || !createdAt || !updatedAt || !lastActivityAt) {
@@ -195,6 +196,7 @@ export function buildRunSummaryFromCollectionEvent(data: Record<string, unknown>
 		...start,
 		...(autonomousApprovals === undefined ? {} : { autonomous_approvals: autonomousApprovals }),
 		...(pendingApprovalKey ? { pending_approval_key: pendingApprovalKey } : {}),
+		...(awaitingRoundDecision ? { awaiting_round_decision: awaitingRoundDecision as RunSummary["awaiting_round_decision"] } : {}),
 		...(publishMode ? { publish_mode: publishMode as RunSummary["publish_mode"] } : {}),
 	};
 
@@ -420,10 +422,11 @@ function matchesStateFilter(run: RunSummary, stateFilter: RunsStateFilter | null
 		case "pending":
 			return run.status === "pending";
 		case "running":
-			return run.status === "running" && run.plan_state !== "awaiting_plan_decision";
+			return run.status === "running" && run.plan_state !== "awaiting_plan_decision" && run.display_state !== "awaiting_round_decision";
 		case "awaiting_human_decision":
-			return run.autonomous_approvals === false
-				&& ((run.status === "running" && run.plan_state === "awaiting_plan_decision") || run.status === "awaiting_human_confirmation");
+			// A round decision waits for you whatever the approval setting.
+			return run.display_state === "awaiting_round_decision" || (run.autonomous_approvals === false
+				&& ((run.status === "running" && run.plan_state === "awaiting_plan_decision") || run.status === "awaiting_human_confirmation"));
 		case "succeeded":
 			return run.status === "succeeded";
 		case "failed":

@@ -47,7 +47,7 @@ import {
 import { useRetainedData } from "@/lib/use-retained-data";
 import { cn, formatTimestamp } from "@/lib/utils";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { describeManualGovernanceState } from "@/features/runs/manual-governance-state";
+import { pendingDecisionStage } from "@/features/runs/manual-governance-state";
 import {
   runDisplayBadgeStatus,
   runDisplayStateLabel,
@@ -580,10 +580,7 @@ function RunAnalyticsSection({
           ) : recentRunItems.length > 0 ? (
             <div className="max-h-[320px] space-y-1 overflow-auto pr-1">
               {recentRunItems.map((run) => {
-                const governanceState = describeManualGovernanceState(run);
-                const isActionRequired =
-                  governanceState.isAwaitingPlanApproval ||
-                  governanceState.isAwaitingFinalApproval;
+                const isActionRequired = pendingDecisionStage(run) !== null;
                 return (
                   <Link
                     key={run.run_id}

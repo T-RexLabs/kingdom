@@ -2,19 +2,20 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { usePendingGovernanceRuns, type RunSummary } from "@/api/hooks";
 import { useNotifications } from "@/components/notifications";
-import { pendingDecisionStage } from "./manual-governance-state";
+import { pendingDecisionStage, type PendingDecisionStage } from "./manual-governance-state";
 
 const STORAGE_KEY = "kingdom:dismissed-governance-notices";
 const SUMMARY_NOTIFICATION_ID = "governance-pending-summary";
 
 interface PendingGovernanceItem {
 	run: RunSummary;
-	stage: "plan" | "final";
+	stage: PendingDecisionStage;
 }
 
 interface PendingGovernanceSummary {
 	items: PendingGovernanceItem[];
 	planCount: number;
+	roundLimitCount: number;
 	finalCount: number;
 	latestRun: RunSummary;
 }
@@ -23,9 +24,11 @@ function notificationId() {
 	return SUMMARY_NOTIFICATION_ID;
 }
 
-function titleForStage(stage: "plan" | "final") {
-	return stage === "plan" ? "Plan Approval Required" : "Final Approval Required";
-}
+const STAGE_TITLES: Record<PendingDecisionStage, string> = {
+	plan: "Plan Approval Required",
+	round_limit: "Round Limit Decision Required",
+	final: "Final Approval Required",
+};
 
 function activeRunIDFromPath(pathname: string): string | null {
 	const match = /^\/runs\/([^/]+)$/.exec(pathname);
@@ -39,7 +42,7 @@ function activeRunIDFromPath(pathname: string): string | null {
 	}
 }
 
-function pendingApprovalInstanceKey(run: RunSummary, stage: "plan" | "final") {
+function pendingApprovalInstanceKey(run: RunSummary, stage: PendingDecisionStage) {
 	const stableKey = typeof run.pending_approval_key === "string" && run.pending_approval_key.trim() !== ""
 		? run.pending_approval_key.trim()
 		: stage;
@@ -67,10 +70,13 @@ function summarizePendingGovernance(items: PendingGovernanceItem[]): PendingGove
 
 	let latest = items[0];
 	let planCount = 0;
+	let roundLimitCount = 0;
 	let finalCount = 0;
 	for (const item of items) {
 		if (item.stage === "plan") {
 			planCount += 1;
+		} else if (item.stage === "round_limit") {
+			roundLimitCount += 1;
 		} else {
 			finalCount += 1;
 		}
@@ -82,6 +88,7 @@ function summarizePendingGovernance(items: PendingGovernanceItem[]): PendingGove
 	return {
 		items,
 		planCount,
+		roundLimitCount,
 		finalCount,
 		latestRun: latest.run,
 	};
@@ -96,9 +103,9 @@ function summaryInstanceKey(summary: PendingGovernanceSummary) {
 
 function summaryTitle(summary: PendingGovernanceSummary) {
 	if (summary.items.length === 1) {
-		return titleForStage(summary.items[0].stage);
+		return STAGE_TITLES[summary.items[0].stage];
 	}
-	return "Pending Manual Approvals";
+	return "Pending Decisions";
 }
 
 function removeStaleGovernanceNotifications<TNotification>(
@@ -121,6 +128,9 @@ function summaryMessage(summary: PendingGovernanceSummary) {
 	const parts: string[] = [];
 	if (summary.planCount > 0) {
 		parts.push(pluralize(summary.planCount, "plan approval", "plan approvals"));
+	}
+	if (summary.roundLimitCount > 0) {
+		parts.push(pluralize(summary.roundLimitCount, "round limit decision", "round limit decisions"));
 	}
 	if (summary.finalCount > 0) {
 		parts.push(pluralize(summary.finalCount, "final approval", "final approvals"));

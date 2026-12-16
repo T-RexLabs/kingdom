@@ -49,6 +49,7 @@ import { RunDiagnostics } from "./run-diagnostics";
 import { RunOutput, RunPublicationPanel } from "./run-output";
 import { RunLiveStatus } from "./run-live-status";
 import { RunReworkSummary } from "./run-rework-summary";
+import { RoundDecisionCard } from "./round-decision-card";
 import { isActiveProviderBackedExecution } from "./run-status-semantics";
 import { GovernanceActions } from "./governance-actions";
 import { selectRunRecovery } from "./run-recovery-selection";
@@ -980,6 +981,9 @@ export function RunDetailPage() {
                 : "are reconnecting"}
               . Showing the latest recorded state.
             </p>
+          )}
+          {run.display_state === "awaiting_round_decision" && (
+            <RoundDecisionCard run={run} onStopRun={() => setCancelDialogOpen(true)} />
           )}
           {governanceState.noticeTitle && (
             <div

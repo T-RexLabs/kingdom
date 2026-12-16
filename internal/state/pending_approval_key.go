@@ -19,6 +19,15 @@ func ManualFinalApprovalActiveSelectExpr(runAlias string) string {
 	return fmt.Sprintf(`(%s.run_status = 'awaiting_human_confirmation')`, trimmedAlias)
 }
 
+// RoundDecisionActiveSelectExpr returns a SQL expression that is true when a
+// run waits for the Operator's decision on a gate that used all its rounds.
+// It applies whatever the approval setting, since Stop and Ask Me is its own
+// choice.
+func RoundDecisionActiveSelectExpr(runAlias string) string {
+	trimmedAlias := normalizePendingApprovalRunAlias(runAlias)
+	return fmt.Sprintf(`(%[1]s.run_status = 'running' AND %[1]s.awaiting_round_decision <> '')`, trimmedAlias)
+}
+
 // ManualApprovalActiveSelectExpr returns a SQL expression that is true when a
 // run is actively awaiting any manual approval.
 func ManualApprovalActiveSelectExpr(runAlias string) string {
@@ -32,11 +41,12 @@ func PendingApprovalKeySelectExpr(runAlias string) string {
 	trimmedKeyExpr := fmt.Sprintf(`TRIM(COALESCE(%s.pending_approval_key, ''))`, trimmedAlias)
 
 	return fmt.Sprintf(`CASE
+		WHEN %[5]s AND %[3]s LIKE 'round:%%' THEN %[3]s
 		WHEN COALESCE(%[1]s.autonomous_approvals, 1) <> 0 THEN NULL
 		WHEN %[2]s AND %[3]s LIKE 'plan:%%' THEN %[3]s
 		WHEN %[4]s AND %[3]s LIKE 'final:%%' THEN %[3]s
 		ELSE NULL
-	END`, trimmedAlias, ManualPlanApprovalActiveSelectExpr(trimmedAlias), trimmedKeyExpr, ManualFinalApprovalActiveSelectExpr(trimmedAlias))
+	END`, trimmedAlias, ManualPlanApprovalActiveSelectExpr(trimmedAlias), trimmedKeyExpr, ManualFinalApprovalActiveSelectExpr(trimmedAlias), RoundDecisionActiveSelectExpr(trimmedAlias))
 }
 
 func normalizePendingApprovalRunAlias(runAlias string) string {

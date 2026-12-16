@@ -2297,6 +2297,41 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /runs/{id}/round-decision:
+    post:
+      tags: [governance]
+      operationId: createRoundDecision
+      summary: Record the Operator's decision for a gate that used all its rounds under Stop and Ask Me.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+        - $ref: "#/components/parameters/RunId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoundDecisionRequest"
+      responses:
+        "201":
+          description: Round decision recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoundDecisionResult"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs/{id}/plan-approval:
     post:
       tags: [governance]
@@ -5377,6 +5412,8 @@ components:
           type: string
           minLength: 1
           description: Stable identity for the current manual approval gate. Present only while a run is awaiting manual plan or final approval.
+        awaiting_round_decision:
+          $ref: "#/components/schemas/RoundDecisionGate"
         publish_mode:
           $ref: "#/components/schemas/RunPublishMode"
         model_selection:
@@ -5478,6 +5515,8 @@ components:
             validation_current_wave:
               type: integer
               minimum: 0
+            round_decision:
+              $ref: "#/components/schemas/RoundDecisionRequest"
             review_not_rerun:
               type: boolean
               description: Review used all its rounds and was not run again after the builder acted on its last findings.
@@ -5546,7 +5585,7 @@ components:
 
     RunDisplayState:
       type: string
-      enum: [pending, running, awaiting_plan_decision, awaiting_final_decision, succeeded, failed, cancelled]
+      enum: [pending, running, awaiting_plan_decision, awaiting_round_decision, awaiting_final_decision, succeeded, failed, cancelled]
 
     ThinkingEffortOption:
       type: object
@@ -6793,6 +6832,60 @@ components:
         reason:
           type: string
           minLength: 1
+
+    RoundDecisionGate:
+      type: string
+      enum: [execution_review, validation_gates]
+      description: The gate class a Stop and Ask Me run is waiting on, after it used all its rounds.
+
+    RoundDecisionRequest:
+      type: object
+      description: Present while the run waits for the Operator because a gate used all its rounds under Stop and Ask Me.
+      additionalProperties: false
+      required: [gate, rounds, finding_attempt_ids]
+      properties:
+        gate:
+          $ref: "#/components/schemas/RoundDecisionGate"
+        rounds:
+          type: integer
+          minimum: 1
+          description: Rework rounds the gate has used, including extra rounds the Operator gave.
+        finding_attempt_ids:
+          type: array
+          description: The gate's attempts from its last round that asked for changes; the builder has worked on them since.
+          items:
+            type: string
+            minLength: 1
+
+    CreateRoundDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [continue, one_more_round]
+          description: continue passes the gate without running it again for the rest of the run; one_more_round runs it once more.
+
+    RoundDecisionResult:
+      type: object
+      additionalProperties: false
+      required: [decision_id, run_id, gate, decision, created_at]
+      properties:
+        decision_id:
+          type: string
+          minLength: 1
+        run_id:
+          type: string
+          minLength: 1
+        gate:
+          $ref: "#/components/schemas/RoundDecisionGate"
+        decision:
+          type: string
+          enum: [continue, one_more_round]
+        created_at:
+          type: string
+          format: date-time
 
     CreatePlanApprovalRequest:
       type: object

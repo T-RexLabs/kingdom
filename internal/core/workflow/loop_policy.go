@@ -36,6 +36,18 @@ type LoopSettings struct {
 	HasValidationGates        bool
 	MaxExecutionReviewCycles  int
 	MaxValidationReworkCycles int
+	ReviewDecisions           RoundDecisions
+	ValidationDecisions       RoundDecisions
+}
+
+// RoundDecisions are the Operator's answers for one gate class under
+// StopAndAsk.
+type RoundDecisions struct {
+	// ExtraRounds is how many times the Operator chose One More Round.
+	ExtraRounds int
+	// Continued is set once the Operator chose to continue without the gate;
+	// it covers the gate for the rest of the run.
+	Continued bool
 }
 
 type LoopSettingsOverrides struct {
@@ -83,6 +95,8 @@ const (
 	// GateNotRerun settles the gate without running it: it has used all its
 	// rounds and the builder has acted on its last findings.
 	GateNotRerun
+	// GateAsks leaves the gate waiting for the Operator's decision.
+	GateAsks
 )
 
 // GateAtLimitFor decides whether a ready gate of nodeClass runs, given the
@@ -95,6 +109,9 @@ func GateAtLimitFor(settings LoopSettings, nodeClass string, failedRoundsBefore 
 	limit, ok := roundLimit(settings, nodeClass)
 	if !ok || failedRoundsBefore < limit {
 		return GateRuns
+	}
+	if settings.WhenRoundsRunOut == StopAndAsk && !settings.DecisionsFor(nodeClass).Continued {
+		return GateAsks
 	}
 	return GateNotRerun
 }
@@ -122,14 +139,28 @@ func canQueueRework(settings LoopSettings, nodeClass string, failedRounds int) (
 	return false, true
 }
 
+// roundLimit is a gate class's limit plus the extra rounds the Operator gave.
 func roundLimit(settings LoopSettings, nodeClass string) (int, bool) {
+	extra := settings.DecisionsFor(nodeClass).ExtraRounds
 	switch strings.TrimSpace(nodeClass) {
 	case NodeClassExecutionReview:
-		return settings.MaxExecutionReviewCycles, settings.HasExecutionReview
+		return settings.MaxExecutionReviewCycles + extra, settings.HasExecutionReview
 	case NodeClassValidationGates:
-		return settings.MaxValidationReworkCycles, settings.HasValidationGates
+		return settings.MaxValidationReworkCycles + extra, settings.HasValidationGates
 	default:
 		return 0, false
+	}
+}
+
+// DecisionsFor returns the Operator's answers for nodeClass.
+func (settings LoopSettings) DecisionsFor(nodeClass string) RoundDecisions {
+	switch strings.TrimSpace(nodeClass) {
+	case NodeClassExecutionReview:
+		return settings.ReviewDecisions
+	case NodeClassValidationGates:
+		return settings.ValidationDecisions
+	default:
+		return RoundDecisions{}
 	}
 }
 

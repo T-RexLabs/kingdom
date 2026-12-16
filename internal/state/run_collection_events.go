@@ -93,6 +93,9 @@ func projectRunCollectionPayloadTx(ctx context.Context, tx *sql.Tx, req RunColle
 	payload["status"] = projection.Status
 	payload["plan_state"] = projection.PlanState
 	payload["display_state"] = projection.DisplayState
+	if projection.AwaitingRoundDecision != "" {
+		payload["awaiting_round_decision"] = projection.AwaitingRoundDecision
+	}
 	payload["created_at"] = projection.CreatedAt
 	payload["updated_at"] = projection.UpdatedAt
 	payload["last_activity_at"] = projection.LastActivityAt

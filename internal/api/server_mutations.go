@@ -416,9 +416,6 @@ func resolveCreateRunLoopSettings(definition workflow.Definition, req gen.Create
 	}
 	if req.WhenRoundsRunOut != nil {
 		choice := workflow.WhenRoundsRunOut(*req.WhenRoundsRunOut)
-		if choice == workflow.StopAndAsk {
-			return workflow.LoopSettings{}, fmt.Errorf("when_rounds_run_out stop_and_ask is not available yet")
-		}
 		overrides.WhenRoundsRunOut = &choice
 	}
 	settings := workflow.ResolveRunLoopSettings(definition, overrides)

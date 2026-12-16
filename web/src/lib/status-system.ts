@@ -13,6 +13,7 @@ export function statusToneForKey(status: string): StatusTone {
 		case "queued":
 		case "awaiting_human_confirmation":
 		case "awaiting_plan_decision":
+		case "awaiting_round_decision":
 		case "awaiting_final_decision":
 		case "blocked":
 		case "paused":
@@ -141,6 +142,7 @@ const STATUS_LABELS: Record<string, string> = {
 	succeeded: "Succeeded",
 	failed: "Failed",
 	awaiting_plan_decision: "Awaiting Plan Decision",
+	awaiting_round_decision: "Awaiting Round Decision",
 	awaiting_final_decision: "Awaiting Final Decision",
 	awaiting_human_confirmation: "Awaiting Confirmation",
 };

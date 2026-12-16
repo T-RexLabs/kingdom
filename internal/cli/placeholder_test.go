@@ -676,7 +676,7 @@ func TestExecuteSendsRoundLimitsOnlyWhenGiven(t *testing.T) {
 			t.Fatalf("round limit %q: expected usage exit, got %d", raw, exitCode)
 		}
 	}
-	for _, choice := range []string{"until_approved", "stop_and_ask"} {
+	for _, choice := range []string{"until_approved", "run_until_all_approve"} {
 		if _, exitCode, _ := runRequestFromCLI(t, "--when-rounds-run-out", choice); exitCode != ExitUsage {
 			t.Fatalf("--when-rounds-run-out %s: expected usage exit, got %d", choice, exitCode)
 		}
@@ -1390,5 +1390,37 @@ func rewriteConfigProviderSettings(t *testing.T, configPath string, engine strin
 	cfg.Provider.BinaryPath = strings.TrimSpace(binaryPath)
 	if err := writeInstallConfig(configPath, cfg, true); err != nil {
 		t.Fatalf("write config: %v", err)
+	}
+}
+
+func TestExecuteApprovalsRoundDecideSendsTheDecision(t *testing.T) {
+	t.Parallel()
+
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/runs/run-1/round-decision" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		defer r.Body.Close()
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		writeJSONResponse(t, w, http.StatusCreated, map[string]any{
+			"decision_id": "rd-1", "run_id": "run-1", "gate": "execution_review", "decision": "one_more_round", "created_at": "2026-12-16T10:00:00Z",
+		})
+	}))
+	defer server.Close()
+
+	stdout := &bytes.Buffer{}
+	stderr := &bytes.Buffer{}
+	exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{"--server", server.URL + "/api/v1", "approvals", "round-decide", "--run-id", "run-1", "--decision", "one_more_round"})
+	if exitCode != ExitSuccess {
+		t.Fatalf("exit %d stderr=%q", exitCode, stderr.String())
+	}
+	if body["decision"] != "one_more_round" || !strings.Contains(stdout.String(), "round decision recorded: run=run-1 gate=execution_review decision=one_more_round") {
+		t.Fatalf("body=%v stdout=%q", body, stdout.String())
+	}
+	if exitCode := executeAuthenticatedAPICommand(t, stdout, stderr, []string{"--server", server.URL + "/api/v1", "approvals", "round-decide", "--run-id", "run-1", "--decision", "stop"}); exitCode != ExitUsage {
+		t.Fatalf("an unknown decision must be a usage error, got %d", exitCode)
 	}
 }

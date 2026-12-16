@@ -101,6 +101,16 @@ type approvalsListOptions struct {
 	cursor string
 }
 
+type roundDecisionOptions struct {
+	runID    string
+	decision string
+}
+
+func bindRoundDecisionFlags(flags *flag.FlagSet, opts *roundDecisionOptions) {
+	flags.StringVar(&opts.runID, "run-id", "", "run `id`")
+	flags.StringVar(&opts.decision, "decision", "", "`decision`: continue (pass the gate for the rest of the run) or one_more_round")
+}
+
 type approvalDecisionOptions struct {
 	runID  string
 	action string
@@ -195,7 +205,7 @@ type runGateOptions struct {
 func bindRunGateFlags(flags *flag.FlagSet, opts *runGateOptions) {
 	flags.BoolVar(&opts.noReviews, "no-reviews", false, "run without the review step")
 	flags.BoolVar(&opts.noValidations, "no-validations", false, "run without the validation steps")
-	flags.StringVar(&opts.whenRoundsRunOut, "when-rounds-run-out", "", "when review or validation has used all its rounds: `pass_and_continue` (default) or keep_going")
+	flags.StringVar(&opts.whenRoundsRunOut, "when-rounds-run-out", "", "when review or validation has used all its rounds: `pass_and_continue` (default), stop_and_ask or keep_going")
 	flags.Var(&opts.maxReviewRounds, "max-execution-review-cycles", "review `rounds` before the limit applies (default: the workflow's)")
 	flags.Var(&opts.maxValidationRounds, "max-validation-rework-cycles", "validation `rounds` before the limit applies (default: the workflow's)")
 }

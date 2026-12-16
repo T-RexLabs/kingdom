@@ -41,4 +41,9 @@ describe("pending decision stage", () => {
     expect(pendingDecisionStage({ display_state: "running", plan_state: "approved", autonomous_approvals: false })).toBeNull();
     expect(pendingDecisionStage({ display_state: "awaiting_final_decision", plan_state: "approved", autonomous_approvals: true })).toBeNull();
   });
+  it("asks for a round decision whatever the approval setting", () => {
+    for (const autonomous_approvals of [true, false]) {
+      expect(pendingDecisionStage({ display_state: "awaiting_round_decision", plan_state: "approved", autonomous_approvals })).toBe("round_limit");
+    }
+  });
 });

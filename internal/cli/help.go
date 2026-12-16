@@ -67,6 +67,7 @@ var rootHelpSections = []rootHelpSection{
 			{"approvals", "list"},
 			{"approvals", "plan-decide"},
 			{"approvals", "decide"},
+			{"approvals", "round-decide"},
 		},
 	},
 }
@@ -160,7 +161,7 @@ var helpTopics = []*helpTopic{
 		notes: []string{
 			"`--global-model` is required when provider.engine=opencode and `--server` is omitted.",
 			"`--global-model` example: `github-copilot/gpt-5.4-mini`; `--agent-model-overrides` example: `builder=github-copilot/gpt-5.4-mini,reviewer=github-copilot/gpt-5.4-mini`.",
-			"After its last round, the builder acts on a gate's findings once more; the gate then isn't run again unless `--when-rounds-run-out=keep_going`.",
+			"After its last round, the builder acts on a gate's findings once more; what happens next depends on `--when-rounds-run-out`.",
 		},
 		includeGlobalFlags: true,
 	},
@@ -182,7 +183,7 @@ var helpTopics = []*helpTopic{
 		notes: []string{
 			"`--global-model` is required when provider.engine=opencode and `--server` is omitted.",
 			"`--global-model` example: `github-copilot/gpt-5.4-mini`; `--agent-model-overrides` example: `builder=github-copilot/gpt-5.4-mini,reviewer=github-copilot/gpt-5.4-mini`.",
-			"After its last round, the builder acts on a gate's findings once more; the gate then isn't run again unless `--when-rounds-run-out=keep_going`.",
+			"After its last round, the builder acts on a gate's findings once more; what happens next depends on `--when-rounds-run-out`.",
 		},
 		includeGlobalFlags: true,
 	},
@@ -273,9 +274,9 @@ var helpTopics = []*helpTopic{
 	},
 	{
 		path:               []string{"approvals"},
-		summary:            "List approval events and record plan or final decisions.",
-		usage:              []string{"kd approvals list --run-id <id> [flags]", "kd approvals plan-decide --run-id <id> --action <confirm|rework> [flags]", "kd approvals decide --run-id <id> --action <confirm|rework> [flags]"},
-		subcommands:        [][]string{{"approvals", "list"}, {"approvals", "plan-decide"}, {"approvals", "decide"}},
+		summary:            "List approval events and record plan, round limit, or final decisions.",
+		usage:              []string{"kd approvals list --run-id <id> [flags]", "kd approvals plan-decide --run-id <id> --action <confirm|rework> [flags]", "kd approvals decide --run-id <id> --action <confirm|rework> [flags]", "kd approvals round-decide --run-id <id> --decision <continue|one_more_round> [flags]"},
+		subcommands:        [][]string{{"approvals", "list"}, {"approvals", "plan-decide"}, {"approvals", "decide"}, {"approvals", "round-decide"}},
 		includeGlobalFlags: true,
 	},
 	{
@@ -305,6 +306,15 @@ var helpTopics = []*helpTopic{
 			bindApprovalDecisionFlags(flags, &approvalDecisionOptions{}, "final decision `action`: confirm or rework")
 		},
 		notes:              []string{"`--reason` is required when `--action` is `rework`."},
+		includeGlobalFlags: true,
+	},
+	{
+		path:    []string{"approvals", "round-decide"},
+		summary: "Answer a run waiting because a review or validation used all its rounds (Stop and Ask Me).",
+		usage:   []string{"kd approvals round-decide --run-id <id> --decision <continue|one_more_round> [flags]"},
+		flags: func(flags *flag.FlagSet) {
+			bindRoundDecisionFlags(flags, &roundDecisionOptions{})
+		},
 		includeGlobalFlags: true,
 	},
 }

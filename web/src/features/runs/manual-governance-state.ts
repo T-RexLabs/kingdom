@@ -64,8 +64,17 @@ export function runPlanStateLabel(run: ManualGovernanceRun): string {
   return PLAN_STATE_LABELS[run.plan_state] ?? capitalize(run.plan_state.replace(/_/g, " "));
 }
 
-/** The decision a manual-approval run waits on you for, if any: its plan, or its final approval. */
-export function pendingDecisionStage(run: ManualGovernanceRun): "plan" | "final" | null {
+export type PendingDecisionStage = "plan" | "round_limit" | "final";
+
+/**
+ * The decision a run waits on you for, if any: its plan or final approval when
+ * approvals are manual, or a review or validation that used all its rounds
+ * under Stop and Ask Me, whatever the approval setting.
+ */
+export function pendingDecisionStage(run: ManualGovernanceRun): PendingDecisionStage | null {
+  if (run.display_state === "awaiting_round_decision") {
+    return "round_limit";
+  }
   if (run.autonomous_approvals !== false) {
     return null;
   }

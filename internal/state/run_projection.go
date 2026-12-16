@@ -10,21 +10,23 @@ import (
 
 type runProjection struct {
 	AutonomousApprovals bool
-	CreatedAt           string
-	WorkOrderID         string
-	WorkOrderTitle      string
-	DisplayState        string
-	LastActivityAt      string
-	StartedAt           sql.NullString
-	StartState          string
-	ModelSelection      map[string]any
-	PendingApprovalKey  string
-	PlanState           string
-	PublishMode         string
-	RunID               string
-	Status              string
-	UpdatedAt           string
-	WorkflowID          string
+	// AwaitingRoundDecision is the gate class the run waits on, or empty.
+	AwaitingRoundDecision string
+	CreatedAt             string
+	WorkOrderID           string
+	WorkOrderTitle        string
+	DisplayState          string
+	LastActivityAt        string
+	StartedAt             sql.NullString
+	StartState            string
+	ModelSelection        map[string]any
+	PendingApprovalKey    string
+	PlanState             string
+	PublishMode           string
+	RunID                 string
+	Status                string
+	UpdatedAt             string
+	WorkflowID            string
 }
 
 func loadRunProjectionTx(ctx context.Context, tx *sql.Tx, runID string) (runProjection, error) {
@@ -40,12 +42,14 @@ func loadRunProjectionTx(ctx context.Context, tx *sql.Tx, runID string) (runProj
 	var autonomousApprovals int
 	var modelSelectionJSON string
 	var pendingApprovalKey sql.NullString
+	var awaitingRoundDecision string
 	err := tx.QueryRowContext(ctx,
 		`SELECT wd.workflow_name,
 		        wr.work_order_id,
 		        d.work_order_title,
 		        wr.run_status,
 		        wr.plan_state,
+		        wr.awaiting_round_decision,
 		        wr.created_at,
 		        wr.updated_at,
 		        ra.last_activity_at,
@@ -59,14 +63,17 @@ func loadRunProjectionTx(ctx context.Context, tx *sql.Tx, runID string) (runProj
 		 JOIN work_orders d ON d.work_order_id = wr.work_order_id
 		 WHERE wr.run_id = ?`,
 		trimmedRunID,
-	).Scan(&projection.WorkflowID, &projection.WorkOrderID, &projection.WorkOrderTitle, &projection.Status, &projection.PlanState, &projection.CreatedAt, &projection.UpdatedAt, &projection.LastActivityAt, &autonomousApprovals, &projection.PublishMode, &modelSelectionJSON, &pendingApprovalKey, &projection.StartedAt, &projection.StartState)
+	).Scan(&projection.WorkflowID, &projection.WorkOrderID, &projection.WorkOrderTitle, &projection.Status, &projection.PlanState, &awaitingRoundDecision, &projection.CreatedAt, &projection.UpdatedAt, &projection.LastActivityAt, &autonomousApprovals, &projection.PublishMode, &modelSelectionJSON, &pendingApprovalKey, &projection.StartedAt, &projection.StartState)
 	if err != nil {
 		return runProjection{}, fmt.Errorf("load run projection for %q: %w", trimmedRunID, err)
 	}
 
 	projection.RunID = trimmedRunID
 	projection.AutonomousApprovals = autonomousApprovals != 0
-	projection.DisplayState = DeriveRunDisplayState(projection.Status, projection.PlanState)
+	projection.DisplayState = DeriveRunDisplayState(projection.Status, projection.PlanState, awaitingRoundDecision)
+	if projection.Status == "running" {
+		projection.AwaitingRoundDecision = awaitingRoundDecision
+	}
 	if pendingApprovalKey.Valid {
 		projection.PendingApprovalKey = strings.TrimSpace(pendingApprovalKey.String)
 	}
