@@ -68,13 +68,15 @@ const mockRun = {
   created_at: "2026-03-06T10:00:00.000Z",
   updated_at: "2026-03-06T10:01:00.000Z",
   last_activity_at: "2026-03-06T10:01:00.000Z",
-  run_until_all_approve: false,
+  reviews: true,
+  validations: true,
+  when_rounds_run_out: "pass_and_continue",
   review_rework_cycles: 0,
   review_current_wave: 0,
   validation_rework_waves: 0,
   validation_current_wave: 0,
-  review_auto_succeeded_count: 0,
-  validation_auto_succeeded_count: 0,
+  review_not_rerun: false,
+  validation_not_rerun: false,
   max_execution_review_cycles: 5,
   max_validation_rework_cycles: 5,
 	 tab_counts: {
@@ -273,11 +275,12 @@ describe("run detail page", () => {
     mockRun.display_state = "running";
     mockRun.plan_state = "approved";
     mockRun.autonomous_approvals = false;
-    mockRun.run_until_all_approve = false;
+    mockRun.reviews = true;
+    mockRun.validations = true;
     mockRun.review_rework_cycles = 0;
-    mockRun.review_auto_succeeded_count = 0;
+    mockRun.review_not_rerun = false;
     mockRun.validation_rework_waves = 0;
-    mockRun.validation_auto_succeeded_count = 0;
+    mockRun.validation_not_rerun = false;
     mockRun.tab_counts.dag_nodes = 6;
 	    mockRun.tab_counts.agents = 3;
 	    mockRun.tab_counts.activity_events = 50;
@@ -1806,23 +1809,23 @@ describe("run detail page", () => {
 		expect(screen.queryByText(/Response Captured, Verifying:/)).not.toBeInTheDocument();
 	});
 
-  it("shows auto-succeeded indicators only when triggered", () => {
+  it("marks a gate not rerun after its limit only when that happened", () => {
     const { rerender } = render(<RunDetailPage />);
-    expect(screen.queryByText(/Auto-Succeeded at Cap/)).not.toBeInTheDocument();
-    mockRun.review_auto_succeeded_count = 1;
-    mockRun.validation_auto_succeeded_count = 2;
+    expect(screen.queryByText("Not Rerun After Limit")).not.toBeInTheDocument();
+    mockRun.review_not_rerun = true;
     rerender(<RunDetailPage />);
-    expect(screen.getByText("1 Auto-Succeeded at Cap")).toBeVisible();
-    expect(screen.getByText("2 Auto-Succeeded at Cap")).toBeVisible();
+    const summary = screen.getByRole("region", { name: "Review and validation rounds" });
+    expect(within(summary).getByText("Review Rounds").parentElement).toHaveTextContent("Not Rerun After Limit");
+    expect(within(summary).getByText("Validation Rounds").parentElement).not.toHaveTextContent("Not Rerun");
   });
 
   it("shows single review/validation cycle counters in the main run frame", () => {
     mockRun.review_rework_cycles = 2;
     mockRun.validation_rework_waves = 1;
     render(<RunDetailPage />);
-    const summary = screen.getByRole("region", { name: "Review and validation rework" });
-    expect(within(summary).getByText("Review Rework").parentElement).toHaveTextContent("2 / 5");
-    expect(within(summary).getByText("Validation Rework").parentElement).toHaveTextContent("1 / 5");
+    const summary = screen.getByRole("region", { name: "Review and validation rounds" });
+    expect(within(summary).getByText("Review Rounds").parentElement).toHaveTextContent("2 / 5");
+    expect(within(summary).getByText("Validation Rounds").parentElement).toHaveTextContent("1 / 5");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -1830,18 +1833,18 @@ describe("run detail page", () => {
     mockSearch.panel = "details"; mockSearch.section = "context";
     render(<RunDetailPage />);
     const details = screen.getByRole("dialog", { name: "Run Details" });
-    expect(within(details).queryByText("Review Rework")).not.toBeInTheDocument();
-    expect(within(details).queryByText("Validation Rework")).not.toBeInTheDocument();
+    expect(within(details).queryByText("Review Rounds")).not.toBeInTheDocument();
+    expect(within(details).queryByText("Validation Rounds")).not.toBeInTheDocument();
   });
 
-  it("shows skip-review mode in the main frame without inventing zero-count quality gates", () => {
-    mockRun.workflow_id = "work-order-skip-review-validation-v1";
+  it("shows switched-off gates as Off in the main frame without inventing counts", () => {
+    mockRun.reviews = false;
+    mockRun.validations = false;
     render(<RunDetailPage />);
-    const summary = screen.getByRole("region", { name: "Review and validation rework" });
-    expect(within(summary).getByText("Skipped")).toBeVisible();
-    expect(within(summary).queryByText("Review Rework")).not.toBeInTheDocument();
-    expect(within(summary).queryByText("Validation Rework")).not.toBeInTheDocument();
-    mockRun.workflow_id = "work-order-v1";
+    const summary = screen.getByRole("region", { name: "Review and validation rounds" });
+    expect(within(summary).getByText("Review Rounds").parentElement).toHaveTextContent("Off");
+    expect(within(summary).getByText("Validation Rounds").parentElement).toHaveTextContent("Off");
+    expect(within(summary).queryByText(/\//)).not.toBeInTheDocument();
   });
 
   it("opens run files contextually without adding an Output primary view", async () => {

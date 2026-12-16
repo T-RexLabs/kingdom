@@ -16,6 +16,7 @@ import {
   type RunModelSelectionEntry,
   type RunSummary,
   type Role,
+  type WhenRoundsRunOut,
 } from "@/api/hooks";
 import { ChevronDown, CircleAlert, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +25,8 @@ import { ModelSelectField } from "./model-select-field";
 import { findProviderModel, normalizeThinkingEffortSelection } from "./provider-model-selection";
 import { ThinkingEffortField } from "./thinking-effort-field";
 import { ToggleRow } from "@/components/ui/toggle-row";
+import { fieldClass, fieldLabelClass } from "@/components/ui/field-styles";
+import { gateRoundsLabel, WHEN_ROUNDS_RUN_OUT_LABELS } from "@/features/runs/gate-settings";
 import { ProviderModelCatalogNotice } from "./provider-model-catalog-state";
 import { useProviderModelCatalogController } from "./use-provider-model-catalog";
 import { IssuePicker, type IssueSelection } from "@/features/connections/issue-picker";
@@ -35,21 +38,19 @@ import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { useTheme, useThemeCopy, roleIdentity } from "@/theme";
 import { isAmbiguousMutationFailure } from "./mutation-recovery";
 
-function parseNonNegativeCycleInput(rawValue: string, fallback: number): number {
-  const trimmed = rawValue.trim();
-  if (trimmed === "") {
-    return fallback;
-  }
-  const parsed = Number.parseInt(trimmed, 10);
-  if (!Number.isFinite(parsed) || Number.isNaN(parsed)) {
-    return fallback;
-  }
-  return Math.max(0, parsed);
+/** A typed round limit, or undefined to use the workflow's own. */
+function parseRoundsInput(rawValue: string): number | undefined {
+  const parsed = Number.parseInt(rawValue.trim(), 10);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 
-function normalizeNonNegativeCycleInput(rawValue: string, fallback: number): string {
-  return String(parseNonNegativeCycleInput(rawValue, fallback));
-}
+const WHEN_ROUNDS_RUN_OUT_CHOICES: WhenRoundsRunOut[] = ["pass_and_continue", "keep_going"];
+
+const WHEN_ROUNDS_RUN_OUT_HELP: Record<WhenRoundsRunOut, string> = {
+  pass_and_continue: "The builder acts on the last round's findings; the step then isn't run again.",
+  stop_and_ask: "The run pauses on the step so you can decide.",
+  keep_going: "Uses more tokens: review and validation run until they approve.",
+};
 
 type RoleGroup = {
   key: string;
@@ -135,12 +136,12 @@ type DispatchSession = {
   completedResult?: WorkOrderDispatchResult;
 };
 
-const creationStorageKeyFor = (workspace: string, scope: string) => `kingdom:work-order-draft:v1:${API_BASE}:${JSON.stringify([workspace, scope])}`;
+const creationStorageKeyFor = (workspace: string, scope: string) => `kingdom:work-order-draft:v2:${API_BASE}:${JSON.stringify([workspace, scope])}`;
 const dispatchStorageKeyFor = (workspace: string) => `kingdom:work-order-dispatch:v1:${API_BASE}:${workspace}`;
 type CreationDraft = {
   title: string; text: string; origin: WorkOrderOrigin; appliedDraftKey: string;
-  skipReviewsAndValidations: boolean; runUntilAllApprove: boolean;
-  maxExecutionReviewCyclesInput: string; maxValidationReworkCyclesInput: string;
+  reviews: boolean; validations: boolean; whenRoundsRunOut: WhenRoundsRunOut;
+  reviewRoundsInput: string; validationRoundsInput: string;
   operatorApprovalRequired: boolean; useGlobalModel: boolean; globalSelection: ModelSelectionDraft;
   agentSelectionsByRole: Record<string, ModelSelectionDraft>; useGitWorktree: boolean; publishModeInitialized: boolean;
 };
@@ -198,10 +199,11 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
     : { kind: "manual" }));
   const [externalBusy, setExternalBusy] = useState(false);
   const [externalError, setExternalError] = useState("");
-  const [skipReviewsAndValidations, setSkipReviewsAndValidations] = useState(savedDraft.skipReviewsAndValidations ?? false);
-  const [runUntilAllApprove, setRunUntilAllApprove] = useState(savedDraft.runUntilAllApprove ?? false);
-  const [maxExecutionReviewCyclesInput, setMaxExecutionReviewCyclesInput] = useState(savedDraft.maxExecutionReviewCyclesInput ?? "5");
-  const [maxValidationReworkCyclesInput, setMaxValidationReworkCyclesInput] = useState(savedDraft.maxValidationReworkCyclesInput ?? "5");
+  const [reviews, setReviews] = useState(savedDraft.reviews ?? true);
+  const [validations, setValidations] = useState(savedDraft.validations ?? true);
+  const [whenRoundsRunOut, setWhenRoundsRunOut] = useState<WhenRoundsRunOut>(savedDraft.whenRoundsRunOut ?? "pass_and_continue");
+  const [reviewRoundsInput, setReviewRoundsInput] = useState(savedDraft.reviewRoundsInput ?? "");
+  const [validationRoundsInput, setValidationRoundsInput] = useState(savedDraft.validationRoundsInput ?? "");
   const [operatorApprovalRequired, setOperatorApprovalRequired] = useState(savedDraft.operatorApprovalRequired ?? false);
   const [useGlobalModel, setUseGlobalModel] = useState(savedDraft.useGlobalModel ?? true);
   const [globalSelection, setGlobalSelection] = useState<ModelSelectionDraft>(savedDraft.globalSelection ?? { model: "", thinkingEffort: "" });
@@ -334,10 +336,10 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
   const [appliedDraftKey, setAppliedDraftKey] = useState(savedDraft.appliedDraftKey ?? "");
 
   const creationDraft = useMemo<CreationDraft>(() => ({
-    title, text, origin, appliedDraftKey, skipReviewsAndValidations, runUntilAllApprove,
-    maxExecutionReviewCyclesInput, maxValidationReworkCyclesInput, operatorApprovalRequired,
+    title, text, origin, appliedDraftKey, reviews, validations, whenRoundsRunOut,
+    reviewRoundsInput, validationRoundsInput, operatorApprovalRequired,
     useGlobalModel, globalSelection, agentSelectionsByRole, useGitWorktree, publishModeInitialized,
-  }), [title, text, origin, appliedDraftKey, skipReviewsAndValidations, runUntilAllApprove, maxExecutionReviewCyclesInput, maxValidationReworkCyclesInput, operatorApprovalRequired, useGlobalModel, globalSelection, agentSelectionsByRole, useGitWorktree, publishModeInitialized]);
+  }), [title, text, origin, appliedDraftKey, reviews, validations, whenRoundsRunOut, reviewRoundsInput, validationRoundsInput, operatorApprovalRequired, useGlobalModel, globalSelection, agentSelectionsByRole, useGitWorktree, publishModeInitialized]);
 
   useEffect(() => {
     if (dispatchSession?.phase === "completed") return;
@@ -457,14 +459,24 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
       },
     };
 
-    if (skipReviewsAndValidations) {
-      runRequest.skip_reviews_and_validations = true;
+    if (!reviews) {
+      runRequest.reviews = false;
     }
-
-    if (!skipReviewsAndValidations) {
-      runRequest.run_until_all_approve = runUntilAllApprove;
-      runRequest.max_execution_review_cycles = parseNonNegativeCycleInput(maxExecutionReviewCyclesInput, 5);
-      runRequest.max_validation_rework_cycles = parseNonNegativeCycleInput(maxValidationReworkCyclesInput, 5);
+    if (!validations) {
+      runRequest.validations = false;
+    }
+    if (reviews || validations) {
+      runRequest.when_rounds_run_out = whenRoundsRunOut;
+    }
+    if (whenRoundsRunOut !== "keep_going") {
+      const reviewRounds = reviews ? parseRoundsInput(reviewRoundsInput) : undefined;
+      const validationRounds = validations ? parseRoundsInput(validationRoundsInput) : undefined;
+      if (reviewRounds !== undefined) {
+        runRequest.max_execution_review_cycles = reviewRounds;
+      }
+      if (validationRounds !== undefined) {
+        runRequest.max_validation_rework_cycles = validationRounds;
+      }
     }
 
     if (!useGlobalModel && Object.keys(cleanedRoleSelections).length > 0) {
@@ -694,10 +706,11 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
     setSourceMode("manual");
 	setExternalError("");
 	setAppliedDraftKey("");
-	setSkipReviewsAndValidations(false);
-	setRunUntilAllApprove(false);
-    setMaxExecutionReviewCyclesInput("5");
-    setMaxValidationReworkCyclesInput("5");
+    setReviews(true);
+    setValidations(true);
+    setWhenRoundsRunOut("pass_and_continue");
+    setReviewRoundsInput("");
+    setValidationRoundsInput("");
     setOperatorApprovalRequired(false);
     setUseGitWorktree(defaultUseGitWorktree);
     setPublishModeInitialized(Boolean(workspaceCapabilities.data));
@@ -740,8 +753,14 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	const workOrderLocked = isSubmitting || hasIssuedWorkOrder || (isRecoveringWorkOrder && workOrderRecoveryMode !== "fresh");
 	const runControlsLocked = isCompleted || isSubmitting || isRecoveringWorkOrder || (isRecoveringRun && runRecoveryMode !== "fresh");
 	const gitWorktreeToggleDisabled = runControlsLocked || workspaceCapabilities.isLoading || !gitWorktreeAvailable;
-	const reviewControlsDisabled = runControlsLocked || skipReviewsAndValidations || runUntilAllApprove;
-	const skipToggleDisabled = runControlsLocked;
+	const defaultReviewRounds = workspaceCapabilities.data?.default_max_execution_review_cycles;
+	const defaultValidationRounds = workspaceCapabilities.data?.default_max_validation_rework_cycles;
+	const keepGoing = whenRoundsRunOut === "keep_going";
+	const reviewOptionsSummary = [
+	  `Reviews ${gateRoundsLabel(reviews, parseRoundsInput(reviewRoundsInput) ?? defaultReviewRounds, whenRoundsRunOut)}`,
+	  `Validations ${gateRoundsLabel(validations, parseRoundsInput(validationRoundsInput) ?? defaultValidationRounds, whenRoundsRunOut)}`,
+	  ...(reviews || validations ? [WHEN_ROUNDS_RUN_OUT_LABELS[whenRoundsRunOut]] : []),
+	].join(" · ");
 	const canSubmit = isCompleted || (isRecoveringRun ? canRetryRunStart : isRecoveringWorkOrder && workOrderRecoveryMode !== "fresh" ? true : canIssueWorkOrder);
 	const submitDisabled = isSubmitting || !canSubmit;
 	const submitLabel = isCompleted ? "Open Run" : isSubmitting
@@ -763,13 +782,6 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 	  : workspaceCapabilities.error
 	    ? "Could not check Git worktree availability right now."
 	    : workspaceCapabilities.data?.git_worktree_reason?.trim() || "";
-
-	const handleSkipReviewsAndValidations = (next: boolean) => {
-	  if (next) {
-	    setRunUntilAllApprove(false);
-	  }
-	  setSkipReviewsAndValidations(next);
-	};
 
   const promoteExternalCandidate = ({ applyTitle = false, applyBody = false }: { applyTitle?: boolean; applyBody?: boolean } = {}) => {
     if (origin.kind !== "github" || !origin.candidate) return;
@@ -1043,79 +1055,44 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
               <details className="text-sm">
                 <summary className="min-h-10 cursor-pointer text-foreground-muted">
                   <span>Review Options</span>
-                  <span className="ml-2 text-foreground">{skipReviewsAndValidations ? "Skipped" : runUntilAllApprove ? "Until All Approve" : `${maxExecutionReviewCyclesInput} Review / ${maxValidationReworkCyclesInput} Validation Cycles`}</span>
+                  <span className="ml-2 text-foreground">{reviewOptionsSummary}</span>
                 </summary>
                 <div className="space-y-4 border-l border-border pl-5 pt-2">
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-	                  <ToggleRow
-	                    label="Skip Reviews and Validations"
-	                    checked={skipReviewsAndValidations}
-	                    onChange={handleSkipReviewsAndValidations}
-	                    disabled={skipToggleDisabled}
-	                    info="Skip review and validation for this work order."
-	                  />
-	                  <ToggleRow
-	                    label="Run Until All Approve"
-	                    checked={runUntilAllApprove}
-	                    onChange={setRunUntilAllApprove}
-	                    disabled={runControlsLocked || skipReviewsAndValidations}
-	                    info="Continue review and validation loops until they pass."
-	                  />
-	                </div>
-
-	                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-end">
-	                  <div className={reviewControlsDisabled ? "opacity-55" : ""}>
-	                    <label htmlFor="max-review-cycles" className="mb-1.5 block text-sm font-medium">
-	                      Max Review Cycles
-	                    </label>
-                    <input data-ui-field=""
-                      id="max-review-cycles"
-                      type="number"
-	                      min={0}
-                       value={maxExecutionReviewCyclesInput}
-                       onChange={(e) => setMaxExecutionReviewCyclesInput(e.target.value)}
-	                      onBlur={() => setMaxExecutionReviewCyclesInput(normalizeNonNegativeCycleInput(maxExecutionReviewCyclesInput, 5))}
-	                      disabled={reviewControlsDisabled}
-	                      className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-foreground-subtle"
-	                    />
-	                  </div>
-	                  <div className={reviewControlsDisabled ? "opacity-55" : ""}>
-	                    <label htmlFor="max-validation-cycles" className="mb-1.5 block text-sm font-medium">
-	                      Max Validation Cycles
-	                    </label>
-                    <input data-ui-field=""
-                      id="max-validation-cycles"
-                      type="number"
-	                      min={0}
-                       value={maxValidationReworkCyclesInput}
-                       onChange={(e) => setMaxValidationReworkCyclesInput(e.target.value)}
-	                      onBlur={() => setMaxValidationReworkCyclesInput(normalizeNonNegativeCycleInput(maxValidationReworkCyclesInput, 5))}
-	                      disabled={reviewControlsDisabled}
-	                      className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-foreground-subtle"
-	                    />
-	                  </div>
-	                </div>
-
-	                {!skipReviewsAndValidations && !runUntilAllApprove && (
-	                  <p className="text-xs text-foreground-subtle">
-	                    Set either cap to 0 to auto-succeed the first ready review or validation wave without provider dispatch.
-	                  </p>
-	                )}
-
-	                {skipReviewsAndValidations && (
-	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
-	                    <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-	                    <span>Review and validation are skipped. Builder output proceeds directly to completion for this run.</span>
-	                  </div>
-	                )}
-
-	                {runUntilAllApprove && !skipReviewsAndValidations && (
-	                  <div className="flex items-start gap-2 rounded-md border border-accent/35 bg-accent-subtle px-3 py-2 text-xs text-accent">
-	                    <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-	                    <span>Uses more tokens: review and validation keep running until they pass.</span>
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <GateRoundsField
+                      gate="Review"
+                      enabled={reviews}
+                      onEnabledChange={setReviews}
+                      roundsInput={reviewRoundsInput}
+                      onRoundsInputChange={setReviewRoundsInput}
+                      defaultRounds={defaultReviewRounds}
+                      keepGoing={keepGoing}
+                      disabled={runControlsLocked}
+                    />
+                    <GateRoundsField
+                      gate="Validation"
+                      enabled={validations}
+                      onEnabledChange={setValidations}
+                      roundsInput={validationRoundsInput}
+                      onRoundsInputChange={setValidationRoundsInput}
+                      defaultRounds={defaultValidationRounds}
+                      keepGoing={keepGoing}
+                      disabled={runControlsLocked}
+                    />
                   </div>
-                )}
-
+                  {(reviews || validations) && (
+                    <div className="max-w-md space-y-1.5">
+                      <SelectField
+                        id="when-rounds-run-out"
+                        label="When Rounds Run Out"
+                        value={whenRoundsRunOut}
+                        disabled={runControlsLocked}
+                        options={WHEN_ROUNDS_RUN_OUT_CHOICES.map((choice) => ({ value: choice, label: WHEN_ROUNDS_RUN_OUT_LABELS[choice] }))}
+                        onChange={(value) => setWhenRoundsRunOut(value as WhenRoundsRunOut)}
+                      />
+                      <p className="text-xs text-foreground-subtle">{WHEN_ROUNDS_RUN_OUT_HELP[whenRoundsRunOut]}</p>
+                    </div>
+                  )}
                 </div>
               </details>
             </section>
@@ -1162,6 +1139,61 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
             </div>
           </form>
         </div>
+    </div>
+  );
+}
+
+/** A review or validation switch with its round limit. */
+function GateRoundsField({
+  gate,
+  enabled,
+  onEnabledChange,
+  roundsInput,
+  onRoundsInputChange,
+  defaultRounds,
+  keepGoing,
+  disabled,
+}: {
+  gate: "Review" | "Validation";
+  enabled: boolean;
+  onEnabledChange: (next: boolean) => void;
+  roundsInput: string;
+  onRoundsInputChange: (next: string) => void;
+  defaultRounds?: number;
+  keepGoing: boolean;
+  disabled: boolean;
+}) {
+  const inputId = `${gate.toLowerCase()}-rounds`;
+  const roundsDisabled = disabled || !enabled || keepGoing;
+  return (
+    <div className="space-y-2">
+      <ToggleRow
+        label={`${gate}s`}
+        checked={enabled}
+        onChange={onEnabledChange}
+        disabled={disabled}
+        description={enabled ? undefined : `This run has no ${gate.toLowerCase()} step.`}
+      />
+      {enabled && (
+        <div className={roundsDisabled ? "opacity-55" : ""}>
+          <label htmlFor={inputId} className={fieldLabelClass}>
+            {gate} Rounds
+          </label>
+          <input
+            data-ui-field=""
+            id={inputId}
+            type="number"
+            min={1}
+            inputMode="numeric"
+            value={keepGoing ? "" : roundsInput}
+            placeholder={keepGoing ? "No limit" : defaultRounds === undefined ? "Workflow default" : `Default: ${defaultRounds}`}
+            onChange={(event) => onRoundsInputChange(event.target.value)}
+            onBlur={() => onRoundsInputChange(String(parseRoundsInput(roundsInput) ?? ""))}
+            disabled={roundsDisabled}
+            className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-foreground-subtle`}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,20 +1,14 @@
 import type { RunExecution, RunGraphEdge, RunGraphNode, TimelineEvent } from "@/api/hooks";
 import { formatElapsedDuration, nodeLabel } from "@/lib/utils";
 import type { RunStatusTone } from "./run-detail-tones";
-import { attemptEventLabelFragment, executionDisplayStatus, isReworkTimelineEvent, normalizedRunStatusTone, reworkRequestLabel } from "./run-status-semantics";
+import { attemptEventLabelFragment, executionDisplayStatus, isReworkTimelineEvent, normalizedRunStatusTone, notRerunReasonLabel, reworkRequestLabel } from "./run-status-semantics";
 import { operatorFacingExecutionFailureText } from "./execution-failure-copy";
 import { presentRecoveryTimeline, type RecoveryLike } from "./run-execution-presentation";
 import type { Milestone, RawEventLabelResult, TimelineLookups } from "./timeline-types";
 
 const SPECIAL_REASON_LABELS: Record<string, string> = {
-  execution_review_cap_auto_succeeded: "Review Cap Auto-Succeeded",
-  validation_gate_cap_auto_succeeded: "Validation Cap Auto-Succeeded",
   run_cancelled_by_user: "Run Cancelled by User",
 };
-
-const REVIEW_CAP_AUTO_SUCCEEDED_BADGE = "Review Cap Auto-Succeeded";
-const VALIDATION_CAP_AUTO_SUCCEEDED_BADGE = "Validation Cap Auto-Succeeded";
-const LOOP_CAP_AUTO_SUCCEEDED_BADGE = "Cap Auto-Succeeded";
 
 const NOISE_REASON_CODES = new Set(["orchestration_progress"]);
 
@@ -27,21 +21,6 @@ interface FanOutGroup {
   childNodeIds: string[];
 }
 
-function fanOutLoopCapBadge(milestones: Milestone[]): string | undefined {
-  const hasReview = milestones.some((milestone) => milestone.badge === REVIEW_CAP_AUTO_SUCCEEDED_BADGE);
-  const hasValidation = milestones.some((milestone) => milestone.badge === VALIDATION_CAP_AUTO_SUCCEEDED_BADGE);
-  if (hasReview && hasValidation) {
-    return LOOP_CAP_AUTO_SUCCEEDED_BADGE;
-  }
-  if (hasReview) {
-    return REVIEW_CAP_AUTO_SUCCEEDED_BADGE;
-  }
-  if (hasValidation) {
-    return VALIDATION_CAP_AUTO_SUCCEEDED_BADGE;
-  }
-  return undefined;
-}
-
 export function isNoiseReasonCode(reasonCode?: string | null): boolean {
   return !!reasonCode && NOISE_REASON_CODES.has(reasonCode);
 }
@@ -49,7 +28,7 @@ export function isNoiseReasonCode(reasonCode?: string | null): boolean {
 export function specialReasonLabel(event: TimelineEvent): string {
   const reasonCode = typeof event.reason_code === "string" ? event.reason_code.trim() : "";
   if (reasonCode !== "") {
-    return SPECIAL_REASON_LABELS[reasonCode] ?? "";
+    return SPECIAL_REASON_LABELS[reasonCode] ?? notRerunReasonLabel(reasonCode) ?? "";
   }
   const payload = event.payload_json ?? {};
   const action = typeof payload.action === "string" ? payload.action.trim().toLowerCase() : "";
@@ -356,6 +335,10 @@ export function synthesizeMilestones(
 	  status = "rework";
 	  kind = "node_failed";
 	  detail = reworkRequestLabel(latestFailedEvent?.reason_code);
+	} else if (effectiveState === "not_rerun") {
+	  status = "not_rerun";
+	  kind = "node_completed";
+	  detail = "Used all its rounds; not run again";
 	} else if (effectiveState === "succeeded") {
 	  status = "succeeded";
       kind = "node_completed";
@@ -463,9 +446,8 @@ export function synthesizeMilestones(
     const cancelled = statusCounts.cancelled;
     const skipped = statusCounts.skipped;
 	    const rework = statusCounts.rework;
-	    const autoSucceededAtCap = childMilestones.filter((milestone) => milestone.badge === VALIDATION_CAP_AUTO_SUCCEEDED_BADGE || milestone.badge === REVIEW_CAP_AUTO_SUCCEEDED_BADGE).length;
+	    const notRerun = statusCounts.not_rerun;
 	    const total = childMilestones.length;
-	    const loopCapBadge = fanOutLoopCapBadge(childMilestones);
 
 		const earliest = childMilestones.reduce((value, milestone) => {
 			if (value === "" || milestone.timestamp < value) {
@@ -518,14 +500,14 @@ export function synthesizeMilestones(
     } else if (skipped > 0) {
       status = "skipped";
 	      summaryDetail = `${succeeded} of ${total} succeeded, ${skipped} skipped`;
+    } else if (notRerun > 0) {
+      status = "not_rerun";
+      summaryDetail = notRerun === total
+        ? "Used all their rounds; not run again"
+        : `${succeeded} of ${total} succeeded, ${notRerun} not run again`;
     } else {
       status = "succeeded";
-	      summaryDetail = autoSucceededAtCap > 0
-	        ? `All ${total} succeeded, ${autoSucceededAtCap} auto-succeeded at cap`
-	        : `All ${total} succeeded`;
-	      if (autoSucceededAtCap > 0) {
-	        badge = loopCapBadge;
-	      }
+	      summaryDetail = `All ${total} succeeded`;
     }
 
     const allEvents = childMilestones.flatMap((milestone) => milestone.events);
@@ -911,7 +893,7 @@ function latestNodeLifecycleState(events: TimelineEvent[], currentNodeRunID?: st
 				case "attempt.started":
 					return "running";
 				case "attempt.succeeded":
-					return "succeeded";
+					return notRerunReasonLabel(event.reason_code) ? "not_rerun" : "succeeded";
 				case "attempt.failed":
 					return isReworkTimelineEvent(event) ? "rework" : "failed";
 				case "attempt.cancelled":
@@ -953,6 +935,8 @@ function executionLifecycleStatus(execution?: RunExecution): RunStatusTone | und
 				return "running";
 		case "succeeded":
 			return "succeeded";
+		case "not_rerun":
+			return "not_rerun";
 		case "rework":
 			return "rework";
 		case "failed":
@@ -984,6 +968,7 @@ function countMilestoneStatuses(milestones: Milestone[]): Record<RunStatusTone, 
 		cancelled: 0,
 		skipped: 0,
 		rework: 0,
+		not_rerun: 0,
 		neutral: 0,
 	};
 	for (const milestone of milestones) {

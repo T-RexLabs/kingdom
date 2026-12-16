@@ -29,7 +29,9 @@ const baseRun = {
   updated_at: "2026-03-06T10:01:00.000Z",
   last_activity_at: "2026-03-06T10:01:00.000Z",
   start_state: "not_started",
-  run_until_all_approve: false,
+  reviews: true,
+  validations: true,
+  when_rounds_run_out: "pass_and_continue",
   autonomous_approvals: true,
   publish_mode: "git_worktree",
   max_execution_review_cycles: 5,
@@ -166,7 +168,9 @@ describe("work order panel", () => {
       <WorkOrderPanel
         run={{
           ...baseRun,
-          workflow_id: "work-order-skip-review-validation-v1",
+          workflow_id: "work-order-without-review-validation-v1",
+          reviews: false,
+          validations: false,
           publish_mode: "direct",
           model_selection: {
             global: { model: "github-copilot/gpt-5.4-mini" },
@@ -182,7 +186,10 @@ describe("work order panel", () => {
       />,
     );
 
-    expect(screen.getByText("Review and Validation Skipped")).toBeInTheDocument();
+    const gateSettings = screen.getByRole("region", { name: "Work order settings" });
+    expect(within(gateSettings).getByText("Reviews").nextElementSibling).toHaveTextContent("Off");
+    expect(within(gateSettings).getByText("Validations").nextElementSibling).toHaveTextContent("Off");
+    expect(within(gateSettings).queryByText("When Rounds Run Out")).not.toBeInTheDocument();
     expect(screen.queryByText("Limits")).not.toBeInTheDocument();
     expect(screen.getByText("Direct to Project")).toBeInTheDocument();
     expect(screen.getByText("github-copilot/gpt-5.4-mini")).toBeInTheDocument();
@@ -249,7 +256,11 @@ describe("work order panel", () => {
         run={{
           ...baseRun,
           autonomous_approvals: false,
-          run_until_all_approve: true,
+          reviews: true,
+          validations: true,
+          when_rounds_run_out: "keep_going",
+          max_execution_review_cycles: 5,
+          max_validation_rework_cycles: 5,
           model_selection: {
             global: { model: "global/model" },
             role_overrides: {
@@ -267,15 +278,18 @@ describe("work order panel", () => {
     );
     const settings = screen.getByRole("region", { name: "Work order settings" });
     expect(within(settings).getByText("Requires Your Approval")).toBeVisible();
-    expect(within(settings).getByText("Until All Approve")).toBeVisible();
+    expect(within(settings).getByText("Keep Going Until Approved")).toBeVisible();
+    expect(within(settings).getAllByText("No Limit")).toHaveLength(2);
     expect(
       within(settings)
         .getAllByRole("term")
         .map((term) => term.textContent),
     ).toEqual([
       "Approval",
-      "Review Flow",
       "Publish Target",
+      "Reviews",
+      "Validations",
+      "When Rounds Run Out",
       "Default Model",
       "Coordinator",
       "Builder",

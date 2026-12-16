@@ -119,6 +119,19 @@ func CountReviewReworkWavesBeforeWaveForNodeIDs(ctx context.Context, q reviewWav
 	return countReviewReworkWavesForNodes(ctx, q, runID, normalizeWaveNodeIDs(nodeIDs), wave)
 }
 
+// CountFailedRoundsBeforeWave counts the rework rounds the gates in nodeIDs,
+// all of nodeClass, requested before wave.
+func CountFailedRoundsBeforeWave(ctx context.Context, q reviewWaveReadQuerier, runID, nodeClass string, nodeIDs []string, wave int) (int, error) {
+	switch strings.TrimSpace(nodeClass) {
+	case coreworkflow.NodeClassExecutionReview:
+		return CountReviewReworkWavesBeforeWaveForNodeIDs(ctx, q, runID, nodeIDs, wave)
+	case coreworkflow.NodeClassValidationGates:
+		return CountValidationReworkWavesBeforeWaveForNodeIDs(ctx, q, runID, nodeIDs, wave)
+	default:
+		return 0, nil
+	}
+}
+
 func countReviewReworkWaves(ctx context.Context, q reviewWaveReadQuerier, runID string, beforeWave int) (int, error) {
 	if q == nil {
 		return 0, fmt.Errorf("review wave querier is required")

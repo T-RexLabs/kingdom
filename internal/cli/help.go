@@ -156,11 +156,11 @@ var helpTopics = []*helpTopic{
 		flags: func(flags *flag.FlagSet) {
 			bindCreateWorkOrderFlags(flags, &createWorkOrderOptions{})
 		},
-		flagOrder: []string{"title", "text", "global-model", "agent-model-overrides", "publish-mode", "autonomous-approvals", "metadata-json", "skip-reviews-and-validations", "run-until-all-approve", "max-execution-review-cycles", "max-validation-rework-cycles"},
+		flagOrder: []string{"title", "text", "global-model", "agent-model-overrides", "publish-mode", "autonomous-approvals", "metadata-json", "no-reviews", "no-validations", "max-execution-review-cycles", "max-validation-rework-cycles", "when-rounds-run-out"},
 		notes: []string{
 			"`--global-model` is required when provider.engine=opencode and `--server` is omitted.",
 			"`--global-model` example: `github-copilot/gpt-5.4-mini`; `--agent-model-overrides` example: `builder=github-copilot/gpt-5.4-mini,reviewer=github-copilot/gpt-5.4-mini`.",
-			"`--max-execution-review-cycles=0` and `--max-validation-rework-cycles=0` auto-succeed review or validation at the cap boundary.",
+			"After its last round, the builder acts on a gate's findings once more; the gate then isn't run again unless `--when-rounds-run-out=keep_going`.",
 		},
 		includeGlobalFlags: true,
 	},
@@ -178,11 +178,11 @@ var helpTopics = []*helpTopic{
 		flags: func(flags *flag.FlagSet) {
 			bindRunStartFlags(flags, &runStartOptions{})
 		},
-		flagOrder: []string{"work-order-id", "global-model", "agent-model-overrides", "publish-mode", "autonomous-approvals", "skip-reviews-and-validations", "run-until-all-approve", "max-execution-review-cycles", "max-validation-rework-cycles"},
+		flagOrder: []string{"work-order-id", "global-model", "agent-model-overrides", "publish-mode", "autonomous-approvals", "no-reviews", "no-validations", "max-execution-review-cycles", "max-validation-rework-cycles", "when-rounds-run-out"},
 		notes: []string{
 			"`--global-model` is required when provider.engine=opencode and `--server` is omitted.",
 			"`--global-model` example: `github-copilot/gpt-5.4-mini`; `--agent-model-overrides` example: `builder=github-copilot/gpt-5.4-mini,reviewer=github-copilot/gpt-5.4-mini`.",
-			"`--max-execution-review-cycles=0` and `--max-validation-rework-cycles=0` auto-succeed review or validation at the cap boundary.",
+			"After its last round, the builder acts on a gate's findings once more; the gate then isn't run again unless `--when-rounds-run-out=keep_going`.",
 		},
 		includeGlobalFlags: true,
 	},

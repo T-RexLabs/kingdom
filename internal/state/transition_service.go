@@ -566,7 +566,7 @@ func (s *TransitionService) loopCapAutoSuccessAllowed(ctx context.Context, tx *s
 	if !workflow.IsLoopCapAutoSuccessReasonCode(trimmedNodeClass, req.ReasonCode) {
 		return false, nil
 	}
-	settings, err := loadRunLoopSettingsTx(ctx, tx, req.RunID)
+	settings, err := LoadRunLoopSettings(ctx, tx, req.RunID)
 	if err != nil {
 		return false, err
 	}
@@ -588,21 +588,11 @@ func (s *TransitionService) loopCapAutoSuccessAllowed(ctx context.Context, tx *s
 	if err != nil {
 		return false, err
 	}
-	failedReviewCycles := 0
-	failedValidationWaves := 0
-	if settings.HasExecutionReview && trimmedNodeClass == workflow.NodeClassExecutionReview {
-		failedReviewCycles, err = CountReviewReworkWavesBeforeWaveForNodeIDs(ctx, tx, req.RunID, participantNodeIDs, wave)
-		if err != nil {
-			return false, err
-		}
+	failedRounds, err := CountFailedRoundsBeforeWave(ctx, tx, req.RunID, trimmedNodeClass, participantNodeIDs, wave)
+	if err != nil {
+		return false, err
 	}
-	if settings.HasValidationGates && trimmedNodeClass == workflow.NodeClassValidationGates {
-		failedValidationWaves, err = CountValidationReworkWavesBeforeWaveForNodeIDs(ctx, tx, req.RunID, participantNodeIDs, wave)
-		if err != nil {
-			return false, err
-		}
-	}
-	return workflow.ReadyNodeAutoSucceedsAtLoopCap(settings, trimmedNodeClass, wave, failedReviewCycles, failedValidationWaves), nil
+	return workflow.GateAtLimitFor(settings, trimmedNodeClass, wave, failedRounds) == workflow.GateNotRerun, nil
 }
 
 func containsLoopCapParticipantNode(nodeIDs []string, nodeID string) bool {

@@ -1194,7 +1194,12 @@ func TestEnsureWorkflowSeedsPublishesAllBundledWorkflows(t *testing.T) {
 	}
 
 	sort.Strings(workflowIDs)
-	want := []string{workflow.DefaultWorkflowID, workflow.SkipReviewValidationWorkflowID}
+	want := []string{
+		workflow.BuiltInWorkflowID(true, true),
+		workflow.BuiltInWorkflowID(false, true),
+		workflow.BuiltInWorkflowID(true, false),
+		workflow.BuiltInWorkflowID(false, false),
+	}
 	sort.Strings(want)
 	if len(workflowIDs) != len(want) {
 		t.Fatalf("expected %d workflow seed publishes, got %d (%v)", len(want), len(workflowIDs), workflowIDs)

@@ -16,6 +16,7 @@ import (
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/core/providerexecution"
 	coreverdict "kingdom/internal/core/verdict"
+	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/mailboxview"
 	"kingdom/internal/state"
@@ -53,23 +54,20 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	var lastActivityAt string
 	var startedAt sql.NullString
 	var autonomousApprovalsInt int
-	var runUntilAllApproveInt int
-	var maxExecutionReviewCycles int
-	var maxValidationReworkCycles int
 	var publishMode string
 	var modelSelectionJSON string
 	var pendingApprovalKey sql.NullString
 	err = tx.QueryRowContext(
 		r.Context(),
 		`SELECT wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.created_at, wr.updated_at, ra.last_activity_at,
-		        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.run_until_all_approve, 0), COALESCE(wr.max_execution_review_cycles, 2), COALESCE(wr.max_validation_rework_cycles, 2), COALESCE(wr.publish_mode, 'direct'), COALESCE(wr.model_selection_json, '{}'), `+state.PendingApprovalKeySelectExpr("wr")+`, `+state.RunStartedAtSelectExpr("wr")+`, `+state.RunStartStateSelectExpr("wr")+`
+		        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), COALESCE(wr.model_selection_json, '{}'), `+state.PendingApprovalKeySelectExpr("wr")+`, `+state.RunStartedAtSelectExpr("wr")+`, `+state.RunStartStateSelectExpr("wr")+`
 		 FROM workflow_runs wr
 		 JOIN run_activity ra ON ra.run_id = wr.run_id
 		 JOIN workflow_definitions wd ON wd.workflow_definition_id = wr.workflow_definition_id
 		 JOIN work_orders d ON d.work_order_id = wr.work_order_id
 		 WHERE wr.run_id = ?`,
 		runID,
-	).Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &runUntilAllApproveInt, &maxExecutionReviewCycles, &maxValidationReworkCycles, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+	).Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.get_run", map[string]any{"run_id": runID})
 		return
@@ -89,10 +87,17 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	autonomousApprovals := autonomousApprovalsInt != 0
 	summary.AutonomousApprovals = &autonomousApprovals
 	summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState)))
-	runUntilAllApprove := runUntilAllApproveInt != 0
-	summary.RunUntilAllApprove = &runUntilAllApprove
-	summary.MaxExecutionReviewCycles = &maxExecutionReviewCycles
-	summary.MaxValidationReworkCycles = &maxValidationReworkCycles
+	loopSettings, err := state.LoadRunLoopSettings(r.Context(), tx, runID)
+	if err != nil {
+		s.writeInternalError(w, "fetch run failed")
+		return
+	}
+	gates := runGateSettings(loopSettings)
+	summary.Reviews = &gates.reviews
+	summary.Validations = &gates.validations
+	summary.WhenRoundsRunOut = &gates.whenRoundsRunOut
+	summary.MaxExecutionReviewCycles = &gates.maxReviewRounds
+	summary.MaxValidationReworkCycles = &gates.maxValidationRounds
 	summary.PublishMode = refRunPublishMode(gen.RunPublishMode(workspace.NormalizePublishMode(publishMode)))
 	modelSelection, decodeErr := decodeRunModelSelection(modelSelectionJSON)
 	if decodeErr != nil {
@@ -107,17 +112,17 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	reviewCurrentWave, validationCurrentWave, reviewReworkCycles, validationReworkWaves, reviewAutoSucceededCount, validationAutoSucceededCount, metricsErr := s.fetchLoopMetrics(r.Context(), tx, runID)
+	metrics, metricsErr := s.fetchLoopMetrics(r.Context(), tx, runID)
 	if metricsErr != nil {
 		s.writeInternalError(w, "fetch run failed")
 		return
 	}
-	summary.ReviewCurrentWave = reviewCurrentWave
-	summary.ValidationCurrentWave = validationCurrentWave
-	summary.ReviewReworkCycles = reviewReworkCycles
-	summary.ValidationReworkWaves = validationReworkWaves
-	summary.ReviewAutoSucceededCount = reviewAutoSucceededCount
-	summary.ValidationAutoSucceededCount = validationAutoSucceededCount
+	summary.ReviewCurrentWave = metrics.reviewCurrentWave
+	summary.ValidationCurrentWave = metrics.validationCurrentWave
+	summary.ReviewReworkCycles = metrics.reviewReworkCycles
+	summary.ValidationReworkWaves = metrics.validationReworkWaves
+	summary.ReviewNotRerun = metrics.reviewNotRerun
+	summary.ValidationNotRerun = metrics.validationNotRerun
 
 	streamCursor, streamCursorErr := s.loadRunStreamCursor(r.Context(), tx, runID)
 	if streamCursorErr != nil {
@@ -148,72 +153,67 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
-func (s *Server) fetchLoopMetrics(ctx context.Context, q sqlReadQuerier, runID string) (int, int, int, int, int, int, error) {
-	var reviewCurrentWave int
-	if err := q.QueryRowContext(ctx, `
+type runLoopMetrics struct {
+	reviewCurrentWave     int
+	validationCurrentWave int
+	reviewReworkCycles    int
+	validationReworkWaves int
+	reviewNotRerun        bool
+	validationNotRerun    bool
+}
+
+func (s *Server) fetchLoopMetrics(ctx context.Context, q sqlReadQuerier, runID string) (runLoopMetrics, error) {
+	var metrics runLoopMetrics
+	var err error
+	if metrics.reviewCurrentWave, err = latestGateWave(ctx, q, runID, workflow.NodeClassExecutionReview); err != nil {
+		return runLoopMetrics{}, err
+	}
+	if metrics.validationCurrentWave, err = latestGateWave(ctx, q, runID, workflow.NodeClassValidationGates); err != nil {
+		return runLoopMetrics{}, err
+	}
+	if metrics.reviewReworkCycles, err = state.CountReviewReworkWaves(ctx, q, runID); err != nil {
+		return runLoopMetrics{}, err
+	}
+	if metrics.validationReworkWaves, err = state.CountValidationReworkWaves(ctx, q, runID); err != nil {
+		return runLoopMetrics{}, err
+	}
+	if metrics.reviewNotRerun, err = gateNotRerun(ctx, q, runID, workflow.NodeClassExecutionReview); err != nil {
+		return runLoopMetrics{}, err
+	}
+	if metrics.validationNotRerun, err = gateNotRerun(ctx, q, runID, workflow.NodeClassValidationGates); err != nil {
+		return runLoopMetrics{}, err
+	}
+	return metrics, nil
+}
+
+func latestGateWave(ctx context.Context, q sqlReadQuerier, runID, nodeClass string) (int, error) {
+	var wave int
+	err := q.QueryRowContext(ctx, `
 SELECT COALESCE(MAX(nr.wave), 0)
 FROM node_runs nr
 JOIN workflow_runs wr ON wr.run_id = nr.run_id
 JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
 WHERE nr.run_id = ?
-	  AND wn.node_class = 'execution_review'`, runID).Scan(&reviewCurrentWave); err != nil {
-		return 0, 0, 0, 0, 0, 0, err
-	}
+  AND wn.node_class = ?`, runID, nodeClass).Scan(&wave)
+	return wave, err
+}
 
-	var validationCurrentWave int
-	if err := q.QueryRowContext(ctx, `
-SELECT COALESCE(MAX(nr.wave), 0)
-FROM node_runs nr
-JOIN workflow_runs wr ON wr.run_id = nr.run_id
-JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
-WHERE nr.run_id = ?
-	  AND wn.node_class = 'validation_gates'`, runID).Scan(&validationCurrentWave); err != nil {
-		return 0, 0, 0, 0, 0, 0, err
-	}
-
-	var reviewFailedCycles int
-	if count, err := state.CountReviewReworkWaves(ctx, q, runID); err != nil {
-		return 0, 0, 0, 0, 0, 0, err
-	} else {
-		reviewFailedCycles = count
-	}
-
-	var validationFailedWaves int
-	if count, err := state.CountValidationReworkWaves(ctx, q, runID); err != nil {
-		return 0, 0, 0, 0, 0, 0, err
-	} else {
-		validationFailedWaves = count
-	}
-
-	var reviewAutoSucceededCount int
-	if err := q.QueryRowContext(ctx, `
-SELECT COUNT(DISTINCT nr.wave)
-FROM events e
-JOIN node_runs nr ON nr.node_run_id = e.node_run_id AND nr.run_id = e.run_id
-JOIN workflow_runs wr ON wr.run_id = nr.run_id
-JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
-WHERE e.run_id = ?
-  AND e.event_type = 'attempt.succeeded'
-  AND e.reason_code = 'execution_review_cap_auto_succeeded'
-  AND wn.node_class = 'execution_review'`, runID).Scan(&reviewAutoSucceededCount); err != nil {
-		return 0, 0, 0, 0, 0, 0, err
-	}
-
-	var validationAutoSucceededCount int
-	if err := q.QueryRowContext(ctx, `
-SELECT COUNT(DISTINCT nr.wave)
-FROM events e
-JOIN node_runs nr ON nr.node_run_id = e.node_run_id AND nr.run_id = e.run_id
-JOIN workflow_runs wr ON wr.run_id = nr.run_id
-JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
-WHERE e.run_id = ?
-  AND e.event_type = 'attempt.succeeded'
-  AND e.reason_code = 'validation_gate_cap_auto_succeeded'
-  AND wn.node_class = 'validation_gates'`, runID).Scan(&validationAutoSucceededCount); err != nil {
-		return 0, 0, 0, 0, 0, 0, err
-	}
-
-	return reviewCurrentWave, validationCurrentWave, reviewFailedCycles, validationFailedWaves, reviewAutoSucceededCount, validationAutoSucceededCount, nil
+// gateNotRerun reports whether a gate of nodeClass was settled without
+// running because it had used all its rounds.
+func gateNotRerun(ctx context.Context, q sqlReadQuerier, runID, nodeClass string) (bool, error) {
+	var found int
+	err := q.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1
+  FROM events e
+  JOIN node_runs nr ON nr.node_run_id = e.node_run_id AND nr.run_id = e.run_id
+  JOIN workflow_runs wr ON wr.run_id = nr.run_id
+  JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
+  WHERE e.run_id = ?
+    AND e.event_type = 'attempt.succeeded'
+    AND e.reason_code = ?
+    AND wn.node_class = ?)`, runID, workflow.LoopCapAutoSuccessReasonCode(nodeClass), nodeClass).Scan(&found)
+	return found != 0, err
 }
 
 func (s *Server) loadRunTabCounts(ctx context.Context, q sqlReadQuerier, runID string) (*gen.RunTabCounts, error) {
@@ -1117,7 +1117,17 @@ func buildRunExecutionItem(record executionstore.RunExecutionRecord) runExecutio
 		item.HandoffState = &record.CancellationHandoffState.String
 	}
 	item.StopRetryAvailable = record.StopRetryAvailable
+	item.NotRerun = notRerunField(record.NotRerun)
 	return item
+}
+
+// notRerunField reports not_rerun only for attempts Kingdom settled without
+// running.
+func notRerunField(notRerun bool) *bool {
+	if !notRerun {
+		return nil
+	}
+	return &notRerun
 }
 
 func buildGeneratedRunExecution(record executionstore.RunExecutionRecord) gen.RunExecution {
@@ -1134,6 +1144,7 @@ func buildGeneratedRunExecution(record executionstore.RunExecutionRecord) gen.Ru
 		ActivityAt:         mustParseRFC3339(record.ActivityAt),
 		UpdatedAt:          mustParseRFC3339(record.UpdatedAt),
 		StopRetryAvailable: record.StopRetryAvailable,
+		NotRerun:           notRerunField(record.NotRerun),
 	}
 	if value := nullableString(record.LogicalSessionID); value != nil {
 		item.LogicalSessionId = value
@@ -1194,6 +1205,7 @@ func buildRunNodeAttemptHistoryItem(record executionstore.RunNodeAttemptHistoryR
 		ActivityAt:         mustParseRFC3339(record.ActivityAt),
 		UpdatedAt:          mustParseRFC3339(record.UpdatedAt),
 		StopRetryAvailable: record.StopRetryAvailable,
+		NotRerun:           notRerunField(record.NotRerun),
 		Superseded:         record.SupersededAt.Valid,
 		RetryRelationships: make([]gen.RunAttemptRetryRelationship, 0, len(record.RetryRelationships)),
 	}
@@ -1656,6 +1668,9 @@ func buildRunGraphNode(record executionstore.RunNodeExecutionRecord) gen.RunGrap
 		RequiredRole:       record.RequiredRole,
 		ExecutionOwnership: gen.RunGraphNodeExecutionOwnership(record.ExecutionOwnership),
 		State:              runGraphNodeState(record.NodeStatus, currentFailureCode(record)),
+	}
+	if node.State == gen.RunGraphNodeStateSucceeded && record.Current != nil && record.Current.NotRerun {
+		node.State = gen.RunGraphNodeStateNotRerun
 	}
 	if record.VisibleNodeRunID.Valid {
 		node.NodeRunId = &record.VisibleNodeRunID.String

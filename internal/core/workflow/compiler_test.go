@@ -183,6 +183,22 @@ edges: []
 		assertCompileStage(t, err, CompileStageSchemaValidate)
 	})
 
+	t.Run("schema_violation_zero_round_limit", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := compiler.CompileYAML([]byte(`version: v1
+workflow_id: work-order-v1
+nodes:
+  - node_id: execution_review
+    required_role: reviewer
+    node_class: execution_review
+edges: []
+metadata:
+  max_execution_review_cycles: 0
+`))
+		assertCompileStage(t, err, CompileStageSchemaValidate)
+	})
+
 	t.Run("graph_violation_cycle", func(t *testing.T) {
 		t.Parallel()
 

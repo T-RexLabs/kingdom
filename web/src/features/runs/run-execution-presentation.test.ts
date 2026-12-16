@@ -5,6 +5,11 @@ import { presentRunNodeExecution, presentRecoveryTimeline } from "./run-executio
 const node = (overrides: Partial<RunNodeExecution>): Pick<RunNodeExecution, "status" | "failure" | "recovery"> => ({ status: "failed", ...overrides });
 
 describe("run execution presentation", () => {
+	it("presents a gate settled at its limit as Not Rerun, not Succeeded", () => {
+		const presentation = presentRunNodeExecution(node({ status: "succeeded" }), { status: "succeeded", not_rerun: true });
+		expect(presentation).toMatchObject({ status: "not_rerun", tone: "not_rerun", heading: "Not Rerun", description: "This step used all its rounds, so Kingdom didn't run it again." });
+	});
+
   it("keeps canonical cancellation above retained failure and recovery diagnostics", () => {
     const presentation = presentRunNodeExecution(node({ status: "cancelled", failure: { code: "provider_cancelled", classification: "permanent", category: "provider", retryable: false, operator_text: "Guardian recorded provider cancellation." }, recovery: { phase: "exhausted", trigger: "automatic_retry", reason_code: "provider_cancelled", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }), { status: "cancelled", failure_code: "provider_cancelled", failure_text: "Guardian recorded provider cancellation." });
     expect(presentation).toMatchObject({ status: "cancelled", tone: "cancelled", heading: "Cancelled", description: "This step stopped before completion." });

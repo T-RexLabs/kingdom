@@ -771,7 +771,7 @@ func (r *Runtime) handleCreateWorkOrder(ctx context.Context, args []string) erro
 	if autonomousApprovals != nil {
 		runRequest.AutonomousApprovals = autonomousApprovals
 	}
-	if err := applyRunWorkflowOptions(&runRequest, opts.skipReviewsAndValidations, opts.runUntilAllApprove, opts.maxExecutionReviewCycles, opts.maxValidationReworkCycles); err != nil {
+	if err := applyRunGateOptions(&runRequest, opts.gates); err != nil {
 		return commandUsage(err)
 	}
 	modelSelection, err := buildRunModelSelection(opts.globalModel, opts.agentModelOverridesRaw)
@@ -789,7 +789,7 @@ func (r *Runtime) handleCreateWorkOrder(ctx context.Context, args []string) erro
 	runRequest.WorkOrderId = workOrderResponse.WorkOrderId
 	runResponse, err := r.createRun(ctx, runRequest)
 	if err != nil {
-		return &workOrderIssueError{WorkOrderID: workOrderResponse.WorkOrderId, SkipReviewsAndValidations: opts.skipReviewsAndValidations, RunRequest: runRequest, Err: err}
+		return &workOrderIssueError{WorkOrderID: workOrderResponse.WorkOrderId, RunRequest: runRequest, Err: err}
 	}
 
 	if r.config.JSONOutput {
@@ -884,7 +884,7 @@ func (r *Runtime) handleRunStart(ctx context.Context, args []string) error {
 	if autonomousApprovals != nil {
 		request.AutonomousApprovals = autonomousApprovals
 	}
-	if err := applyRunWorkflowOptions(&request, opts.skipReviewsAndValidations, opts.runUntilAllApprove, opts.maxExecutionReviewCycles, opts.maxValidationReworkCycles); err != nil {
+	if err := applyRunGateOptions(&request, opts.gates); err != nil {
 		return commandUsage(err)
 	}
 	modelSelection, err := buildRunModelSelection(opts.globalModel, opts.agentModelOverridesRaw)
@@ -1775,28 +1775,32 @@ func buildRunModelSelection(globalModel string, agentModelOverridesRaw string) (
 	return selection, nil
 }
 
-func assignLoopOverrides(request *gen.CreateRunRequest, maxExecutionReviewCycles int, maxValidationReworkCycles int) error {
-	if maxExecutionReviewCycles < -1 {
-		return errors.New("--max-execution-review-cycles must be greater than or equal to zero when provided")
+func applyRunGateOptions(request *gen.CreateRunRequest, gates runGateOptions) error {
+	if gates.noReviews {
+		noReviews := false
+		request.Reviews = &noReviews
 	}
-	if maxValidationReworkCycles < -1 {
-		return errors.New("--max-validation-rework-cycles must be greater than or equal to zero when provided")
+	if gates.noValidations {
+		noValidations := false
+		request.Validations = &noValidations
 	}
-	if maxExecutionReviewCycles >= 0 {
-		request.MaxExecutionReviewCycles = &maxExecutionReviewCycles
+	if strings.TrimSpace(gates.whenRoundsRunOut) != "" {
+		choice, err := workflow.ParseWhenRoundsRunOut(gates.whenRoundsRunOut)
+		if err != nil {
+			return fmt.Errorf("--when-rounds-run-out: %w", err)
+		}
+		whenRoundsRunOut := gen.WhenRoundsRunOut(choice)
+		request.WhenRoundsRunOut = &whenRoundsRunOut
 	}
-	if maxValidationReworkCycles >= 0 {
-		request.MaxValidationReworkCycles = &maxValidationReworkCycles
+	if gates.maxReviewRounds.set {
+		maxReviewRounds := gates.maxReviewRounds.value
+		request.MaxExecutionReviewCycles = &maxReviewRounds
+	}
+	if gates.maxValidationRounds.set {
+		maxValidationRounds := gates.maxValidationRounds.value
+		request.MaxValidationReworkCycles = &maxValidationRounds
 	}
 	return nil
-}
-
-func applyRunWorkflowOptions(request *gen.CreateRunRequest, skipReviewsAndValidations bool, runUntilAllApprove bool, maxExecutionReviewCycles int, maxValidationReworkCycles int) error {
-	if skipReviewsAndValidations {
-		request.SkipReviewsAndValidations = &skipReviewsAndValidations
-	}
-	request.RunUntilAllApprove = &runUntilAllApprove
-	return assignLoopOverrides(request, maxExecutionReviewCycles, maxValidationReworkCycles)
 }
 
 func newIdempotencyKey(scope string) (string, error) {
@@ -1844,10 +1848,9 @@ type apiError struct {
 }
 
 type workOrderIssueError struct {
-	WorkOrderID               string
-	SkipReviewsAndValidations bool
-	RunRequest                gen.CreateRunRequest
-	Err                       error
+	WorkOrderID string
+	RunRequest  gen.CreateRunRequest
+	Err         error
 }
 
 func (e *workOrderIssueError) Error() string {
@@ -1912,16 +1915,15 @@ func (r *Runtime) writeError(err error) int {
 
 func (r *Runtime) writeWorkOrderIssueError(err *workOrderIssueError) {
 	recoveryCommand := buildRunRecoveryCommand(err.RunRequest, err.Err)
-	workflowID := workflow.BuiltInWorkflowID(err.SkipReviewsAndValidations)
+	workflowID := workflow.BuiltInWorkflowID(err.RunRequest.Reviews == nil || *err.RunRequest.Reviews, err.RunRequest.Validations == nil || *err.RunRequest.Validations)
 	if r.config.JSONOutput {
 		payload := map[string]any{
 			"error": map[string]any{
 				"message": err.Error(),
 			},
-			"work_order_id":                err.WorkOrderID,
-			"skip_reviews_and_validations": err.SkipReviewsAndValidations,
-			"workflow_id":                  workflowID,
-			"recovery_command":             recoveryCommand,
+			"work_order_id":    err.WorkOrderID,
+			"workflow_id":      workflowID,
+			"recovery_command": recoveryCommand,
 		}
 		_ = writeJSON(r.stderr, payload)
 		return
@@ -1960,11 +1962,14 @@ func buildRunRecoveryCommand(request gen.CreateRunRequest, cause error) string {
 	if request.AutonomousApprovals != nil {
 		parts = append(parts, "--autonomous-approvals="+strconv.FormatBool(*request.AutonomousApprovals))
 	}
-	if request.SkipReviewsAndValidations != nil && *request.SkipReviewsAndValidations {
-		parts = append(parts, "--skip-reviews-and-validations")
+	if request.Reviews != nil && !*request.Reviews {
+		parts = append(parts, "--no-reviews")
 	}
-	if request.RunUntilAllApprove != nil && *request.RunUntilAllApprove {
-		parts = append(parts, "--run-until-all-approve")
+	if request.Validations != nil && !*request.Validations {
+		parts = append(parts, "--no-validations")
+	}
+	if request.WhenRoundsRunOut != nil {
+		parts = append(parts, "--when-rounds-run-out", string(*request.WhenRoundsRunOut))
 	}
 	if request.MaxExecutionReviewCycles != nil {
 		parts = append(parts, "--max-execution-review-cycles", strconv.Itoa(*request.MaxExecutionReviewCycles))

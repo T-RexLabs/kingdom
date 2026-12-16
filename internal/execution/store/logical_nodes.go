@@ -193,6 +193,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 		   WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending' AND aco.reason_code = 'agent_unresponsive'
 		     AND aco.handoff_state IN ('awaiting_quiescence', 'cancellation_dispatched', 'stop_retry_dispatched')
 		 ) THEN 1 ELSE 0 END,
+	       `+notRerunSelectExpr+`,
 	       COALESCE(cr.phase, ''), COALESCE(cr.trigger, ''), COALESCE(cr.reason_code, ''), COALESCE(cr.source_attempt_id, ''), COALESCE(cr.source_node_run_id, ''), cr.target_attempt_id,
 	       cr.target_node_run_id, COALESCE(cr.retry_index, 0), COALESCE(cr.retry_max, 0), COALESCE(cr.scheduled_at, ''), COALESCE(cr.last_updated_at, ''), cr.operator_text
 	FROM workflow_runs wr
@@ -241,7 +242,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 			&current.State, &currentExecutionMode, &current.LogicalSessionID, &current.ProviderSessionID, &current.QueuedAt, &current.ActivityAt,
 			&current.ProgressEventType, &current.ProgressReasonCode, &current.ProgressAt, &current.LaunchStartedAt, &current.StartedAt, &current.UpdatedAt,
 			&current.TerminalObservedAt, &current.CommittedAt, &current.FailureCode, &current.FailureText,
-			&current.CancellationPending, &current.CancellationHandoffState, &current.StopRetryAvailable,
+			&current.CancellationPending, &current.CancellationHandoffState, &current.StopRetryAvailable, &current.NotRerun,
 			&recovery.Phase, &recovery.Trigger, &recovery.ReasonCode, &recovery.SourceAttemptID, &recovery.SourceNodeRunID, &recovery.TargetAttemptID,
 			&recovery.TargetNodeRunID, &recovery.RetryIndex, &recovery.RetryMax, &recovery.ScheduledAt, &recovery.LastUpdatedAt, &recovery.OperatorText,
 		); err != nil {
@@ -385,6 +386,7 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 			WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending' AND aco.reason_code = 'agent_unresponsive'
 			  AND aco.handoff_state IN ('awaiting_quiescence', 'cancellation_dispatched', 'stop_retry_dispatched')
 		) THEN 1 ELSE 0 END,
+		`+notRerunSelectExpr+`,
 		nr.superseded_at, COALESCE(NULLIF(TRIM(pcs.provider_invocation_id), ''), NULLIF(TRIM(ae.active_provider_invocation_id), '')),
 		COALESCE(usage.usage_count, 0), COALESCE(usage.input_tokens, 0), COALESCE(usage.output_tokens, 0), COALESCE(usage.total_tokens, 0),
 		COALESCE(usage.reasoning_tokens, 0), COALESCE(usage.cache_read_tokens, 0), COALESCE(usage.cache_write_tokens, 0),
@@ -427,7 +429,7 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 			&record.RequiredRole, &record.AgentID, &record.State, &executionMode, &record.LogicalSessionID, &record.ProviderSessionID,
 			&record.QueuedAt, &record.ActivityAt, &record.ProgressEventType, &record.ProgressReasonCode, &record.ProgressAt, &record.LaunchStartedAt,
 			&record.StartedAt, &record.UpdatedAt, &record.TerminalObservedAt, &record.CommittedAt, &record.FailureCode, &record.FailureText,
-			&record.CancellationPending, &record.CancellationHandoffState, &record.StopRetryAvailable,
+			&record.CancellationPending, &record.CancellationHandoffState, &record.StopRetryAvailable, &record.NotRerun,
 			&record.SupersededAt, &record.ProviderInvocationID, &usageCount, &usage.InputTokens, &usage.OutputTokens, &usage.TotalTokens, &usage.ReasoningTokens, &usage.CacheReadTokens, &usage.CacheWriteTokens, &relationshipsJSON); err != nil {
 			return RunNodeAttemptsPage{}, fmt.Errorf("scan node attempt for run=%q node=%q: %w", runID, nodeID, err)
 		}

@@ -1,9 +1,37 @@
 package workflow
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
+// WhenRoundsRunOut is what a run does when a review or validation gate has
+// used all its rework rounds and the builder has acted on its last findings.
+type WhenRoundsRunOut string
+
+const (
+	// PassAndContinue does not run the gate again for the rest of the run.
+	PassAndContinue WhenRoundsRunOut = "pass_and_continue"
+	// StopAndAsk pauses the run so the Operator decides.
+	StopAndAsk WhenRoundsRunOut = "stop_and_ask"
+	// KeepGoing has no round limit: the gate runs until it approves.
+	KeepGoing WhenRoundsRunOut = "keep_going"
+)
+
+// ParseWhenRoundsRunOut accepts the three stored values.
+func ParseWhenRoundsRunOut(value string) (WhenRoundsRunOut, error) {
+	switch choice := WhenRoundsRunOut(strings.TrimSpace(value)); choice {
+	case PassAndContinue, StopAndAsk, KeepGoing:
+		return choice, nil
+	default:
+		return "", fmt.Errorf("when_rounds_run_out must be pass_and_continue, stop_and_ask, or keep_going")
+	}
+}
+
+// LoopSettings are a run's review and validation round limits. A limit is
+// zero only when the run has no gate of that class.
 type LoopSettings struct {
-	RunUntilAllApprove        bool
+	WhenRoundsRunOut          WhenRoundsRunOut
 	HasExecutionReview        bool
 	HasValidationGates        bool
 	MaxExecutionReviewCycles  int
@@ -11,181 +39,101 @@ type LoopSettings struct {
 }
 
 type LoopSettingsOverrides struct {
-	RunUntilAllApprove        *bool
+	WhenRoundsRunOut          *WhenRoundsRunOut
 	MaxExecutionReviewCycles  *int
 	MaxValidationReworkCycles *int
 }
 
-func DefinitionLoopSettings(definition Definition, runUntilAllApprove bool) LoopSettings {
-	hasExecutionReview := definitionHasNodeClass(definition.Nodes, NodeClassExecutionReview)
-	hasValidationGates := definitionHasNodeClass(definition.Nodes, NodeClassValidationGates)
-	return NormalizeLoopSettings(LoopSettings{
-		RunUntilAllApprove:        runUntilAllApprove,
-		HasExecutionReview:        hasExecutionReview,
-		HasValidationGates:        hasValidationGates,
-		MaxExecutionReviewCycles:  definitionLoopCapValue(definition.Metadata.MaxExecutionReviewCycles, hasExecutionReview, defaultMaxExecutionReviewCycles),
-		MaxValidationReworkCycles: definitionLoopCapValue(definition.Metadata.MaxValidationReworkCycles, hasValidationGates, defaultMaxValidationReworkCycles),
-	})
-}
-
+// ResolveRunLoopSettings applies a run's overrides to the round limits its
+// compiled workflow definition carries.
 func ResolveRunLoopSettings(definition Definition, overrides LoopSettingsOverrides) LoopSettings {
-	settings := DefinitionLoopSettings(definition, false)
-	if overrides.RunUntilAllApprove != nil {
-		settings.RunUntilAllApprove = *overrides.RunUntilAllApprove
+	settings := LoopSettings{
+		WhenRoundsRunOut:   PassAndContinue,
+		HasExecutionReview: definitionHasNodeClass(definition.Nodes, NodeClassExecutionReview),
+		HasValidationGates: definitionHasNodeClass(definition.Nodes, NodeClassValidationGates),
+	}
+	if overrides.WhenRoundsRunOut != nil {
+		settings.WhenRoundsRunOut = *overrides.WhenRoundsRunOut
 	}
 	if settings.HasExecutionReview {
-		if overrides.MaxExecutionReviewCycles != nil {
-			settings.MaxExecutionReviewCycles = *overrides.MaxExecutionReviewCycles
-		}
-	} else {
-		settings.MaxExecutionReviewCycles = 0
+		settings.MaxExecutionReviewCycles = firstSetInt(overrides.MaxExecutionReviewCycles, definition.Metadata.MaxExecutionReviewCycles)
 	}
 	if settings.HasValidationGates {
-		if overrides.MaxValidationReworkCycles != nil {
-			settings.MaxValidationReworkCycles = *overrides.MaxValidationReworkCycles
+		settings.MaxValidationReworkCycles = firstSetInt(overrides.MaxValidationReworkCycles, definition.Metadata.MaxValidationReworkCycles)
+	}
+	return settings
+}
+
+func firstSetInt(values ...*int) int {
+	for _, value := range values {
+		if value != nil {
+			return *value
 		}
-	} else {
-		settings.MaxValidationReworkCycles = 0
 	}
-	return NormalizeLoopSettings(settings)
+	return 0
 }
 
-func NormalizeLoopSettings(settings LoopSettings) LoopSettings {
-	normalized := settings
-	if !normalized.HasExecutionReview {
-		normalized.MaxExecutionReviewCycles = 0
-	} else if normalized.MaxExecutionReviewCycles < 0 {
-		normalized.MaxExecutionReviewCycles = defaultMaxExecutionReviewCycles
+// GateAtLimit is what Kingdom does with a review or validation gate that has
+// become ready again.
+type GateAtLimit int
+
+const (
+	// GateRuns dispatches the gate normally.
+	GateRuns GateAtLimit = iota
+	// GateNotRerun settles the gate without running it: it has used all its
+	// rounds and the builder has acted on its last findings.
+	GateNotRerun
+)
+
+// GateAtLimitFor decides whether a ready gate of nodeClass runs, given the
+// rework rounds that gate requested before this wave.
+func GateAtLimitFor(settings LoopSettings, nodeClass string, wave, failedRoundsBefore int) GateAtLimit {
+	if wave <= 0 || settings.WhenRoundsRunOut == KeepGoing {
+		return GateRuns
 	}
-	if !normalized.HasValidationGates {
-		normalized.MaxValidationReworkCycles = 0
-	} else if normalized.MaxValidationReworkCycles < 0 {
-		normalized.MaxValidationReworkCycles = defaultMaxValidationReworkCycles
+	limit, ok := roundLimit(settings, nodeClass)
+	if !ok || failedRoundsBefore < limit {
+		return GateRuns
 	}
-	if !normalized.HasExecutionReview && !normalized.HasValidationGates {
-		normalized.RunUntilAllApprove = false
-	}
-	return normalized
+	return GateNotRerun
 }
 
-func HasAnyExecutionLoops(settings LoopSettings) bool {
-	normalized := NormalizeLoopSettings(settings)
-	return normalized.HasExecutionReview || normalized.HasValidationGates
-}
-
-func CanStartExecutionReviewCycle(settings LoopSettings, failedReviewCycles int) (bool, bool) {
-	normalized := NormalizeLoopSettings(settings)
-	if !normalized.HasExecutionReview {
-		return false, true
-	}
-	if normalized.RunUntilAllApprove {
-		return true, false
-	}
-	if normalized.MaxExecutionReviewCycles <= 0 {
-		return false, true
-	}
-	if failedReviewCycles < normalized.MaxExecutionReviewCycles {
-		return true, false
-	}
-	return false, true
-}
-
+// CanQueueExecutionReviewRework reports whether a review that requested its
+// failedReviewCycles-th rework sends the work back to the builder. The builder
+// always acts on the round that reaches the limit.
 func CanQueueExecutionReviewRework(settings LoopSettings, failedReviewCycles int) (bool, bool) {
-	normalized := NormalizeLoopSettings(settings)
-	if !normalized.HasExecutionReview {
-		return false, true
-	}
-	if normalized.RunUntilAllApprove {
-		return true, false
-	}
-	if normalized.MaxExecutionReviewCycles <= 0 {
-		return false, true
-	}
-	if failedReviewCycles <= normalized.MaxExecutionReviewCycles {
-		return true, false
-	}
-	return false, true
+	return canQueueRework(settings, NodeClassExecutionReview, failedReviewCycles)
 }
 
-func CanStartValidationReworkCycle(settings LoopSettings, failedValidationWaves int) (bool, bool) {
-	normalized := NormalizeLoopSettings(settings)
-	if !normalized.HasValidationGates {
-		return false, true
-	}
-	if normalized.RunUntilAllApprove {
-		return true, false
-	}
-	if normalized.MaxValidationReworkCycles <= 0 {
-		return false, true
-	}
-	if failedValidationWaves < normalized.MaxValidationReworkCycles {
-		return true, false
-	}
-	return false, true
-}
-
+// CanQueueValidationRework is CanQueueExecutionReviewRework for validation.
 func CanQueueValidationRework(settings LoopSettings, failedValidationWaves int) (bool, bool) {
-	normalized := NormalizeLoopSettings(settings)
-	if !normalized.HasValidationGates {
+	return canQueueRework(settings, NodeClassValidationGates, failedValidationWaves)
+}
+
+func canQueueRework(settings LoopSettings, nodeClass string, failedRounds int) (bool, bool) {
+	limit, ok := roundLimit(settings, nodeClass)
+	if !ok {
 		return false, true
 	}
-	if normalized.RunUntilAllApprove {
-		return true, false
-	}
-	if normalized.MaxValidationReworkCycles <= 0 {
-		return false, true
-	}
-	if failedValidationWaves <= normalized.MaxValidationReworkCycles {
+	if settings.WhenRoundsRunOut == KeepGoing || failedRounds <= limit {
 		return true, false
 	}
 	return false, true
 }
 
-func ReadyNodeAutoSucceedsAtLoopCap(settings LoopSettings, nodeClass string, wave, failedReviewCyclesBeforeWave, failedValidationWavesBeforeWave int) bool {
-	if wave <= 0 {
-		return false
-	}
-
-	normalized := NormalizeLoopSettings(settings)
+func roundLimit(settings LoopSettings, nodeClass string) (int, bool) {
 	switch strings.TrimSpace(nodeClass) {
 	case NodeClassExecutionReview:
-		if !normalized.HasExecutionReview || normalized.RunUntilAllApprove {
-			return false
-		}
-		if normalized.MaxExecutionReviewCycles <= 0 {
-			return true
-		}
-		return maxInt(failedReviewCyclesBeforeWave, 0) >= normalized.MaxExecutionReviewCycles
+		return settings.MaxExecutionReviewCycles, settings.HasExecutionReview
 	case NodeClassValidationGates:
-		if !normalized.HasValidationGates || normalized.RunUntilAllApprove {
-			return false
-		}
-		if normalized.MaxValidationReworkCycles <= 0 {
-			return true
-		}
-		return maxInt(failedValidationWavesBeforeWave, 0) >= normalized.MaxValidationReworkCycles
+		return settings.MaxValidationReworkCycles, settings.HasValidationGates
 	default:
-		return false
+		return 0, false
 	}
 }
 
-func definitionLoopCapValue(value *int, hasNodeClass bool, defaultValue int) int {
-	if !hasNodeClass {
-		return 0
-	}
-	if value == nil {
-		return defaultValue
-	}
-	return *value
-}
-
-func maxInt(left, right int) int {
-	if left > right {
-		return left
-	}
-	return right
-}
-
+// LoopCapAutoSuccessReasonCode is the reason code recorded when a gate is not
+// run again after its round limit.
 func LoopCapAutoSuccessReasonCode(nodeClass string) string {
 	switch strings.TrimSpace(nodeClass) {
 	case NodeClassExecutionReview:

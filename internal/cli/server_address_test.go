@@ -99,7 +99,9 @@ func TestBuildRunRecoveryCommandPreservesRequestAndAmbiguousKey(t *testing.T) {
 	t.Parallel()
 
 	trueValue := true
-	zero := 0
+	falseValue := false
+	keepGoing := gen.KeepGoing
+	two := 2
 	five := 5
 	overrides := map[string]gen.RunModelSelectionEntry{
 		"builder": {Model: "provider/builder"},
@@ -108,8 +110,9 @@ func TestBuildRunRecoveryCommandPreservesRequestAndAmbiguousKey(t *testing.T) {
 		WorkOrderId:               "work order-1",
 		PublishMode:               gen.GitWorktree,
 		AutonomousApprovals:       &trueValue,
-		RunUntilAllApprove:        &trueValue,
-		MaxExecutionReviewCycles:  &zero,
+		Reviews:                   &falseValue,
+		WhenRoundsRunOut:          &keepGoing,
+		MaxExecutionReviewCycles:  &two,
 		MaxValidationReworkCycles: &five,
 		ModelSelection: gen.RunModelSelection{
 			Global:        gen.RunModelSelectionEntry{Model: "provider/global"},
@@ -120,8 +123,8 @@ func TestBuildRunRecoveryCommandPreservesRequestAndAmbiguousKey(t *testing.T) {
 	for _, required := range []string{
 		"--idempotency-key 'stable-key'", "--work-order-id 'work order-1'",
 		"--global-model 'provider/global'", "--agent-model-overrides 'builder=provider/builder'",
-		"--publish-mode 'git_worktree'", "--autonomous-approvals=true", "--run-until-all-approve",
-		"--max-execution-review-cycles 0", "--max-validation-rework-cycles 5",
+		"--publish-mode 'git_worktree'", "--autonomous-approvals=true", "--no-reviews",
+		"--when-rounds-run-out keep_going", "--max-execution-review-cycles 2", "--max-validation-rework-cycles 5",
 	} {
 		if !strings.Contains(command, required) {
 			t.Fatalf("recovery command %q is missing %q", command, required)

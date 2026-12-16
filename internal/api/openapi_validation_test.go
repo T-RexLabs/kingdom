@@ -135,8 +135,10 @@ func TestOpenAPISpecRequiresModelSelectionOnCreateRun(t *testing.T) {
 	if containsRequiredField(schemaRef.Value.Required, "workflow_id") {
 		t.Fatalf("expected CreateRunRequest to stop requiring workflow_id, got %v", schemaRef.Value.Required)
 	}
-	if _, ok := schemaRef.Value.Properties["skip_reviews_and_validations"]; !ok {
-		t.Fatalf("expected CreateRunRequest to expose skip_reviews_and_validations")
+	for _, field := range []string{"reviews", "validations", "when_rounds_run_out"} {
+		if _, ok := schemaRef.Value.Properties[field]; !ok {
+			t.Fatalf("expected CreateRunRequest to expose %s", field)
+		}
 	}
 }
 

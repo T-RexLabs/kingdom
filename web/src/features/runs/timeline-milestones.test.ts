@@ -666,7 +666,7 @@ describe("timeline milestones", () => {
 		]));
 	});
 
-  it("labels review fan-out cap auto-success with the review badge", () => {
+  it("shows a fan-out whose steps were all not rerun as Not Rerun", () => {
     const nodes: RunGraphNode[] = [
       { node_id: "implementation", required_role: "builder", execution_ownership: "provider_backed", state: "succeeded" },
       { node_id: "execution_review_a", required_role: "reviewer", execution_ownership: "provider_backed", state: "succeeded" },
@@ -687,7 +687,7 @@ describe("timeline milestones", () => {
         run_event_seq: 2,
         attempt_seq: 2,
         event_type: "attempt.succeeded",
-        reason_code: "execution_completed",
+        reason_code: "execution_review_cap_auto_succeeded",
         emitted_at: "2026-03-18T11:41:00Z",
         payload_json: { node_id: "execution_review_b", node_run_id: "nr-review-b", status: "ok" },
       },
@@ -698,10 +698,13 @@ describe("timeline milestones", () => {
       { from: "implementation", to: "execution_review_b", on: "success" },
     ], lookups);
 
-    expect(milestones.find((milestone) => milestone.kind === "fan_out")?.badge).toBe("Review Cap Auto-Succeeded");
+    const fanOut = milestones.find((milestone) => milestone.kind === "fan_out");
+    expect(fanOut?.status).toBe("not_rerun");
+    expect(fanOut?.detail).toBe("Used all their rounds; not run again");
+    expect(fanOut?.badge).toBeUndefined();
   });
 
-  it("uses a generic badge when fan-out mixes review and validation cap auto-success", () => {
+  it("counts a step not rerun beside a step that ran", () => {
     const nodes: RunGraphNode[] = [
       { node_id: "implementation", required_role: "builder", execution_ownership: "provider_backed", state: "succeeded" },
       { node_id: "execution_review", required_role: "reviewer", execution_ownership: "provider_backed", state: "succeeded" },
@@ -722,7 +725,7 @@ describe("timeline milestones", () => {
         run_event_seq: 2,
         attempt_seq: 2,
         event_type: "attempt.succeeded",
-        reason_code: "validation_gate_cap_auto_succeeded",
+        reason_code: "execution_completed",
         emitted_at: "2026-03-18T11:41:00Z",
         payload_json: { node_id: "quality_validation", node_run_id: "nr-validation", status: "ok" },
       },
@@ -733,7 +736,9 @@ describe("timeline milestones", () => {
       { from: "implementation", to: "quality_validation", on: "success" },
     ], lookups);
 
-    expect(milestones.find((milestone) => milestone.kind === "fan_out")?.badge).toBe("Cap Auto-Succeeded");
+    const fanOut = milestones.find((milestone) => milestone.kind === "fan_out");
+    expect(fanOut?.status).toBe("not_rerun");
+    expect(fanOut?.detail).toBe("1 of 2 succeeded, 1 not run again");
   });
 
   it("shows a node as running when a later attempt starts after an older success", () => {

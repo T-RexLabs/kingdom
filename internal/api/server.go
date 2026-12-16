@@ -702,6 +702,7 @@ type runExecutionItem struct {
 	FailureText        *string    `json:"failure_text,omitempty"`
 	HandoffState       *string    `json:"handoff_state,omitempty"`
 	StopRetryAvailable bool       `json:"stop_retry_available"`
+	NotRerun           *bool      `json:"not_rerun,omitempty"`
 }
 
 type runExecutionSettlementDetailItem struct {

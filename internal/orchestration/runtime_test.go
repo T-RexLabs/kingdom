@@ -6667,92 +6667,6 @@ func TestQueueExecutionReviewReworkIfEligibleStopsAtCapAfterMixedReviewHistory(t
 	}
 }
 
-func TestCanStartExecutionReviewCycleCountsOnlyFailedReviewCycles(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	now := "2026-03-01T12:00:00Z"
-	definitionJSON := `{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[],"metadata":{"max_execution_review_cycles":2}}`
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_reviewer_shieldmaiden', 'reviewer', 'Reviewer', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_review_rework_cycles', 'Review rework cycles work order', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_review_rework_cycles', 'work-order-v1', '1', '%s', '%s')`, definitionJSON, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_execution_review_cycles, row_version, created_at, updated_at) VALUES ('run_review_rework_cycles', NULL, 'work_order_review_rework_cycles', 'wfdef_review_rework_cycles', 'running', 'approved', 2, 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_review_rework_cycles', 'wfdef_review_rework_cycles', 'execution_review', 'reviewer', 'execution_review', '%s')`, now))
-
-	loop := orchestrationLoop{db: db}
-
-	started, capReached, err := loop.canStartExecutionReviewCycle(context.Background(), "run_review_rework_cycles")
-	if err != nil {
-		t.Fatalf("review cycle start before failures: %v", err)
-	}
-	if !started || capReached {
-		t.Fatalf("expected start allowed before failures, got started=%t capReached=%t", started, capReached)
-	}
-
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_review_rework_cycles_1', 'run_review_rework_cycles', 'execution_review', 1,1, 'failed', 'reviewer', 'agent_reviewer_shieldmaiden', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_review_rework_cycles_2', 'run_review_rework_cycles', 'execution_review', 2,2, 'succeeded', 'reviewer', 'agent_reviewer_shieldmaiden', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_review_rework_cycles:execution_review:1', 'run_review_rework_cycles', 'nr_review_rework_cycles_1', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-
-	started, capReached, err = loop.canStartExecutionReviewCycle(context.Background(), "run_review_rework_cycles")
-	if err != nil {
-		t.Fatalf("review cycle start at N-1 failed cycles: %v", err)
-	}
-	if !started || capReached {
-		t.Fatalf("expected start allowed with one failed cycle and one success, got started=%t capReached=%t", started, capReached)
-	}
-
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_review_rework_cycles_3', 'run_review_rework_cycles', 'execution_review', 3,3, 'failed', 'reviewer', 'agent_reviewer_shieldmaiden', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_review_rework_cycles:execution_review:3', 'run_review_rework_cycles', 'nr_review_rework_cycles_3', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-	started, capReached, err = loop.canStartExecutionReviewCycle(context.Background(), "run_review_rework_cycles")
-	if err != nil {
-		t.Fatalf("review cycle start at N failed cycles: %v", err)
-	}
-	if started || !capReached {
-		t.Fatalf("expected cap reached at two failed cycles, got started=%t capReached=%t", started, capReached)
-	}
-
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_review_rework_cycles_4', 'run_review_rework_cycles', 'execution_review', 4,4, 'failed', 'reviewer', 'agent_reviewer_shieldmaiden', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_review_rework_cycles:execution_review:4', 'run_review_rework_cycles', 'nr_review_rework_cycles_4', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-	started, capReached, err = loop.canStartExecutionReviewCycle(context.Background(), "run_review_rework_cycles")
-	if err != nil {
-		t.Fatalf("review cycle start at N+1 failed cycles: %v", err)
-	}
-	if started || !capReached {
-		t.Fatalf("expected cap reached beyond failed-cycle budget, got started=%t capReached=%t", started, capReached)
-	}
-}
-
-func TestCanStartExecutionReviewCycleIgnoresCapWhenRunUntilAllApproveEnabled(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	now := "2026-03-01T12:00:00Z"
-	definitionJSON := `{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[],"metadata":{"max_execution_review_cycles":1}}`
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_reviewer_all_approve', 'reviewer', 'Reviewer', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_all_approve_review', 'All approve review work order', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_all_approve_review', 'work-order-v1', '1', '%s', '%s')`, definitionJSON, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, run_until_all_approve, max_execution_review_cycles, row_version, created_at, updated_at) VALUES ('run_all_approve_review', NULL, 'work_order_all_approve_review', 'wfdef_all_approve_review', 'running', 'approved', 1, 1, 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_all_approve_review', 'wfdef_all_approve_review', 'execution_review', 'reviewer', 'execution_review', '%s')`, now))
-
-	for attempt := 1; attempt <= 4; attempt++ {
-		mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_all_approve_review_%d', 'run_all_approve_review', 'execution_review', %d,%d, 'failed', 'reviewer', 'agent_reviewer_all_approve', 1, '%s', '%s')`, attempt, attempt, attempt, now, now))
-		mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_all_approve_review:execution_review:%d', 'run_all_approve_review', 'nr_all_approve_review_%d', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, attempt, attempt, now, now, now, now, now))
-	}
-
-	loop := orchestrationLoop{db: db}
-	started, capReached, err := loop.canStartExecutionReviewCycle(context.Background(), "run_all_approve_review")
-	if err != nil {
-		t.Fatalf("review cycle start check: %v", err)
-	}
-	if !started || capReached {
-		t.Fatalf("expected run-until-all-approve to ignore review cap, got started=%t capReached=%t", started, capReached)
-	}
-}
-
 func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) {
 	t.Parallel()
 
@@ -6830,7 +6744,7 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message: %v", err)
 	}
-	if responseFull != "Review cycle cap reached; auto-succeeded." {
+	if responseFull != "Review used its 2 rounds, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked." {
 		t.Fatalf("unexpected response_full: %q", responseFull)
 	}
 
@@ -6840,6 +6754,14 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 	}
 	if artifactKind != "orchestration_meta" || artifactPath != "custom_review_gate_response.md" {
 		t.Fatalf("unexpected review snapshot artifact kind=%q path=%q", artifactKind, artifactPath)
+	}
+
+	nodes, err := executionstore.ListRunNodeExecutions(context.Background(), db, "run_dispatch_review_cap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 || nodes[0].Current == nil || !nodes[0].Current.NotRerun {
+		t.Fatalf("the review settled at its limit must be reported as not rerun, got %+v", nodes)
 	}
 }
 
@@ -6919,7 +6841,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		attemptID:  attemptID,
 		delegator:  deterministicAgentIDForRole("plan-author"),
 		occurredAt: now,
-		outputText: "Review cycle cap reached; auto-succeeded.",
+		outputText: notRerunResponse(workflow.NodeClassExecutionReview, 1),
 		outcome: opencode.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
@@ -6943,7 +6865,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		RoleID:          "reviewer",
 		AuthoritySource: "runtime.orchestrator",
 		ReasonCode:      reasonCode,
-		ReasonText:      "review cycle cap reached; node auto-succeeded before dispatch",
+		ReasonText:      "review used all its rounds; not run again",
 		CorrelationID:   "corr_orch_run_dispatch_review_cap_conflict",
 		CausationID:     "caus_orch_run_dispatch_review_cap_conflict_nr_dispatch_review_cap_conflict_2_cap_auto_succeeded",
 		OccurredAt:      now,
@@ -6996,7 +6918,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap_conflict' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message after conflict recovery: %v", err)
 	}
-	if responseFull != "Review cycle cap reached; auto-succeeded." {
+	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, 1) {
 		t.Fatalf("unexpected response_full after conflict recovery: %q", responseFull)
 	}
 
@@ -7043,7 +6965,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 		attemptID:  attemptID,
 		delegator:  deterministicAgentIDForRole("plan-author"),
 		occurredAt: now,
-		outputText: "Review cycle cap reached; auto-succeeded.",
+		outputText: notRerunResponse(workflow.NodeClassExecutionReview, 1),
 		outcome: opencode.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
@@ -7063,7 +6985,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 		RoleID:          "reviewer",
 		AuthoritySource: "runtime.orchestrator",
 		ReasonCode:      reasonCode,
-		ReasonText:      "review cycle cap reached; node auto-succeeded before dispatch",
+		ReasonText:      "review used all its rounds; not run again",
 		CorrelationID:   "corr_orch_run_dispatch_review_cap_missing_outbox_conflict",
 		CausationID:     "caus_orch_run_dispatch_review_cap_missing_outbox_conflict_nr_dispatch_review_cap_missing_outbox_conflict_2_cap_auto_succeeded",
 		OccurredAt:      now,
@@ -7107,7 +7029,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap_missing_outbox_conflict' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message after missing-outbox conflict recovery: %v", err)
 	}
-	if responseFull != "Review cycle cap reached; auto-succeeded." {
+	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, 1) {
 		t.Fatalf("unexpected response_full after missing-outbox conflict recovery: %q", responseFull)
 	}
 
@@ -7251,184 +7173,6 @@ func TestDispatchNodeAttemptAutoSucceedsReadyValidationAtCap(t *testing.T) {
 	}
 	if artifactKind != "verification" || artifactPath != "custom_validation_gate_response.md" {
 		t.Fatalf("unexpected validation snapshot artifact kind=%q path=%q", artifactKind, artifactPath)
-	}
-}
-
-func TestDispatchNodeAttemptAutoSucceedsReadyValidationImmediatelyWhenCapIsZero(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	now := "2026-03-01T12:00:00Z"
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'QA Validator', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('plan-author', 'Plan Author', 1, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_zero_cap_validator', 'qa-validator', 'Validator', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES (%q, 'plan-author', 'Council', 'idle', NULL, 0, '%s', '%s')`, deterministicAgentIDForRole("plan-author"), now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_dispatch_validation_zero_cap', 'Dispatch validation zero cap', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_dispatch_validation_zero_cap', 'work-order-v1', '1', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_validation_rework_cycles, row_version, created_at, updated_at) VALUES ('run_dispatch_validation_zero_cap', NULL, 'work_order_dispatch_validation_zero_cap', 'wfdef_dispatch_validation_zero_cap', 'running', 'approved', 0, 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_dispatch_validation_zero_cap', 'wfdef_dispatch_validation_zero_cap', 'custom_validation_gate', 'qa-validator', 'validation_gates', '%s')`, now))
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_dispatch_validation_zero_cap_1', 'run_dispatch_validation_zero_cap', 'custom_validation_gate', 1,1, 'ready', 'qa-validator', 'agent_validation_zero_cap_validator', 1, NULL, NULL)`)
-
-	adapter := &sequenceExecutionAdapter{outputs: []string{"VERDICT: PASS"}}
-	attemptID := composeAttemptID("run_dispatch_validation_zero_cap", "custom_validation_gate", 1)
-	loop := orchestrationLoop{
-		db:         db,
-		transition: state.NewTransitionService(db, nil),
-		mailbox:    state.NewMailboxStore(db, nil),
-		validator:  state.NewWorkerOutputValidator(db, loadOrchestrationSchemaSet(t)),
-		provider:   fixtureProvider(db, adapter),
-		now: func() time.Time {
-			return time.Date(2026, 3, 1, 12, 0, 10, 0, time.UTC)
-		},
-	}
-
-	err := loop.dispatchNodeAttempt(context.Background(), runSnapshot{RunID: "run_dispatch_validation_zero_cap", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: "custom_validation_gate", RequiredRole: "qa-validator", NodeClass: "validation_gates"}, nodeAttempt{NodeRunID: "nr_dispatch_validation_zero_cap_1", NodeID: "custom_validation_gate", Attempt: 1, Wave: 1, RequiredRole: "qa-validator", AgentID: "agent_validation_zero_cap_validator"}, now)
-	if err != nil {
-		t.Fatalf("dispatch node attempt: %v", err)
-	}
-	if adapter.callsCount() != 0 {
-		t.Fatalf("expected adapter to be skipped when validation cap is zero, got %d calls", adapter.callsCount())
-	}
-
-	var nodeStatus string
-	if err := db.QueryRow(`SELECT node_status FROM node_runs WHERE node_run_id = 'nr_dispatch_validation_zero_cap_1'`).Scan(&nodeStatus); err != nil {
-		t.Fatalf("query node status: %v", err)
-	}
-	if nodeStatus != "succeeded" {
-		t.Fatalf("expected ready validation node to auto-succeed immediately at zero cap, got %q", nodeStatus)
-	}
-
-	var reasonCode string
-	if err := db.QueryRow(`SELECT reason_code FROM events WHERE attempt_id = ? AND event_type = 'attempt.succeeded'`, attemptID).Scan(&reasonCode); err != nil {
-		t.Fatalf("query attempt success reason code: %v", err)
-	}
-	if reasonCode != "validation_gate_cap_auto_succeeded" {
-		t.Fatalf("expected validation_gate_cap_auto_succeeded, got %q", reasonCode)
-	}
-}
-
-func TestCanStartExecutionReworkCycleCountsOnlyFailedValidationWaves(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
-	now := "2026-03-01T12:00:00Z"
-	definitionJSON := `{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[],"metadata":{"max_validation_rework_cycles":2}}`
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'QA', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('security-validator', 'Security Validator', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_wave_qa', 'qa-validator', 'QA', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_wave_night', 'security-validator', 'Night', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_validation_rework_waves', 'Validation rework waves work order', 'text', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_validation_rework_waves', 'work-order-v1', '1', '%s', '%s')`, definitionJSON, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_validation_rework_cycles, row_version, created_at, updated_at) VALUES ('run_validation_rework_waves', NULL, 'work_order_validation_rework_waves', 'wfdef_validation_rework_waves', 'running', 'approved', 2, 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_rework_waves_qa', 'wfdef_validation_rework_waves', 'quality_validation', 'qa-validator', 'validation_gates', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_rework_waves_night', 'wfdef_validation_rework_waves', 'security_validation', 'security-validator', 'validation_gates', '%s')`, now))
-
-	loop := orchestrationLoop{db: db}
-
-	started, capReached, err := loop.canStartExecutionReworkCycle(context.Background(), "run_validation_rework_waves")
-	if err != nil {
-		t.Fatalf("validation rework start before failures: %v", err)
-	}
-	if !started || capReached {
-		t.Fatalf("expected start allowed before failed waves, got started=%t capReached=%t", started, capReached)
-	}
-
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_qa_1', 'run_validation_rework_waves', 'quality_validation', 1,1, 'failed', 'qa-validator', 'agent_validation_wave_qa', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_night_1', 'run_validation_rework_waves', 'security_validation', 1,1, 'succeeded', 'security-validator', 'agent_validation_wave_night', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_qa_2', 'run_validation_rework_waves', 'quality_validation', 2,2, 'succeeded', 'qa-validator', 'agent_validation_wave_qa', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_night_2', 'run_validation_rework_waves', 'security_validation', 2,2, 'succeeded', 'security-validator', 'agent_validation_wave_night', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_validation_rework_waves:quality_validation:1', 'run_validation_rework_waves', 'nr_validation_rework_waves_qa_1', 'committed_failure', 'provider_backed', 'server_response', 'validation_gate_rework', 'validation requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-
-	started, capReached, err = loop.canStartExecutionReworkCycle(context.Background(), "run_validation_rework_waves")
-	if err != nil {
-		t.Fatalf("validation rework start at N-1 failed waves: %v", err)
-	}
-	if !started || capReached {
-		t.Fatalf("expected start allowed after one failed wave and one successful wave, got started=%t capReached=%t", started, capReached)
-	}
-
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_qa_3', 'run_validation_rework_waves', 'quality_validation', 3,3, 'failed', 'qa-validator', 'agent_validation_wave_qa', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_night_3', 'run_validation_rework_waves', 'security_validation', 3,3, 'succeeded', 'security-validator', 'agent_validation_wave_night', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_validation_rework_waves:quality_validation:3', 'run_validation_rework_waves', 'nr_validation_rework_waves_qa_3', 'committed_failure', 'provider_backed', 'server_response', 'validation_gate_rework', 'validation requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-
-	started, capReached, err = loop.canStartExecutionReworkCycle(context.Background(), "run_validation_rework_waves")
-	if err != nil {
-		t.Fatalf("validation rework start at N failed waves: %v", err)
-	}
-	if started || !capReached {
-		t.Fatalf("expected cap reached at two failed validation waves, got started=%t capReached=%t", started, capReached)
-	}
-
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_qa_4', 'run_validation_rework_waves', 'quality_validation', 4,4, 'failed', 'qa-validator', 'agent_validation_wave_qa', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_rework_waves_night_4', 'run_validation_rework_waves', 'security_validation', 4,4, 'succeeded', 'security-validator', 'agent_validation_wave_night', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_validation_rework_waves:quality_validation:4', 'run_validation_rework_waves', 'nr_validation_rework_waves_qa_4', 'committed_failure', 'provider_backed', 'server_response', 'validation_gate_rework', 'validation requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-
-	started, capReached, err = loop.canStartExecutionReworkCycle(context.Background(), "run_validation_rework_waves")
-	if err != nil {
-		t.Fatalf("validation rework start at N+1 failed waves: %v", err)
-	}
-	if started || !capReached {
-		t.Fatalf("expected cap reached beyond failed-wave budget, got started=%t capReached=%t", started, capReached)
-	}
-}
-
-func TestValidationReworkWaveCountBeforeWaveIgnoresMixedWaveHardFailures(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name              string
-		otherNodeStatus   string
-		otherAttemptState string
-		otherFailureCode  string
-		otherFailureText  string
-	}{
-		{name: "failed hard failure", otherNodeStatus: "failed", otherAttemptState: "committed_failure", otherFailureCode: "timeout", otherFailureText: "provider timed out"},
-		{name: "cancelled validator", otherNodeStatus: "cancelled", otherAttemptState: "committed_cancelled", otherFailureCode: "provider_cancelled", otherFailureText: "validator cancelled"},
-		{name: "blocked validator", otherNodeStatus: "blocked", otherAttemptState: "committed_failure", otherFailureCode: "dependency_blocked", otherFailureText: "validator blocked"},
-	}
-
-	for _, tc := range tests {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			db := testdb.Open(t)
-
-			now := "2026-03-01T12:00:00Z"
-			definitionJSON := `{"version":"v1","workflow_id":"work-order-v1","nodes":[],"edges":[],"metadata":{"max_validation_rework_cycles":1}}`
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'QA', 0, '%s')`, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('security-validator', 'Security Validator', 0, '%s')`, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_wave_qa', 'qa-validator', 'QA', 'idle', NULL, 0, '%s', '%s')`, now, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_wave_night', 'security-validator', 'Night', 'idle', NULL, 0, '%s', '%s')`, now, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_validation_mixed_wave', 'Validation mixed wave work order', 'text', '{}', '%s')`, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_validation_mixed_wave', 'work-order-v1', '1', '%s', '%s')`, definitionJSON, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_validation_rework_cycles, row_version, created_at, updated_at) VALUES ('run_validation_mixed_wave', NULL, 'work_order_validation_mixed_wave', 'wfdef_validation_mixed_wave', 'running', 'approved', 1, 1, '%s', '%s')`, now, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_mixed_wave_qa', 'wfdef_validation_mixed_wave', 'quality_validation', 'qa-validator', 'validation_gates', '%s')`, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_validation_mixed_wave_night', 'wfdef_validation_mixed_wave', 'security_validation', 'security-validator', 'validation_gates', '%s')`, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_mixed_wave_qa_1', 'run_validation_mixed_wave', 'quality_validation', 1,1, 'failed', 'qa-validator', 'agent_validation_wave_qa', 1, '%s', '%s')`, now, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_mixed_wave_night_1', 'run_validation_mixed_wave', 'security_validation', 1,1, '%s', 'security-validator', 'agent_validation_wave_night', 1, '%s', '%s')`, tc.otherNodeStatus, now, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_validation_mixed_wave:quality_validation:1', 'run_validation_mixed_wave', 'nr_validation_mixed_wave_qa_1', 'committed_failure', 'provider_backed', 'server_response', 'validation_gate_rework', 'validation requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-			mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_validation_mixed_wave:security_validation:1', 'run_validation_mixed_wave', 'nr_validation_mixed_wave_night_1', '%s', 'provider_backed', 'server_response', '%s', '%s', '%s', '%s', '%s', '%s', '%s')`, tc.otherAttemptState, tc.otherFailureCode, tc.otherFailureText, now, now, now, now, now))
-
-			loop := orchestrationLoop{db: db}
-			count, err := loop.validationReworkWaveCountBeforeWave(context.Background(), "run_validation_mixed_wave", 2)
-			if err != nil {
-				t.Fatalf("count validation rework waves before attempt: %v", err)
-			}
-			if count != 0 {
-				t.Fatalf("expected mixed validation wave to be ignored, got count=%d", count)
-			}
-
-			started, capReached, err := loop.canStartExecutionReworkCycle(context.Background(), "run_validation_mixed_wave")
-			if err != nil {
-				t.Fatalf("validation rework start after mixed wave: %v", err)
-			}
-			if !started || capReached {
-				t.Fatalf("expected mixed validation wave to avoid consuming the rework budget, got started=%t capReached=%t", started, capReached)
-			}
-		})
 	}
 }
 

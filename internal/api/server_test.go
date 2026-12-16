@@ -10,6 +10,7 @@ import (
 	"time"
 
 	gen "kingdom/internal/apigen"
+	"kingdom/internal/core/workflow"
 )
 
 func TestServerRejectsUnknownFields(t *testing.T) {
@@ -239,6 +240,48 @@ func TestServerGetWorkspaceCapabilitiesReportsUnavailableGitWorktree(t *testing.
 	}
 	if payload.GitWorktreeReason == nil || !strings.Contains(*payload.GitWorktreeReason, "git working tree") {
 		t.Fatalf("expected actionable git worktree reason, got %#v", payload.GitWorktreeReason)
+	}
+	if payload.DefaultMaxExecutionReviewCycles != nil {
+		t.Fatalf("no default round limits before the workflow is published, got %d", *payload.DefaultMaxExecutionReviewCycles)
+	}
+}
+
+// The web form shows the round limits a run gets when it sets none: the
+// bundled workflow's own.
+func TestServerGetWorkspaceCapabilitiesReportsTheWorkflowRoundLimits(t *testing.T) {
+	t.Parallel()
+
+	handler, _ := newAPIServerForTestWithConfig(t, ServerConfig{ProjectRoot: t.TempDir()})
+	res := performJSONRequest(t, handler, requestSpec{
+		method: http.MethodPost,
+		path:   "/api/v1/workflows/publish",
+		body: map[string]any{
+			"workflow_id": workflow.DefaultWorkflowID,
+			"version":     "round-limits-v1",
+			"definition_json": map[string]any{
+				"version":     "v1",
+				"workflow_id": workflow.DefaultWorkflowID,
+				"metadata":    map[string]any{"max_execution_review_cycles": 4, "max_validation_rework_cycles": 6},
+				"nodes": []map[string]any{
+					{"node_id": "review", "required_role": "reviewer", "node_class": "execution_review"},
+					{"node_id": "validation", "required_role": "qa-validator", "node_class": "validation_gates"},
+				},
+				"edges": []map[string]any{{"from": "review", "to": "validation", "on": "success"}},
+			},
+		},
+		idempotencyKey: "idem-round-limits-workflow",
+	})
+	if res.Code != http.StatusCreated {
+		t.Fatalf("publish: %d %s", res.Code, res.Body.String())
+	}
+	res = performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/workspace-capabilities"})
+	var payload gen.WorkspaceCapabilities
+	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.DefaultMaxExecutionReviewCycles == nil || *payload.DefaultMaxExecutionReviewCycles != 4 ||
+		payload.DefaultMaxValidationReworkCycles == nil || *payload.DefaultMaxValidationReworkCycles != 6 {
+		t.Fatalf("expected the workflow's limits 4 and 6, got %+v", payload)
 	}
 }
 

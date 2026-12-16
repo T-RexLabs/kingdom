@@ -15,24 +15,7 @@ func TestGovernanceSettingsMigrationKeepsOnlyModelRoleSettings(t *testing.T) {
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-	names, err := dbmigrations.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var before []dbmigrations.Migration
-	for _, name := range names {
-		if name >= "0014_drop_governance_agent_settings.up.sql" {
-			break
-		}
-		raw, err := dbmigrations.Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before = append(before, dbmigrations.Migration{Name: name, SQL: raw})
-	}
-	if err := dbmigrations.Apply(ctx, db, before, at); err != nil {
-		t.Fatal(err)
-	}
+	applyMigrationsBefore(t, ctx, db, "0014_drop_governance_agent_settings.up.sql", at)
 	if err := EnsureCanonicalRoles(ctx, db, at); err != nil {
 		t.Fatal(err)
 	}

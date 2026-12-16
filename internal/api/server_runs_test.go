@@ -2338,7 +2338,7 @@ func TestServerGetRunUsesCanonicalReviewWaveCounting(t *testing.T) {
 	}
 }
 
-func TestServerGetRunCountsAutoSucceededLoopsFromCanonicalAttemptEventsOnly(t *testing.T) {
+func TestServerGetRunReportsGatesNotRerunFromAttemptEvents(t *testing.T) {
 	t.Parallel()
 
 	handler, db := newAPIServerForTest(t)
@@ -2376,51 +2376,8 @@ func TestServerGetRunCountsAutoSucceededLoopsFromCanonicalAttemptEventsOnly(t *t
 	if err := json.Unmarshal(res.Body.Bytes(), &run); err != nil {
 		t.Fatalf("decode run summary: %v", err)
 	}
-	if run.ReviewAutoSucceededCount != 1 {
-		t.Fatalf("expected review_auto_succeeded_count=1, got %#v", run.ReviewAutoSucceededCount)
-	}
-	if run.ValidationAutoSucceededCount != 1 {
-		t.Fatalf("expected validation_auto_succeeded_count=1, got %#v", run.ValidationAutoSucceededCount)
-	}
-}
-
-func TestServerGetRunCountsValidationAutoSucceededByWaveNotPerValidator(t *testing.T) {
-	t.Parallel()
-
-	handler, db := newAPIServerForTest(t)
-	runID := seedRunViaAPI(t, handler)
-
-	var workflowDefinitionID string
-	if err := db.QueryRow(`SELECT workflow_definition_id FROM workflow_runs WHERE run_id = ?`, runID).Scan(&workflowDefinitionID); err != nil {
-		t.Fatalf("query workflow_definition_id: %v", err)
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	mustExecSQL(t, db, `INSERT OR IGNORE INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'Intelligence QA Validator', 0, ?)`, now)
-	mustExecSQL(t, db, `INSERT OR IGNORE INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('security-validator', 'Intelligence Security Validator', 0, ?)`, now)
-	mustExecSQL(t, db, `INSERT OR IGNORE INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_auto_wave_qa', 'qa-validator', 'Intelligence QA Validator', 'idle', NULL, 0, ?, ?)`, now, now)
-	mustExecSQL(t, db, `INSERT OR IGNORE INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_validation_auto_wave_night', 'security-validator', 'Intelligence Security Validator', 'idle', NULL, 0, ?, ?)`, now, now)
-	mustExecSQL(t, db, `INSERT OR IGNORE INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_auto_success_validation_wave_qa', ?, 'quality_validation', 'qa-validator', 'validation_gates', ?)`, workflowDefinitionID, now)
-	mustExecSQL(t, db, `INSERT OR IGNORE INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_auto_success_validation_wave_night', ?, 'security_validation', 'security-validator', 'validation_gates', ?)`, workflowDefinitionID, now)
-	mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_auto_success_validation_wave_qa', ?, 'quality_validation', 4,4, 'succeeded', 'qa-validator', 'agent_validation_auto_wave_qa', 1, ?, ?)`, runID, now, now)
-	mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_auto_success_validation_wave_night', ?, 'security_validation', 4,4, 'succeeded', 'security-validator', 'agent_validation_auto_wave_night', 1, ?, ?)`, runID, now, now)
-	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_validation_wave_qa', ?, 1, 'nr_auto_success_validation_wave_qa', 'attempt_auto_success_validation_wave_qa', 'v1', 'attempt.succeeded', 1, '{"status":"ok"}', 'runtime_orchestrator', 'qa-validator', 'runtime.orchestrator', 'validation_gate_cap_auto_succeeded', 'validation auto-succeeded at cap', 'corr_auto_success_validation_wave_qa', 'caus_auto_success_validation_wave_qa', 'prev_auto_success_validation_wave_qa', 'entry_auto_success_validation_wave_qa', ?)`, runID, now)
-	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_validation_wave_night', ?, 2, 'nr_auto_success_validation_wave_night', 'attempt_auto_success_validation_wave_night', 'v1', 'attempt.succeeded', 1, '{"status":"ok"}', 'runtime_orchestrator', 'security-validator', 'runtime.orchestrator', 'validation_gate_cap_auto_succeeded', 'validation auto-succeeded at cap', 'corr_auto_success_validation_wave_night', 'caus_auto_success_validation_wave_night', 'prev_auto_success_validation_wave_night', 'entry_auto_success_validation_wave_night', ?)`, runID, now)
-
-	res := performJSONRequest(t, handler, requestSpec{
-		method: http.MethodGet,
-		path:   "/api/v1/runs/" + runID,
-	})
-	if res.Code != http.StatusOK {
-		t.Fatalf("expected 200 get run response, got %d (%s)", res.Code, res.Body.String())
-	}
-
-	var run gen.RunDetailSummary
-	if err := json.Unmarshal(res.Body.Bytes(), &run); err != nil {
-		t.Fatalf("decode run summary: %v", err)
-	}
-	if run.ValidationAutoSucceededCount != 1 {
-		t.Fatalf("expected validation_auto_succeeded_count=1 for one validator wave, got %#v", run.ValidationAutoSucceededCount)
+	if !run.ReviewNotRerun || !run.ValidationNotRerun {
+		t.Fatalf("expected review and validation not rerun, got review=%t validation=%t", run.ReviewNotRerun, run.ValidationNotRerun)
 	}
 }
 
@@ -3689,5 +3646,20 @@ func recordRequestTerminal(t *testing.T, db *sql.DB, invocationID string, termin
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A gate settled at its round limit shows as not rerun on the graph, never as
+// a success it did not earn.
+func TestBuildRunGraphNodeShowsAGateNotRerunAfterItsLimit(t *testing.T) {
+	t.Parallel()
+
+	record := executionstore.RunNodeExecutionRecord{NodeID: "execution_review", NodeStatus: "succeeded", Current: &executionstore.RunExecutionRecord{State: "committed_success", NotRerun: true}}
+	if got := buildRunGraphNode(record).State; got != gen.RunGraphNodeStateNotRerun {
+		t.Fatalf("state = %q, want not_rerun", got)
+	}
+	record.Current.NotRerun = false
+	if got := buildRunGraphNode(record).State; got != gen.RunGraphNodeStateSucceeded {
+		t.Fatalf("state = %q, want succeeded", got)
 	}
 }

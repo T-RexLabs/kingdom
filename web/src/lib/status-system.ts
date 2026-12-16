@@ -7,8 +7,6 @@ export function statusToneForKey(status: string): StatusTone {
 			case "starting":
 			case "verifying":
 			case "terminal_observed":
-			case "auto_succeeded":
-			case "cap_auto_succeeded":
 				return "running";
 		case "idle":
 		case "ready":
@@ -18,6 +16,7 @@ export function statusToneForKey(status: string): StatusTone {
 		case "awaiting_final_decision":
 		case "blocked":
 		case "paused":
+		case "not_rerun":
 			return "attention";
 		case "succeeded":
 		case "committed_success":
@@ -137,6 +136,7 @@ const STATUS_LABELS: Record<string, string> = {
 	pending: "Pending",
 	skipped: "Skipped",
 	rework: "Rework",
+	not_rerun: "Not Rerun",
 	cancelled: "Cancelled",
 	succeeded: "Succeeded",
 	failed: "Failed",

@@ -2,109 +2,69 @@ package workflow
 
 import "testing"
 
-func TestNormalizeLoopSettingsPreservesZeroWhenLoopClassAbsent(t *testing.T) {
-	settings := NormalizeLoopSettings(LoopSettings{})
-	if settings.MaxExecutionReviewCycles != 0 {
-		t.Fatalf("expected review cap to remain zero without review nodes, got %d", settings.MaxExecutionReviewCycles)
+func TestGateAtLimitForRunsUntilTheLimitThenNotRerun(t *testing.T) {
+	cases := []struct {
+		name       string
+		settings   LoopSettings
+		nodeClass  string
+		wave       int
+		failed     int
+		wantAction GateAtLimit
+	}{
+		{"review below limit runs", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 2, 1, GateRuns},
+		{"review at limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 3, 2, GateNotRerun},
+		{"review past limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 2}, NodeClassExecutionReview, 5, 3, GateNotRerun},
+		{"first review always runs", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassExecutionReview, 1, 0, GateRuns},
+		{"validation at limit is not rerun", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasValidationGates: true, MaxValidationReworkCycles: 1}, NodeClassValidationGates, 2, 1, GateNotRerun},
+		{"keep going always runs", LoopSettings{WhenRoundsRunOut: KeepGoing, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassExecutionReview, 9, 8, GateRuns},
+		{"other classes always run", LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, MaxExecutionReviewCycles: 1}, NodeClassDelegatedExecution, 3, 3, GateRuns},
 	}
-	if settings.MaxValidationReworkCycles != 0 {
-		t.Fatalf("expected validation cap to remain zero without validation nodes, got %d", settings.MaxValidationReworkCycles)
-	}
-	if settings.RunUntilAllApprove {
-		t.Fatal("expected run_until_all_approve to be disabled without execution loops")
-	}
-}
-
-func TestReadyNodeAutoSucceedsAtLoopCapUsesNormalizedSettings(t *testing.T) {
-	settings := NormalizeLoopSettings(LoopSettings{HasExecutionReview: true, MaxExecutionReviewCycles: 1})
-	if !ReadyNodeAutoSucceedsAtLoopCap(settings, NodeClassExecutionReview, 2, 1, 0) {
-		t.Fatal("expected ready execution review node to auto-succeed once the review cap is reached")
-	}
-	if !ReadyNodeAutoSucceedsAtLoopCap(settings, NodeClassExecutionReview, 3, 2, 0) {
-		t.Fatal("expected ready execution review node to auto-succeed once the review cap is exhausted")
-	}
-
-	settings = NormalizeLoopSettings(LoopSettings{HasValidationGates: true, MaxValidationReworkCycles: 1})
-	if !ReadyNodeAutoSucceedsAtLoopCap(settings, NodeClassValidationGates, 2, 0, 1) {
-		t.Fatal("expected ready validation node to auto-succeed once the validation cap is reached")
-	}
-	if !ReadyNodeAutoSucceedsAtLoopCap(settings, NodeClassValidationGates, 3, 0, 2) {
-		t.Fatal("expected ready validation node to auto-succeed once the validation cap is exhausted")
+	for _, tc := range cases {
+		if got := GateAtLimitFor(tc.settings, tc.nodeClass, tc.wave, tc.failed); got != tc.wantAction {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.wantAction)
+		}
 	}
 }
 
-func TestReadyNodeAutoSucceedsImmediatelyWhenLoopCapIsZero(t *testing.T) {
-	settings := NormalizeLoopSettings(LoopSettings{HasExecutionReview: true, MaxExecutionReviewCycles: 0})
-	if !ReadyNodeAutoSucceedsAtLoopCap(settings, NodeClassExecutionReview, 1, 0, 0) {
-		t.Fatal("expected ready execution review node to auto-succeed immediately when review cap is zero")
+func TestBuilderActsOnTheRoundThatReachesTheLimit(t *testing.T) {
+	settings := LoopSettings{WhenRoundsRunOut: PassAndContinue, HasExecutionReview: true, HasValidationGates: true, MaxExecutionReviewCycles: 1, MaxValidationReworkCycles: 1}
+	for _, queue := range []func(LoopSettings, int) (bool, bool){CanQueueExecutionReviewRework, CanQueueValidationRework} {
+		if queued, capReached := queue(settings, 1); !queued || capReached {
+			t.Fatalf("the round that reaches the limit must go back to the builder, got queued=%t capReached=%t", queued, capReached)
+		}
+		if queued, capReached := queue(settings, 2); queued || !capReached {
+			t.Fatalf("a round past the limit must not go back, got queued=%t capReached=%t", queued, capReached)
+		}
 	}
-
-	settings = NormalizeLoopSettings(LoopSettings{HasValidationGates: true, MaxValidationReworkCycles: 0})
-	if !ReadyNodeAutoSucceedsAtLoopCap(settings, NodeClassValidationGates, 1, 0, 0) {
-		t.Fatal("expected ready validation node to auto-succeed immediately when validation cap is zero")
-	}
-}
-
-func TestCanQueueExecutionReviewReworkQueuesCurrentBoundaryFailure(t *testing.T) {
-	settings := NormalizeLoopSettings(LoopSettings{HasExecutionReview: true, MaxExecutionReviewCycles: 1})
-	queued, capReached := CanQueueExecutionReviewRework(settings, 1)
-	if !queued || capReached {
-		t.Fatalf("expected current boundary review failure to queue the next wave, got queued=%t capReached=%t", queued, capReached)
-	}
-	queued, capReached = CanQueueExecutionReviewRework(settings, 2)
-	if queued || !capReached {
-		t.Fatalf("expected later review failure beyond boundary to stop queueing, got queued=%t capReached=%t", queued, capReached)
+	settings.WhenRoundsRunOut = KeepGoing
+	if queued, _ := CanQueueExecutionReviewRework(settings, 7); !queued {
+		t.Fatal("keep going must always send the work back")
 	}
 }
 
-func TestCanQueueValidationReworkQueuesCurrentBoundaryWave(t *testing.T) {
-	settings := NormalizeLoopSettings(LoopSettings{HasValidationGates: true, MaxValidationReworkCycles: 1})
-	queued, capReached := CanQueueValidationRework(settings, 1)
-	if !queued || capReached {
-		t.Fatalf("expected current boundary validation wave to queue the next wave, got queued=%t capReached=%t", queued, capReached)
-	}
-	queued, capReached = CanQueueValidationRework(settings, 2)
-	if queued || !capReached {
-		t.Fatalf("expected later validation wave beyond boundary to stop queueing, got queued=%t capReached=%t", queued, capReached)
-	}
-}
-
-func TestResolveRunLoopSettingsPreservesZeroOverrides(t *testing.T) {
-	runUntilAllApprove := true
-	zero := 0
-	settings := ResolveRunLoopSettings(Definition{
+func TestResolveRunLoopSettingsUsesOverridesThenTheWorkflowDefault(t *testing.T) {
+	definition := Definition{
 		Nodes:    []Node{{NodeID: "builder", NodeClass: NodeClassDelegatedExecution}, {NodeID: "review", NodeClass: NodeClassExecutionReview}, {NodeID: "validation", NodeClass: NodeClassValidationGates}},
 		Metadata: Metadata{MaxExecutionReviewCycles: refInt(5), MaxValidationReworkCycles: refInt(7)},
-	}, LoopSettingsOverrides{
-		RunUntilAllApprove:        &runUntilAllApprove,
-		MaxExecutionReviewCycles:  &zero,
-		MaxValidationReworkCycles: &zero,
-	})
-	if !settings.RunUntilAllApprove {
-		t.Fatal("expected run_until_all_approve override to be preserved when execution loops exist")
 	}
-	if settings.MaxExecutionReviewCycles != 0 {
-		t.Fatalf("expected zero review override to be preserved, got %d", settings.MaxExecutionReviewCycles)
+	settings := ResolveRunLoopSettings(definition, LoopSettingsOverrides{MaxExecutionReviewCycles: refInt(3)})
+	if settings.MaxExecutionReviewCycles != 3 || settings.MaxValidationReworkCycles != 7 || settings.WhenRoundsRunOut != PassAndContinue {
+		t.Fatalf("got %+v", settings)
 	}
-	if settings.MaxValidationReworkCycles != 0 {
-		t.Fatalf("expected zero validation override to be preserved, got %d", settings.MaxValidationReworkCycles)
+	keepGoing := KeepGoing
+	settings = ResolveRunLoopSettings(Definition{Nodes: definition.Nodes[:1]}, LoopSettingsOverrides{WhenRoundsRunOut: &keepGoing, MaxExecutionReviewCycles: refInt(3)})
+	if settings.HasExecutionReview || settings.MaxExecutionReviewCycles != 0 || settings.MaxValidationReworkCycles != 0 {
+		t.Fatalf("a run without gates has no limits, got %+v", settings)
 	}
 }
 
-func TestResolveRunLoopSettingsUsesPositiveOverridesWhenProvided(t *testing.T) {
-	reviewOverride := 3
-	validationOverride := 4
-	settings := ResolveRunLoopSettings(Definition{
-		Nodes:    []Node{{NodeID: "builder", NodeClass: NodeClassDelegatedExecution}, {NodeID: "review", NodeClass: NodeClassExecutionReview}, {NodeID: "validation", NodeClass: NodeClassValidationGates}},
-		Metadata: Metadata{MaxExecutionReviewCycles: refInt(5), MaxValidationReworkCycles: refInt(7)},
-	}, LoopSettingsOverrides{
-		MaxExecutionReviewCycles:  &reviewOverride,
-		MaxValidationReworkCycles: &validationOverride,
-	})
-	if settings.MaxExecutionReviewCycles != 3 {
-		t.Fatalf("expected positive review override 3, got %d", settings.MaxExecutionReviewCycles)
+func TestParseWhenRoundsRunOutRejectsUnknownChoices(t *testing.T) {
+	for _, value := range []string{"pass_and_continue", "stop_and_ask", "keep_going"} {
+		if _, err := ParseWhenRoundsRunOut(value); err != nil {
+			t.Fatalf("%s: %v", value, err)
+		}
 	}
-	if settings.MaxValidationReworkCycles != 4 {
-		t.Fatalf("expected positive validation override 4, got %d", settings.MaxValidationReworkCycles)
+	if _, err := ParseWhenRoundsRunOut("run_until_all_approve"); err == nil {
+		t.Fatal("expected an unknown choice to be rejected")
 	}
 }
