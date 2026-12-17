@@ -153,7 +153,7 @@ func TestAdvisorConsultationKeepsSharedResponseContractProtected(t *testing.T) {
 			"Provide a decision-ready recommendation tied to your assigned advisory lens, with concise rationale.",
 			"State material uncertainty and missing evidence.",
 			"You can read the project's files but cannot change them or run commands.",
-			"Return your advice, synthesis, or plan; do not present it as completed work.",
+			"The work order's tasks and checks are not yours to carry out. Advise on how to do them; leave out their status and what you did or didn't do about them.",
 			"When the work order leaves a detail open, choose what best serves its intent instead of leaving it for someone else to decide.",
 			customGuidance,
 		} {
@@ -394,7 +394,7 @@ func TestPlanningAndSynthesisAuthoritySurvivesCompleteGuidanceReplacement(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "independent", "do not present it as completed work"} {
+		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "independent", "leave out their status and what you did or didn't do about them"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s protected contract missing %q", tc.role, want)
 			}
@@ -535,5 +535,28 @@ func TestProtectedTextIsDomainNeutralAndNamesNoOtherRole(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("plan-author", mode, prompt+"\n"+checks)
+	}
+}
+
+// Only roles that answer without changing the project get the response-only
+// contract; the roles that change and check the work must still report what
+// they did and didn't do.
+func TestResponseOnlyContractReachesOnlyResponseOnlyClasses(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	responseOnly := []string{workflow.NodeClassAdvisorConsultation, workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}
+	for _, class := range workflow.CanonicalNodeClasses() {
+		rules := catalog.KingdomRules(class)
+		want := slices.Contains(responseOnly, class)
+		for _, text := range []string{
+			"Response-Only Constraints",
+			"The work order's tasks and checks are not yours to carry out. Advise on how to do them; leave out their status and what you did or didn't do about them.",
+		} {
+			if got := strings.Contains(rules, text); got != want {
+				t.Errorf("%s rules contain %q = %t, want %t", class, text, got, want)
+			}
+		}
 	}
 }
