@@ -458,7 +458,11 @@ func (o *orchestrationLoop) recordExecutionStart(ctx context.Context, run runSna
 	}})
 }
 
-func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Context, run runSnapshot, node nodeDefinition, attempt nodeAttempt, now string) (bool, error) {
+// maybeSettleGateNotRerun settles a ready review or validation gate without
+// running it, when it has used its rounds or the Operator continued without it,
+// or asks the Operator under Stop and Ask Me. It reports whether it handled the
+// attempt.
+func (o *orchestrationLoop) maybeSettleGateNotRerun(ctx context.Context, run runSnapshot, node nodeDefinition, attempt nodeAttempt, now string) (bool, error) {
 	classID := resolvedNodeClass(node.NodeID, node.NodeClass)
 	if classID != workflow.NodeClassExecutionReview && classID != workflow.NodeClassValidationGates {
 		return false, nil
@@ -496,15 +500,16 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	case workflow.GateAsks:
 		return true, o.askForRoundDecision(ctx, run.RunID, settings, classID, failedRounds, now)
 	}
-	reasonCode := workflow.LoopCapAutoSuccessReasonCode(classID)
-	reasonText := loopCapAutoSuccessReasonText(classID)
-	responseText := notRerunResponse(classID, failedRounds)
+	cause := workflow.NotRerunCauseFor(settings, classID)
+	reasonCode := workflow.NotRerunReasonCode(classID, cause)
+	reasonText := notRerunReasonText(classID, cause)
+	responseText := notRerunResponse(classID, cause, failedRounds)
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
 	terminalSeq := o.nextEventSeq(ctx, attemptID)
 	delegatorID, _ := delegationPathForNode(node.NodeID, node.RequiredRole)
 	terminalPayload, err := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, reasonCode, map[string]any{"status": "ok"})
 	if err != nil {
-		return false, fmt.Errorf("marshal loop-cap auto-success payload for attempt %q: %w", attemptID, err)
+		return false, fmt.Errorf("marshal gate not-rerun payload for attempt %q: %w", attemptID, err)
 	}
 	result := asyncExecutionResult{
 		run:        run,
@@ -522,11 +527,11 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	}
 	payloadJSON, err := marshalExecutionOutboxPayload(result)
 	if err != nil {
-		return false, fmt.Errorf("marshal loop-cap auto-success outbox payload for attempt %q: %w", attemptID, err)
+		return false, fmt.Errorf("marshal gate not-rerun outbox payload for attempt %q: %w", attemptID, err)
 	}
-	request := state.LoopCapAutoSuccessRecordRequest{Transition: state.TransitionRequest{
-		TransitionID:    fmt.Sprintf("tr_orch_%s_%s_%d_cap_auto_succeeded", run.RunID, attempt.NodeID, attempt.Attempt),
-		EventID:         fmt.Sprintf("evt_orch_%s_%s_%d_cap_auto_succeeded", run.RunID, attempt.NodeID, attempt.Attempt),
+	request := state.GateNotRerunRecordRequest{Transition: state.TransitionRequest{
+		TransitionID:    fmt.Sprintf("tr_orch_%s_%s_%d_not_rerun", run.RunID, attempt.NodeID, attempt.Attempt),
+		EventID:         fmt.Sprintf("evt_orch_%s_%s_%d_not_rerun", run.RunID, attempt.NodeID, attempt.Attempt),
 		RunID:           run.RunID,
 		NodeRunID:       sql.NullString{String: attempt.NodeRunID, Valid: true},
 		Entity:          state.EntityTypeNode,
@@ -538,7 +543,7 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 		ReasonCode:      reasonCode,
 		ReasonText:      reasonText,
 		CorrelationID:   "corr_orch_" + run.RunID,
-		CausationID:     fmt.Sprintf("caus_orch_%s_%s_cap_auto_succeeded", run.RunID, attempt.NodeRunID),
+		CausationID:     fmt.Sprintf("caus_orch_%s_%s_not_rerun", run.RunID, attempt.NodeRunID),
 		OccurredAt:      now,
 		AttemptID:       attemptID,
 		SchemaVersion:   "v1",
@@ -555,10 +560,10 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 		PayloadJSON:   payloadJSON,
 		CreatedAt:     now,
 	}}
-	if err := o.transition.RecordLoopCapAutoSuccess(ctx, request); err != nil {
+	if err := o.transition.RecordGateNotRerun(ctx, request); err != nil {
 		var conflict *state.StateConflictError
 		if errors.As(err, &conflict) {
-			if err := o.completeLoopCapAutoSuccessProjectionAfterConflict(ctx, request); err != nil {
+			if err := o.completeGateNotRerunProjectionAfterConflict(ctx, request); err != nil {
 				return true, err
 			}
 			return true, nil
@@ -571,8 +576,8 @@ func (o *orchestrationLoop) maybeAutoSucceedLoopCappedReadyNode(ctx context.Cont
 	return true, nil
 }
 
-func (o *orchestrationLoop) completeLoopCapAutoSuccessProjectionAfterConflict(ctx context.Context, request state.LoopCapAutoSuccessRecordRequest) error {
-	projectionRequired, err := o.transition.RecoverLoopCapAutoSuccessConflict(ctx, request)
+func (o *orchestrationLoop) completeGateNotRerunProjectionAfterConflict(ctx context.Context, request state.GateNotRerunRecordRequest) error {
+	projectionRequired, err := o.transition.RecoverGateNotRerunConflict(ctx, request)
 	if err != nil {
 		return err
 	}
@@ -589,10 +594,7 @@ func (o *orchestrationLoop) completeLoopCapAutoSuccessProjectionAfterConflict(ct
 // that has used its rounds under Stop and Ask Me. The gate's ready attempts stay
 // undispatched until the Operator answers.
 func (o *orchestrationLoop) askForRoundDecision(ctx context.Context, runID string, settings workflow.LoopSettings, nodeClass string, rounds int, now string) error {
-	gate := "review"
-	if nodeClass == workflow.NodeClassValidationGates {
-		gate = "validation"
-	}
+	gate := strings.ToLower(gateName(nodeClass))
 	_, err := o.transition.RequestRoundDecision(ctx, state.RoundDecisionRequest{
 		RunID:      runID,
 		NodeClass:  nodeClass,
@@ -610,21 +612,31 @@ func pluralRounds(rounds int) string {
 	return "rounds"
 }
 
-// notRerunResponse is the settled response of a gate Kingdom did not run again
-// because it had used all its rework rounds.
-func notRerunResponse(nodeClass string, rounds int) string {
-	gate := "Review"
-	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
-		gate = "Validation"
+// notRerunResponse is the settled response of a gate Kingdom did not run
+// again, because it had used all its rework rounds or the Operator continued
+// without it.
+func notRerunResponse(nodeClass string, cause workflow.NotRerunCause, rounds int) string {
+	gate := gateName(nodeClass)
+	opening := fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again.", gate, rounds, pluralRounds(rounds))
+	if cause == workflow.OperatorContinued {
+		opening = fmt.Sprintf("You chose to continue without %s, so Kingdom didn't run it again.", strings.ToLower(gate))
 	}
-	return fmt.Sprintf("%s used its %d %s, so Kingdom didn't run it again. The builder worked on its last findings; they haven't been checked.", gate, rounds, pluralRounds(rounds))
+	return opening + " The builder worked on its last findings; they haven't been checked."
 }
 
-func loopCapAutoSuccessReasonText(nodeClass string) string {
-	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
-		return "validation used all its rounds; not run again"
+func notRerunReasonText(nodeClass string, cause workflow.NotRerunCause) string {
+	gate := strings.ToLower(gateName(nodeClass))
+	if cause == workflow.OperatorContinued {
+		return "the Operator continued without " + gate + "; not run again"
 	}
-	return "review used all its rounds; not run again"
+	return gate + " used all its rounds; not run again"
+}
+
+func gateName(nodeClass string) string {
+	if strings.TrimSpace(nodeClass) == workflow.NodeClassValidationGates {
+		return "Validation"
+	}
+	return "Review"
 }
 
 func (o *orchestrationLoop) commitRuntimeOwnedCompletion(ctx context.Context, job asyncExecutionResult) error {

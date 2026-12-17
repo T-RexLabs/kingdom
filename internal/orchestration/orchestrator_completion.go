@@ -696,9 +696,10 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 	execErr := result.err
 	currentOutcome := normalizeExecutionOutcome(result.outcome, execErr)
 	hasCanonicalSettlement := hasPersistedAttemptExecution && strings.TrimSpace(persistedAttemptExecution.CanonicalSettlementID) != ""
-	alreadyAutoSucceededAtLoopCap := execErr == nil && workflow.IsLoopCapAutoSuccessReasonCode(resolvedNodeClass(result.node.NodeID, result.node.NodeClass), currentExecutionReasonCode(currentOutcome, nil))
 	currentNodeClass := resolvedNodeClass(result.node.NodeID, result.node.NodeClass)
-	if result.attempt.ExecutionMode == executionstore.ExecutionModeProviderBacked && !hasCanonicalSettlement && !alreadyAutoSucceededAtLoopCap {
+	_, notRerunCode := workflow.NotRerunCauseOfReasonCode(currentNodeClass, currentExecutionReasonCode(currentOutcome, nil))
+	alreadyNotRerun := execErr == nil && notRerunCode
+	if result.attempt.ExecutionMode == executionstore.ExecutionModeProviderBacked && !hasCanonicalSettlement && !alreadyNotRerun {
 		return fmt.Errorf("provider-backed attempt %q reached projection without a canonical settlement", result.attemptID)
 	}
 	terminalState := projectedNodeTerminalState(currentOutcome)
@@ -948,8 +949,8 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 			slog.Warn("failed to sync agent operational status after completion", "agent_id", result.attempt.AgentID, "error", statusErr)
 		}
 	}
-	evaluateReviewReworkAfterProjection := currentNodeClass == workflow.NodeClassExecutionReview && !alreadyAutoSucceededAtLoopCap
-	evaluateValidationReworkAfterProjection := currentNodeClass == workflow.NodeClassValidationGates && !alreadyAutoSucceededAtLoopCap
+	evaluateReviewReworkAfterProjection := currentNodeClass == workflow.NodeClassExecutionReview && !alreadyNotRerun
+	evaluateValidationReworkAfterProjection := currentNodeClass == workflow.NodeClassValidationGates && !alreadyNotRerun
 
 	if isDurableExecutionTerminalState(actualAttemptState) && (runTerminalized || nodeStatus != projectedNodeTerminalState(currentOutcome)) {
 		durablePlanningOutput := (*state.CreateRunPlanningOutputRequest)(nil)

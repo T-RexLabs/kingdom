@@ -145,26 +145,26 @@ func TestTransitionServiceAppliesRunTransitionAtomically(t *testing.T) {
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyReviewAttemptIsBeyondCap(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-
+// seedReviewBeyondLimit seeds a running review of limit 1 that asked for rework
+// twice; attempt 3 is ready.
+func seedReviewBeyondLimit(t *testing.T, db *sql.DB, whenRoundsRunOut string) {
+	t.Helper()
 	now := "2026-03-01T12:00:00Z"
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer', 0, '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_review', 'reviewer', 'Reviewer', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_loop_cap', 'Loop cap', 'text', '{}', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_loop_cap', 'work-order-v1', '1', '{}', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_execution_review_cycles, row_version, created_at, updated_at) VALUES ('run_loop_cap', NULL, 'work_order_loop_cap', 'wfdef_loop_cap', 'running', 'approved', 1, 1, '%s', '%s')`, now, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_execution_review_cycles, when_rounds_run_out, row_version, created_at, updated_at) VALUES ('run_loop_cap', NULL, 'work_order_loop_cap', 'wfdef_loop_cap', 'running', 'approved', 1, '%s', 1, '%s', '%s')`, whenRoundsRunOut, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_loop_cap_review', 'wfdef_loop_cap', 'custom_review_gate', 'reviewer', 'execution_review', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_review_1', 'run_loop_cap', 'custom_review_gate', 1,1, 'failed', 'reviewer', 'agent_review', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_review_2', 'run_loop_cap', 'custom_review_gate', 2,2, 'failed', 'reviewer', 'agent_review', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_loop_cap:custom_review_gate:1', 'run_loop_cap', 'nr_loop_cap_review_1', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_loop_cap:custom_review_gate:2', 'run_loop_cap', 'nr_loop_cap_review_2', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%s', '%s', '%s', '%s', '%s')`, now, now, now, now, now))
+	for attempt := 1; attempt <= 2; attempt++ {
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_review_%[1]d', 'run_loop_cap', 'custom_review_gate', %[1]d, %[1]d, 'failed', 'reviewer', 'agent_review', 1, '%[2]s', '%[2]s')`, attempt, now))
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at, started_at, terminal_observed_at, committed_at) VALUES ('run_loop_cap:custom_review_gate:%[1]d', 'run_loop_cap', 'nr_loop_cap_review_%[1]d', 'committed_failure', 'provider_backed', 'server_response', 'execution_review_rework', 'review requested rework', '%[2]s', '%[2]s', '%[2]s', '%[2]s', '%[2]s')`, attempt, now))
+	}
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_review_3', 'run_loop_cap', 'custom_review_gate', 3,3, 'ready', 'reviewer', 'agent_review', 1, NULL, NULL)`)
+}
 
-	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+func recordReviewNotRerun(svc *TransitionService, reasonCode string) error {
+	return svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_success",
 		EventID:         "evt_loop_cap_success",
 		RunID:           "run_loop_cap",
@@ -175,8 +175,8 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyReviewAttempt
 		ActorID:         "runtime_orchestrator",
 		RoleID:          "reviewer",
 		AuthoritySource: "runtime.orchestrator",
-		ReasonCode:      "execution_review_cap_auto_succeeded",
-		ReasonText:      "review used all its rounds; not run again",
+		ReasonCode:      reasonCode,
+		ReasonText:      "review not run again",
 		CorrelationID:   "corr_loop_cap_success",
 		CausationID:     "caus_loop_cap_success",
 		OccurredAt:      "2026-03-01T12:05:00Z",
@@ -186,8 +186,16 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyReviewAttempt
 		EventSeq:        1,
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_review_gate"}})
-	if err != nil {
-		t.Fatalf("record loop cap auto-success: %v", err)
+}
+
+func TestTransitionServiceRecordGateNotRerunSucceedsWhenReadyReviewAttemptIsBeyondCap(t *testing.T) {
+	t.Parallel()
+
+	db := testdb.Open(t)
+	seedReviewBeyondLimit(t, db, "pass_and_continue")
+
+	if err := recordReviewNotRerun(NewTransitionService(db, nil), "execution_review_cap_auto_succeeded"); err != nil {
+		t.Fatalf("record gate not-rerun: %v", err)
 	}
 
 	var nodeStatus string
@@ -199,7 +207,43 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyReviewAttempt
 	}
 }
 
-func TestTransitionServiceRecoverLoopCapAutoSuccessConflictQueuesMissingOutboxAfterCommittedSuccess(t *testing.T) {
+// The recorded cause must match the run: the limit's code is illegal once the
+// Operator continued, and the Operator's code is illegal without that decision.
+func TestTransitionServiceNotRerunCauseMustMatchTheRun(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		when      string
+		continued bool
+		code      string
+		wantOK    bool
+	}{
+		{"limit code at the limit", "pass_and_continue", false, "execution_review_cap_auto_succeeded", true},
+		{"operator code without a decision", "pass_and_continue", false, "execution_review_operator_continued", false},
+		{"operator code after continue", "stop_and_ask", true, "execution_review_operator_continued", true},
+		{"limit code after continue", "stop_and_ask", true, "execution_review_cap_auto_succeeded", false},
+		{"waiting gate is never settled", "stop_and_ask", false, "execution_review_cap_auto_succeeded", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			seedReviewBeyondLimit(t, db, tc.when)
+			if tc.continued {
+				mustExec(t, db, `INSERT INTO run_round_decisions (decision_id, run_id, node_class, decision, actor_id, created_at) VALUES ('decision_1', 'run_loop_cap', 'execution_review', 'continue', 'operator', '2026-03-01T12:01:00Z')`)
+			}
+			err := recordReviewNotRerun(NewTransitionService(db, nil), tc.code)
+			if tc.wantOK && err != nil {
+				t.Fatalf("expected the transition to be legal: %v", err)
+			}
+			var illegal *IllegalTransitionError
+			if !tc.wantOK && !errors.As(err, &illegal) {
+				t.Fatalf("expected IllegalTransitionError, got %T: %v", err, err)
+			}
+		})
+	}
+}
+
+func TestTransitionServiceRecoverGateNotRerunConflictQueuesMissingOutboxAfterCommittedSuccess(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -238,11 +282,11 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictQueuesMissingOutboxAf
 		EventSeq:        1,
 		PayloadJSON:     `{"status":"ok"}`,
 	}
-	if err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: transition, ParticipantNodeIDs: []string{"custom_review_gate"}}); err != nil {
-		t.Fatalf("record loop cap auto-success without outbox: %v", err)
+	if err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: transition, ParticipantNodeIDs: []string{"custom_review_gate"}}); err != nil {
+		t.Fatalf("record gate not-rerun without outbox: %v", err)
 	}
 
-	projectionRequired, err := svc.RecoverLoopCapAutoSuccessConflict(context.Background(), LoopCapAutoSuccessRecordRequest{
+	projectionRequired, err := svc.RecoverGateNotRerunConflict(context.Background(), GateNotRerunRecordRequest{
 		Transition: transition,
 		CompletionOutbox: &executionstore.QueueOutboxRequest{
 			OutboxID:      "outbox_loop_cap_missing_outbox",
@@ -256,7 +300,7 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictQueuesMissingOutboxAf
 		},
 	})
 	if err != nil {
-		t.Fatalf("recover loop cap auto-success conflict: %v", err)
+		t.Fatalf("recover gate not-rerun conflict: %v", err)
 	}
 	if !projectionRequired {
 		t.Fatal("expected missing outbox recovery to require projection")
@@ -264,7 +308,7 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictQueuesMissingOutboxAf
 
 	var status, payload string
 	if err := db.QueryRow(`SELECT status, payload_json FROM attempt_outbox WHERE outbox_id = 'outbox_loop_cap_missing_outbox'`).Scan(&status, &payload); err != nil {
-		t.Fatalf("query recovered loop cap outbox: %v", err)
+		t.Fatalf("query recovered not-rerun outbox: %v", err)
 	}
 	if status != "pending" {
 		t.Fatalf("expected recovered outbox to be pending, got %q", status)
@@ -274,7 +318,7 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictQueuesMissingOutboxAf
 	}
 }
 
-func TestTransitionServiceRecoverLoopCapAutoSuccessConflictNoOpsWhenAnotherTransitionWon(t *testing.T) {
+func TestTransitionServiceRecoverGateNotRerunConflictNoOpsWhenAnotherTransitionWon(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -289,7 +333,7 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictNoOpsWhenAnotherTrans
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_conflict_winner_1', 'run_loop_cap_conflict_winner', 'custom_review_gate', 1,1, 'running', 'reviewer', 'agent_review_conflict_winner', 1, '2026-03-01T12:04:59Z', NULL)`)
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, provider_session_id, started_at, failure_code, failure_text, created_at, updated_at) VALUES ('run_loop_cap_conflict_winner:custom_review_gate:1', 'run_loop_cap_conflict_winner', 'nr_loop_cap_conflict_winner_1', 'running', 'provider_backed', 'server_response', 'worker-1', '%s', 1, 'session_run_loop_cap_conflict_winner_custom_review_gate_1', 'ses_conflict_winner', '%s', '', '', '%s', '%s')`, "2026-03-01T12:10:00Z", now, now, now))
 
-	projectionRequired, err := NewTransitionService(db, nil).RecoverLoopCapAutoSuccessConflict(context.Background(), LoopCapAutoSuccessRecordRequest{
+	projectionRequired, err := NewTransitionService(db, nil).RecoverGateNotRerunConflict(context.Background(), GateNotRerunRecordRequest{
 		Transition: TransitionRequest{
 			TransitionID:    "tr_loop_cap_conflict_winner",
 			EventID:         "evt_loop_cap_conflict_winner",
@@ -324,7 +368,7 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictNoOpsWhenAnotherTrans
 		},
 	})
 	if err != nil {
-		t.Fatalf("recover loop cap auto-success conflict after other winner: %v", err)
+		t.Fatalf("recover gate not-rerun conflict after other winner: %v", err)
 	}
 	if projectionRequired {
 		t.Fatal("expected no projection when another transition already won")
@@ -332,14 +376,14 @@ func TestTransitionServiceRecoverLoopCapAutoSuccessConflictNoOpsWhenAnotherTrans
 
 	var outboxCount int
 	if err := db.QueryRow(`SELECT COUNT(1) FROM attempt_outbox WHERE outbox_id = 'outbox_loop_cap_conflict_winner'`).Scan(&outboxCount); err != nil {
-		t.Fatalf("count loop cap winner outboxes: %v", err)
+		t.Fatalf("count not-rerun winner outboxes: %v", err)
 	}
 	if outboxCount != 0 {
-		t.Fatalf("expected no loop cap outbox when another transition won, got %d", outboxCount)
+		t.Fatalf("expected no not-rerun outbox when another transition won, got %d", outboxCount)
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessRejectsWhenCapNotReached(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunRejectsWhenCapNotReached(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -356,7 +400,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessRejectsWhenCapNotReached(t *te
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_reject_review_2', 'run_loop_cap_reject', 'custom_review_gate', 2,2, 'ready', 'reviewer', 'agent_review', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_reject",
 		EventID:         "evt_loop_cap_reject",
 		RunID:           "run_loop_cap_reject",
@@ -379,7 +423,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessRejectsWhenCapNotReached(t *te
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_review_gate"}})
 	if err == nil {
-		t.Fatal("expected loop cap auto-success to be rejected before cap is reached")
+		t.Fatal("expected gate not-rerun to be rejected before cap is reached")
 	}
 
 	var illegalErr *IllegalTransitionError
@@ -388,7 +432,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessRejectsWhenCapNotReached(t *te
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentReviewBoundaryAttempt(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunSucceedsAtCurrentReviewBoundaryAttempt(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -405,7 +449,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentReviewBoundar
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_boundary_review_2', 'run_loop_cap_boundary', 'custom_review_gate', 2,2, 'ready', 'reviewer', 'agent_review_boundary', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_boundary_reject",
 		EventID:         "evt_loop_cap_boundary_reject",
 		RunID:           "run_loop_cap_boundary",
@@ -428,7 +472,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentReviewBoundar
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_review_gate"}})
 	if err != nil {
-		t.Fatalf("record review loop cap auto-success at current boundary: %v", err)
+		t.Fatalf("record review gate not-rerun at current boundary: %v", err)
 	}
 
 	var nodeStatus string
@@ -440,7 +484,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentReviewBoundar
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyValidationAttemptIsBeyondCap(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunSucceedsWhenReadyValidationAttemptIsBeyondCap(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -464,7 +508,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyValidationAtt
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_loop_cap_qa_3', 'run_validation_loop_cap', 'custom_validation_gate_qa', 3,3, 'ready', 'qa-validator', 'agent_validation_qa', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_validation_loop_cap_success",
 		EventID:         "evt_validation_loop_cap_success",
 		RunID:           "run_validation_loop_cap",
@@ -487,11 +531,11 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsWhenReadyValidationAtt
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_validation_gate_night", "custom_validation_gate_qa"}})
 	if err != nil {
-		t.Fatalf("record validation loop cap auto-success: %v", err)
+		t.Fatalf("record validation gate not-rerun: %v", err)
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentValidationBoundaryAttempt(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunSucceedsAtCurrentValidationBoundaryAttempt(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -512,7 +556,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentValidationBou
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_loop_cap_boundary_qa_2', 'run_validation_loop_cap_boundary', 'custom_validation_gate_qa', 2,2, 'ready', 'qa-validator', 'agent_validation_boundary_qa', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_validation_loop_cap_boundary_reject",
 		EventID:         "evt_validation_loop_cap_boundary_reject",
 		RunID:           "run_validation_loop_cap_boundary",
@@ -535,7 +579,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentValidationBou
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_validation_gate_night", "custom_validation_gate_qa"}})
 	if err != nil {
-		t.Fatalf("record validation loop cap auto-success at current boundary: %v", err)
+		t.Fatalf("record validation gate not-rerun at current boundary: %v", err)
 	}
 
 	var nodeStatus string
@@ -547,7 +591,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessSucceedsAtCurrentValidationBou
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessRejectsValidationAfterMixedWaveHardFailure(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunRejectsValidationAfterMixedWaveHardFailure(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -586,7 +630,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessRejectsValidationAfterMixedWav
 			mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_loop_cap_reject_qa_2', 'run_validation_loop_cap_reject', 'custom_validation_gate_qa', 2,2, 'ready', 'qa-validator', 'agent_validation_qa', 1, NULL, NULL)`)
 
 			svc := NewTransitionService(db, nil)
-			err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+			err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 				TransitionID:    "tr_validation_loop_cap_reject",
 				EventID:         "evt_validation_loop_cap_reject",
 				RunID:           "run_validation_loop_cap_reject",
@@ -609,7 +653,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessRejectsValidationAfterMixedWav
 				PayloadJSON:     `{"status":"ok"}`,
 			}, ParticipantNodeIDs: []string{"custom_validation_gate_night", "custom_validation_gate_qa"}})
 			if err == nil {
-				t.Fatal("expected mixed validation wave to be rejected before cap auto-success")
+				t.Fatal("expected mixed validation wave to be rejected before not-rerun")
 			}
 
 			var illegalErr *IllegalTransitionError
@@ -620,7 +664,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessRejectsValidationAfterMixedWav
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessUsesReviewScopeParticipants(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunUsesReviewScopeParticipants(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -640,7 +684,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessUsesReviewScopeParticipants(t 
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_scope_review_a_2', 'run_loop_cap_scope_review', 'custom_review_gate_a', 2,2, 'ready', 'reviewer', 'agent_review_scope', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_scope_review",
 		EventID:         "evt_loop_cap_scope_review",
 		RunID:           "run_loop_cap_scope_review",
@@ -663,11 +707,11 @@ func TestTransitionServiceRecordLoopCapAutoSuccessUsesReviewScopeParticipants(t 
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_review_gate_a"}})
 	if err != nil {
-		t.Fatalf("record review loop cap auto-success with scoped participants: %v", err)
+		t.Fatalf("record review gate not-rerun with scoped participants: %v", err)
 	}
 }
 
-func TestTransitionServiceRecordLoopCapAutoSuccessUsesValidationScopeParticipants(t *testing.T) {
+func TestTransitionServiceRecordGateNotRerunUsesValidationScopeParticipants(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -689,7 +733,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessUsesValidationScopeParticipant
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_scope_validation_qa_2', 'run_loop_cap_scope_validation', 'custom_validation_gate_qa', 2,2, 'ready', 'qa-validator', 'agent_validation_scope_qa', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordLoopCapAutoSuccess(context.Background(), LoopCapAutoSuccessRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_scope_validation",
 		EventID:         "evt_loop_cap_scope_validation",
 		RunID:           "run_loop_cap_scope_validation",
@@ -712,7 +756,7 @@ func TestTransitionServiceRecordLoopCapAutoSuccessUsesValidationScopeParticipant
 		PayloadJSON:     `{"status":"ok"}`,
 	}, ParticipantNodeIDs: []string{"custom_validation_gate_qa"}})
 	if err != nil {
-		t.Fatalf("record validation loop cap auto-success with scoped participants: %v", err)
+		t.Fatalf("record validation gate not-rerun with scoped participants: %v", err)
 	}
 }
 

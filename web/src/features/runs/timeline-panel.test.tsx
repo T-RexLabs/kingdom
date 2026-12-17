@@ -78,8 +78,17 @@ describe("timeline panel", () => {
             payload_json: { status: "ok" },
           },
           {
-            event_id: "evt-2",
+            event_id: "evt-continued",
 	            run_event_seq: 2,
+	            attempt_seq: 1,
+            event_type: "attempt.succeeded",
+            reason_code: "validation_gate_operator_continued",
+            emitted_at: "2026-03-18T11:40:30Z",
+            payload_json: { status: "ok" },
+          },
+          {
+            event_id: "evt-2",
+	            run_event_seq: 3,
 	            attempt_seq: 2,
             event_type: "run.state_changed",
             emitted_at: "2026-03-18T11:41:00Z",
@@ -91,6 +100,7 @@ describe("timeline panel", () => {
     );
 
     expect(screen.getByText("Review Not Rerun, Limit Reached")).toBeInTheDocument();
+    expect(screen.getByText("Continued Without Validation")).toBeInTheDocument();
     expect(screen.getByText("Run Cancelled by User")).toBeInTheDocument();
   });
 

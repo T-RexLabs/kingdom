@@ -163,7 +163,7 @@ type TransitionService struct {
 }
 
 type transitionApplyOptions struct {
-	LoopCapParticipantNodeIDs []string
+	GateNotRerunParticipantNodeIDs []string
 }
 
 const (
@@ -461,8 +461,8 @@ func (s *TransitionService) enforceTransitionInvariants(ctx context.Context, tx 
 				return err
 			}
 			trimmedNodeClass := strings.TrimSpace(nodeClass)
-			if workflow.IsLoopCapAutoSuccessReasonCode(trimmedNodeClass, req.ReasonCode) {
-				allowed, err := s.loopCapAutoSuccessAllowed(ctx, tx, req, trimmedNodeClass, opts)
+			if _, notRerun := workflow.NotRerunCauseOfReasonCode(trimmedNodeClass, req.ReasonCode); notRerun {
+				allowed, err := s.notRerunAllowed(ctx, tx, req, trimmedNodeClass, opts)
 				if err != nil {
 					return err
 				}
@@ -558,17 +558,19 @@ func bypassesTransitionValidation(req TransitionRequest) bool {
 	return req.Entity == EntityTypeNode && strings.TrimSpace(req.AuthoritySource) == durableAttemptProjectionAuthoritySource
 }
 
-func (s *TransitionService) loopCapAutoSuccessAllowed(ctx context.Context, tx *sql.Tx, req TransitionRequest, nodeClass string, opts transitionApplyOptions) (bool, error) {
+// notRerunAllowed admits settling a gate without running it only when the run's
+// loop settings make it not rerun, and the recorded cause matches them.
+func (s *TransitionService) notRerunAllowed(ctx context.Context, tx *sql.Tx, req TransitionRequest, nodeClass string, opts transitionApplyOptions) (bool, error) {
 	if req.Entity != EntityTypeNode || !req.NodeRunID.Valid || req.ToState != "succeeded" {
 		return false, nil
 	}
 	trimmedNodeClass := strings.TrimSpace(nodeClass)
-	if !workflow.IsLoopCapAutoSuccessReasonCode(trimmedNodeClass, req.ReasonCode) {
-		return false, nil
-	}
 	settings, err := LoadRunLoopSettings(ctx, tx, req.RunID)
 	if err != nil {
 		return false, err
+	}
+	if strings.TrimSpace(req.ReasonCode) != workflow.NotRerunReasonCode(trimmedNodeClass, workflow.NotRerunCauseFor(settings, trimmedNodeClass)) {
+		return false, nil
 	}
 	if req.FromState != "ready" {
 		return false, nil
@@ -577,12 +579,12 @@ func (s *TransitionService) loopCapAutoSuccessAllowed(ctx context.Context, tx *s
 	if err != nil {
 		return false, err
 	}
-	participantNodeIDs := normalizeLoopCapParticipantNodeIDs(opts.LoopCapParticipantNodeIDs)
+	participantNodeIDs := normalizeGateNotRerunParticipantNodeIDs(opts.GateNotRerunParticipantNodeIDs)
 	if len(participantNodeIDs) == 0 {
-		return false, fmt.Errorf("loop cap auto-success participant node ids are required")
+		return false, fmt.Errorf("gate not-rerun participant node ids are required")
 	}
-	if !containsLoopCapParticipantNode(participantNodeIDs, nodeID) {
-		return false, fmt.Errorf("loop cap auto-success participant node ids must include node %q", nodeID)
+	if !containsGateNotRerunParticipantNode(participantNodeIDs, nodeID) {
+		return false, fmt.Errorf("gate not-rerun participant node ids must include node %q", nodeID)
 	}
 	wave, err := nodeWaveForNodeRunTx(ctx, tx, req.NodeRunID.String)
 	if err != nil {
@@ -595,7 +597,7 @@ func (s *TransitionService) loopCapAutoSuccessAllowed(ctx context.Context, tx *s
 	return workflow.GateAtLimitFor(settings, trimmedNodeClass, failedRounds) == workflow.GateNotRerun, nil
 }
 
-func containsLoopCapParticipantNode(nodeIDs []string, nodeID string) bool {
+func containsGateNotRerunParticipantNode(nodeIDs []string, nodeID string) bool {
 	trimmedNodeID := strings.TrimSpace(nodeID)
 	for _, candidate := range nodeIDs {
 		if candidate == trimmedNodeID {

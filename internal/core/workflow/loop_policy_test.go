@@ -101,3 +101,42 @@ func TestStopAndAskAsksAtTheLimitAndFollowsTheOperator(t *testing.T) {
 		t.Fatalf("a review decision must not touch validation, got %v", got)
 	}
 }
+
+// A gate Kingdom did not run again records why: its limit, or the Operator's
+// Continue. The cause round-trips through the reason code.
+func TestNotRerunCauseFollowsTheOperatorsContinue(t *testing.T) {
+	settings := LoopSettings{WhenRoundsRunOut: StopAndAsk, HasExecutionReview: true, HasValidationGates: true, MaxExecutionReviewCycles: 1, MaxValidationReworkCycles: 1}
+	if got := NotRerunCauseFor(settings, NodeClassExecutionReview); got != LimitReached {
+		t.Fatalf("without a decision the cause is the limit, got %q", got)
+	}
+	settings.ReviewDecisions.Continued = true
+	if got := NotRerunCauseFor(settings, NodeClassExecutionReview); got != OperatorContinued {
+		t.Fatalf("after Continue the cause is the Operator, got %q", got)
+	}
+	if got := NotRerunCauseFor(settings, NodeClassValidationGates); got != LimitReached {
+		t.Fatalf("a review decision must not change validation's cause, got %q", got)
+	}
+
+	codes := map[string]bool{}
+	for _, class := range []string{NodeClassExecutionReview, NodeClassValidationGates} {
+		for _, cause := range []NotRerunCause{LimitReached, OperatorContinued} {
+			code := NotRerunReasonCode(class, cause)
+			if code == "" || codes[code] {
+				t.Fatalf("%s/%s: reason code %q must be set and unique", class, cause, code)
+			}
+			codes[code] = true
+			if got, ok := NotRerunCauseOfReasonCode(class, code); !ok || got != cause {
+				t.Fatalf("%s: %q must read back as %q, got %q ok=%t", class, code, cause, got, ok)
+			}
+		}
+	}
+	if got := NotRerunReasonCode(NodeClassExecutionReview, LimitReached); got != "execution_review_cap_auto_succeeded" {
+		t.Fatalf("the limit keeps its recorded reason code, got %q", got)
+	}
+	if _, ok := NotRerunCauseOfReasonCode(NodeClassValidationGates, NotRerunReasonCode(NodeClassExecutionReview, OperatorContinued)); ok {
+		t.Fatal("a review code must not read as a validation cause")
+	}
+	if _, ok := NotRerunCauseOfReasonCode(NodeClassExecutionReview, "llm_invalid_response"); ok {
+		t.Fatal("other reason codes have no not-rerun cause")
+	}
+}

@@ -163,20 +163,25 @@ type RunExecutionRecord struct {
 	CancellationPending      bool
 	CancellationHandoffState sql.NullString
 	StopRetryAvailable       bool
-	// NotRerun marks an attempt Kingdom settled without running because its
-	// review or validation gate had used all its rounds.
-	NotRerun bool
+	// NotRerunCause is set on an attempt Kingdom settled without running: its
+	// gate used all its rounds, or the Operator continued without it.
+	NotRerunCause coreworkflow.NotRerunCause
 }
 
-// notRerunSelectExpr is true for the attempt of node run ae.node_run_id when
-// Kingdom settled it without running because its gate had used all its
-// rounds.
-var notRerunSelectExpr = fmt.Sprintf(`EXISTS(SELECT 1 FROM events nre
+// notRerunSelectExpr is the not-rerun cause of the attempt of node run
+// ae.node_run_id, or ” when Kingdom ran it.
+var notRerunSelectExpr = func() string {
+	var whens, codes []string
+	for _, entry := range coreworkflow.NotRerunReasonCodes() {
+		whens = append(whens, fmt.Sprintf("WHEN '%s' THEN '%s'", entry.ReasonCode, entry.Cause))
+		codes = append(codes, fmt.Sprintf("'%s'", entry.ReasonCode))
+	}
+	return fmt.Sprintf(`COALESCE((SELECT CASE nre.reason_code %s END FROM events nre
 	WHERE nre.node_run_id = ae.node_run_id
 	  AND nre.event_type = 'attempt.succeeded'
-	  AND nre.reason_code IN ('%s', '%s'))`,
-	coreworkflow.LoopCapAutoSuccessReasonCode(coreworkflow.NodeClassExecutionReview),
-	coreworkflow.LoopCapAutoSuccessReasonCode(coreworkflow.NodeClassValidationGates))
+	  AND nre.reason_code IN (%s)
+	LIMIT 1), '')`, strings.Join(whens, " "), strings.Join(codes, ", "))
+}()
 
 // RunAttemptTokenUsage is the aggregate token evidence recorded for one
 // physical attempt across its provider invocations.
@@ -623,7 +628,7 @@ func (s *Store) GetRunExecutionDetail(ctx context.Context, runID, attemptID stri
 		&rec.CancellationPending,
 		&rec.CancellationHandoffState,
 		&rec.StopRetryAvailable,
-		&rec.NotRerun,
+		&rec.NotRerunCause,
 		&payloadJSON,
 		&activeProviderInvocationID,
 		&activeProviderInvocationAt,

@@ -520,6 +520,40 @@ describe("useRunEventStream", () => {
 		expect(invalidatedKeys).not.toContainEqual({ queryKey: runQueryKeys.governanceSummary("run-1"), exact: true });
   });
 
+  it("refetches the graph and steps when an approval is recorded, so a gate waiting for a round decision shows it", async () => {
+    const invocations: Array<{
+      onEvent: (event: { id: string; type: string; data: string }) => boolean | Promise<boolean>;
+    }> = [];
+    subscribeSSEMock.mockImplementation((args) => {
+      invocations.push(args);
+      return new Promise<void>(() => undefined);
+    });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    renderHook(() => useRunEventStream("run-1"), { wrapper: makeWrapper() });
+    await flush();
+
+    await expect(
+      invocations[0].onEvent({
+        id: "evt-ask",
+        type: "message",
+        data: JSON.stringify({
+          event_id: "evt-ask",
+          event_type: "approval.recorded",
+          run_event_seq: 1,
+          attempt_seq: 1,
+          created_at: "2026-03-01T10:06:00Z",
+          reason_code: "round_decision_requested",
+        }),
+      }),
+    ).resolves.toBe(true);
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map((call) => (call[0] as { queryKey?: readonly unknown[] } | undefined)?.queryKey);
+    expect(invalidatedKeys).toContainEqual(runQueryKeys.graph("run-1"));
+    expect(invalidatedKeys).toContainEqual(runQueryKeys.executions("run-1"));
+    expect(invalidatedKeys).toContainEqual(runQueryKeys.governanceSummary("run-1"));
+  });
+
   it("invalidates graph when execution starts running", async () => {
     const invocations: Array<{
       onEvent: (event: { id: string; type: string; data: string }) => boolean | Promise<boolean>;

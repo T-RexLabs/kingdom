@@ -56,7 +56,7 @@ function GateRounds({
   rounds: number;
   limit?: number;
   keepGoing: boolean;
-  notRerun: boolean;
+  notRerun?: ReworkRun["review_not_rerun"];
 }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -79,7 +79,9 @@ function GateRounds({
           </span>
         )}
         {notRerun && (
-          <span className="text-status-blocked">Not Rerun After Limit</span>
+          <span className="text-status-blocked">
+            {notRerun === "operator_continued" ? `Continued Without ${gate}` : "Not Rerun After Limit"}
+          </span>
         )}
       </dd>
     </div>

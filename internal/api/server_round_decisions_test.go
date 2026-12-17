@@ -40,6 +40,16 @@ func TestServerRoundDecisionWaitsForTheOperatorAndTakesOneAnswer(t *testing.T) {
 	}
 
 	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'running', plan_state = 'approved', autonomous_approvals = 1, awaiting_round_decision = 'execution_review' WHERE run_id = ?`, runID)
+	mustExecSQL(t, db, `INSERT OR IGNORE INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer', 0, '2026-03-01T12:00:00Z')`)
+	mustExecSQL(t, db, `INSERT OR IGNORE INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_waiting_review', 'reviewer', 'Reviewer', 'idle', NULL, 0, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
+	mustExecSQL(t, db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) SELECT 'wn_waiting_review', workflow_definition_id, 'execution_review', 'reviewer', 'execution_review', '2026-03-01T12:00:00Z' FROM workflow_runs WHERE run_id = ?`, runID)
+	mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version) VALUES ('nr_waiting_review', ?, 'execution_review', 1, 1, 'ready', 'reviewer', 'agent_waiting_review', 1)`, runID)
+	if got := graphNodeState(t, handler, runID, "execution_review"); got != gen.RunGraphNodeStateAwaitingDecision {
+		t.Fatalf("the waiting review must show as awaiting a decision on the graph, got %q", got)
+	}
+	if got := stepStatus(t, handler, runID, "execution_review"); got != gen.RunNodeExecutionStatusAwaitingDecision {
+		t.Fatalf("the waiting review must show as awaiting a decision in the step list, got %q", got)
+	}
 
 	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID})
 	var run gen.RunDetailSummary
@@ -69,6 +79,50 @@ func TestServerRoundDecisionWaitsForTheOperatorAndTakesOneAnswer(t *testing.T) {
 	if code := decide("idem-round-decision-2"); code != http.StatusConflict {
 		t.Fatalf("a second answer must be 409, got %d", code)
 	}
+	if got := graphNodeState(t, handler, runID, "execution_review"); got != gen.RunGraphNodeStateReady {
+		t.Fatalf("after the answer the review is ready again, got %q", got)
+	}
+	if got := stepStatus(t, handler, runID, "execution_review"); got != gen.RunNodeExecutionStatusReady {
+		t.Fatalf("after the answer the review step is ready again, got %q", got)
+	}
+}
+
+func stepStatus(t *testing.T, handler http.Handler, runID, nodeID string) gen.RunNodeExecutionStatus {
+	t.Helper()
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/executions"})
+	if res.Code != http.StatusOK {
+		t.Fatalf("executions: %d %s", res.Code, res.Body.String())
+	}
+	var steps gen.RunExecutionsResponse
+	if err := json.Unmarshal(res.Body.Bytes(), &steps); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps.Items {
+		if step.NodeId == nodeID {
+			return step.Status
+		}
+	}
+	t.Fatalf("node %q not in the step list", nodeID)
+	return ""
+}
+
+func graphNodeState(t *testing.T, handler http.Handler, runID, nodeID string) gen.RunGraphNodeState {
+	t.Helper()
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/graph"})
+	if res.Code != http.StatusOK {
+		t.Fatalf("graph: %d %s", res.Code, res.Body.String())
+	}
+	var graph gen.RunGraphResponse
+	if err := json.Unmarshal(res.Body.Bytes(), &graph); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range graph.Nodes {
+		if node.NodeId == nodeID {
+			return node.State
+		}
+	}
+	t.Fatalf("node %q not in the graph", nodeID)
+	return ""
 }
 
 // Stopping a waiting run ends its question, so a run reopened later never

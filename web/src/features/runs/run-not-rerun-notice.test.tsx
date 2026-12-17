@@ -45,13 +45,24 @@ describe("run not rerun notice", () => {
     const attempts = [
       attempt({ attempt: 1, failure_code: "execution_review_rework" }),
       attempt({ attempt: 2, failure_code: "execution_review_rework" }),
-      attempt({ attempt: 3, status: "succeeded", not_rerun: true }),
-      attempt({ attempt: 4, status: "succeeded", not_rerun: true }),
+      attempt({ attempt: 3, status: "succeeded", not_rerun: "limit_reached" }),
+      attempt({ attempt: 4, status: "succeeded", not_rerun: "limit_reached" }),
     ];
-    render(<RunNotRerunNotice runId="run-1" attempts={attempts} attempt={4} />);
+    render(<RunNotRerunNotice runId="run-1" attempts={attempts} attempt={4} cause="limit_reached" />);
 
     expect(screen.getByText(/This step used all its rounds, so Kingdom didn.t run it again\. Its last response, from attempt 2, is below\./)).toBeVisible();
     expect(screen.getByText(/The meal limit is missing\./)).toBeVisible();
     expect(requested).toContain("run-1:execution_review:2");
+  });
+
+  it("says the Operator chose to continue without the step", () => {
+    const attempts = [
+      attempt({ attempt: 1, failure_code: "execution_review_rework" }),
+      attempt({ attempt: 2, status: "succeeded", not_rerun: "operator_continued" }),
+    ];
+    render(<RunNotRerunNotice runId="run-1" attempts={attempts} attempt={2} cause="operator_continued" />);
+
+    expect(screen.getByText(/You chose to continue without this step, so Kingdom didn.t run it again\. Its last response, from attempt 1, is below\./)).toBeVisible();
+    expect(screen.queryByText(/used all its rounds/)).not.toBeInTheDocument();
   });
 });

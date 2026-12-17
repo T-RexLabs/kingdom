@@ -1,7 +1,7 @@
 import type { RunExecution, RunGraphEdge, RunGraphNode, TimelineEvent } from "@/api/hooks";
 import { formatElapsedDuration, nodeLabel } from "@/lib/utils";
 import type { RunStatusTone } from "./run-detail-tones";
-import { attemptEventLabelFragment, executionDisplayStatus, isReworkTimelineEvent, normalizedRunStatusTone, notRerunReasonLabel, reworkRequestLabel } from "./run-status-semantics";
+import { attemptEventLabelFragment, executionDisplayStatus, isReworkTimelineEvent, normalizedRunStatusTone, notRerunCauseOfReasonCode, notRerunReasonLabel, reworkRequestLabel } from "./run-status-semantics";
 import { operatorFacingExecutionFailureText } from "./execution-failure-copy";
 import { presentRecoveryTimeline, type RecoveryLike } from "./run-execution-presentation";
 import type { Milestone, RawEventLabelResult, TimelineLookups } from "./timeline-types";
@@ -310,7 +310,9 @@ export function synthesizeMilestones(
 		const sorted = [...selectMilestoneEventsForVisibleLineage(nodeEventList, currentNodeRunID, visibleLineageState)].sort(compareTimelineEventSequence);
     const latestSucceededEvent = latestNodeLifecycleEvent(sorted, "attempt.succeeded");
     const latestFailedEvent = latestNodeLifecycleEvent(sorted, "attempt.failed");
-		const effectiveState = executionLifecycleStatus(execution)
+		// The server marks a ready gate that waits for the Operator's round decision.
+		const effectiveState = (graphState === "awaiting_decision" ? "awaiting_decision" : undefined)
+			?? executionLifecycleStatus(execution)
 			?? latestNodeLifecycleState(sorted, currentNodeRunID)
 			?? graphNodeLifecycleStatus(graphState)
 			?? "neutral";
@@ -326,6 +328,7 @@ export function synthesizeMilestones(
     let kind: Milestone["kind"];
     let detail: string | undefined;
     let badge: string | undefined;
+    let notRerunCause: Milestone["notRerunCause"];
 
 	if (effectiveState === "failed") {
 	  status = "failed";
@@ -340,7 +343,8 @@ export function synthesizeMilestones(
 	} else if (effectiveState === "not_rerun") {
 	  status = "not_rerun";
 	  kind = "node_completed";
-	  detail = "Used all its rounds; not run again";
+	  notRerunCause = execution?.not_rerun ?? notRerunCauseOfReasonCode(latestSucceededEvent?.reason_code) ?? "limit_reached";
+	  detail = notRerunCause === "operator_continued" ? "You continued without it; not run again" : "Used all its rounds; not run again";
 	} else if (effectiveState === "succeeded") {
 	  status = "succeeded";
       kind = "node_completed";
@@ -353,7 +357,7 @@ export function synthesizeMilestones(
 	} else if (effectiveState === "running") {
 		status = "running";
 		kind = "node_running";
-    } else if (effectiveState === "ready" || effectiveState === "pending" || effectiveState === "neutral") {
+    } else if (effectiveState === "ready" || effectiveState === "pending" || effectiveState === "neutral" || effectiveState === "awaiting_decision") {
       status = effectiveState;
       kind = "node_queued";
 	} else if (effectiveState === "blocked" || effectiveState === "paused") {
@@ -376,7 +380,7 @@ export function synthesizeMilestones(
 			? detail ?? "Rework requested"
 			: detail ? `Failed - ${detail}` : "Failed";
 		} else if (kind === "node_completed") {
-		  detailText = "Succeeded";
+		  detailText = detail ?? "Succeeded";
 		} else if (kind === "node_running") {
 			const lead = status === "starting"
 				? "Launching"
@@ -387,6 +391,7 @@ export function synthesizeMilestones(
 	} else if (kind === "node_queued") {
 		  const lead = latestNodeLifecycleEvent(sorted, "attempt.final_rework_queued")
 			? "Final Governance Rework Queued"
+			: effectiveState === "awaiting_decision" ? "Waiting for your decision"
 			: effectiveState === "ready" ? "Queued" : effectiveState === "pending" ? "Pending" : "Awaiting update";
 		  detailText = lead;
 	} else if (kind === "node_blocked") {
@@ -412,6 +417,7 @@ export function synthesizeMilestones(
       endTimestamp: earliest !== latest ? latest : undefined,
       events: sorted,
       badge,
+      notRerunCause,
     };
   }
 
@@ -449,6 +455,7 @@ export function synthesizeMilestones(
     const skipped = statusCounts.skipped;
 	    const rework = statusCounts.rework;
 	    const notRerun = statusCounts.not_rerun;
+	    const awaitingDecision = statusCounts.awaiting_decision;
 	    const total = childMilestones.length;
 
 		const earliest = childMilestones.reduce((value, milestone) => {
@@ -490,6 +497,11 @@ export function synthesizeMilestones(
 	      } else {
 	        summaryDetail = `${succeeded} of ${total} succeeded, ${starting} launching`;
 	      }
+	    } else if (awaitingDecision > 0) {
+	      status = "awaiting_decision";
+	      summaryDetail = awaitingDecision === total
+	        ? "Waiting for your decision"
+	        : `${succeeded} of ${total} succeeded, ${awaitingDecision} waiting for your decision`;
 	    } else if (ready > 0) {
 	      status = "ready";
 	      summaryDetail = `${succeeded} of ${total} succeeded, ${ready} queued`;
@@ -504,9 +516,13 @@ export function synthesizeMilestones(
 	      summaryDetail = `${succeeded} of ${total} succeeded, ${skipped} skipped`;
     } else if (notRerun > 0) {
       status = "not_rerun";
-      summaryDetail = notRerun === total
-        ? "Used all their rounds; not run again"
-        : `${succeeded} of ${total} succeeded, ${notRerun} not run again`;
+      if (notRerun < total) {
+        summaryDetail = `${succeeded} of ${total} succeeded, ${notRerun} not run again`;
+      } else if (childMilestones.every((milestone) => milestone.notRerunCause === "operator_continued")) {
+        summaryDetail = "You continued without them; not run again";
+      } else {
+        summaryDetail = "Used all their rounds; not run again";
+      }
     } else {
       status = "succeeded";
 	      summaryDetail = `All ${total} succeeded`;
@@ -971,6 +987,7 @@ function countMilestoneStatuses(milestones: Milestone[]): Record<RunStatusTone, 
 		skipped: 0,
 		rework: 0,
 		not_rerun: 0,
+		awaiting_decision: 0,
 		neutral: 0,
 	};
 	for (const milestone of milestones) {

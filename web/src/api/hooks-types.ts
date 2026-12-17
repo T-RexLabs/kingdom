@@ -106,6 +106,7 @@ export type CreateFinalApprovalRequest = components["schemas"]["CreateFinalAppro
 export type CreateRoundDecisionRequest = components["schemas"]["CreateRoundDecisionRequest"];
 export type RoundDecisionResult = components["schemas"]["RoundDecisionResult"];
 export type RoundDecisionGate = components["schemas"]["RoundDecisionGate"];
+export type NotRerunCause = components["schemas"]["NotRerunCause"];
 export type CreateFinalApprovalResult = components["schemas"]["CreateFinalApprovalResult"];
 export type CreatePlanApprovalRequest = components["schemas"]["CreatePlanApprovalRequest"];
 export type CreatePlanApprovalResult = components["schemas"]["CreatePlanApprovalResult"];

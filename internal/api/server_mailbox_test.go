@@ -567,7 +567,7 @@ func TestServerRunMailboxMessageDetailCarriesStructuredVerdictFields(t *testing.
 	}
 }
 
-func TestServerRunMailboxMessagesPreferAutoSucceededReasonOverStaleExplicitReworkVerdict(t *testing.T) {
+func TestServerRunMailboxMessagesPreferNotRerunReasonOverStaleExplicitReworkVerdict(t *testing.T) {
 	t.Parallel()
 
 	handler, db := newAPIServerForTest(t)
@@ -695,5 +695,21 @@ func TestServerRunMailboxMessagesDoesNotDropOlderUserFacingMessagesWhenNewerSyst
 	}
 	if listed.Items[0].MessageID != "msg-old-user-facing" {
 		t.Fatalf("expected old user-facing message to survive filtering, got %s", listed.Items[0].MessageID)
+	}
+}
+
+// Every way a gate is settled without running reads as not rerun in the
+// mailbox, whether its limit or the Operator's Continue was the cause.
+func TestMailboxVerdictSummaryReadsEveryNotRerunCause(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ nodeID, reasonCode, wantType string }{
+		{"execution_review", "execution_review_cap_auto_succeeded", "review"},
+		{"execution_review", "execution_review_operator_continued", "review"},
+		{"quality_validation", "validation_gate_cap_auto_succeeded", "validation"},
+		{"quality_validation", "validation_gate_operator_continued", "validation"},
+	} {
+		if typeLabel, status := mailboxVerdictSummary(nil, tc.nodeID, tc.reasonCode); typeLabel != tc.wantType || status != "not_rerun" {
+			t.Fatalf("%s: got %q %q", tc.reasonCode, typeLabel, status)
+		}
 	}
 }

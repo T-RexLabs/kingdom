@@ -14,6 +14,7 @@ import (
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/providerexecution"
 	coreverdict "kingdom/internal/core/verdict"
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/state"
@@ -2361,8 +2362,8 @@ func TestServerGetRunReportsGatesNotRerunFromAttemptEvents(t *testing.T) {
 
 	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_review_attempt', ?, 1, 'nr_auto_success_review', 'attempt_auto_success_review', 'v1', 'attempt.succeeded', 1, '{"status":"ok"}', 'runtime_orchestrator', 'reviewer', 'runtime.orchestrator', 'execution_review_cap_auto_succeeded', 'review auto-succeeded at cap', 'corr_auto_success_review', 'caus_auto_success_review_attempt', 'prev_auto_success_review_attempt', 'entry_auto_success_review_attempt', ?)`, runID, now)
 	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_review_mailbox', ?, 2, 'nr_auto_success_review', 'run:mailbox', 'v1', 'mailbox.message_recorded', 1, '{"message_id":"msg_auto_success_review","node_id":"execution_review","node_run_id":"nr_auto_success_review","message_source":"communication","communication_type":"response_received","visible_to_operator":true}', 'agent_review_auto_success', 'reviewer', 'state.mailbox', 'execution_review_cap_auto_succeeded', 'mailbox message recorded', 'corr_auto_success_review_mailbox', 'caus_auto_success_review_mailbox', 'prev_auto_success_review_mailbox', 'entry_auto_success_review_mailbox', ?)`, runID, now)
-	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_validation_attempt', ?, 3, 'nr_auto_success_validation', 'attempt_auto_success_validation', 'v1', 'attempt.succeeded', 1, '{"status":"ok"}', 'runtime_orchestrator', 'qa-validator', 'runtime.orchestrator', 'validation_gate_cap_auto_succeeded', 'validation auto-succeeded at cap', 'corr_auto_success_validation', 'caus_auto_success_validation_attempt', 'prev_auto_success_validation_attempt', 'entry_auto_success_validation_attempt', ?)`, runID, now)
-	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_validation_mailbox', ?, 4, 'nr_auto_success_validation', 'run:mailbox', 'v1', 'mailbox.message_recorded', 2, '{"message_id":"msg_auto_success_validation","node_id":"quality_validation","node_run_id":"nr_auto_success_validation","message_source":"communication","communication_type":"response_received","visible_to_operator":true}', 'agent_validation_auto_success', 'qa-validator', 'state.mailbox', 'validation_gate_cap_auto_succeeded', 'mailbox message recorded', 'corr_auto_success_validation_mailbox', 'caus_auto_success_validation_mailbox', 'prev_auto_success_validation_mailbox', 'entry_auto_success_validation_mailbox', ?)`, runID, now)
+	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_validation_attempt', ?, 3, 'nr_auto_success_validation', 'attempt_auto_success_validation', 'v1', 'attempt.succeeded', 1, '{"status":"ok"}', 'runtime_orchestrator', 'qa-validator', 'runtime.orchestrator', 'validation_gate_operator_continued', 'the Operator continued without validation', 'corr_auto_success_validation', 'caus_auto_success_validation_attempt', 'prev_auto_success_validation_attempt', 'entry_auto_success_validation_attempt', ?)`, runID, now)
+	mustExecSQL(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_auto_success_validation_mailbox', ?, 4, 'nr_auto_success_validation', 'run:mailbox', 'v1', 'mailbox.message_recorded', 2, '{"message_id":"msg_auto_success_validation","node_id":"quality_validation","node_run_id":"nr_auto_success_validation","message_source":"communication","communication_type":"response_received","visible_to_operator":true}', 'agent_validation_auto_success', 'qa-validator', 'state.mailbox', 'validation_gate_operator_continued', 'mailbox message recorded', 'corr_auto_success_validation_mailbox', 'caus_auto_success_validation_mailbox', 'prev_auto_success_validation_mailbox', 'entry_auto_success_validation_mailbox', ?)`, runID, now)
 
 	res := performJSONRequest(t, handler, requestSpec{
 		method: http.MethodGet,
@@ -2376,8 +2377,8 @@ func TestServerGetRunReportsGatesNotRerunFromAttemptEvents(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &run); err != nil {
 		t.Fatalf("decode run summary: %v", err)
 	}
-	if !run.ReviewNotRerun || !run.ValidationNotRerun {
-		t.Fatalf("expected review and validation not rerun, got review=%t validation=%t", run.ReviewNotRerun, run.ValidationNotRerun)
+	if run.ReviewNotRerun == nil || *run.ReviewNotRerun != gen.LimitReached || run.ValidationNotRerun == nil || *run.ValidationNotRerun != gen.OperatorContinued {
+		t.Fatalf("expected review not rerun at its limit and validation by the Operator's Continue, got review=%v validation=%v", run.ReviewNotRerun, run.ValidationNotRerun)
 	}
 }
 
@@ -3654,12 +3655,35 @@ func recordRequestTerminal(t *testing.T, db *sql.DB, invocationID string, termin
 func TestBuildRunGraphNodeShowsAGateNotRerunAfterItsLimit(t *testing.T) {
 	t.Parallel()
 
-	record := executionstore.RunNodeExecutionRecord{NodeID: "execution_review", NodeStatus: "succeeded", Current: &executionstore.RunExecutionRecord{State: "committed_success", NotRerun: true}}
-	if got := buildRunGraphNode(record).State; got != gen.RunGraphNodeStateNotRerun {
+	record := executionstore.RunNodeExecutionRecord{NodeID: "execution_review", NodeStatus: "succeeded", Current: &executionstore.RunExecutionRecord{State: "committed_success", NotRerunCause: workflow.OperatorContinued}}
+	if got := buildRunGraphNode(record, nil).State; got != gen.RunGraphNodeStateNotRerun {
 		t.Fatalf("state = %q, want not_rerun", got)
 	}
-	record.Current.NotRerun = false
-	if got := buildRunGraphNode(record).State; got != gen.RunGraphNodeStateSucceeded {
+	record.Current.NotRerunCause = ""
+	if got := buildRunGraphNode(record, nil).State; got != gen.RunGraphNodeStateSucceeded {
 		t.Fatalf("state = %q, want succeeded", got)
+	}
+}
+
+// The ready nodes of the gate a Stop and Ask Me run waits on show that they
+// wait for the Operator; other nodes keep their state.
+func TestBuildRunGraphNodeShowsTheWaitingGate(t *testing.T) {
+	t.Parallel()
+
+	waiting := gen.ExecutionReview
+	review := executionstore.RunNodeExecutionRecord{NodeID: "execution_review", NodeClass: workflow.NodeClassExecutionReview, NodeStatus: "ready"}
+	if got := buildRunGraphNode(review, &waiting).State; got != gen.RunGraphNodeStateAwaitingDecision {
+		t.Fatalf("waiting review = %q, want awaiting_decision", got)
+	}
+	if got := buildRunGraphNode(review, nil).State; got != gen.RunGraphNodeStateReady {
+		t.Fatalf("review without a waiting gate = %q, want ready", got)
+	}
+	validation := executionstore.RunNodeExecutionRecord{NodeID: "quality_validation", NodeClass: workflow.NodeClassValidationGates, NodeStatus: "ready"}
+	if got := buildRunGraphNode(validation, &waiting).State; got != gen.RunGraphNodeStateReady {
+		t.Fatalf("validation while review waits = %q, want ready", got)
+	}
+	review.NodeStatus = "pending"
+	if got := buildRunGraphNode(review, &waiting).State; got != gen.RunGraphNodeStatePending {
+		t.Fatalf("a review that is not ready = %q, want pending", got)
 	}
 }

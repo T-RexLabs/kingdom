@@ -6318,7 +6318,7 @@ func TestQueueExecutionReviewReworkIfEligibleEnqueuesBuilderAndReviewerAttempts(
 		t.Fatalf("queue execution review rework: %v", err)
 	}
 	if !queued || autoSucceededAtCap {
-		t.Fatalf("expected queueing without cap auto-succeed, got queued=%t autoSucceededAtCap=%t", queued, autoSucceededAtCap)
+		t.Fatalf("expected queueing without not-rerun, got queued=%t autoSucceededAtCap=%t", queued, autoSucceededAtCap)
 	}
 
 	for _, nodeID := range []string{"implementation", "execution_review"} {
@@ -6667,7 +6667,7 @@ func TestQueueExecutionReviewReworkIfEligibleStopsAtCapAfterMixedReviewHistory(t
 	}
 }
 
-func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) {
+func TestDispatchNodeAttemptDoesNotRerunReadyExecutionReviewAtLimit(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -6706,7 +6706,7 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 		t.Fatalf("dispatch node attempt: %v", err)
 	}
 	if _, err := loop.drainExecutionOutbox(context.Background()); err != nil {
-		t.Fatalf("drain execution outbox after review cap auto-success: %v", err)
+		t.Fatalf("drain execution outbox after review not-rerun: %v", err)
 	}
 	if adapter.callsCount() != 0 {
 		t.Fatalf("expected adapter to be skipped at review cap, got %d calls", adapter.callsCount())
@@ -6760,30 +6760,30 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCap(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(nodes) != 1 || nodes[0].Current == nil || !nodes[0].Current.NotRerun {
+	if len(nodes) != 1 || nodes[0].Current == nil || nodes[0].Current.NotRerunCause != workflow.LimitReached {
 		t.Fatalf("the review settled at its limit must be reported as not rerun, got %+v", nodes)
 	}
 	store := executionstore.New(db)
 	detail, found, err := store.GetRunExecutionDetail(context.Background(), "run_dispatch_review_cap", attemptID)
-	if err != nil || !found || !detail.NotRerun {
-		t.Fatalf("attempt detail must report not rerun: found=%t notRerun=%t err=%v", found, detail.NotRerun, err)
+	if err != nil || !found || detail.NotRerunCause != workflow.LimitReached {
+		t.Fatalf("attempt detail must report not rerun at the limit: found=%t notRerun=%q err=%v", found, detail.NotRerunCause, err)
 	}
 	page, err := store.ListRunNodeAttemptsPage(context.Background(), "run_dispatch_review_cap", nodes[0].NodeID, 0, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	notRerun := map[int]bool{}
+	notRerun := map[int]workflow.NotRerunCause{}
 	for _, item := range page.Items {
-		notRerun[item.Attempt] = item.NotRerun
+		notRerun[item.Attempt] = item.NotRerunCause
 	}
-	if !notRerun[3] || notRerun[1] || notRerun[2] {
+	if notRerun[3] != workflow.LimitReached || notRerun[1] != "" || notRerun[2] != "" {
 		t.Fatalf("attempt history must mark only the settled attempt as not rerun, got %v", notRerun)
 	}
 }
 
 // A failed branch at the cap must not auto-succeed a sibling branch: the cap
 // counts only the current wave's participants.
-func TestMaybeAutoSucceedLoopCappedReadyNodeCountsOnlyCurrentWaveParticipants(t *testing.T) {
+func TestMaybeSettleGateNotRerunCountsOnlyCurrentWaveParticipants(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct{ nodeClass, role, capColumn, failureCode string }{
@@ -6812,9 +6812,9 @@ func TestMaybeAutoSucceedLoopCappedReadyNodeCountsOnlyCurrentWaveParticipants(t 
 
 			loop := orchestrationLoop{db: db}
 			readyNodeID := tt.nodeClass + "_b"
-			autoSucceeded, err := loop.maybeAutoSucceedLoopCappedReadyNode(context.Background(), runSnapshot{RunID: "run_cap_scope", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: readyNodeID, NodeClass: tt.nodeClass, RequiredRole: tt.role}, nodeAttempt{NodeRunID: "nr_cap_scope_b_2", NodeID: readyNodeID, Attempt: 2, Wave: 2, NodeStatus: "ready", RequiredRole: tt.role}, now)
+			autoSucceeded, err := loop.maybeSettleGateNotRerun(context.Background(), runSnapshot{RunID: "run_cap_scope", RunStatus: "running", PlanState: "approved"}, nodeDefinition{NodeID: readyNodeID, NodeClass: tt.nodeClass, RequiredRole: tt.role}, nodeAttempt{NodeRunID: "nr_cap_scope_b_2", NodeID: readyNodeID, Attempt: 2, Wave: 2, NodeStatus: "ready", RequiredRole: tt.role}, now)
 			if err != nil {
-				t.Fatalf("check cap auto-success for branched scope: %v", err)
+				t.Fatalf("check not-rerun for branched scope: %v", err)
 			}
 			if autoSucceeded {
 				t.Fatal("expected the node to dispatch normally when only another branch hit the cap")
@@ -6823,7 +6823,7 @@ func TestMaybeAutoSucceedLoopCappedReadyNodeCountsOnlyCurrentWaveParticipants(t 
 	}
 }
 
-func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t *testing.T) {
+func TestDispatchNodeAttemptCompletesGateNotRerunProjectionAfterConflict(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -6844,7 +6844,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	attempt := nodeAttempt{NodeRunID: "nr_dispatch_review_cap_conflict_2", NodeID: "custom_review_gate", Attempt: 2, Wave: 2, RequiredRole: "reviewer", AgentID: "agent_review_conflict_reviewer"}
 	attemptID := composeAttemptID("run_dispatch_review_cap_conflict", "custom_review_gate", 2)
 	terminalSeq := 1
-	reasonCode := workflow.LoopCapAutoSuccessReasonCode(workflow.NodeClassExecutionReview)
+	reasonCode := workflow.NotRerunReasonCode(workflow.NodeClassExecutionReview, workflow.LimitReached)
 	terminalPayload, err := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, reasonCode, map[string]any{"status": "ok"})
 	if err != nil {
 		t.Fatalf("marshal terminal payload: %v", err)
@@ -6857,7 +6857,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		attemptID:  attemptID,
 		delegator:  deterministicAgentIDForRole("plan-author"),
 		occurredAt: now,
-		outputText: notRerunResponse(workflow.NodeClassExecutionReview, 1),
+		outputText: notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1),
 		outcome: opencode.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
@@ -6869,9 +6869,9 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	}
 
 	transition := state.NewTransitionService(db, nil)
-	if err := transition.RecordLoopCapAutoSuccess(context.Background(), state.LoopCapAutoSuccessRecordRequest{Transition: state.TransitionRequest{
-		TransitionID:    "tr_orch_run_dispatch_review_cap_conflict_custom_review_gate_2_cap_auto_succeeded",
-		EventID:         "evt_orch_run_dispatch_review_cap_conflict_custom_review_gate_2_cap_auto_succeeded",
+	if err := transition.RecordGateNotRerun(context.Background(), state.GateNotRerunRecordRequest{Transition: state.TransitionRequest{
+		TransitionID:    "tr_orch_run_dispatch_review_cap_conflict_custom_review_gate_2_not_rerun",
+		EventID:         "evt_orch_run_dispatch_review_cap_conflict_custom_review_gate_2_not_rerun",
 		RunID:           "run_dispatch_review_cap_conflict",
 		NodeRunID:       sql.NullString{String: attempt.NodeRunID, Valid: true},
 		Entity:          state.EntityTypeNode,
@@ -6883,7 +6883,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		ReasonCode:      reasonCode,
 		ReasonText:      "review used all its rounds; not run again",
 		CorrelationID:   "corr_orch_run_dispatch_review_cap_conflict",
-		CausationID:     "caus_orch_run_dispatch_review_cap_conflict_nr_dispatch_review_cap_conflict_2_cap_auto_succeeded",
+		CausationID:     "caus_orch_run_dispatch_review_cap_conflict_nr_dispatch_review_cap_conflict_2_not_rerun",
 		OccurredAt:      now,
 		AttemptID:       attemptID,
 		SchemaVersion:   "v1",
@@ -6900,7 +6900,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		PayloadJSON:   payloadJSON,
 		CreatedAt:     now,
 	}}); err != nil {
-		t.Fatalf("pre-record loop-cap auto-success: %v", err)
+		t.Fatalf("pre-record gate not-rerun: %v", err)
 	}
 
 	loop := orchestrationLoop{
@@ -6919,7 +6919,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 		t.Fatalf("dispatch node attempt after auto-success conflict: %v", err)
 	}
 	if _, err := loop.drainExecutionOutbox(context.Background()); err != nil {
-		t.Fatalf("drain execution outbox after loop-cap conflict recovery: %v", err)
+		t.Fatalf("drain execution outbox after not-rerun conflict recovery: %v", err)
 	}
 
 	var outboxStatus string
@@ -6934,7 +6934,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap_conflict' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message after conflict recovery: %v", err)
 	}
-	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, 1) {
+	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1) {
 		t.Fatalf("unexpected response_full after conflict recovery: %q", responseFull)
 	}
 
@@ -6947,7 +6947,7 @@ func TestDispatchNodeAttemptCompletesLoopCapAutoSuccessProjectionAfterConflict(t
 	}
 }
 
-func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflict(t *testing.T) {
+func TestDispatchNodeAttemptRecreatesMissingGateNotRerunOutboxAfterConflict(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -6968,7 +6968,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	attempt := nodeAttempt{NodeRunID: "nr_dispatch_review_cap_missing_outbox_conflict_2", NodeID: "custom_review_gate", Attempt: 2, Wave: 2, RequiredRole: "reviewer", AgentID: "agent_review_conflict_missing_outbox_reviewer"}
 	attemptID := composeAttemptID("run_dispatch_review_cap_missing_outbox_conflict", "custom_review_gate", 2)
 	terminalSeq := 1
-	reasonCode := workflow.LoopCapAutoSuccessReasonCode(workflow.NodeClassExecutionReview)
+	reasonCode := workflow.NotRerunReasonCode(workflow.NodeClassExecutionReview, workflow.LimitReached)
 	terminalPayload, err := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, reasonCode, map[string]any{"status": "ok"})
 	if err != nil {
 		t.Fatalf("marshal terminal payload: %v", err)
@@ -6981,7 +6981,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 		attemptID:  attemptID,
 		delegator:  deterministicAgentIDForRole("plan-author"),
 		occurredAt: now,
-		outputText: notRerunResponse(workflow.NodeClassExecutionReview, 1),
+		outputText: notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1),
 		outcome: opencode.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
@@ -6989,9 +6989,9 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	}
 
 	transition := state.NewTransitionService(db, nil)
-	if err := transition.RecordLoopCapAutoSuccess(context.Background(), state.LoopCapAutoSuccessRecordRequest{Transition: state.TransitionRequest{
-		TransitionID:    "tr_orch_run_dispatch_review_cap_missing_outbox_conflict_custom_review_gate_2_cap_auto_succeeded",
-		EventID:         "evt_orch_run_dispatch_review_cap_missing_outbox_conflict_custom_review_gate_2_cap_auto_succeeded",
+	if err := transition.RecordGateNotRerun(context.Background(), state.GateNotRerunRecordRequest{Transition: state.TransitionRequest{
+		TransitionID:    "tr_orch_run_dispatch_review_cap_missing_outbox_conflict_custom_review_gate_2_not_rerun",
+		EventID:         "evt_orch_run_dispatch_review_cap_missing_outbox_conflict_custom_review_gate_2_not_rerun",
 		RunID:           "run_dispatch_review_cap_missing_outbox_conflict",
 		NodeRunID:       sql.NullString{String: attempt.NodeRunID, Valid: true},
 		Entity:          state.EntityTypeNode,
@@ -7003,7 +7003,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 		ReasonCode:      reasonCode,
 		ReasonText:      "review used all its rounds; not run again",
 		CorrelationID:   "corr_orch_run_dispatch_review_cap_missing_outbox_conflict",
-		CausationID:     "caus_orch_run_dispatch_review_cap_missing_outbox_conflict_nr_dispatch_review_cap_missing_outbox_conflict_2_cap_auto_succeeded",
+		CausationID:     "caus_orch_run_dispatch_review_cap_missing_outbox_conflict_nr_dispatch_review_cap_missing_outbox_conflict_2_not_rerun",
 		OccurredAt:      now,
 		AttemptID:       attemptID,
 		SchemaVersion:   "v1",
@@ -7011,7 +7011,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 		EventSeq:        terminalSeq,
 		PayloadJSON:     terminalPayload,
 	}, ParticipantNodeIDs: []string{"custom_review_gate"}}); err != nil {
-		t.Fatalf("pre-record loop-cap auto-success without outbox: %v", err)
+		t.Fatalf("pre-record gate not-rerun without outbox: %v", err)
 	}
 
 	loop := orchestrationLoop{
@@ -7045,7 +7045,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	if err := db.QueryRow(`SELECT json_extract(payload_json, '$.response_full') FROM mailbox_messages WHERE run_id = 'run_dispatch_review_cap_missing_outbox_conflict' AND json_extract(payload_json, '$.communication_type') = 'response_received' LIMIT 1`).Scan(&responseFull); err != nil {
 		t.Fatalf("query response message after missing-outbox conflict recovery: %v", err)
 	}
-	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, 1) {
+	if responseFull != notRerunResponse(workflow.NodeClassExecutionReview, workflow.LimitReached, 1) {
 		t.Fatalf("unexpected response_full after missing-outbox conflict recovery: %q", responseFull)
 	}
 
@@ -7058,7 +7058,7 @@ func TestDispatchNodeAttemptRecreatesMissingLoopCapAutoSuccessOutboxAfterConflic
 	}
 }
 
-func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCapAfterMixedHistory(t *testing.T) {
+func TestDispatchNodeAttemptDoesNotRerunReadyExecutionReviewAtLimitAfterMixedHistory(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -7118,7 +7118,7 @@ func TestDispatchNodeAttemptAutoSucceedsReadyExecutionReviewAtCapAfterMixedHisto
 	}
 }
 
-func TestDispatchNodeAttemptAutoSucceedsReadyValidationAtCap(t *testing.T) {
+func TestDispatchNodeAttemptDoesNotRerunReadyValidationAtLimit(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -7157,7 +7157,7 @@ func TestDispatchNodeAttemptAutoSucceedsReadyValidationAtCap(t *testing.T) {
 		t.Fatalf("dispatch node attempt: %v", err)
 	}
 	if _, err := loop.drainExecutionOutbox(context.Background()); err != nil {
-		t.Fatalf("drain execution outbox after validation cap auto-success: %v", err)
+		t.Fatalf("drain execution outbox after validation not-rerun: %v", err)
 	}
 	if adapter.callsCount() != 0 {
 		t.Fatalf("expected adapter to be skipped at validation cap, got %d calls", adapter.callsCount())
@@ -7216,7 +7216,7 @@ func TestQueueExecutionReviewReworkIgnoresActiveUnrelatedReviewScope(t *testing.
 		t.Fatalf("queue execution review rework with unrelated running scope: %v", err)
 	}
 	if autoSucceededAtCap {
-		t.Fatal("did not expect review cap auto-success for unrelated running scope test")
+		t.Fatal("did not expect review not-rerun for unrelated running scope test")
 	}
 	if !queued {
 		t.Fatal("expected unrelated running review scope not to block queueing")
@@ -7253,7 +7253,7 @@ func TestQueueExecutionReviewReworkIfEligibleWaitsForAllReviewersToSettle(t *tes
 		t.Fatalf("queue execution review rework while sibling reviewer running: %v", err)
 	}
 	if autoSucceededAtCap {
-		t.Fatal("did not expect review cap auto-success while wave is still live")
+		t.Fatal("did not expect review not-rerun while wave is still live")
 	}
 	if queued {
 		t.Fatal("expected running sibling reviewer to block review-wave requeue until the wave settles")
@@ -7294,7 +7294,7 @@ func TestQueueExecutionReviewReworkIfEligibleCountsOnlyWaveParticipants(t *testi
 		t.Fatalf("queue execution review rework for branched workflow: %v", err)
 	}
 	if autoSucceededAtCap {
-		t.Fatal("did not expect review cap auto-success for branched workflow")
+		t.Fatal("did not expect review not-rerun for branched workflow")
 	}
 	if !queued {
 		t.Fatal("expected review rework to queue based on actual wave participants")
@@ -7331,7 +7331,7 @@ func TestQueueExecutionReworkIfEligibleCountsOnlyWaveParticipants(t *testing.T) 
 		t.Fatalf("queue execution rework for branched workflow: %v", err)
 	}
 	if autoSucceededAtCap {
-		t.Fatal("did not expect validation cap auto-success for branched workflow")
+		t.Fatal("did not expect validation not-rerun for branched workflow")
 	}
 	if !queued {
 		t.Fatal("expected validation rework to queue based on actual wave participants")
@@ -7363,7 +7363,7 @@ func TestQueueExecutionReworkIgnoresActiveUnrelatedExecutionScope(t *testing.T) 
 		t.Fatalf("queue execution rework with unrelated running execution scope: %v", err)
 	}
 	if autoSucceededAtCap {
-		t.Fatal("did not expect validation cap auto-success for unrelated running execution scope test")
+		t.Fatal("did not expect validation not-rerun for unrelated running execution scope test")
 	}
 	if !queued {
 		t.Fatal("expected unrelated running execution scope not to block validation queueing")

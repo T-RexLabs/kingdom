@@ -1,4 +1,4 @@
-import type { RunExecution, RunGraphNode, TimelineEvent } from "@/api/hooks";
+import type { NotRerunCause, RunExecution, RunGraphNode, TimelineEvent } from "@/api/hooks";
 import type { RunStatusTone } from "./run-detail-tones";
 
 export interface Milestone {
@@ -12,6 +12,8 @@ export interface Milestone {
   events: TimelineEvent[];
   children?: Milestone[];
   badge?: string;
+  /** Why a review or validation step was not run again. */
+  notRerunCause?: NotRerunCause;
 }
 
 export interface TimelineLookups {

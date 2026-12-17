@@ -130,8 +130,8 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	summary.ValidationCurrentWave = metrics.validationCurrentWave
 	summary.ReviewReworkCycles = metrics.reviewReworkCycles
 	summary.ValidationReworkWaves = metrics.validationReworkWaves
-	summary.ReviewNotRerun = metrics.reviewNotRerun
-	summary.ValidationNotRerun = metrics.validationNotRerun
+	summary.ReviewNotRerun = notRerunField(metrics.reviewNotRerun)
+	summary.ValidationNotRerun = notRerunField(metrics.validationNotRerun)
 
 	streamCursor, streamCursorErr := s.loadRunStreamCursor(r.Context(), tx, runID)
 	if streamCursorErr != nil {
@@ -167,8 +167,8 @@ type runLoopMetrics struct {
 	validationCurrentWave int
 	reviewReworkCycles    int
 	validationReworkWaves int
-	reviewNotRerun        bool
-	validationNotRerun    bool
+	reviewNotRerun        workflow.NotRerunCause
+	validationNotRerun    workflow.NotRerunCause
 }
 
 func (s *Server) fetchLoopMetrics(ctx context.Context, q sqlReadQuerier, runID string) (runLoopMetrics, error) {
@@ -207,22 +207,33 @@ WHERE nr.run_id = ?
 	return wave, err
 }
 
-// gateNotRerun reports whether a gate of nodeClass was settled without
-// running because it had used all its rounds.
-func gateNotRerun(ctx context.Context, q sqlReadQuerier, runID, nodeClass string) (bool, error) {
-	var found int
+// gateNotRerun is the cause of the latest attempt of a gate of nodeClass that
+// Kingdom settled without running, or "" when there is none.
+func gateNotRerun(ctx context.Context, q sqlReadQuerier, runID, nodeClass string) (workflow.NotRerunCause, error) {
+	var reasonCode string
 	err := q.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1
-  FROM events e
-  JOIN node_runs nr ON nr.node_run_id = e.node_run_id AND nr.run_id = e.run_id
-  JOIN workflow_runs wr ON wr.run_id = nr.run_id
-  JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
-  WHERE e.run_id = ?
-    AND e.event_type = 'attempt.succeeded'
-    AND e.reason_code = ?
-    AND wn.node_class = ?)`, runID, workflow.LoopCapAutoSuccessReasonCode(nodeClass), nodeClass).Scan(&found)
-	return found != 0, err
+SELECT e.reason_code
+FROM events e
+JOIN node_runs nr ON nr.node_run_id = e.node_run_id AND nr.run_id = e.run_id
+JOIN workflow_runs wr ON wr.run_id = nr.run_id
+JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
+WHERE e.run_id = ?
+  AND e.event_type = 'attempt.succeeded'
+  AND e.reason_code IN (?, ?)
+  AND wn.node_class = ?
+ORDER BY e.run_event_seq DESC
+LIMIT 1`, runID,
+		workflow.NotRerunReasonCode(nodeClass, workflow.LimitReached),
+		workflow.NotRerunReasonCode(nodeClass, workflow.OperatorContinued),
+		nodeClass).Scan(&reasonCode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	cause, _ := workflow.NotRerunCauseOfReasonCode(nodeClass, reasonCode)
+	return cause, nil
 }
 
 func (s *Server) loadRunTabCounts(ctx context.Context, q sqlReadQuerier, runID string) (*gen.RunTabCounts, error) {
@@ -292,7 +303,7 @@ func failedRunGraphNodes(records []executionstore.RunNodeExecutionRecord) []gen.
 	items := make([]gen.RunGraphNode, 0)
 	for _, record := range records {
 		if record.NodeStatus == string(gen.RunGraphNodeStateFailed) {
-			items = append(items, buildRunGraphNode(record))
+			items = append(items, buildRunGraphNode(record, nil))
 		}
 	}
 	return items
@@ -886,12 +897,12 @@ func runStateFilterClause(value string) string {
 func (s *Server) handleGetRunGraph(w http.ResponseWriter, r *http.Request) {
 	runID := strings.TrimSpace(r.PathValue("id"))
 
-	var workflowDefinitionID string
+	var workflowDefinitionID, runStatus, awaitingRoundDecision string
 	err := s.db.QueryRowContext(
 		r.Context(),
-		`SELECT workflow_definition_id FROM workflow_runs WHERE run_id = ?`,
+		`SELECT workflow_definition_id, run_status, awaiting_round_decision FROM workflow_runs WHERE run_id = ?`,
 		runID,
-	).Scan(&workflowDefinitionID)
+	).Scan(&workflowDefinitionID, &runStatus, &awaitingRoundDecision)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.get_run_graph", map[string]any{"run_id": runID})
 		return
@@ -906,9 +917,10 @@ func (s *Server) handleGetRunGraph(w http.ResponseWriter, r *http.Request) {
 		s.writeInternalError(w, "fetch run graph nodes failed")
 		return
 	}
+	waitingGate := roundDecisionGate(runStatus, awaitingRoundDecision)
 	nodes := make([]gen.RunGraphNode, 0, len(records))
 	for _, record := range records {
-		nodes = append(nodes, buildRunGraphNode(record))
+		nodes = append(nodes, buildRunGraphNode(record, waitingGate))
 	}
 
 	edges, err := s.fetchRunGraphEdges(r.Context(), workflowDefinitionID)
@@ -973,10 +985,16 @@ func (s *Server) handleListRunExecutions(w http.ResponseWriter, r *http.Request)
 		s.writeInternalError(w, "list run executions failed")
 		return
 	}
+	var runStatus, awaitingRoundDecision string
+	if err := s.db.QueryRowContext(r.Context(), `SELECT run_status, awaiting_round_decision FROM workflow_runs WHERE run_id = ?`, runID).Scan(&runStatus, &awaitingRoundDecision); err != nil {
+		s.writeInternalError(w, "list run executions failed")
+		return
+	}
+	waitingGate := roundDecisionGate(runStatus, awaitingRoundDecision)
 
 	items := make([]gen.RunNodeExecution, 0, len(records))
 	for _, record := range records {
-		items = append(items, buildRunNodeExecution(record))
+		items = append(items, buildRunNodeExecution(record, waitingGate))
 	}
 
 	writeJSON(w, http.StatusOK, gen.RunExecutionsResponse{RunId: runID, Items: items})
@@ -1128,17 +1146,18 @@ func buildRunExecutionItem(record executionstore.RunExecutionRecord) runExecutio
 		item.HandoffState = &record.CancellationHandoffState.String
 	}
 	item.StopRetryAvailable = record.StopRetryAvailable
-	item.NotRerun = notRerunField(record.NotRerun)
+	item.NotRerun = notRerunField(record.NotRerunCause)
 	return item
 }
 
 // notRerunField reports not_rerun only for attempts Kingdom settled without
 // running.
-func notRerunField(notRerun bool) *bool {
-	if !notRerun {
+func notRerunField(cause workflow.NotRerunCause) *gen.NotRerunCause {
+	if cause == "" {
 		return nil
 	}
-	return &notRerun
+	value := gen.NotRerunCause(cause)
+	return &value
 }
 
 func buildGeneratedRunExecution(record executionstore.RunExecutionRecord) gen.RunExecution {
@@ -1155,7 +1174,7 @@ func buildGeneratedRunExecution(record executionstore.RunExecutionRecord) gen.Ru
 		ActivityAt:         mustParseRFC3339(record.ActivityAt),
 		UpdatedAt:          mustParseRFC3339(record.UpdatedAt),
 		StopRetryAvailable: record.StopRetryAvailable,
-		NotRerun:           notRerunField(record.NotRerun),
+		NotRerun:           notRerunField(record.NotRerunCause),
 	}
 	if value := nullableString(record.LogicalSessionID); value != nil {
 		item.LogicalSessionId = value
@@ -1216,7 +1235,7 @@ func buildRunNodeAttemptHistoryItem(record executionstore.RunNodeAttemptHistoryR
 		ActivityAt:         mustParseRFC3339(record.ActivityAt),
 		UpdatedAt:          mustParseRFC3339(record.UpdatedAt),
 		StopRetryAvailable: record.StopRetryAvailable,
-		NotRerun:           notRerunField(record.NotRerun),
+		NotRerun:           notRerunField(record.NotRerunCause),
 		Superseded:         record.SupersededAt.Valid,
 		RetryRelationships: make([]gen.RunAttemptRetryRelationship, 0, len(record.RetryRelationships)),
 	}
@@ -1304,13 +1323,22 @@ func buildRunNodeAttemptHistoryItem(record executionstore.RunNodeAttemptHistoryR
 	return item
 }
 
-func buildRunNodeExecution(record executionstore.RunNodeExecutionRecord) gen.RunNodeExecution {
+// awaitsRoundDecision reports whether a node is a ready node of the gate a
+// Stop and Ask Me run waits on: it waits for the Operator, not for dispatch.
+func awaitsRoundDecision(record executionstore.RunNodeExecutionRecord, waitingGate *gen.RoundDecisionGate) bool {
+	return waitingGate != nil && record.NodeStatus == "ready" && strings.TrimSpace(record.NodeClass) == string(*waitingGate)
+}
+
+func buildRunNodeExecution(record executionstore.RunNodeExecutionRecord, waitingGate *gen.RoundDecisionGate) gen.RunNodeExecution {
 	item := gen.RunNodeExecution{
 		NodeId:             record.NodeID,
 		RequiredRole:       record.RequiredRole,
 		ExecutionOwnership: gen.RunNodeExecutionExecutionOwnership(record.ExecutionOwnership),
 		Status:             gen.RunNodeExecutionStatus(record.NodeStatus),
 		AttemptCount:       record.AttemptCount,
+	}
+	if awaitsRoundDecision(record, waitingGate) {
+		item.Status = gen.RunNodeExecutionStatusAwaitingDecision
 	}
 	if record.Current != nil {
 		current := buildGeneratedRunExecution(*record.Current)
@@ -1673,15 +1701,21 @@ func (s *Server) handleGetRunTimeline(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-func buildRunGraphNode(record executionstore.RunNodeExecutionRecord) gen.RunGraphNode {
+// buildRunGraphNode projects a node's state for the graph. waitingGate is the
+// gate class a Stop and Ask Me run waits on, if any: its ready nodes wait for
+// the Operator.
+func buildRunGraphNode(record executionstore.RunNodeExecutionRecord, waitingGate *gen.RoundDecisionGate) gen.RunGraphNode {
 	node := gen.RunGraphNode{
 		NodeId:             record.NodeID,
 		RequiredRole:       record.RequiredRole,
 		ExecutionOwnership: gen.RunGraphNodeExecutionOwnership(record.ExecutionOwnership),
 		State:              runGraphNodeState(record.NodeStatus, currentFailureCode(record)),
 	}
-	if node.State == gen.RunGraphNodeStateSucceeded && record.Current != nil && record.Current.NotRerun {
+	if node.State == gen.RunGraphNodeStateSucceeded && record.Current != nil && record.Current.NotRerunCause != "" {
 		node.State = gen.RunGraphNodeStateNotRerun
+	}
+	if awaitsRoundDecision(record, waitingGate) {
+		node.State = gen.RunGraphNodeStateAwaitingDecision
 	}
 	if record.VisibleNodeRunID.Valid {
 		node.NodeRunId = &record.VisibleNodeRunID.String

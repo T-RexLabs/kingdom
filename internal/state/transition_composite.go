@@ -160,7 +160,7 @@ type DirectExecutionTerminalWithRetryRequest struct {
 	ExpectedLeaseVersion  int64
 }
 
-type LoopCapAutoSuccessRecordRequest struct {
+type GateNotRerunRecordRequest struct {
 	Transition         TransitionRequest
 	ParticipantNodeIDs []string
 	CompletionOutbox   *executionstore.QueueOutboxRequest
@@ -2101,12 +2101,12 @@ func requireDirectTerminalLeaseTx(ctx context.Context, tx *sql.Tx, attemptID, ow
 	return nil
 }
 
-func (s *TransitionService) RecordLoopCapAutoSuccess(ctx context.Context, req LoopCapAutoSuccessRecordRequest) error {
+func (s *TransitionService) RecordGateNotRerun(ctx context.Context, req GateNotRerunRecordRequest) error {
 	transition := req.Transition
-	if err := validateLoopCapAutoSuccessTransitionRequest(transition); err != nil {
+	if err := validateGateNotRerunTransitionRequest(transition); err != nil {
 		return err
 	}
-	participantNodeIDs, err := validateLoopCapAutoSuccessParticipantNodeIDs(req.ParticipantNodeIDs)
+	participantNodeIDs, err := validateGateNotRerunParticipantNodeIDs(req.ParticipantNodeIDs)
 	if err != nil {
 		return err
 	}
@@ -2124,22 +2124,22 @@ func (s *TransitionService) RecordLoopCapAutoSuccess(ctx context.Context, req Lo
 			return nil
 		}
 		return queueExecutionOutboxTx(ctx, tx, *req.CompletionOutbox)
-	}, transitionApplyOptions{LoopCapParticipantNodeIDs: participantNodeIDs})
+	}, transitionApplyOptions{GateNotRerunParticipantNodeIDs: participantNodeIDs})
 	return err
 }
 
-func (s *TransitionService) RecoverLoopCapAutoSuccessConflict(ctx context.Context, req LoopCapAutoSuccessRecordRequest) (bool, error) {
+func (s *TransitionService) RecoverGateNotRerunConflict(ctx context.Context, req GateNotRerunRecordRequest) (bool, error) {
 	transition := req.Transition
-	if err := validateLoopCapAutoSuccessTransitionRequest(transition); err != nil {
+	if err := validateGateNotRerunTransitionRequest(transition); err != nil {
 		return false, err
 	}
-	if err := validateLoopCapAutoSuccessCompletionOutbox(req.CompletionOutbox, transition); err != nil {
+	if err := validateGateNotRerunCompletionOutbox(req.CompletionOutbox, transition); err != nil {
 		return false, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("begin loop cap auto-success conflict recovery transaction: %w", err)
+		return false, fmt.Errorf("begin gate not-rerun conflict recovery transaction: %w", err)
 	}
 	committed := false
 	defer func() {
@@ -2153,7 +2153,7 @@ func (s *TransitionService) RecoverLoopCapAutoSuccessConflict(ctx context.Contex
 		return false, err
 	}
 	if expectedAttemptID := strings.TrimSpace(transition.AttemptID); expectedAttemptID != "" && expectedAttemptID != attempt.AttemptID {
-		return false, fmt.Errorf("loop cap auto-success conflict attempt id %q does not match durable node attempt %q", expectedAttemptID, attempt.AttemptID)
+		return false, fmt.Errorf("gate not-rerun conflict attempt id %q does not match durable node attempt %q", expectedAttemptID, attempt.AttemptID)
 	}
 
 	outboxStatus, outboxFound, err := loadAttemptOutboxStatusTx(ctx, tx, req.CompletionOutbox.OutboxID)
@@ -2168,10 +2168,10 @@ func (s *TransitionService) RecoverLoopCapAutoSuccessConflict(ctx context.Contex
 			return false, err
 		}
 		if !found {
-			return false, fmt.Errorf("loop cap auto-success conflict is missing durable attempt execution for %q", transition.AttemptID)
+			return false, fmt.Errorf("gate not-rerun conflict is missing durable attempt execution for %q", transition.AttemptID)
 		}
 		if attemptState != "committed_success" {
-			return false, fmt.Errorf("loop cap auto-success conflict found durable attempt %q in unexpected state %q", transition.AttemptID, attemptState)
+			return false, fmt.Errorf("gate not-rerun conflict found durable attempt %q in unexpected state %q", transition.AttemptID, attemptState)
 		}
 		projectionRequired := false
 		switch {
@@ -2185,21 +2185,21 @@ func (s *TransitionService) RecoverLoopCapAutoSuccessConflict(ctx context.Contex
 		case outboxStatus == "published":
 			projectionRequired = false
 		default:
-			return false, fmt.Errorf("loop cap auto-success conflict found outbox %q in unexpected status %q", req.CompletionOutbox.OutboxID, outboxStatus)
+			return false, fmt.Errorf("gate not-rerun conflict found outbox %q in unexpected status %q", req.CompletionOutbox.OutboxID, outboxStatus)
 		}
 		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("commit loop cap auto-success conflict recovery transaction: %w", err)
+			return false, fmt.Errorf("commit gate not-rerun conflict recovery transaction: %w", err)
 		}
 		committed = true
 		return projectionRequired, nil
 	case transition.FromState:
-		return false, fmt.Errorf("loop cap auto-success conflict left node %q in ready state", transition.NodeRunID.String)
+		return false, fmt.Errorf("gate not-rerun conflict left node %q in ready state", transition.NodeRunID.String)
 	default:
 		if outboxFound {
-			return false, fmt.Errorf("loop cap auto-success conflict found stale outbox %q while node %q is %q", req.CompletionOutbox.OutboxID, transition.NodeRunID.String, attempt.NodeStatus)
+			return false, fmt.Errorf("gate not-rerun conflict found stale outbox %q while node %q is %q", req.CompletionOutbox.OutboxID, transition.NodeRunID.String, attempt.NodeStatus)
 		}
 		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("commit loop cap auto-success conflict winner transaction: %w", err)
+			return false, fmt.Errorf("commit gate not-rerun conflict winner transaction: %w", err)
 		}
 		committed = true
 		return false, nil
@@ -3420,29 +3420,29 @@ func loadAttemptOutboxStatusTx(ctx context.Context, tx *sql.Tx, outboxID string)
 	return strings.TrimSpace(status), true, nil
 }
 
-func validateLoopCapAutoSuccessCompletionOutbox(outbox *executionstore.QueueOutboxRequest, transition TransitionRequest) error {
+func validateGateNotRerunCompletionOutbox(outbox *executionstore.QueueOutboxRequest, transition TransitionRequest) error {
 	if outbox == nil {
-		return fmt.Errorf("loop cap auto-success conflict recovery requires completion outbox")
+		return fmt.Errorf("gate not-rerun conflict recovery requires completion outbox")
 	}
 	if strings.TrimSpace(outbox.OutboxID) == "" {
-		return fmt.Errorf("loop cap auto-success conflict recovery requires outbox_id")
+		return fmt.Errorf("gate not-rerun conflict recovery requires outbox_id")
 	}
 	if strings.TrimSpace(outbox.AttemptID) != strings.TrimSpace(transition.AttemptID) {
-		return fmt.Errorf("loop cap auto-success conflict recovery outbox attempt id must match transition attempt id")
+		return fmt.Errorf("gate not-rerun conflict recovery outbox attempt id must match transition attempt id")
 	}
 	if strings.TrimSpace(outbox.RunID) != strings.TrimSpace(transition.RunID) {
-		return fmt.Errorf("loop cap auto-success conflict recovery outbox run id must match transition run id")
+		return fmt.Errorf("gate not-rerun conflict recovery outbox run id must match transition run id")
 	}
 	if strings.TrimSpace(outbox.NodeRunID) != strings.TrimSpace(transition.NodeRunID.String) {
-		return fmt.Errorf("loop cap auto-success conflict recovery outbox node_run_id must match transition node_run_id")
+		return fmt.Errorf("gate not-rerun conflict recovery outbox node_run_id must match transition node_run_id")
 	}
 	return nil
 }
 
-func validateLoopCapAutoSuccessParticipantNodeIDs(nodeIDs []string) ([]string, error) {
-	normalized := normalizeLoopCapParticipantNodeIDs(nodeIDs)
+func validateGateNotRerunParticipantNodeIDs(nodeIDs []string) ([]string, error) {
+	normalized := normalizeGateNotRerunParticipantNodeIDs(nodeIDs)
 	if len(normalized) == 0 {
-		return nil, fmt.Errorf("loop cap auto-success participant node ids are required")
+		return nil, fmt.Errorf("gate not-rerun participant node ids are required")
 	}
 	return normalized, nil
 }
@@ -3536,29 +3536,29 @@ func validateDirectExecutionTerminalTransition(req TransitionRequest) error {
 	return nil
 }
 
-func validateLoopCapAutoSuccessTransitionRequest(req TransitionRequest) error {
+func validateGateNotRerunTransitionRequest(req TransitionRequest) error {
 	if req.Entity != EntityTypeNode {
-		return fmt.Errorf("loop cap auto-success requires node transition")
+		return fmt.Errorf("gate not-rerun requires node transition")
 	}
 	if !req.NodeRunID.Valid || strings.TrimSpace(req.NodeRunID.String) == "" {
-		return fmt.Errorf("loop cap auto-success requires node_run_id")
+		return fmt.Errorf("gate not-rerun requires node_run_id")
 	}
 	if strings.TrimSpace(req.AttemptID) == "" {
-		return fmt.Errorf("loop cap auto-success requires attempt_id")
+		return fmt.Errorf("gate not-rerun requires attempt_id")
 	}
 	if req.FromState != "ready" || req.ToState != "succeeded" {
-		return fmt.Errorf("loop cap auto-success requires ready -> succeeded transition")
+		return fmt.Errorf("gate not-rerun requires ready -> succeeded transition")
 	}
 	if strings.TrimSpace(req.EventType) != "attempt.succeeded" {
-		return fmt.Errorf("loop cap auto-success requires attempt.succeeded event_type")
+		return fmt.Errorf("gate not-rerun requires attempt.succeeded event_type")
 	}
 	if req.EventSeq <= 0 {
-		return fmt.Errorf("loop cap auto-success requires positive event sequence")
+		return fmt.Errorf("gate not-rerun requires positive event sequence")
 	}
 	return nil
 }
 
-func normalizeLoopCapParticipantNodeIDs(nodeIDs []string) []string {
+func normalizeGateNotRerunParticipantNodeIDs(nodeIDs []string) []string {
 	if len(nodeIDs) == 0 {
 		return nil
 	}

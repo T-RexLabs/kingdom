@@ -3231,8 +3231,6 @@ export interface components {
          *       "review_current_wave": 1,
          *       "validation_rework_waves": 0,
          *       "validation_current_wave": 0,
-         *       "review_not_rerun": false,
-         *       "validation_not_rerun": false,
          *       "failed_nodes": [],
          *       "stream_cursor": {
          *         "event_id": "evt_123",
@@ -3247,10 +3245,8 @@ export interface components {
             validation_rework_waves: number;
             validation_current_wave: number;
             round_decision?: components["schemas"]["RoundDecisionRequest"];
-            /** @description Review used all its rounds and was not run again after the builder acted on its last findings. */
-            review_not_rerun: boolean;
-            /** @description Validation used all its rounds and was not run again after the builder acted on its last findings. */
-            validation_not_rerun: boolean;
+            review_not_rerun?: components["schemas"]["NotRerunCause"];
+            validation_not_rerun?: components["schemas"]["NotRerunCause"];
             failed_nodes: components["schemas"]["RunGraphNode"][];
             stream_cursor?: components["schemas"]["RunStreamCursor"];
         };
@@ -3484,7 +3480,7 @@ export interface components {
         RunGraphNode: {
             node_id: string;
             /** @enum {string} */
-            state: "pending" | "ready" | "starting" | "running" | "succeeded" | "failed" | "rework" | "not_rerun" | "blocked" | "cancelled" | "skipped";
+            state: "pending" | "ready" | "starting" | "running" | "succeeded" | "failed" | "rework" | "not_rerun" | "awaiting_decision" | "blocked" | "cancelled" | "skipped";
             required_role: string;
             /** @enum {string} */
             execution_ownership: "provider_backed" | "runtime_owned";
@@ -3560,8 +3556,7 @@ export interface components {
             /** @enum {string} */
             handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
-            /** @description Kingdom settled this review or validation attempt without running it, because its gate had used all its rounds and the builder had acted on its last findings. */
-            not_rerun?: boolean;
+            not_rerun?: components["schemas"]["NotRerunCause"];
         };
         RunExecutionDetail: components["schemas"]["RunExecution"] & {
             provider_invocation_id?: string;
@@ -3655,7 +3650,7 @@ export interface components {
             /** @enum {string} */
             execution_ownership: "provider_backed" | "runtime_owned";
             /** @enum {string} */
-            status: "pending" | "ready" | "starting" | "running" | "blocked" | "succeeded" | "failed" | "cancelled" | "skipped";
+            status: "pending" | "ready" | "starting" | "running" | "blocked" | "succeeded" | "failed" | "cancelled" | "skipped" | "awaiting_decision";
             current_execution?: components["schemas"]["RunExecution"];
             attempt_count: number;
             /** Format: date-time */
@@ -3734,8 +3729,7 @@ export interface components {
             /** @enum {string} */
             handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
-            /** @description Kingdom settled this attempt without running it, because its gate had used all its rounds. */
-            not_rerun?: boolean;
+            not_rerun?: components["schemas"]["NotRerunCause"];
             superseded: boolean;
             /** Format: date-time */
             superseded_at?: string;
@@ -3812,6 +3806,11 @@ export interface components {
             action: "confirm" | "rework";
             reason?: string;
         };
+        /**
+         * @description Why Kingdom settled a review or validation without running it again, after the builder acted on its last findings. Present only when it did.
+         * @enum {string}
+         */
+        NotRerunCause: "limit_reached" | "operator_continued";
         /**
          * @description The gate class a Stop and Ask Me run is waiting on, after it used all its rounds.
          * @enum {string}

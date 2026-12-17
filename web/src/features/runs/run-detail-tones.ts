@@ -19,6 +19,7 @@ export type RunStatusTone =
   | "skipped"
   | "rework"
   | "not_rerun"
+  | "awaiting_decision"
   | "neutral";
 
 export function runStatusTextClass(status: RunStatusTone): string {

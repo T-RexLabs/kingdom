@@ -241,7 +241,7 @@ function applyRunStreamSideEffects(
 			return;
 			case "approval.recorded":
 				patchRunLastActivityTimestamp(queryClient, runId, event.createdAt);
-				invalidateSurfaces(["detail", "plan", "governanceSummary", "governanceHistory"]);
+				invalidateSurfaces(["detail", "plan", "governanceSummary", "governanceHistory", "graph", "executions"]);
 				return;
 				case "node.state_changed":
 					patchExecutionLiveProjection(queryClient, runId, event);
