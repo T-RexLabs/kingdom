@@ -24,7 +24,7 @@ shared:
     - "State assumptions that materially affect recommendations, scope, externally visible behavior, security, data, cost, or acceptance."
   response_only:
     - "You can read the project's files but cannot change them or run commands."
-    - "Return your advice, synthesis, or plan; do not present it as completed work."
+    - "The work order's tasks and checks are not yours to carry out. Advise on how to do them; leave out their status and what you did or didn't do about them."
   resume_continuation:
     - "Kingdom stopped your previous attempt at this step before it finished. This message continues that conversation in a new attempt."
     - "The workspace holds the partial files saved when the attempt stopped. They are unverified progress, not accepted output."

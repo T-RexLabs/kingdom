@@ -134,7 +134,7 @@ func TestBuildNodePromptPlanningNodesIncludePlanningGuardrail(t *testing.T) {
 	if !strings.Contains(prompt, "Planning Constraints:") {
 		t.Fatalf("expected planning guardrail section in planning prompt, got:\n%s", prompt)
 	}
-	if !strings.Contains(prompt, "Return your advice, synthesis, or plan; do not present it as completed work.") {
+	if !strings.Contains(prompt, "The work order's tasks and checks are not yours to carry out. Advise on how to do them; leave out their status and what you did or didn't do about them.") {
 		t.Fatalf("expected planning guardrail instruction text, got:\n%s", prompt)
 	}
 	for _, expected := range []string{
@@ -350,7 +350,7 @@ func TestRenderSystemPromptCoordinatorStaysAtCoordinationAndSynthesis(t *testing
 
 	for _, boundary := range []string{
 		"Stay in coordination and synthesis. Do not drift into low-level solutioning unless a technical detail materially changes scope, risk, or delegation quality.",
-		"Return your advice, synthesis, or plan; do not present it as completed work.",
+		"The work order's tasks and checks are not yours to carry out. Advise on how to do them; leave out their status and what you did or didn't do about them.",
 	} {
 		if !strings.Contains(prompt, boundary) {
 			t.Fatalf("expected coordinator prompt to avoid implementation posture, got:\n%s", prompt)
@@ -379,7 +379,7 @@ func TestRenderSystemPromptCouncilMemberStaysAtPlanningLayer(t *testing.T) {
 	if !strings.Contains(prompt, "Stay at the planning layer.") {
 		t.Fatalf("expected plan-author prompt to stay at planning layer, got:\n%s", prompt)
 	}
-	if !strings.Contains(prompt, "do not present it as completed work") {
+	if !strings.Contains(prompt, "leave out their status and what you did or didn't do about them") {
 		t.Fatalf("expected plan-author prompt to avoid implementation posture, got:\n%s", prompt)
 	}
 }
