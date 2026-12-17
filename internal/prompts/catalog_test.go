@@ -181,7 +181,7 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 		"Evaluate submitted implementation against the work order, approved plan, and accepted rework",
 		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
 		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it.",
-		"Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale.",
+		"Do not request rework to obtain the output of running anything.",
 		customGuidance,
 	} {
 		if !strings.Contains(prompt, protected) {
@@ -394,7 +394,7 @@ func TestPlanningAndSynthesisAuthoritySurvivesCompleteGuidanceReplacement(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "independent", "leave out their status and what you did or didn't do about them"} {
+		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "under Open Items", "leave out their status and what you did or didn't do about them"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s protected contract missing %q", tc.role, want)
 			}
@@ -556,6 +556,36 @@ func TestResponseOnlyContractReachesOnlyResponseOnlyClasses(t *testing.T) {
 		} {
 			if got := strings.Contains(rules, text); got != want {
 				t.Errorf("%s rules contain %q = %t, want %t", class, text, got, want)
+			}
+		}
+	}
+}
+
+// Rework is for what a further attempt at the work can fix: the review and
+// validation gates list what needs a person's approval, confirmation, or
+// decision under Open Items instead of rejecting on it, and the plan and the
+// synthesis state the details they chose as assumptions that approving the
+// plan accepts, instead of steps to confirm them later. Each rule reaches
+// exactly the classes it is written for.
+func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := []struct {
+		text    string
+		classes []string
+	}{
+		{"it cannot obtain a person's approval, confirmation, or decision. List those under Open Items", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
+		{"approving the plan accepts them", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
+		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
+		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
+	}
+	for _, class := range workflow.CanonicalNodeClasses() {
+		text := catalog.KingdomRules(class)
+		for _, rule := range rules {
+			if got, want := strings.Contains(text, rule.text), slices.Contains(rule.classes, class); got != want {
+				t.Errorf("%s rules contain %q = %t, want %t", class, rule.text, got, want)
 			}
 		}
 	}

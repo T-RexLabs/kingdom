@@ -250,7 +250,7 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.",
 		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
 		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it.",
-		"Do not request rework to obtain the output of running anything. When only running something can confirm a requirement, say so in your rationale.",
+		"Do not request rework to obtain the output of running anything.",
 	} {
 		if !strings.Contains(reviewPrompt, expected) {
 			t.Fatalf("expected execution review prompt to include %q, got:\n%s", expected, reviewPrompt)
@@ -264,7 +264,8 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 	for _, expected := range []string{
 		"You are issuing the final validation outcome for this node now, not a progress update.",
 		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.",
-		"If any requirement remains blocked, unverified, or uncertain, choose VERDICT: REWORK.",
+		"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.",
+		"REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework.",
 	} {
 		if !strings.Contains(validatorPrompt, expected) {
 			t.Fatalf("expected validation prompt to include %q, got:\n%s", expected, validatorPrompt)
@@ -369,7 +370,7 @@ func TestRenderSystemPromptCouncilMemberStaysAtPlanningLayer(t *testing.T) {
 		"scoped delta plan that preserves what remains valid and changes only what is necessary.",
 		"Produce execution-ready planning output, not an approval memo.",
 		"authoritative external sources",
-		"Do not block the whole plan while feasible implementation or verification work exists.",
+		"Put anything that needs a person's approval, confirmation, or decision under Open Items, not in steps or criteria, and plan all other work.",
 	} {
 		if !strings.Contains(prompt, expected) {
 			t.Fatalf("expected plan-author prompt to include %q, got:\n%s", expected, prompt)
