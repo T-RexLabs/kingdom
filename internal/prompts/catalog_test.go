@@ -105,7 +105,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		{"risk-advisor", "responsible for security, safety, and resilience", "Judge proposals by trust boundaries, abuse resistance"},
 		{"systems-advisor", "responsible for performance, scalability, resource efficiency, and maintainability", "what wastes CPU, memory, storage, network, or operator attention"},
 		{"usability-advisor", "responsible for the practical needs of the people who use the result", "who pays the day-2 cost"},
-		{"builder", "Address every requested rework item.", "Preserve the accepted architecture and public contracts unless the work order changes them."},
+		{"builder", "Address every requested rework item and keep what earlier rework asked for; when the two pull against each other, find work that satisfies both.", "Preserve the accepted architecture and public contracts unless the work order changes them."},
 		{"reviewer", "Evaluate submitted implementation against the work order, approved plan, and accepted rework", "whether the chosen implementation shape is sound"},
 		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, usability, accessibility, and operator-visible behavior"},
 		{"security-validator", "Validate those failure modes with actual evidence within policy limits.", "Exercise hostile inputs and negative paths"},

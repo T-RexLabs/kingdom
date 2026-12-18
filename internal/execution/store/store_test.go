@@ -201,7 +201,7 @@ func TestStoreGetRunExecutionDetailReturnsFalseForUnknownAttempt(t *testing.T) {
 	}
 }
 
-func TestStoreListLatestRunExecutionOutputsUsesLatestCommittedAttemptPerNode(t *testing.T) {
+func TestStoreListsLatestOutputPerNodeAndEveryOutputInOrder(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -272,6 +272,26 @@ func TestStoreListLatestRunExecutionOutputsUsesLatestCommittedAttemptPerNode(t *
 	}
 	if !records[1].OutcomeReasonCode.Valid || records[1].OutcomeReasonCode.String != "validation_gate_rework" {
 		t.Fatalf("expected latest validator reason code, got %#v", records[1].OutcomeReasonCode)
+	}
+
+	// Every attempt, oldest first: the builder's earlier rework comes from here.
+	all, err := s.ListRunExecutionOutputs(ctx, ListRunExecutionOutputsRequest{
+		RunID:       "run_1",
+		NodeClasses: []string{"execution_review", "validation_gates"},
+		States:      []string{"committed_success", "committed_failure"},
+	})
+	if err != nil {
+		t.Fatalf("list run execution outputs: %v", err)
+	}
+	var order []string
+	for _, record := range all {
+		order = append(order, record.AttemptID)
+	}
+	if want := []string{"run_1:execution_review:1", "run_1:execution_review:2", "run_1:quality_validation:1"}; !slices.Equal(order, want) {
+		t.Fatalf("expected every attempt oldest first %v, got %v", want, order)
+	}
+	if !all[0].OutputText.Valid || all[0].OutputText.String != "VERDICT: REWORK\n\nOld review failure." || !all[0].OutcomeReasonCode.Valid || all[0].OutcomeReasonCode.String != "execution_review_rework" {
+		t.Fatalf("expected the earlier review rework with its text and reason, got %#v", all[0])
 	}
 }
 
