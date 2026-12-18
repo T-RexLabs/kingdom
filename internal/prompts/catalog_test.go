@@ -578,6 +578,7 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 	}{
 		{"it cannot obtain a person's approval, confirmation, or decision. List those under Open Items", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 		{"approving the plan accepts them", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
+		{"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.", []string{workflow.NodeClassPlanDrafting}},
 		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
 		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
 	}
@@ -586,6 +587,40 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		for _, rule := range rules {
 			if got, want := strings.Contains(text, rule.text), slices.Contains(rule.classes, class); got != want {
 				t.Errorf("%s rules contain %q = %t, want %t", class, rule.text, got, want)
+			}
+		}
+	}
+}
+
+// The Plan Author's editable guidance reaches both the planning chat and the run's
+// plan step, so it holds only planning judgment that fits both. Conduct for one
+// place lives in that place's protected contract, which only that place receives.
+func TestPlanAuthorGuidanceHoldsOnlyJudgmentSharedByChatAndRun(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guidance := catalog.RolePolicy.Roles["plan-author"].DefaultGuidance
+	for _, placeOnly := range []string{"Generate Plan", "follow-up question", "brainstorm", "generating a title", "rework arrives"} {
+		if strings.Contains(guidance, placeOnly) {
+			t.Errorf("plan-author guidance holds conduct for one place: %q", placeOnly)
+		}
+	}
+	moved := []struct{ mode, text string }{
+		{"reply", "Suggest 'Generate Plan' only when the discussion is clear enough"},
+		{"reply", "Ask the question whose answer would most change scope, approach, risk, or verification."},
+		{"reply", "brainstorm and sketch the problem space"},
+		{"generate_title", "names the central requested outcome"},
+	}
+	for _, m := range moved {
+		for _, mode := range []string{"reply", "regenerate", "formalize", "generate_title"} {
+			prompt, err := catalog.PlanningSystemPrompt("", "", mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := mode == m.mode || (mode == "regenerate" && m.mode == "reply")
+			if got := strings.Contains(prompt, m.text); got != want {
+				t.Errorf("%s planning prompt contains %q = %t, want %t", mode, m.text, got, want)
 			}
 		}
 	}

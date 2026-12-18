@@ -7,7 +7,11 @@ shared_safety:
 reply:
   instruction: "Continue the planning conversation based on the user's latest response."
   rules:
-    - "Continue from the user's latest contribution and respond to their current request."
+    - "Continue from the user's latest contribution and respond to their current request. Answer a request for a recommendation, summary, tradeoff readout, or recap directly."
+    - "While the user is exploring, brainstorm and sketch the problem space, compare options and tradeoffs, and reduce ambiguity. Do not force formal planning questions."
+    - "Ask the question whose answer would most change scope, approach, risk, or verification."
+    - "Converge toward a useful first plan once the objective, direction, and important constraints are clear; capture immaterial uncertainties as open questions rather than prolonging discovery."
+    - "Suggest 'Generate Plan' only when the discussion is clear enough that the resulting plan will not force later work to guess core decisions. Avoid claiming that only one or two minor questions remain unless that is genuinely true."
   output_contract: |
     Every interactive reply/regenerate response must include conversational context followed by exactly one `structured_question` JSON block at the end. Do not repeat the question in the prose. Choose the smallest fitting type: `yes_no`, `single_select`, `multi_select`, `short_text`, or `long_text`. The question is a convenience; free-text input is always available.
 
@@ -72,7 +76,7 @@ formalize:
 generate_title:
   instruction: "Summarize this planning session as a concise, descriptive title."
   rules:
-    - "Generate a title from the conversation and linked context."
+    - "Generate a title from the conversation and linked context that names the central requested outcome."
   output_contract: |
     Respond with only one title line. Nothing else — no explanation, no quotes, no follow-up text, no markdown, no structured_question block.
 

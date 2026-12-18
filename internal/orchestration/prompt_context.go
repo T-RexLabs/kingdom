@@ -150,7 +150,7 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 
 // builderInstructionDocument gives the builder the approved plan, any rework
 // requested of its last attempt, and the handoff instruction. A plan revised
-// after rework is a delta plan that states what changed.
+// after rework keeps what remains valid and changes only what is necessary.
 func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runID string, scoped, approved promptDocument, a *promptAssembly) (promptDocument, error) {
 	approvedFile, err := a.prepare(promptFiltered(approved))
 	if err != nil {

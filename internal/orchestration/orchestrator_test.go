@@ -365,9 +365,8 @@ func TestRenderSystemPromptCouncilMemberStaysAtPlanningLayer(t *testing.T) {
 
 	for _, expected := range []string{
 		"responsible for execution-ready planning",
-		"turn work order intent and coordinator guidance into a clear, execution-ready plan",
 		"Decompose work into execution-ready implementation slices.",
-		"scoped delta plan that preserves what remains valid and changes only what is necessary.",
+		"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.",
 		"Produce execution-ready planning output, not an approval memo.",
 		"authoritative external sources",
 		"Put anything that needs a person's approval, confirmation, or decision under Open Items, not in steps or criteria, and plan all other work.",
