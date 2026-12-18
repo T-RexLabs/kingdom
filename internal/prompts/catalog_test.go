@@ -592,6 +592,8 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		{"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.", []string{workflow.NodeClassPlanDrafting}},
 		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
 		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
+		{"Weaknesses the work did not introduce are findings to report, not a reason for rework.", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
+		{"each REWORK costs another full attempt", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 	}
 	for _, class := range workflow.CanonicalNodeClasses() {
 		text := catalog.KingdomRules(class)

@@ -36,9 +36,9 @@ execution_review:
     - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it; what only running something can show is not a reason for rework."
   response_format:
     - "You are issuing the final review outcome for this node now, not a progress update."
-    - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK."
+    - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Weaknesses the work did not introduce are findings to report, not a reason for rework."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework."
-    - "After the verdict line, give concise rationale and actionable rework guidance when needed."
+    - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response with actionable guidance; each REWORK costs another full attempt."
 validation_gates:
   inspection_workspace:
     - "You can read files and run commands in this attempt's private copy of the implementation. Changes you make are discarded and do not repair the implementation."
@@ -46,9 +46,9 @@ validation_gates:
     - "Record the checks actually run and their results. Explain any limitation that prevents validation; do not report a check you did not run as passing."
   response_format:
     - "You are issuing the final validation outcome for this node now, not a progress update."
-    - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed."
+    - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed. Weaknesses the work did not introduce are findings to report, not a reason for rework."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework."
-    - "After the verdict line, give concise rationale and include blocking gates or fix items when useful."
+    - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response; each REWORK costs another full attempt."
 default:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
