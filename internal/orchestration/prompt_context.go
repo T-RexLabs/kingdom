@@ -6,9 +6,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"kingdom/internal/core/verdict"
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/prompts"
@@ -106,27 +109,98 @@ func (o *orchestrationLoop) advisorSynthesisDocument(ctx context.Context, runID 
 	return promptSection("Counsel Received", promptInstructions(responses...)), nil
 }
 
-func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID string, a *promptAssembly) (promptDocument, error) {
-	records, err := o.canonicalExecutionStore().ListLatestRunExecutionOutputs(ctx, executionstore.ListRunExecutionOutputsRequest{RunID: runID, NodeClasses: []string{"execution_review", "validation_gates"}, States: []string{"committed_success", "committed_failure"}})
+// earlierReworkRounds bounds the rework history the builder receives. A fix
+// one round asked for is most often undone one or two rounds later; older
+// findings are already part of the files the gates check.
+const earlierReworkRounds = 3
+
+// failureContextDocument returns the rework the builder's next attempt answers
+// and the rework of the rounds before it, oldest first, so a fix one round
+// asked for is not undone by the next. A round is one builder attempt and the
+// gate responses that judged it. Only rework judged against the latest
+// approved plan counts; a revised plan replaces what earlier rounds asked for.
+func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID string, a *promptAssembly) (current, earlier promptDocument, err error) {
+	// Commit order is causal here: a gate commits only after the builder
+	// attempt it judged, with a model turn in between.
+	history, err := o.canonicalExecutionStore().ListRunExecutionOutputs(ctx, executionstore.ListRunExecutionOutputsRequest{RunID: runID, NodeClasses: []string{workflow.NodeClassDelegatedExecution, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}, States: []string{"committed_success", "committed_failure"}})
 	if err != nil {
-		return promptDocument{}, err
+		return promptDocument{}, promptDocument{}, err
 	}
-	sort.SliceStable(records, func(i, j int) bool {
-		left, right := resolvedNodeClass(records[i].NodeID, records[i].NodeClass), resolvedNodeClass(records[j].NodeID, records[j].NodeClass)
+	var since time.Time
+	if approval, found, err := state.NewRunPlanReviewStore(o.db).LatestApprovedRunPlanReview(ctx, runID); err != nil {
+		return promptDocument{}, promptDocument{}, err
+	} else if found {
+		if since, err = time.Parse(time.RFC3339Nano, approval.CreatedAt); err != nil {
+			return promptDocument{}, promptDocument{}, fmt.Errorf("parse plan approval time: %w", err)
+		}
+	}
+	type round struct {
+		attempt   int
+		responses []executionstore.RunExecutionOutputRecord
+	}
+	var rounds []round
+	for _, record := range history {
+		committed, err := time.Parse(time.RFC3339Nano, firstNonEmptyString(nullStringValue(record.CommittedAt), nullStringValue(record.TerminalObservedAt)))
+		if err != nil {
+			return promptDocument{}, promptDocument{}, fmt.Errorf("parse commit time of attempt %q: %w", record.AttemptID, err)
+		}
+		switch {
+		case committed.Before(since):
+		case resolvedNodeClass(record.NodeID, record.NodeClass) == workflow.NodeClassDelegatedExecution:
+			rounds = append(rounds, round{attempt: record.Attempt})
+		case len(rounds) > 0:
+			rounds[len(rounds)-1].responses = append(rounds[len(rounds)-1].responses, record)
+		}
+	}
+	if len(rounds) == 0 {
+		return promptDocument{}, promptDocument{}, nil
+	}
+	latest := rounds[len(rounds)-1].responses
+	sort.SliceStable(latest, func(i, j int) bool {
+		left, right := resolvedNodeClass(latest[i].NodeID, latest[i].NodeClass), resolvedNodeClass(latest[j].NodeID, latest[j].NodeClass)
 		if left != right {
-			if left == "execution_review" {
+			if left == workflow.NodeClassExecutionReview {
 				return true
 			}
-			if right == "execution_review" {
+			if right == workflow.NodeClassExecutionReview {
 				return false
 			}
 		}
-		return records[i].NodeID < records[j].NodeID
+		return latest[i].NodeID < latest[j].NodeID
 	})
+	if current, err = o.reworkResponsesDocument(latest, 0, isOwnerFailureReasonCode, a); err != nil {
+		return promptDocument{}, promptDocument{}, err
+	}
+	var reworked []round
+	for _, r := range rounds[:len(rounds)-1] {
+		if slices.ContainsFunc(r.responses, func(record executionstore.RunExecutionOutputRecord) bool {
+			return verdict.IsReworkReasonCode(reasonCodeOf(record))
+		}) {
+			reworked = append(reworked, r)
+		}
+	}
+	var parts []promptDocument
+	for _, r := range reworked[max(0, len(reworked)-earlierReworkRounds):] {
+		doc, err := o.reworkResponsesDocument(r.responses, r.attempt, verdict.IsReworkReasonCode, a)
+		if err != nil {
+			return promptDocument{}, promptDocument{}, err
+		}
+		parts = append(parts, doc)
+	}
+	return current, promptInstructions(parts...), nil
+}
+
+func reasonCodeOf(record executionstore.RunExecutionOutputRecord) string {
+	return firstNonEmptyString(nullStringValue(record.OutcomeReasonCode), nullStringValue(record.FailureCode))
+}
+
+// reworkResponsesDocument renders the gate responses that asked for rework,
+// labelled with the builder attempt they judged when attempt is set.
+func (o *orchestrationLoop) reworkResponsesDocument(records []executionstore.RunExecutionOutputRecord, attempt int, asksForRework func(string) bool, a *promptAssembly) (promptDocument, error) {
 	var parts []promptDocument
 	for _, record := range records {
-		reason := firstNonEmptyString(nullStringValue(record.OutcomeReasonCode), nullStringValue(record.FailureCode))
-		if !isOwnerFailureReasonCode(reason) {
+		reason := reasonCodeOf(record)
+		if !asksForRework(reason) {
 			continue
 		}
 		doc := promptFiltered(o.executionOutputDocument(record))
@@ -143,14 +217,18 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 			}
 		}
 		label := fmt.Sprintf("%s - %s", humanizePromptIdentifier(record.NodeID), failureReasonLabel(record.NodeID, record.NodeClass, reason))
+		if attempt > 0 {
+			label = fmt.Sprintf("Attempt %d - %s", attempt, label)
+		}
 		parts = append(parts, promptJoin("\n", promptLiteral(label), response))
 	}
 	return promptInstructions(parts...), nil
 }
 
-// builderInstructionDocument gives the builder the approved plan, any rework
-// requested of its last attempt, and the handoff instruction. A plan revised
-// after rework is a delta plan that states what changed.
+// builderInstructionDocument gives the builder the approved plan, the rework
+// requested of its last attempt, the rework earlier attempts answered, and the
+// handoff instruction. A plan revised after rework is a delta plan that states
+// what changed.
 func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runID string, scoped, approved promptDocument, a *promptAssembly) (promptDocument, error) {
 	approvedFile, err := a.prepare(promptFiltered(approved))
 	if err != nil {
@@ -158,7 +236,7 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	}
 	plan := promptPrepared(approvedFile)
 	plan.fallback = "none"
-	failure, err := o.failureContextDocument(ctx, runID, a)
+	failure, earlier, err := o.failureContextDocument(ctx, runID, a)
 	if err != nil {
 		return promptDocument{}, err
 	}
@@ -172,7 +250,11 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	if err != nil {
 		return promptDocument{}, err
 	}
-	return promptInstructions(promptSection("Approved Plan", plan), promptJoin("\n\n", promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
+	earlierFile, err := a.prepare(earlier)
+	if err != nil {
+		return promptDocument{}, err
+	}
+	return promptInstructions(promptSection("Approved Plan", plan), promptJoin("\n\n", promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Earlier Rework", promptPrepared(earlierFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
 }
 
 func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID, nodeID, nodeClass string, attempt int, delegator, delegate string, approved promptDocument, a *promptAssembly) (promptDocument, string, error) {
