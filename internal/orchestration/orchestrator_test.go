@@ -340,8 +340,8 @@ func TestRenderSystemPromptCoordinatorStaysAtCoordinationAndSynthesis(t *testing
 		"responsible for turning the counsel you receive into one coherent direction and explicit handoffs",
 		"Synthesize the counsel you received into one decision-ready brief.",
 		"Counsel informs decisions; it is not a decision or approval authority.",
-		"Distinguish implementation work from genuine external dependencies.",
-		"Keep every handoff explicit in scope, owner, expected outcome, and major constraint.",
+		"Investigation, design, security hardening, and verification that downstream roles can perform belong in the downstream plan.",
+		"Keep every handoff explicit in scope, expected outcome, and major constraint.",
 		"Stay in coordination and synthesis.",
 	} {
 		if !strings.Contains(prompt, expected) {

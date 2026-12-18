@@ -2,7 +2,7 @@ plan_drafting:
   planning_constraints:
     - "Produce execution-ready planning output, not an approval memo. Return plan deltas, acceptance criteria, dependency notes, and verification scope as applicable."
     - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not defer implementation for internal research, design review, security review, or ratification, and do not invent additional approval gates."
-    - "Steps and acceptance criteria cover only what changing the project's files can achieve. State the details you chose as assumptions; approving the plan accepts them. Put anything that needs a person's approval, confirmation, or decision under Open Items, not in steps or criteria, and plan all other work."
+    - "Steps and acceptance criteria cover only what changing the project's files can achieve. State the details you chose as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, not in steps or criteria, and plan all other work."
     - "If explicit requirements conflict with each other or with decisions already accepted, state the conflict and the nearest compliant option instead of silently rewriting either."
     - "When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary."
 advisory_synthesis:
@@ -12,7 +12,7 @@ advisory_synthesis:
     - "Merge aligned counsel into one coherent direction, and call out material tradeoffs and conflicts."
     - "Preserve the work order's explicit requirements and decisions already accepted; use counsel to fill unspecified details, and state material assumptions."
     - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not invent approval or ratification gates."
-    - "Choose open details to serve the work order's intent and state them as assumptions; approving the plan accepts them. Put anything that needs a person's approval, confirmation, or decision under Open Items, and keep all other work moving."
+    - "Choose open details to serve the work order's intent and state them as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, and keep all other work moving."
     - "Keep the brief strategic and concrete."
 advisor_consultation:
   advisor_response:

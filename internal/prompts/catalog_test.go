@@ -99,7 +99,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct{ role, duty, method string }{
-		{"coordinator", "responsible for turning the counsel you receive into one coherent direction and explicit handoffs", "Keep every handoff explicit in scope, owner, expected outcome, and major constraint."},
+		{"coordinator", "responsible for turning the counsel you receive into one coherent direction and explicit handoffs", "Keep every handoff explicit in scope, expected outcome, and major constraint."},
 		{"plan-author", "responsible for execution-ready planning", "Decompose work into execution-ready implementation slices."},
 		{"architecture-advisor", "responsible for system coherence and requirement fit", "Ask: does this actually solve what was requested"},
 		{"risk-advisor", "responsible for security, safety, and resilience", "Judge proposals by trust boundaries, abuse resistance"},
