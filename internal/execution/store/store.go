@@ -672,7 +672,17 @@ func (s *Store) GetRunExecutionDetail(ctx context.Context, runID, attemptID stri
 	return rec, true, nil
 }
 
+// ListLatestRunExecutionOutputs returns each node's latest attempt, ordered by node.
 func (s *Store) ListLatestRunExecutionOutputs(ctx context.Context, req ListRunExecutionOutputsRequest) ([]RunExecutionOutputRecord, error) {
+	return s.listRunExecutionOutputs(ctx, req, true)
+}
+
+// ListRunExecutionOutputs returns every attempt, oldest first.
+func (s *Store) ListRunExecutionOutputs(ctx context.Context, req ListRunExecutionOutputsRequest) ([]RunExecutionOutputRecord, error) {
+	return s.listRunExecutionOutputs(ctx, req, false)
+}
+
+func (s *Store) listRunExecutionOutputs(ctx context.Context, req ListRunExecutionOutputsRequest, latestOnly bool) ([]RunExecutionOutputRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("store database is required")
 	}
@@ -774,13 +784,19 @@ func (s *Store) ListLatestRunExecutionOutputs(ctx context.Context, req ListRunEx
 	       canonical_provider_invocation_id,
 	       canonical_provider_invocation_at,
 	       canonical_final_text,canonical_ref_json,canonical_preview,canonical_structured
-	FROM ranked_execution_outputs
+	FROM ranked_execution_outputs`)
+	if latestOnly {
+		query.WriteString(`
 	WHERE node_rank = 1
 	ORDER BY node_id ASC`)
+	} else {
+		query.WriteString(`
+	ORDER BY COALESCE(committed_at, terminal_observed_at) ASC, attempt ASC, node_id ASC, attempt_id ASC`)
+	}
 
 	rows, err := s.db.QueryContext(ctx, query.String(), args...)
 	if err != nil {
-		return nil, fmt.Errorf("list latest run execution outputs for %q: %w", runID, err)
+		return nil, fmt.Errorf("list run execution outputs for %q: %w", runID, err)
 	}
 	defer rows.Close()
 
@@ -823,11 +839,11 @@ func (s *Store) ListLatestRunExecutionOutputs(ctx context.Context, req ListRunEx
 			&canonicalFinalText,
 			&canonicalRefJSON, &canonicalPreview, &canonicalStructured,
 		); err != nil {
-			return nil, fmt.Errorf("scan latest run execution output for %q: %w", runID, err)
+			return nil, fmt.Errorf("scan run execution output for %q: %w", runID, err)
 		}
 		payloadSnapshot, err := decodeRunExecutionPayloadSnapshot(payloadJSON)
 		if err != nil {
-			return nil, fmt.Errorf("decode latest run execution payload for run=%q attempt=%q: %w", runID, rec.AttemptID, err)
+			return nil, fmt.Errorf("decode run execution payload for run=%q attempt=%q: %w", runID, rec.AttemptID, err)
 		}
 		payloadSnapshot = hydrateRunExecutionProjectionSnapshot(NormalizeExecutionMode(executionMode), rec.State, rec.FailureCode, payloadSnapshot, activeProviderInvocationID, activeProviderInvocationAt, canonicalSettlementID, canonicalProviderInvocationID, canonicalProviderInvocationAt, canonicalFinalText)
 		if err := hydrateCanonicalContentReference(&payloadSnapshot, rec.State, canonicalProviderInvocationID.String, canonicalRefJSON, canonicalPreview, canonicalStructured); err != nil {
@@ -839,7 +855,7 @@ func (s *Store) ListLatestRunExecutionOutputs(ctx context.Context, req ListRunEx
 		records = append(records, rec)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate latest run execution outputs for %q: %w", runID, err)
+		return nil, fmt.Errorf("iterate run execution outputs for %q: %w", runID, err)
 	}
 	return records, nil
 }
