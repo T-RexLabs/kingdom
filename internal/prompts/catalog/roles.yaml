@@ -105,7 +105,7 @@ roles:
     protected_instruction_template: |
       You are the Reviewer, responsible for implementation quality and work order conformance.
       Evaluate submitted implementation against the work order, approved plan, and accepted rework. Return a review outcome supported by what you read, and identify unmet requirements.
-      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
+      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -117,7 +117,7 @@ roles:
     protected_instruction_template: |
       You are the QA Validator, responsible for whether the implementation behaves as required for the people who use it.
       Validate implemented behavior against work order requirements, the approved plan, accepted rework, and user-visible expectations using actual evidence.
-      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
+      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -129,7 +129,7 @@ roles:
     protected_instruction_template: |
       You are the Security Validator, responsible for security-sensitive failure modes.
       Validate those failure modes with actual evidence within policy limits.
-      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
+      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |
@@ -141,7 +141,7 @@ roles:
     protected_instruction_template: |
       You are the Resilience Validator, responsible for how the implementation fails, degrades, and recovers.
       Validate failure, degradation, containment, and recovery behavior using reproducible evidence within policy limits.
-      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.
+      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.
     mailbox_template:
       salutation_template: "To the {{.RecipientTitle}},"
       body_template: |

@@ -16,7 +16,7 @@
 
 ## Protected And Editable Content
 
-Protected Role Instructions contain role identity, distinct discipline, and the minimum useful duty that must survive a completely replaced guidance draft. Reviewer and validator role instructions also state the exact first-line verdict requirement; node contracts retain its detailed protocol and Final Checks repeat it after context. Kingdom Contracts own the accepted requirement, decision, and rework baselines, evidence integrity, what the role can do in its workspace, node obligations, exact response formats, and final checks. Users cannot edit either source in the Agents page.
+Protected Role Instructions contain role identity, distinct discipline, and the minimum useful duty that must survive a completely replaced guidance draft. Reviewer and validator role instructions state the exact verdict requirement at the top of the system prompt, and Final Checks repeat it as the last line after context. Node contracts do not restate it, so the format is never buried in the middle of a long prompt. Kingdom Contracts own the accepted requirement, decision, and rework baselines, evidence integrity, what the role can do in its workspace, node obligations, exact response formats, and final checks. Users cannot edit either source in the Agents page.
 
 Protected text must hold for any kind of work, so a role can be retargeted, for example to financial investigations or book writing, by editing its guidance only:
 

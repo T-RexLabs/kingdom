@@ -33,14 +33,10 @@ shared:
     - "Inspect the current files before relying on earlier conclusions, then finish the remaining work under the same task, contract, and response requirements."
 execution_review:
   inspection_workspace:
-    - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it."
-    - "Do not request rework to obtain the output of running anything."
+    - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it; what only running something can show is not a reason for rework."
   response_format:
     - "You are issuing the final review outcome for this node now, not a progress update."
-    - "RequiredControlLine: VERDICT: PASS|REWORK"
-    - "Do not place any text before the verdict line."
-    - "Include exactly one verdict line in the entire response; do not repeat or contradict it."
-    - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework."
+    - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale and actionable rework guidance when needed."
 validation_gates:
@@ -50,9 +46,6 @@ validation_gates:
     - "Record the checks actually run and their results. Explain any limitation that prevents validation; do not report a check you did not run as passing."
   response_format:
     - "You are issuing the final validation outcome for this node now, not a progress update."
-    - "RequiredControlLine: VERDICT: PASS|REWORK"
-    - "Do not place any text before the verdict line."
-    - "Include exactly one verdict line in the entire response; do not repeat or contradict it."
     - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale and include blocking gates or fix items when useful."
@@ -62,8 +55,8 @@ default:
 review:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
-    - "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
+    - "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line."
 validation:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
-    - "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
+    - "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line."

@@ -242,15 +242,14 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 	loop := &orchestrationLoop{}
 
 	reviewPrompt := loop.buildNodePrompt(context.Background(), "run_1", "execution_review", "nr_1", "reviewer", "execution_review", "Build feature", "Plan", "Review it", "")
-	if !strings.Contains(reviewPrompt, "Response Format Requirements:") || !strings.Contains(reviewPrompt, "RequiredControlLine: VERDICT: PASS|REWORK") {
+	if !strings.Contains(reviewPrompt, "Response Format Requirements:") {
 		t.Fatalf("expected execution review prompt to include minimal response contract, got:\n%s", reviewPrompt)
 	}
 	for _, expected := range []string{
 		"You are issuing the final review outcome for this node now, not a progress update.",
-		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.",
-		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
-		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it.",
-		"Do not request rework to obtain the output of running anything.",
+		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.",
+		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK.",
+		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it; what only running something can show is not a reason for rework.",
 	} {
 		if !strings.Contains(reviewPrompt, expected) {
 			t.Fatalf("expected execution review prompt to include %q, got:\n%s", expected, reviewPrompt)
@@ -258,12 +257,12 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 	}
 
 	validatorPrompt := loop.buildNodePrompt(context.Background(), "run_1", "quality_validation", "nr_1", "qa-validator", "validation_gates", "Build feature", "Plan", "Validate it", "")
-	if !strings.Contains(validatorPrompt, "Response Format Requirements:") || !strings.Contains(validatorPrompt, "RequiredControlLine: VERDICT: PASS|REWORK") {
+	if !strings.Contains(validatorPrompt, "Response Format Requirements:") {
 		t.Fatalf("expected validation prompt to include minimal response contract, got:\n%s", validatorPrompt)
 	}
 	for _, expected := range []string{
 		"You are issuing the final validation outcome for this node now, not a progress update.",
-		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.",
+		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.",
 		"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.",
 		"REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework.",
 	} {
