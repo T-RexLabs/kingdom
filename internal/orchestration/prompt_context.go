@@ -226,9 +226,9 @@ func (o *orchestrationLoop) reworkResponsesDocument(records []executionstore.Run
 }
 
 // builderInstructionDocument gives the builder the approved plan, the rework
-// requested of its last attempt, the rework earlier attempts answered, and the
-// handoff instruction. A plan revised after rework keeps what remains valid and
-// changes only what is necessary.
+// earlier attempts answered, the rework requested of its last attempt, and the
+// handoff instruction, so the rework reads oldest first. A plan revised after
+// rework keeps what remains valid and changes only what is necessary.
 func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runID string, scoped, approved promptDocument, a *promptAssembly) (promptDocument, error) {
 	approvedFile, err := a.prepare(promptFiltered(approved))
 	if err != nil {
@@ -254,7 +254,7 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	if err != nil {
 		return promptDocument{}, err
 	}
-	return promptInstructions(promptSection("Approved Plan", plan), promptJoin("\n\n", promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Earlier Rework", promptPrepared(earlierFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
+	return promptInstructions(promptSection("Approved Plan", plan), promptJoin("\n\n", promptSection("Earlier Rework", promptPrepared(earlierFile)), promptSection("Rework Requested", promptPrepared(failureFile)), promptSection("Handoff", promptPrepared(scopedFile)))), nil
 }
 
 func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID, nodeID, nodeClass string, attempt int, delegator, delegate string, approved promptDocument, a *promptAssembly) (promptDocument, string, error) {

@@ -7767,9 +7767,10 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlanAnd
 
 // The builder answers the rejections of its last attempt and keeps what the
 // rounds before asked for, so it does not undo one round's fix to satisfy the
-// next. Only the most recent earlier rounds are sent, so the history stays
-// bounded however many rounds a run allows.
-func TestDelegatedExecutionGetsTheLatestReworkThenRecentEarlierRoundsOldestFirst(t *testing.T) {
+// next. The rounds read as one timeline, oldest first, ending with the rework
+// to answer. Only the most recent earlier rounds are sent, so the history
+// stays bounded however many rounds a run allows.
+func TestDelegatedExecutionGetsRecentEarlierRoundsOldestFirstThenTheLatestRework(t *testing.T) {
 	t.Parallel()
 
 	h := newReworkHistoryFixture(t)
@@ -7792,9 +7793,9 @@ func TestDelegatedExecutionGetsTheLatestReworkThenRecentEarlierRoundsOldestFirst
 
 	instruction := h.builderInstruction(7)
 
-	requested, earlier := strings.Index(instruction, "Rework Requested:"), strings.Index(instruction, "Earlier Rework:")
-	if at := strings.Index(instruction, "Markers grow without bound again."); requested < 0 || earlier < 0 || at < requested || at > earlier || strings.Count(instruction, "Markers grow without bound again.") != 1 {
-		t.Fatalf("expected the last attempt's rejection once under Rework Requested, before Earlier Rework, got %q", instruction)
+	earlier, requested := strings.Index(instruction, "Earlier Rework:"), strings.Index(instruction, "Rework Requested:")
+	if at := strings.Index(instruction, "Markers grow without bound again."); earlier < 0 || requested < earlier || at < requested || strings.Count(instruction, "Markers grow without bound again.") != 1 {
+		t.Fatalf("expected the last attempt's rejection once under Rework Requested, after Earlier Rework, got %q", instruction)
 	}
 	previous := earlier
 	for _, label := range []string{
@@ -7804,7 +7805,7 @@ func TestDelegatedExecutionGetsTheLatestReworkThenRecentEarlierRoundsOldestFirst
 		"Attempt 4 - Security Validation - Validation Rework\nHeader injection.",
 	} {
 		at := strings.Index(instruction, label)
-		if at < previous || strings.Count(instruction, label) != 1 {
+		if at < previous || at > requested || strings.Count(instruction, label) != 1 {
 			t.Fatalf("expected %q once under Earlier Rework, oldest first, got %q", label, instruction)
 		}
 		previous = at
