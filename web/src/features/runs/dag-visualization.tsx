@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { RoleAvatar, ThemeIcon, useTheme, roleIdentity, type IconSlot } from "@/theme";
 import { cn, nodeLabel } from "@/lib/utils";
 import { statusLabel } from "@/lib/status-system";
-import { layoutRunGraph, observedProviderRunning } from "./run-graph-model";
+import { fitGraph, fittedCanvasHeight, layoutRunGraph, observedProviderRunning } from "./run-graph-model";
 
 export function DAGVisualization({
   graph,
@@ -90,27 +90,31 @@ export function DAGVisualization({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
+  // Until the canvas is measured it shows the graph at its natural size.
+  const canvas = useMemo(
+    () => ({
+      width: viewportSize.width || layout.width,
+      height: viewportSize.height || layout.height,
+    }),
+    [layout.height, layout.width, viewportSize.height, viewportSize.width],
+  );
+  // The canvas is as tall as the graph needs at the canvas width, up to the
+  // larger of 610 px and three quarters of the window.
+  const fittedHeight = viewportSize.width
+    ? fittedCanvasHeight(viewportSize.width, layout)
+    : layout.height;
+  const canvasHeight = `min(${fittedHeight}px, max(610px, 75dvh))`;
   const fitTransform = useCallback(() => {
-    const width = viewportSize.width || layout.width;
-    const height = viewportSize.height || 0;
-    const scale = viewportSize.width
-      ? Math.min(1, Math.max(0.01, (width - 32) / layout.width))
-      : 1;
-    const x = (width - layout.width * scale) / 2;
-    const y = height > layout.height * scale
-      ? (height - layout.height * scale) / 2
-      : 0;
-    return d3.zoomIdentity.translate(x, y).scale(scale);
-  }, [layout.height, layout.width, viewportSize.height, viewportSize.width]);
+    if (!viewportSize.width) return d3.zoomIdentity;
+    const fit = fitGraph(canvas, layout);
+    return d3.zoomIdentity.translate(fit.x, fit.y).scale(fit.k);
+  }, [canvas, layout, viewportSize.width]);
 
   useLayoutEffect(() => {
     if (!svgRef.current) return;
     const svg = d3.select(svgRef.current);
-    const width = viewportSize.width || layout.width;
-    const height = viewportSize.height || Math.min(610, layout.height);
-    const fitScale = viewportSize.width
-      ? Math.min(1, Math.max(0.01, (width - 32) / layout.width))
-      : 1;
+    const { width, height } = canvas;
+    const fitScale = fitTransform().k;
     const zoom = d3
       .zoom<SVGSVGElement, unknown>()
       .extent([
@@ -144,17 +148,13 @@ export function DAGVisualization({
     ) {
       lastAutoFit.current = fitKey;
       svg.call(zoom.transform, fitTransform());
-      if (viewportRef.current) {
-        viewportRef.current.scrollTop = 0;
-        viewportRef.current.scrollLeft = 0;
-      }
     }
 
     return () => {
       svg.on(".zoom", null);
       zoomRef.current = null;
     };
-  }, [fitTransform, layout.width, layout.height, viewportSize.height, viewportSize.width]);
+  }, [canvas, fitTransform, layout.width, layout.height, viewportSize.width]);
 
   const changeZoom = useCallback((factor?: number) => {
     if (!svgRef.current || !zoomRef.current) return;
@@ -165,14 +165,10 @@ export function DAGVisualization({
     }
     else {
       hasUserAdjustedView.current = false;
-      lastAutoFit.current = `${layout.width}:${layout.height}:${viewportSize.width || layout.width}:${viewportSize.height || Math.min(610, layout.height)}`;
+      lastAutoFit.current = `${layout.width}:${layout.height}:${canvas.width}:${canvas.height}`;
       svg.call(zoomRef.current.transform, fitTransform());
-      if (viewportRef.current) {
-        viewportRef.current.scrollTop = 0;
-        viewportRef.current.scrollLeft = 0;
-      }
     }
-  }, [fitTransform, layout.height, layout.width, viewportSize.height, viewportSize.width]);
+  }, [canvas, fitTransform, layout.height, layout.width]);
 
   const fittedTransform = fitTransform();
   const isFitView =
@@ -243,7 +239,8 @@ export function DAGVisualization({
       ) : (
         <div
           ref={viewportRef}
-          className="ui-dag-viewport max-h-[610px] w-full overflow-auto py-1"
+          className="ui-dag-viewport w-full overflow-hidden"
+          style={{ height: canvasHeight }}
           tabIndex={0}
           aria-label="Workflow graph navigation"
           aria-describedby={`${markerId}-help`}
@@ -271,12 +268,12 @@ export function DAGVisualization({
         >
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${viewportSize.width || layout.width} ${layout.height}`}
-            className="block touch-pan-y"
+            viewBox={`0 0 ${canvas.width} ${canvas.height}`}
+            className={cn("block", isFitView ? "touch-pan-y" : "touch-none")}
             data-view={isFitView ? "overview" : "readable"}
             style={{
-              width: viewportSize.width || layout.width,
-              height: layout.height,
+              width: canvas.width,
+              height: canvas.height,
               maxWidth: "none",
             }}
             role="group"
@@ -368,31 +365,24 @@ export function DAGVisualization({
                         <RoleAvatar role={node.required_role} size={24} />
                       )}
                       <span className="min-w-0 flex-1">
-                        <span
-                          className={cn(
-                            "block truncate font-medium",
-                            "text-xs",
-                          )}
-                        >
+                        <span className="block truncate text-xs font-medium">
                           {label}
                         </span>
-                        {!runtime && (
-                          <span className="mt-1 flex items-center gap-1 text-[10px] text-foreground-muted">
-                            <span
-                              className={cn(
-                                "h-1 w-1 rounded-full",
-                                active ? "bg-status-running" : "bg-current",
-                              )}
-                            />
-                            {statusLabel(node.state)}
-                          </span>
-                        )}
-                      </span>
-                      {runtime && (
-                        <span className="text-[10px]">
+                        <span
+                          className={cn(
+                            "flex items-center gap-1 text-[10px] text-foreground-muted",
+                            runtime ? "mt-0.5" : "mt-1",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-1 w-1 rounded-full",
+                              active ? "bg-status-running" : "bg-current",
+                            )}
+                          />
                           {statusLabel(node.state)}
                         </span>
-                      )}
+                      </span>
                     </button>
                   </foreignObject>
                 );
@@ -405,8 +395,7 @@ export function DAGVisualization({
         id={`${markerId}-help`}
         className="border-t border-border/70 px-5 py-2 text-[11px] text-foreground-muted"
       >
-        Scroll to explore. Drag or use arrow keys to pan. Ctrl/⌘ + wheel or +/−
-        to zoom; 0 to fit.
+        Drag or use arrow keys to pan. Ctrl/⌘ + wheel or +/− to zoom; 0 to fit.
       </p>
     </section>
   );

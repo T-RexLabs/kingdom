@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutRunGraph, observedProviderRunning } from "./run-graph-model";
+import { fitGraph, fittedCanvasHeight, layoutRunGraph, observedProviderRunning } from "./run-graph-model";
 
 describe("run graph evidence", () => {
   it("animates only observed provider execution with a current live connection", () => {
@@ -58,5 +58,30 @@ describe("run graph evidence", () => {
       true,
     );
     expect(layout.width).toBeLessThanOrEqual(800);
+  });
+});
+
+describe("fitGraph", () => {
+  it("shows the whole graph, centered, and never enlarges it", () => {
+    const tall = fitGraph({ width: 1000, height: 600 }, { width: 400, height: 1200 });
+    expect(tall.k).toBeCloseTo((600 - 32) / 1200);
+    expect(tall.y + 1200 * tall.k).toBeLessThanOrEqual(600);
+    expect(tall.x * 2 + 400 * tall.k).toBeCloseTo(1000);
+
+    const wide = fitGraph({ width: 500, height: 600 }, { width: 1000, height: 200 });
+    expect(wide.k).toBeCloseTo((500 - 32) / 1000);
+    expect(wide.y * 2 + 200 * wide.k).toBeCloseTo(600);
+
+    expect(fitGraph({ width: 1000, height: 600 }, { width: 300, height: 200 })).toEqual({ x: 350, y: 200, k: 1 });
+  });
+
+  it("sizes the canvas so a graph that fits the width keeps its natural size", () => {
+    const small = { width: 400, height: 140 };
+    expect(fitGraph({ width: 1100, height: fittedCanvasHeight(1100, small) }, small).k).toBe(1);
+
+    const wide = { width: 1000, height: 300 };
+    const height = fittedCanvasHeight(500, wide);
+    expect(fitGraph({ width: 500, height }, wide).k).toBeCloseTo((500 - 32) / 1000);
+    expect(height).toBeLessThan(300);
   });
 });
