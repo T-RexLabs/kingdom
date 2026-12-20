@@ -7,7 +7,33 @@ import { cn } from "@/lib/utils";
 /** Hoisted to module scope — these never change between renders. */
 const remarkPlugins = [remarkBreaks, remarkGfm];
 
+/** Heading sizes are relative, so a heading scales with the text around it. */
+const headingClass = "font-semibold text-wrap-anywhere first:mt-0";
+
 const components = {
+  h1: ({ children }: { children?: React.ReactNode }) => (
+    <h1 className={cn(headingClass, "mt-5 mb-2 text-[1.25em] leading-snug")}>{children}</h1>
+  ),
+  h2: ({ children }: { children?: React.ReactNode }) => (
+    <h2 className={cn(headingClass, "mt-5 mb-2 text-[1.125em] leading-snug")}>{children}</h2>
+  ),
+  h3: ({ children }: { children?: React.ReactNode }) => (
+    <h3 className={cn(headingClass, "mt-4 mb-1.5")}>{children}</h3>
+  ),
+  h4: ({ children }: { children?: React.ReactNode }) => (
+    <h4 className={cn(headingClass, "mt-3 mb-1")}>{children}</h4>
+  ),
+  h5: ({ children }: { children?: React.ReactNode }) => (
+    <h5 className={cn(headingClass, "mt-3 mb-1")}>{children}</h5>
+  ),
+  h6: ({ children }: { children?: React.ReactNode }) => (
+    <h6 className={cn(headingClass, "mt-3 mb-1")}>{children}</h6>
+  ),
+  blockquote: ({ children }: { children?: React.ReactNode }) => (
+    <blockquote className="mb-3 border-l-2 border-border pl-3 text-foreground-muted last:mb-0">
+      {children}
+    </blockquote>
+  ),
   p: ({ children }: { children?: React.ReactNode }) => (
     <p className="mb-3 text-wrap-anywhere last:mb-0">{children}</p>
   ),
