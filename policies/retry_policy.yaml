@@ -77,5 +77,4 @@ error_code_map:
 
   resource_limit_exceeded: non_retryable
   event_sequence_gap: non_retryable
-  llm_context_overflow: non_retryable
   internal_error: internal_runtime

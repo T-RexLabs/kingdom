@@ -194,7 +194,6 @@ var planningTurnFailureMessages = map[string]string{
 	"llm_authentication_failed": "The provider sign-in has expired or is missing. Sign in again in OpenCode.",
 	"llm_content_filtered":      "The provider blocked this request under its content policy.",
 	"llm_model_unavailable":     "The selected model is unavailable.",
-	"llm_context_overflow":      "The conversation is too long for the selected model.",
 	"llm_invalid_response":      "The provider returned a reply Kingdom could not read.",
 	"transient_transport":       "Kingdom lost the connection to the provider.",
 	"timeout":                   "The provider stopped responding before the reply finished.",

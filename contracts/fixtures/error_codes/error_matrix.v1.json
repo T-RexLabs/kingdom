@@ -86,13 +86,6 @@
       "escalation_target": "coordinator"
     },
     {
-      "code": "llm_context_overflow",
-      "category": "provider",
-      "retry_class": "non_retryable",
-      "retryable": false,
-      "escalation_target": "coordinator"
-    },
-    {
       "code": "llm_invalid_response",
       "category": "provider",
       "retry_class": "non_retryable",

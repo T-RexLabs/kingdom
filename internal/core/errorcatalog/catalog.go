@@ -26,7 +26,6 @@ const (
 	CodeLLMUsageLimitReached    Code = "llm_usage_limit_reached"
 	CodeLLMAuthenticationFailed Code = "llm_authentication_failed"
 	CodeLLMContentFiltered      Code = "llm_content_filtered"
-	CodeLLMContextOverflow      Code = "llm_context_overflow"
 	CodeLLMInvalidResponse      Code = "llm_invalid_response"
 	CodeProviderIncompleteTurn  Code = "provider_incomplete_turn"
 	CodeProviderEmptyOutput     Code = "provider_empty_output"
@@ -60,7 +59,6 @@ var catalog = map[Code]RetryProfile{
 	CodeLLMUsageLimitReached:    {Category: CategoryProvider, RetryClass: "non_retryable", Retryable: false, EscalationTarget: "coordinator"},
 	CodeLLMAuthenticationFailed: {Category: CategoryProvider, RetryClass: "non_retryable", Retryable: false, EscalationTarget: "coordinator"},
 	CodeLLMContentFiltered:      {Category: CategoryProvider, RetryClass: "conditional_limited", Retryable: true, EscalationTarget: "coordinator"},
-	CodeLLMContextOverflow:      {Category: CategoryProvider, RetryClass: "non_retryable", Retryable: false, EscalationTarget: "coordinator"},
 	CodeLLMInvalidResponse:      {Category: CategoryProvider, RetryClass: "non_retryable", Retryable: false, EscalationTarget: "coordinator"},
 	CodeProviderIncompleteTurn:  {Category: CategoryProvider, RetryClass: "non_retryable", Retryable: false, EscalationTarget: "coordinator"},
 	CodeProviderEmptyOutput:     {Category: CategoryProvider, RetryClass: "non_retryable", Retryable: false, EscalationTarget: "coordinator"},
