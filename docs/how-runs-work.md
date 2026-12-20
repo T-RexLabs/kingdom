@@ -59,7 +59,7 @@ Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml)
 
 With `governance.autonomous_approvals: true`, Kingdom approves the plan and final result automatically. Set it to `false` to pause at both gates so you can approve or ask for changes.
 
-Plan rework returns the work to planning. Review and validation can each send the work back to the builder for another round.
+Plan rework returns the work to planning. Review and validation can each send the work back to the builder for another round. The builder gets the findings that sent it back, plus those of up to three rounds before, so it keeps the fixes earlier rounds asked for. Each check still judges the work on its own.
 
 Under **Review Options** on a Work Order:
 

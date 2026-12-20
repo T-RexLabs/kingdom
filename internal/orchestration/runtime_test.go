@@ -7712,6 +7712,8 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlanAnd
 	seedCanonicalPlanningOutput(t, db, "planrev_builder_priority_old", "run_builder_priority", "plan_drafting", "nr_builder_plan_1", "run_builder_priority:plan_drafting:old", "agent_plan_author", "msg_plan_old", state.RunPlanningOutputKindPlanRevision, "Approved baseline plan v1", "2026-03-01T12:01:00Z")
 	seedCanonicalPlanningOutput(t, db, "planrev_builder_priority_latest", "run_builder_priority", "plan_drafting", "nr_builder_plan_1", "run_builder_priority:plan_drafting:latest", "agent_plan_author", "msg_plan_latest", state.RunPlanningOutputKindPlanRevision, "Council rework plan v2", "2026-03-01T12:02:00Z")
 	reviewFailureResponse := "VERDICT: REWORK\n\nTrust boundary is breached in client-delivered data.\nRequired rework before pass:\n1. Remove authenticated fields from public payloads.\n2. Fix CTA dead-end routing."
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_builder_execution_1', 'run_builder_priority', 'implementation', 1,1, 'succeeded', 'builder', 'agent_builder_berserker', 1, '%s', '%s')`, now, now))
+	seedCanonicalExecutionOutput(t, db, "run_builder_priority:implementation:1", "run_builder_priority", "nr_builder_execution_1", "committed_success", "", "", "execution_completed", "Built.", "2026-03-01T12:02:30Z")
 	seedCanonicalExecutionOutput(t, db, "run_builder_priority:execution_review:1", "run_builder_priority", "nr_builder_review_1", "committed_failure", "execution_review_rework", "review requested rework", "execution_review_rework", reviewFailureResponse, "2026-03-01T12:03:00Z")
 
 	loop := orchestrationLoop{db: db}
@@ -7755,9 +7757,150 @@ func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlanAnd
 	if strings.Count(instruction, "Rework Requested:") != 1 {
 		t.Fatalf("expected exactly one rework section, got %q", instruction)
 	}
+	if strings.Contains(instruction, "Earlier Rework:") {
+		t.Fatalf("expected no earlier rework on the first rework, got %q", instruction)
+	}
 	if !strings.Contains(instruction, "\n\n----\n\n") {
 		t.Fatalf("expected grouped separator blocks in delegated execution instruction, got %q", instruction)
 	}
+}
+
+// The builder answers the rejections of its last attempt and keeps what the
+// rounds before asked for, so it does not undo one round's fix to satisfy the
+// next. The rounds read as one timeline, oldest first, ending with the rework
+// to answer. Only the most recent earlier rounds are sent, so the history
+// stays bounded however many rounds a run allows.
+func TestDelegatedExecutionGetsRecentEarlierRoundsOldestFirstThenTheLatestRework(t *testing.T) {
+	t.Parallel()
+
+	h := newReworkHistoryFixture(t)
+	// Attempts 1-3 end in review rework. Attempt 4 passes review and both
+	// validators reject it. Attempt 5 fails in the provider and is retried
+	// as attempt 6, which review rejects: that is the rework attempt 7
+	// answers. The validators' attempt-4 findings are no longer current.
+	findings := []string{"Round one finding.", "Markers grow without bound.", "The marker cap loses the expired status."}
+	for i, finding := range findings {
+		h.seed("implementation", i+1, "", "Built.")
+		h.seed("execution_review", i+1, "review_rework", "VERDICT: REWORK\n\n"+finding)
+	}
+	h.seed("implementation", 4, "", "Built.")
+	h.seed("execution_review", 4, "", "VERDICT: PASS\n\nReview passed.")
+	// The validators run side by side; security commits first here, and the
+	// round still reads in the same gate order as the current rework.
+	h.seed("security_validation", 1, "validation_rework", "VERDICT: REWORK\n\nHeader injection.")
+	h.seed("quality_validation", 1, "validation_rework", "VERDICT: REWORK\n\nOversized TTL crashes.")
+	h.seed("implementation", 5, "provider_failure", "")
+	h.seed("implementation", 6, "", "Built.")
+	h.seed("execution_review", 5, "review_rework", "VERDICT: REWORK\n\nMarkers grow without bound again.")
+
+	instruction := h.builderInstruction(7)
+
+	earlier, requested := strings.Index(instruction, "Earlier Rework:"), strings.Index(instruction, "Rework Requested:")
+	if at := strings.Index(instruction, "Markers grow without bound again."); earlier < 0 || requested < earlier || at < requested || strings.Count(instruction, "Markers grow without bound again.") != 1 {
+		t.Fatalf("expected the last attempt's rejection once under Rework Requested, after Earlier Rework, got %q", instruction)
+	}
+	previous := earlier
+	for _, label := range []string{
+		"Attempt 2 - Execution Review - Rework Required\nMarkers grow without bound.",
+		"Attempt 3 - Execution Review - Rework Required\nThe marker cap loses the expired status.",
+		"Attempt 4 - Quality Validation - Validation Rework\nOversized TTL crashes.",
+		"Attempt 4 - Security Validation - Validation Rework\nHeader injection.",
+	} {
+		at := strings.Index(instruction, label)
+		if at < previous || at > requested || strings.Count(instruction, label) != 1 {
+			t.Fatalf("expected %q once under Earlier Rework, oldest first, got %q", label, instruction)
+		}
+		previous = at
+	}
+	if strings.Contains(instruction, "Round one finding.") {
+		t.Fatalf("expected only the %d most recent earlier rounds, got %q", earlierReworkRounds, instruction)
+	}
+	if strings.Contains(instruction, "Review passed.") || strings.Contains(instruction, "Built.") {
+		t.Fatalf("expected passes and builder answers left out, got %q", instruction)
+	}
+}
+
+// A revised plan replaces what earlier rounds asked for, so rework judged
+// before the latest plan approval is not sent.
+func TestDelegatedExecutionLeavesOutReworkFromBeforeTheLatestPlanApproval(t *testing.T) {
+	t.Parallel()
+
+	h := newReworkHistoryFixture(t)
+	h.seed("implementation", 1, "", "Built.")
+	h.seed("execution_review", 1, "review_rework", "VERDICT: REWORK\n\nJudged against the old plan.")
+	h.approvePlan()
+	h.seed("implementation", 2, "", "Built.")
+	h.seed("execution_review", 2, "review_rework", "VERDICT: REWORK\n\nJudged against the revised plan.")
+
+	instruction := h.builderInstruction(3)
+
+	if !strings.Contains(instruction, "Judged against the revised plan.") || strings.Contains(instruction, "Judged against the old plan.") || strings.Contains(instruction, "Earlier Rework:") {
+		t.Fatalf("expected only rework judged since the latest plan approval, got %q", instruction)
+	}
+}
+
+type reworkHistoryFixture struct {
+	t      *testing.T
+	db     *sql.DB
+	minute int
+}
+
+func newReworkHistoryFixture(t *testing.T) *reworkHistoryFixture {
+	t.Helper()
+	db := testdb.Open(t)
+	now := "2026-03-01T12:00:00Z"
+	for _, role := range []string{"builder", "coordinator", "reviewer", "qa-validator", "security-validator"} {
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('%s', '%s', 0, '%s')`, role, role, now))
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_%s', '%s', '%s', 'idle', NULL, 0, '%s', '%s')`, role, role, role, now, now))
+	}
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('wo_history', 'History', 'text', '{}', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_history', 'work-order-v1', '1', '{}', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_history', NULL, 'wo_history', 'wfdef_history', 'running', 'approved', 1, '%s', '%s')`, now, now))
+	for _, node := range []struct{ id, role, class string }{
+		{"implementation", "builder", "delegated_execution"},
+		{"execution_review", "reviewer", "execution_review"},
+		{"quality_validation", "qa-validator", "validation_gates"},
+		{"security_validation", "security-validator", "validation_gates"},
+	} {
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_history_%s', 'wfdef_history', '%s', '%s', '%s', '%s')`, node.id, node.id, node.role, node.class, now))
+	}
+	return &reworkHistoryFixture{t: t, db: db}
+}
+
+func (h *reworkHistoryFixture) at() string {
+	h.minute++
+	return fmt.Sprintf("2026-03-01T12:%02d:00Z", h.minute)
+}
+
+// seed commits one attempt of node, one minute after the previous one.
+func (h *reworkHistoryFixture) seed(node string, attempt int, outcome, output string) {
+	h.t.Helper()
+	roles := map[string]string{"implementation": "builder", "execution_review": "reviewer", "quality_validation": "qa-validator", "security_validation": "security-validator"}
+	at := h.at()
+	nodeRun := fmt.Sprintf("nr_history_%s_%d", node, attempt)
+	status, state, code, text, reason := "succeeded", "committed_success", "", "", "execution_completed"
+	switch outcome {
+	case "review_rework":
+		status, state, code, text, reason = "failed", "committed_failure", "execution_review_rework", "review requested rework", "execution_review_rework"
+	case "validation_rework":
+		status, state, code, text, reason = "failed", "committed_failure", "validation_gate_rework", "validation requested rework", "validation_gate_rework"
+	case "provider_failure":
+		status, state, code, text, reason = "failed", "committed_failure", "provider_unknown_failure", "provider failed", "provider_unknown_failure"
+	}
+	mustExec(h.t, h.db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('%s', 'run_history', '%s', %d, %d, '%s', '%s', 'agent_%s', 1, '%s', '%s')`, nodeRun, node, attempt, attempt, status, roles[node], roles[node], at, at))
+	seedCanonicalExecutionOutput(h.t, h.db, fmt.Sprintf("run_history:%s:%d", node, attempt), "run_history", nodeRun, state, code, text, reason, output, at)
+}
+
+func (h *reworkHistoryFixture) approvePlan() {
+	h.t.Helper()
+	at := h.at()
+	seedCanonicalPlanningOutput(h.t, h.db, "planrev_history", "run_history", "plan_drafting", "nr_history_plan_drafting_1", "run_history:plan_drafting:1", "agent_coordinator", "", state.RunPlanningOutputKindPlanRevision, "Revised plan", at)
+	mustExec(h.t, h.db, fmt.Sprintf(`INSERT INTO run_plan_reviews (plan_review_id, run_id, reviewed_plan_revision_id, decision, feedback_markdown, actor_id, role_id, created_at) VALUES ('review_history', 'run_history', %q, 'approved', '', 'operator', 'coordinator', '%s')`, latestRunPlanRevisionIDForTest(h.t, h.db, "run_history"), at))
+}
+
+func (h *reworkHistoryFixture) builderInstruction(attempt int) string {
+	loop := orchestrationLoop{db: h.db}
+	return loop.delegatorInstructionForDispatch(context.Background(), "run_history", "implementation", attempt, "agent_coordinator", "agent_builder")
 }
 
 func TestDelegatorInstructionForDispatchDelegatedExecutionGetsTheApprovedPlan(t *testing.T) {
