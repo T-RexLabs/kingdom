@@ -1655,11 +1655,20 @@ describe("run detail page", () => {
     rerender(<RunDetailPage />);
     const target = screen.getByTestId("run-plan-approval-target");
     expect(navigateMock).toHaveBeenCalledWith(expect.objectContaining({ search: { tab: "execution", panel: "plan" } }));
+    expect(screen.getByRole("dialog", { name: "Plan Review" })).toContainElement(target);
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest", inline: "nearest" });
     expect(target).toHaveFocus();
 
     mockRun.plan_state = "approved";
     mockRun.display_state = "running";
+  });
+
+  it("titles the plan dialog Run Plan when no decision is waiting", () => {
+    mockSearch.panel = "plan";
+
+    render(<RunDetailPage />);
+
+    expect(screen.getByRole("dialog", { name: "Run Plan" })).toBeInTheDocument();
   });
 
   it("scrolls and focuses the final approval target from the banner action", async () => {
@@ -1681,7 +1690,7 @@ describe("run detail page", () => {
     rerender(<RunDetailPage />);
     const target = screen.getByTestId("run-final-approval-target");
     expect(navigateMock).toHaveBeenCalledWith(expect.objectContaining({ search: { tab: "workflow", panel: "plan" } }));
-    expect(screen.getByRole("dialog", { name: "Plan Review" })).toContainElement(target);
+    expect(screen.getByRole("dialog", { name: "Final Decision" })).toContainElement(target);
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest", inline: "nearest" });
     expect(target).toHaveFocus();
 
