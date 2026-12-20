@@ -475,6 +475,27 @@ func TestReviewAndValidatorRoleInstructionsDeclareExactVerdict(t *testing.T) {
 	}
 }
 
+func TestWorkspaceFactIsPinnedWithTheRunCatalog(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := catalog.NodeContracts["delegated_execution"]
+	node.Workspace = nil
+	catalog.NodeContracts["delegated_execution"] = node
+	raw, digest, err := catalog.Revision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	historical, err := prompts.ParseRevision(raw, digest, nil)
+	if err != nil {
+		t.Fatalf("revision pinned before the workspace fact must stay usable: %v", err)
+	}
+	if strings.Contains(historical.KingdomRules(workflow.NodeClassDelegatedExecution), "Workspace:") {
+		t.Fatal("revision pinned before the workspace fact gained a Workspace section")
+	}
+}
+
 func TestResumeContinuationIsPinnedWithTheRunCatalog(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {
@@ -568,6 +589,22 @@ func TestResponseOnlyContractReachesOnlyResponseOnlyClasses(t *testing.T) {
 			if got := strings.Contains(rules, text); got != want {
 				t.Errorf("%s rules contain %q = %t, want %t", class, text, got, want)
 			}
+		}
+	}
+}
+
+// Kingdom's shell sandbox reserves .git, so no agent workspace has usable
+// version control. Steps that run commands are told so instead of finding out by
+// running Git; steps that cannot run commands are not told about Git at all.
+func TestWorkspaceGitFactReachesOnlyClassesThatRunCommands(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCommands := []string{workflow.NodeClassDelegatedExecution, workflow.NodeClassValidationGates}
+	for _, class := range workflow.CanonicalNodeClasses() {
+		if got, want := strings.Contains(catalog.KingdomRules(class), "has no version control, so Git commands do not work here."), slices.Contains(runCommands, class); got != want {
+			t.Errorf("%s rules state the workspace has no Git = %t, want %t", class, got, want)
 		}
 	}
 }
