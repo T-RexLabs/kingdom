@@ -59,7 +59,6 @@ type InvocationStreamObservation struct {
 var openCodeErrorCodes = map[string]errorcatalog.Code{
 	"provider.content-filter":          errorcatalog.CodeLLMContentFiltered,
 	"provider.auth":                    errorcatalog.CodeLLMAuthenticationFailed,
-	"provider.go-access":               errorcatalog.CodeLLMAuthenticationFailed,
 	"provider.quota":                   errorcatalog.CodeLLMUsageLimitReached,
 	"provider.chatgpt-limit":           errorcatalog.CodeLLMUsageLimitReached,
 	"provider.chatgpt-workspace-limit": errorcatalog.CodeLLMUsageLimitReached,
@@ -67,6 +66,7 @@ var openCodeErrorCodes = map[string]errorcatalog.Code{
 	"provider.budget-limit":            errorcatalog.CodeLLMUsageLimitReached,
 	"provider.model-budget-limit":      errorcatalog.CodeLLMUsageLimitReached,
 	"provider.go-limit":                errorcatalog.CodeLLMUsageLimitReached,
+	"provider.go-access":               errorcatalog.CodeLLMUsageLimitReached,
 	"provider.rate-limit":              errorcatalog.CodeLLMRateLimited,
 	"provider.no-route":                errorcatalog.CodeLLMModelUnavailable,
 	"provider.invalid-output":          errorcatalog.CodeLLMInvalidResponse,

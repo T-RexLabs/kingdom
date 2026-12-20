@@ -18,7 +18,7 @@ func TestCanonicalProviderErrorCodeClassifiesOpenCodeErrorTypes(t *testing.T) {
 	}{
 		{code: "provider.content-filter", status: 400, want: "llm_content_filtered"},
 		{code: "provider.auth", status: 401, want: "llm_authentication_failed"},
-		{code: "provider.go-access", status: 403, want: "llm_authentication_failed"},
+		{code: "provider.go-access", status: 403, want: "llm_usage_limit_reached"},
 		{code: "provider.quota", status: 429, want: "llm_usage_limit_reached"},
 		{code: "provider.chatgpt-limit", status: 429, want: "llm_usage_limit_reached"},
 		{code: "provider.chatgpt-workspace-limit", status: 429, want: "llm_usage_limit_reached"},
