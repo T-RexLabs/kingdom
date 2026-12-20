@@ -87,7 +87,7 @@ func TestExecutionPromptKeepsFinalChecksAfterRunContext(t *testing.T) {
 		t.Fatalf("Final Checks must follow streamed Run Context, not appear in the system prompt:\n%s", got)
 	}
 	checks := catalog.FinalChecksSection("execution_review")
-	wantChecks := "Final Checks:\n- Return the complete final response directly in your final assistant message.\n- Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."
+	wantChecks := "Final Checks:\n- Return the complete final response directly in your final assistant message.\n- " + verdictRule
 	if checks != wantChecks {
 		t.Fatalf("review final checks changed:\ngot:\n%s\nwant:\n%s", checks, wantChecks)
 	}
@@ -99,7 +99,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct{ role, duty, method string }{
-		{"coordinator", "responsible for turning the counsel you receive into one coherent direction and explicit handoffs", "Keep every handoff explicit in scope, owner, expected outcome, and major constraint."},
+		{"coordinator", "responsible for turning the counsel you receive into one coherent direction and explicit handoffs", "Keep every handoff explicit in scope, expected outcome, and major constraint."},
 		{"plan-author", "responsible for execution-ready planning", "Decompose work into execution-ready implementation slices."},
 		{"architecture-advisor", "responsible for system coherence and requirement fit", "Ask: does this actually solve what was requested"},
 		{"risk-advisor", "responsible for security, safety, and resilience", "Judge proposals by trust boundaries, abuse resistance"},
@@ -109,7 +109,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		{"reviewer", "Evaluate submitted implementation against the work order, approved plan, and accepted rework", "whether the chosen implementation shape is sound"},
 		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, usability, accessibility, and operator-visible behavior"},
 		{"security-validator", "Validate those failure modes with actual evidence within policy limits.", "Exercise hostile inputs and negative paths"},
-		{"resilience-validator", "Validate failure, degradation, containment, and recovery behavior using reproducible evidence", "documented setup commands before running checks"},
+		{"resilience-validator", "Validate failure, degradation, containment, and recovery behavior using reproducible evidence", "Validate degradation and recovery behavior, not just happy paths"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {
@@ -179,9 +179,8 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 	}
 	for _, protected := range []string{
 		"Evaluate submitted implementation against the work order, approved plan, and accepted rework",
-		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Requirements that only running something can confirm are outside this review and are not a reason for rework.",
-		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it.",
-		"Do not request rework to obtain the output of running anything.",
+		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK.",
+		"Judge the implementation by reading it; what only running something can show is not a reason for rework.",
 		customGuidance,
 	} {
 		if !strings.Contains(prompt, protected) {
@@ -196,12 +195,16 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 		}
 	}
 	checks := catalog.FinalChecksSection("execution_review")
-	if !strings.Contains(checks, "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.") {
+	if !strings.Contains(checks, verdictRule) {
 		t.Fatal("custom guidance must not replace the final reviewer control line")
 	}
 }
 
-func TestReviewAndValidationContractsRequireSingleVerdict(t *testing.T) {
+// verdictRule is stated once at the top of a gate's system prompt and once at the
+// end of Final Checks, so the format is never lost in the middle of a long prompt.
+const verdictRule = "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line."
+
+func TestReviewAndValidationContractsStateTheVerdictOnceAtEachEnd(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {
 		t.Fatal(err)
@@ -223,14 +226,22 @@ func TestReviewAndValidationContractsRequireSingleVerdict(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compose %s prompt: %v", tc.roleID, err)
 		}
-		if !strings.Contains(systemPrompt, "Include exactly one verdict line in the entire response; do not repeat or contradict it.") {
-			t.Errorf("%s prompt is missing the single-verdict constraint", tc.roleID)
+		if count := strings.Count(systemPrompt, verdictRule); count != 1 {
+			t.Errorf("%s system prompt states the verdict rule %d times, want 1", tc.roleID, count)
+		}
+		if strings.Index(systemPrompt, verdictRule) > strings.Index(systemPrompt, "Kingdom Contract:") {
+			t.Errorf("%s system prompt must state the verdict rule before its contracts", tc.roleID)
+		}
+		for _, middle := range []string{"RequiredControlLine", "text before the verdict line", "exactly one verdict line"} {
+			if strings.Contains(systemPrompt, middle) {
+				t.Errorf("%s system prompt restates the verdict format in the middle: %q", tc.roleID, middle)
+			}
 		}
 		checks := catalog.FinalChecksSection(tc.nodeClass)
-		if count := strings.Count(checks, "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`."); count != 1 {
+		if count := strings.Count(checks, verdictRule); count != 1 {
 			t.Errorf("%s prompt contains %d exact first-line verdict checks, want 1", tc.roleID, count)
 		}
-		if !strings.HasSuffix(checks, "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.") {
+		if !strings.HasSuffix(checks, verdictRule) {
 			t.Errorf("%s Final Checks do not end with the exact verdict reminder: %s", tc.roleID, checks)
 		}
 	}
@@ -458,7 +469,7 @@ func TestReviewAndValidatorRoleInstructionsDeclareExactVerdict(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Count(instruction, "Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`.") != 1 {
+		if strings.Count(instruction, verdictRule) != 1 {
 			t.Errorf("%s must declare the exact verdict requirement once", role)
 		}
 	}
@@ -578,14 +589,51 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 	}{
 		{"it cannot obtain a person's approval, confirmation, or decision. List those under Open Items", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 		{"approving the plan accepts them", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
+		{"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.", []string{workflow.NodeClassPlanDrafting}},
 		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
 		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
+		{"Weaknesses the work did not introduce are findings to report, not a reason for rework.", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
+		{"each REWORK costs another full attempt", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 	}
 	for _, class := range workflow.CanonicalNodeClasses() {
 		text := catalog.KingdomRules(class)
 		for _, rule := range rules {
 			if got, want := strings.Contains(text, rule.text), slices.Contains(rule.classes, class); got != want {
 				t.Errorf("%s rules contain %q = %t, want %t", class, rule.text, got, want)
+			}
+		}
+	}
+}
+
+// The Plan Author's editable guidance reaches both the planning chat and the run's
+// plan step, so it holds only planning judgment that fits both. Conduct for one
+// place lives in that place's protected contract, which only that place receives.
+func TestPlanAuthorGuidanceHoldsOnlyJudgmentSharedByChatAndRun(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guidance := catalog.RolePolicy.Roles["plan-author"].DefaultGuidance
+	for _, placeOnly := range []string{"Generate Plan", "follow-up question", "brainstorm", "generating a title", "rework arrives"} {
+		if strings.Contains(guidance, placeOnly) {
+			t.Errorf("plan-author guidance holds conduct for one place: %q", placeOnly)
+		}
+	}
+	moved := []struct{ mode, text string }{
+		{"reply", "Suggest 'Generate Plan' only when the discussion is clear enough"},
+		{"reply", "Ask the question whose answer would most change scope, approach, risk, or verification."},
+		{"reply", "brainstorm and sketch the problem space"},
+		{"generate_title", "names the central requested outcome"},
+	}
+	for _, m := range moved {
+		for _, mode := range []string{"reply", "regenerate", "formalize", "generate_title"} {
+			prompt, err := catalog.PlanningSystemPrompt("", "", mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := mode == m.mode || (mode == "regenerate" && m.mode == "reply")
+			if got := strings.Contains(prompt, m.text); got != want {
+				t.Errorf("%s planning prompt contains %q = %t, want %t", mode, m.text, got, want)
 			}
 		}
 	}
