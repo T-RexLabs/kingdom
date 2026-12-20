@@ -155,20 +155,23 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 	if len(rounds) == 0 {
 		return promptDocument{}, promptDocument{}, nil
 	}
-	latest := rounds[len(rounds)-1].responses
-	sort.SliceStable(latest, func(i, j int) bool {
-		left, right := resolvedNodeClass(latest[i].NodeID, latest[i].NodeClass), resolvedNodeClass(latest[j].NodeID, latest[j].NodeClass)
-		if left != right {
-			if left == workflow.NodeClassExecutionReview {
-				return true
+	// Validators commit in whichever order they finish, so each round reads
+	// in one gate order: review first, then the validators by node.
+	for _, r := range rounds {
+		sort.SliceStable(r.responses, func(i, j int) bool {
+			left, right := resolvedNodeClass(r.responses[i].NodeID, r.responses[i].NodeClass), resolvedNodeClass(r.responses[j].NodeID, r.responses[j].NodeClass)
+			if left != right {
+				if left == workflow.NodeClassExecutionReview {
+					return true
+				}
+				if right == workflow.NodeClassExecutionReview {
+					return false
+				}
 			}
-			if right == workflow.NodeClassExecutionReview {
-				return false
-			}
-		}
-		return latest[i].NodeID < latest[j].NodeID
-	})
-	if current, err = o.reworkResponsesDocument(latest, 0, isOwnerFailureReasonCode, a); err != nil {
+			return r.responses[i].NodeID < r.responses[j].NodeID
+		})
+	}
+	if current, err = o.reworkResponsesDocument(rounds[len(rounds)-1].responses, 0, isOwnerFailureReasonCode, a); err != nil {
 		return promptDocument{}, promptDocument{}, err
 	}
 	var reworked []round

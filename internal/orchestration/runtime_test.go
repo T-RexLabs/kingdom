@@ -7785,8 +7785,10 @@ func TestDelegatedExecutionGetsRecentEarlierRoundsOldestFirstThenTheLatestRework
 	}
 	h.seed("implementation", 4, "", "Built.")
 	h.seed("execution_review", 4, "", "VERDICT: PASS\n\nReview passed.")
-	h.seed("quality_validation", 1, "validation_rework", "VERDICT: REWORK\n\nOversized TTL crashes.")
+	// The validators run side by side; security commits first here, and the
+	// round still reads in the same gate order as the current rework.
 	h.seed("security_validation", 1, "validation_rework", "VERDICT: REWORK\n\nHeader injection.")
+	h.seed("quality_validation", 1, "validation_rework", "VERDICT: REWORK\n\nOversized TTL crashes.")
 	h.seed("implementation", 5, "provider_failure", "")
 	h.seed("implementation", 6, "", "Built.")
 	h.seed("execution_review", 5, "review_rework", "VERDICT: REWORK\n\nMarkers grow without bound again.")
