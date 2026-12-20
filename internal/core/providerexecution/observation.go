@@ -46,7 +46,6 @@ type InvocationStreamObservation struct {
 	ProviderErrorPresent        bool   `json:"provider_error_present"`
 	ProviderError               string `json:"provider_error,omitempty"`
 	ProviderErrorCode           string `json:"provider_error_code,omitempty"`
-	ProviderErrorCategory       string `json:"provider_error_category,omitempty"`
 	ProviderErrorStatus         int    `json:"provider_error_status,omitempty"`
 	MalformedProtocolCount      int    `json:"malformed_protocol_count"`
 	ConflictingTerminalEvidence bool   `json:"conflicting_terminal_evidence"`
@@ -54,25 +53,39 @@ type InvocationStreamObservation struct {
 	MeaningfulProgress          bool   `json:"meaningful_progress"`
 }
 
-// CanonicalProviderErrorCode classifies only provider-supplied structured
-// metadata. Provider prose is not a control channel and therefore remains a
-// fail-fast unknown provider failure.
-func CanonicalProviderErrorCode(code, category string, status int) errorcatalog.Code {
-	code = normalizeProviderErrorField(code)
-	category = normalizeProviderErrorField(category)
-	if providerErrorFieldContains(code, "quota", "usage", "credit", "billing", "hard_limit") || providerErrorFieldContains(category, "quota", "usage", "credit", "billing", "hard_limit") {
-		return errorcatalog.CodeLLMUsageLimitReached
+// openCodeErrorCodes maps the Session.StructuredError types OpenCode reports
+// for a failed execution to Kingdom's error catalog. Types outside this table
+// are classified by their HTTP status alone.
+var openCodeErrorCodes = map[string]errorcatalog.Code{
+	"provider.content-filter":          errorcatalog.CodeLLMContentFiltered,
+	"provider.auth":                    errorcatalog.CodeLLMAuthenticationFailed,
+	"provider.go-access":               errorcatalog.CodeLLMAuthenticationFailed,
+	"provider.quota":                   errorcatalog.CodeLLMUsageLimitReached,
+	"provider.chatgpt-limit":           errorcatalog.CodeLLMUsageLimitReached,
+	"provider.chatgpt-workspace-limit": errorcatalog.CodeLLMUsageLimitReached,
+	"provider.free-limit":              errorcatalog.CodeLLMUsageLimitReached,
+	"provider.budget-limit":            errorcatalog.CodeLLMUsageLimitReached,
+	"provider.model-budget-limit":      errorcatalog.CodeLLMUsageLimitReached,
+	"provider.go-limit":                errorcatalog.CodeLLMUsageLimitReached,
+	"provider.rate-limit":              errorcatalog.CodeLLMRateLimited,
+	"provider.no-route":                errorcatalog.CodeLLMModelUnavailable,
+	"provider.invalid-output":          errorcatalog.CodeLLMInvalidResponse,
+	"provider.transport":               errorcatalog.CodeTransientTransport,
+	"provider.timeout":                 errorcatalog.CodeTransientTransport,
+	"provider.internal":                errorcatalog.CodeTransientTransport,
+}
+
+// CanonicalProviderErrorCode classifies a failed execution by the structured
+// error type and HTTP status the provider reported. Provider prose is not a
+// control channel, so an unrecognized failure fails fast as unknown.
+func CanonicalProviderErrorCode(errorType string, status int) errorcatalog.Code {
+	if code, ok := openCodeErrorCodes[strings.TrimSpace(errorType)]; ok {
+		return code
 	}
-	if providerErrorFieldContains(code, "context", "window", "token_limit", "max_tokens", "too_many_tokens", "input_too_long") || providerErrorFieldContains(category, "context", "window", "token_limit", "max_tokens", "too_many_tokens", "input_too_long") {
-		return errorcatalog.CodeLLMContextOverflow
-	}
-	if status == 429 || providerErrorFieldContains(code, "rate_limit", "too_many_requests") || providerErrorFieldContains(category, "rate_limit", "too_many_requests") {
+	switch {
+	case status == 429:
 		return errorcatalog.CodeLLMRateLimited
-	}
-	if providerErrorFieldContains(code, "model", "deployment") || providerErrorFieldContains(category, "model", "deployment") {
-		return errorcatalog.CodeLLMModelUnavailable
-	}
-	if status == 408 || status >= 500 || providerErrorFieldContains(code, "transport", "network", "connection", "econn", "timeout", "temporarily_unavailable", "service_unavailable", "upstream_unavailable", "overloaded") || providerErrorFieldContains(category, "transport", "network", "connection", "timeout", "unavailable", "overloaded") {
+	case status == 408 || status >= 500:
 		return errorcatalog.CodeTransientTransport
 	}
 	return errorcatalog.CodeProviderUnknownFailure
@@ -87,29 +100,6 @@ func NormalizeAdapterTerminalFailureCode(reasonCode string) string {
 	default:
 		return strings.TrimSpace(reasonCode)
 	}
-}
-
-func normalizeProviderErrorField(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	var normalized strings.Builder
-	normalized.Grow(len(value))
-	for _, r := range value {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			normalized.WriteRune(r)
-		} else {
-			normalized.WriteByte('_')
-		}
-	}
-	return normalized.String()
-}
-
-func providerErrorFieldContains(value string, terms ...string) bool {
-	for _, term := range terms {
-		if strings.Contains(value, term) {
-			return true
-		}
-	}
-	return false
 }
 
 type InvocationToolObservation struct {
@@ -181,7 +171,7 @@ func ValidateServerResponseSuccess(observation InvocationStreamObservation) erro
 		return fail("timeout", "provider execution timed out")
 	}
 	if observation.ProviderErrorPresent || strings.TrimSpace(observation.ProviderError) != "" {
-		return fail(string(CanonicalProviderErrorCode(observation.ProviderErrorCode, observation.ProviderErrorCategory, observation.ProviderErrorStatus)), strings.TrimSpace(observation.ProviderError))
+		return fail(string(CanonicalProviderErrorCode(observation.ProviderErrorCode, observation.ProviderErrorStatus)), strings.TrimSpace(observation.ProviderError))
 	}
 	if observation.MalformedProtocolCount != 0 {
 		return fail(NormalizeAdapterTerminalFailureCode("provider_malformed_protocol"), "provider emitted malformed stream data")

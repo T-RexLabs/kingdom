@@ -2,29 +2,50 @@ package providerexecution
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
-func TestCanonicalProviderErrorCodeUsesOnlyStructuredMetadata(t *testing.T) {
+// TestCanonicalProviderErrorCodeClassifiesOpenCodeErrorTypes pins every
+// Session.StructuredError type OpenCode 2.5.1 reports for a failed execution.
+func TestCanonicalProviderErrorCodeClassifiesOpenCodeErrorTypes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name, code, category string
-		status               int
-		want                 string
+		code   string
+		status int
+		want   string
 	}{
-		{name: "bare rate limit status", status: 429, want: "llm_rate_limited"},
-		{name: "quota identifier wins over rate limit status", code: "quota_exceeded", status: 429, want: "llm_usage_limit_reached"},
-		{name: "billing identifier wins over rate limit status", category: "billing_hard_limit", status: 429, want: "llm_usage_limit_reached"},
-		{name: "context identifier", code: "context_length_exceeded", want: "llm_context_overflow"},
-		{name: "token limit identifier", category: "token_limit_exceeded", want: "llm_context_overflow"},
-		{name: "model code", code: "model_not_found", want: "llm_model_unavailable"},
-		{name: "transport category", category: "network_error", want: "transient_transport"},
-		{name: "unknown fields", code: "unrecognized", category: "provider", status: 400, want: "provider_unknown_failure"},
+		{code: "provider.content-filter", status: 400, want: "llm_content_filtered"},
+		{code: "provider.auth", status: 401, want: "llm_authentication_failed"},
+		{code: "provider.go-access", status: 403, want: "llm_authentication_failed"},
+		{code: "provider.quota", status: 429, want: "llm_usage_limit_reached"},
+		{code: "provider.chatgpt-limit", status: 429, want: "llm_usage_limit_reached"},
+		{code: "provider.chatgpt-workspace-limit", status: 429, want: "llm_usage_limit_reached"},
+		{code: "provider.free-limit", status: 429, want: "llm_usage_limit_reached"},
+		{code: "provider.budget-limit", status: 402, want: "llm_usage_limit_reached"},
+		{code: "provider.model-budget-limit", status: 402, want: "llm_usage_limit_reached"},
+		{code: "provider.go-limit", status: 429, want: "llm_usage_limit_reached"},
+		{code: "provider.rate-limit", status: 429, want: "llm_rate_limited"},
+		{code: "provider.no-route", want: "llm_model_unavailable"},
+		{code: "provider.invalid-output", want: "llm_invalid_response"},
+		{code: "provider.transport", want: "transient_transport"},
+		{code: "provider.timeout", want: "transient_transport"},
+		{code: "provider.internal", want: "transient_transport"},
+		{code: "provider.invalid-request", status: 400, want: "provider_unknown_failure"},
+		{code: "provider.unsupported-operation", want: "provider_unknown_failure"},
+		{code: "provider.unknown", want: "provider_unknown_failure"},
+		{code: "output-limit", want: "provider_unknown_failure"},
+		{code: "unknown", status: 429, want: "llm_rate_limited"},
+		{code: "unknown", status: 408, want: "transient_transport"},
+		{code: "unknown", status: 503, want: "transient_transport"},
+		{code: "unknown", status: 400, want: "provider_unknown_failure"},
+		{code: "", want: "provider_unknown_failure"},
+		{code: "quota_exceeded", status: 400, want: "provider_unknown_failure"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := string(CanonicalProviderErrorCode(tt.code, tt.category, tt.status)); got != tt.want {
+		t.Run(fmt.Sprintf("%s/%d", tt.code, tt.status), func(t *testing.T) {
+			if got := string(CanonicalProviderErrorCode(tt.code, tt.status)); got != tt.want {
 				t.Fatalf("canonical provider error code=%q, want %q", got, tt.want)
 			}
 		})
@@ -55,6 +76,10 @@ func TestValidateServerResponseSuccess(t *testing.T) {
 		{name: "unstructured provider error", mutate: func(o *InvocationStreamObservation) { o.ProviderError = "upstream failed" }, reason: "provider_unknown_failure"},
 		{name: "unstructured quota prose", mutate: func(o *InvocationStreamObservation) { o.ProviderError = "quota exceeded" }, reason: "provider_unknown_failure"},
 		{name: "rate limited provider error", mutate: func(o *InvocationStreamObservation) { o.ProviderErrorPresent = true; o.ProviderErrorStatus = 429 }, reason: "llm_rate_limited"},
+		{name: "content filtered provider error", mutate: func(o *InvocationStreamObservation) {
+			o.ProviderErrorPresent = true
+			o.ProviderErrorCode = "provider.content-filter"
+		}, reason: "llm_content_filtered"},
 		{name: "malformed", mutate: func(o *InvocationStreamObservation) { o.MalformedProtocolCount = 1 }, reason: "provider_unknown_failure"},
 		{name: "conflict", mutate: func(o *InvocationStreamObservation) { o.ConflictingTerminalEvidence = true }, reason: "provider_incomplete_turn"},
 	}

@@ -2332,7 +2332,7 @@ export interface components {
         ErrorEnvelope: {
             error: {
                 /** @enum {string} */
-                code: "transient_transport" | "timeout" | "invalid_output_schema" | "policy_violation" | "dependency_blocked" | "resource_limit_exceeded" | "internal_error" | "llm_rate_limited" | "llm_model_unavailable" | "llm_usage_limit_reached" | "llm_context_overflow" | "llm_invalid_response" | "provider_incomplete_turn" | "provider_empty_output" | "provider_unknown_failure" | "provider_protocol_error" | "provider_cancelled" | "agent_unresponsive" | "event_sequence_gap" | "idempotency_conflict" | "idempotency_key_expired" | "idempotency_pending";
+                code: "transient_transport" | "timeout" | "invalid_output_schema" | "policy_violation" | "dependency_blocked" | "resource_limit_exceeded" | "internal_error" | "llm_rate_limited" | "llm_model_unavailable" | "llm_usage_limit_reached" | "llm_authentication_failed" | "llm_content_filtered" | "llm_context_overflow" | "llm_invalid_response" | "provider_incomplete_turn" | "provider_empty_output" | "provider_unknown_failure" | "provider_protocol_error" | "provider_cancelled" | "agent_unresponsive" | "event_sequence_gap" | "idempotency_conflict" | "idempotency_key_expired" | "idempotency_pending";
                 message: string;
                 retryable: boolean;
                 /** @enum {string} */

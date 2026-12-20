@@ -58,6 +58,7 @@ error_code_map:
   llm_model_unavailable: llm_rate_limit_or_model_unavailable
 
   agent_unresponsive: conditional_limited
+  llm_content_filtered: conditional_limited
   idempotency_pending: conditional_limited
 
   invalid_output_schema: non_retryable
@@ -67,6 +68,7 @@ error_code_map:
   dependency_blocked: non_retryable
   llm_invalid_response: non_retryable
   llm_usage_limit_reached: non_retryable
+  llm_authentication_failed: non_retryable
   provider_incomplete_turn: non_retryable
   provider_empty_output: non_retryable
   provider_unknown_failure: non_retryable

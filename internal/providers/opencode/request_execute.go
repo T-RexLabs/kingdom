@@ -160,7 +160,7 @@ func (e *execution) abandon(ctx context.Context, cause error) (ExecuteResponse, 
 	if err != nil {
 		return ExecuteResponse{}, errors.Join(cause, err)
 	}
-	outcome := ExecutionOutcome{State: "failed", ReasonCode: string(providerexecution.CanonicalProviderErrorCode("", "", 0)), FailureText: cause.Error(), EvidenceSource: "request"}
+	outcome := ExecutionOutcome{State: "failed", ReasonCode: string(errorcatalog.CodeProviderUnknownFailure), FailureText: cause.Error(), EvidenceSource: "request"}
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, providerrequest.ErrDispatchClosed) {
 		observation.Cancelled = true
 		outcome = ExecutionOutcome{State: "cancelled", ReasonCode: "provider_cancelled", EvidenceSource: "request"}
@@ -531,9 +531,9 @@ func (e *execution) outcome(terminal providerexecution.RequestTerminal, failure 
 	case terminal.Outcome == providerexecution.RequestOutcomeInterrupted:
 		return ExecutionOutcome{State: "cancelled", ReasonCode: "provider_cancelled", EvidenceSource: "request"}
 	case terminal.Outcome == providerexecution.RequestOutcomeFailed:
-		outcome := ExecutionOutcome{State: "failed", ReasonCode: string(providerexecution.CanonicalProviderErrorCode("", "", 0)), EvidenceSource: "request"}
+		outcome := ExecutionOutcome{State: "failed", ReasonCode: string(errorcatalog.CodeProviderUnknownFailure), EvidenceSource: "request"}
 		if failure != nil {
-			outcome.ReasonCode = string(providerexecution.CanonicalProviderErrorCode(failure.Code, "", failure.Status))
+			outcome.ReasonCode = string(providerexecution.CanonicalProviderErrorCode(failure.Code, failure.Status))
 			outcome.FailureText = failure.Message
 		}
 		return outcome

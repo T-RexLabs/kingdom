@@ -4102,6 +4102,8 @@ components:
                   llm_rate_limited,
                   llm_model_unavailable,
                   llm_usage_limit_reached,
+                  llm_authentication_failed,
+                  llm_content_filtered,
                   llm_context_overflow,
                   llm_invalid_response,
                   provider_incomplete_turn,

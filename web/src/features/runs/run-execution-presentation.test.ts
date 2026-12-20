@@ -33,6 +33,14 @@ describe("run execution presentation", () => {
 		expect(usageLimit).toMatchObject({ heading: "Usage Limit Reached", requiredAction: "Required Action: Restore provider capacity or select another model, then retry this step." });
 	});
 
+	it("names content-policy retries and asks the operator to sign in again", () => {
+		const recovery = { source_attempt_id: "a", source_node_run_id: "n", scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z", trigger: "automatic_retry" as const };
+		const filtered = presentRunNodeExecution(node({ recovery: { ...recovery, phase: "scheduled", reason_code: "llm_content_filtered", retry_index: 1, retry_max: 1 } }));
+		const signIn = presentRunNodeExecution(node({ recovery: { ...recovery, phase: "exhausted", reason_code: "llm_authentication_failed", retry_index: 0, retry_max: 0 } }));
+		expect(filtered).toMatchObject({ heading: "Retry Scheduled", timeline: { label: "Retry Scheduled - Content Policy" } });
+		expect(signIn).toMatchObject({ heading: "Sign-In Required", requiredAction: "Required Action: Sign in to the provider again in OpenCode, then retry this step." });
+	});
+
 	it("explains an unresponsive step that is still being stopped without asking the operator to act", () => {
 		const presentation = presentRunNodeExecution(node({ status: "blocked", recovery: { phase: "paused", trigger: "automatic_retry", reason_code: "agent_unresponsive", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }), { status: "paused" });
 		expect(presentation).toMatchObject({ heading: "Step Paused", description: "This step stopped responding. Kingdom is making sure it has fully stopped before starting anything new, so two attempts never change your project at the same time." });
