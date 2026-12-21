@@ -6,6 +6,7 @@ package openitems
 
 import (
 	"bytes"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -56,15 +57,6 @@ func trimIndent(line string) (string, bool) {
 	return "", false
 }
 
-// Extract returns the items under the Open Items headings of an answer: one
-// per top-level list item, with its continuation lines, or the section's text
-// when it has no list. Placeholders such as "None" are not items.
-func Extract(text string) []string {
-	var c Collector
-	_, _ = c.Write([]byte(text))
-	return c.Items()
-}
-
 // Summarized is one item of the Open Items step's answer and the ids of the
 // raised items it covers.
 type Summarized struct {
@@ -72,25 +64,27 @@ type Summarized struct {
 	Covers []string `json:"covers"`
 }
 
-// ParseSummary reads the Open Items step's answer. Each item ends with the
-// ids it covers in brackets; with raised given, ids not in it are dropped.
-func ParseSummary(text string, raised map[string]bool) []Summarized {
-	var c Collector
-	_, _ = c.Write([]byte(text))
-	return Summaries(c.Items(), raised)
-}
+// raisedID matches the id Kingdom gives a raised item: its step and position.
+var raisedID = regexp.MustCompile(`^[a-z0-9]+(?:_[a-z0-9]+)*-[1-9][0-9]*$`)
 
 // Summaries splits each of the Open Items step's items into its text and the
-// ids it covers.
-func Summaries(items []string, raised map[string]bool) []Summarized {
-	var out []Summarized
+// ids it covers, written in brackets at its end. A trailing bracket that
+// holds anything but ids stays part of the text.
+func Summaries(items []string) []Summarized {
+	out := make([]Summarized, 0, len(items))
 	for _, item := range items {
 		body, covers := item, []string(nil)
 		if open := strings.LastIndex(item, "["); open >= 0 && strings.HasSuffix(item, "]") {
-			body = strings.TrimSpace(item[:open])
-			for _, id := range strings.Split(item[open+1:len(item)-1], ",") {
-				if id = strings.TrimSpace(id); id != "" && (raised == nil || raised[id]) && !slices.Contains(covers, id) {
-					covers = append(covers, id)
+			ids := strings.Split(item[open+1:len(item)-1], ",")
+			for i := range ids {
+				ids[i] = strings.TrimSpace(ids[i])
+			}
+			if !slices.ContainsFunc(ids, func(id string) bool { return !raisedID.MatchString(id) }) {
+				body = strings.TrimSpace(item[:open])
+				for _, id := range ids {
+					if !slices.Contains(covers, id) {
+						covers = append(covers, id)
+					}
 				}
 			}
 		}
@@ -229,10 +223,10 @@ func listMarker(line string) (string, int, bool) {
 	return "", 0, false
 }
 
+// placeholderItem matches what agents write under the heading when nothing
+// needs a person.
+var placeholderItem = regexp.MustCompile(`^(?:none|n/?a|nothing)(?:\s+(?:identified|noted|required|raised|at this time|so far))?$|^no (?:open )?items?(?:\s.*)?$`)
+
 func placeholder(item string) bool {
-	switch strings.ToLower(strings.Trim(item, " .*_")) {
-	case "", "none", "n/a", "no open items", "nothing":
-		return true
-	}
-	return false
+	return placeholderItem.MatchString(strings.ToLower(strings.Trim(item, " .!*_")))
 }

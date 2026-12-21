@@ -11,7 +11,7 @@ import (
 	"kingdom/internal/core/workflow"
 )
 
-// OpenItemStep is the latest successful answer of a step that raises or
+// OpenItemStep is the latest settled answer of a step that raises or
 // summarizes Open Items, with the step's role.
 type OpenItemStep struct {
 	openitems.StepOutput
@@ -23,8 +23,10 @@ type Querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// OpenItemSteps returns, for each run, the latest successful answer of every
-// plan, review, validation, and Open Items step, in one query.
+// OpenItemSteps returns, for each run, the latest settled answer of every
+// plan, review, validation, and Open Items step, in one query. A review or
+// validation answer counts whatever its verdict: one asking for rework still
+// lists what needs a person.
 func (s *Store) OpenItemSteps(ctx context.Context, runIDs []string) (map[string][]OpenItemStep, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("store database is required")
@@ -52,14 +54,14 @@ func OpenItemSteps(ctx context.Context, q Querier, runIDs []string) (map[string]
 	SELECT ae.run_id, nr.node_id, wn.node_class,
 	       nr.required_role,
 	       pcs.structured_payload_json AS structured,
-	       ae.committed_at,
+	       COALESCE(ae.committed_at, pcs.settled_at) AS committed_at,
 	       ROW_NUMBER() OVER (PARTITION BY ae.run_id, nr.node_id ORDER BY `+LatestNodeAttemptOrderSQL+`) AS node_rank
 	FROM attempt_executions ae
 	JOIN node_runs nr ON nr.node_run_id = ae.node_run_id AND nr.run_id = ae.run_id
 	JOIN workflow_runs wr ON wr.run_id = ae.run_id
 	JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
 	JOIN provider_completion_settlements pcs ON pcs.settlement_id = ae.canonical_settlement_id AND pcs.outcome = 'success'
-	WHERE ae.state = 'committed_success'
+	WHERE ae.state IN ('committed_success', 'committed_failure')
 	  AND ae.run_id IN (`+placeholders(len(ids))+`)
 	  AND wn.node_class IN (`+placeholders(len(classes))+`)
 )
@@ -76,9 +78,9 @@ ORDER BY run_id, node_id`, args...)
 		if err := rows.Scan(&runID, &step.NodeID, &step.NodeClass, &step.RequiredRole, &step.StructuredJSON, &committedAt); err != nil {
 			return nil, fmt.Errorf("scan open item step: %w", err)
 		}
-		if step.CommittedAt, err = time.Parse(time.RFC3339Nano, committedAt); err != nil {
-			return nil, fmt.Errorf("parse commit time of %s/%s: %w", runID, step.NodeID, err)
-		}
+		// An unreadable time only makes a summary look older than the items;
+		// it never hides an item.
+		step.CommittedAt, _ = time.Parse(time.RFC3339Nano, committedAt)
 		result[runID] = append(result[runID], step)
 	}
 	return result, rows.Err()

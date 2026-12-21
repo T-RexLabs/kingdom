@@ -68,7 +68,7 @@ func ValidateReader(nodeID, nodeClass string, reader io.Reader, structuredPayloa
 			structured[openItemsKey] = raised
 		}
 	case workflow.NodeClassOpenItems:
-		if summary := openitems.Summaries(items.Items(), nil); len(summary) > 0 {
+		if summary := openitems.Summaries(items.Items()); len(summary) > 0 {
 			structured[openItemsKey] = summary
 		}
 	}

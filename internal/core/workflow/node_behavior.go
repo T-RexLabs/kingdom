@@ -37,6 +37,9 @@ type NodeBehavior struct {
 	ProjectArtifacts             bool
 	IncludeInExecutionAnalytics  bool
 	WaitsForRecordedPlanDecision bool
+	// AfterApprovedPlan nodes run only once the plan is approved and every
+	// planning step before them has succeeded.
+	AfterApprovedPlan bool
 	// Optional nodes inform the Operator without deciding the run: once
 	// retries are exhausted, their failure lets successors run and does not
 	// fail the run.
@@ -78,27 +81,27 @@ var canonicalNodeContracts = map[string]canonicalNodeContract{
 		requiredRoles: roleSet("governance"),
 	},
 	NodeClassExecutionKickoff: {
-		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipRuntimeOwned, ProviderCompletionMode: ProviderCompletionModeNotApplicable, ArtifactPersistence: NodeArtifactPersistenceDirect},
+		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipRuntimeOwned, ProviderCompletionMode: ProviderCompletionModeNotApplicable, ArtifactPersistence: NodeArtifactPersistenceDirect},
 		requiredRoles: roleSet("plan-author"),
 	},
 	NodeClassDelegatedExecution: {
-		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceWorkspace, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
+		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceWorkspace, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
 		requiredRoles: roleSet("builder"),
 	},
 	NodeClassExecutionReview: {
-		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
+		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
 		requiredRoles: roleSet("reviewer"),
 	},
 	NodeClassValidationGates: {
-		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
+		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
 		requiredRoles: roleSet("qa-validator", "security-validator", "resilience-validator"),
 	},
 	NodeClassOpenItems: {
-		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true, Optional: true},
+		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true, Optional: true},
 		requiredRoles: roleSet("coordinator"),
 	},
 	NodeClassCompletion: {
-		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipRuntimeOwned, ProviderCompletionMode: ProviderCompletionModeNotApplicable, ArtifactPersistence: NodeArtifactPersistenceDirect},
+		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipRuntimeOwned, ProviderCompletionMode: ProviderCompletionModeNotApplicable, ArtifactPersistence: NodeArtifactPersistenceDirect},
 		requiredRoles: roleSet("governance"),
 	},
 }

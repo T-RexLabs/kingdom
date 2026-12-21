@@ -277,7 +277,13 @@ func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID,
 	if delegator == "" {
 		return promptDocument{}, "", nil
 	}
-	scoped := strings.TrimSpace(stripAgentOutput(o.latestScopedInstructionForNode(ctx, runID, nodeID, delegator, delegate)))
+	// The synthesis's Open Items reach the plan author, who carries them into
+	// the plan's own section; later steps never see an Open Items section.
+	stripScoped := stripAgentOutput
+	if class == workflow.NodeClassPlanDrafting {
+		stripScoped = stripControlCommandLines
+	}
+	scoped := strings.TrimSpace(stripScoped(o.latestScopedInstructionForNode(ctx, runID, nodeID, delegator, delegate)))
 	if scoped != "" && class != "advisory_synthesis" && class != "delegated_execution" {
 		return promptLiteral(scoped), scoped, nil
 	}
@@ -295,7 +301,7 @@ func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID,
 			return promptDocument{}, "", err
 		}
 		if found {
-			guidance, err := a.prepare(promptAgentOutput(promptSource(func(ctx context.Context) (io.ReadCloser, error) {
+			guidance, err := a.prepare(promptFiltered(promptSource(func(ctx context.Context) (io.ReadCloser, error) {
 				return o.planningOutputStore().OpenContent(ctx, output)
 			})))
 			if err != nil {
@@ -305,7 +311,7 @@ func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID,
 				return promptInstructions(append(feedback, promptPrepared(guidance))...), scoped, nil
 			}
 		}
-		upstream := stripAgentOutput(o.latestScopedInstructionForNode(ctx, runID, "advisory_synthesis", deterministicAgentIDForRole("governance"), delegator))
+		upstream := stripControlCommandLines(o.latestScopedInstructionForNode(ctx, runID, "advisory_synthesis", deterministicAgentIDForRole("governance"), delegator))
 		return promptInstructions(append(feedback, promptLiteral(upstream))...), scoped, nil
 	case workflow.NodeClassDelegatedExecution:
 		doc, err := o.builderInstructionDocument(ctx, runID, promptLiteral(scoped), approved, a)

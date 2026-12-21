@@ -70,7 +70,7 @@ func RaisedItems(outputs []StepOutput) []Raised {
 // List returns the Open Items to show and whether the Open Items step
 // summarized them. Without a current summary, each raised item is shown as
 // its step raised it. A summary never loses an item: raised items it does not
-// cover are added as raised.
+// cover are added as raised, and its items that cover none are left out.
 func List(outputs []StepOutput) ([]Item, bool) {
 	raised := RaisedItems(outputs)
 	if len(raised) == 0 {
@@ -102,7 +102,11 @@ func List(outputs []StepOutput) ([]Item, bool) {
 				item.RaisedBy = append(item.RaisedBy, r.NodeID)
 			}
 		}
-		items = append(items, item)
+		// An item that covers no raised item adds nothing the raised items,
+		// shown below when uncovered, do not already say.
+		if len(item.RaisedBy) > 0 {
+			items = append(items, item)
+		}
 	}
 	for _, r := range raised {
 		if !covered[r.ID] {

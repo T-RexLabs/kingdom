@@ -11,14 +11,6 @@ import (
 	"kingdom/internal/state"
 )
 
-var guardedExecutionNodeClasses = map[string]struct{}{
-	"execution_kickoff":   {},
-	"delegated_execution": {},
-	"execution_review":    {},
-	"validation_gates":    {},
-	"completion":          {},
-}
-
 var governancePredecessorNodeClasses = []string{
 	"work_intake",
 	"advisor_consultation",
@@ -112,7 +104,7 @@ func (o *orchestrationLoop) isNodeReady(ctx context.Context, run runSnapshot, no
 		return true, nil
 	}
 
-	if _, guarded := guardedExecutionNodeClasses[currentClass]; guarded {
+	if behavior.AfterApprovedPlan {
 		if run.PlanState != "approved" {
 			return false, nil
 		}

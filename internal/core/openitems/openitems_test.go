@@ -1,6 +1,9 @@
 package openitems
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestHeading(t *testing.T) {
 	for _, tc := range []struct {
@@ -36,6 +39,13 @@ func TestFence(t *testing.T) {
 	}
 }
 
+// extract reads the Open Items of a whole answer.
+func extract(text string) []string {
+	var c Collector
+	_, _ = c.Write([]byte(text))
+	return c.Items()
+}
+
 func TestExtract(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -46,12 +56,14 @@ func TestExtract(t *testing.T) {
 		{"continuation and nested list stay in the item", "### Open Items\n1. Approve the limits:\n   - lodging $200\n   - meals $60\n2. Confirm\n   the currency.", []string{"Approve the limits:\n   - lodging $200\n   - meals $60", "Confirm\n   the currency."}},
 		{"text without a list is one item", "VERDICT: PASS\n\nFine.\n\n## Open Items\nThe director must approve the limits.", []string{"The director must approve the limits."}},
 		{"placeholder is not an item", "## Open Items\n- None.", nil},
+		{"placeholder phrases are not items", "## Open Items\n- None identified.\n- None at this time.\n- No items need a person.\n- N/A", nil},
+		{"a real item starting with none stays", "## Open Items\n- None of the limits may take effect before the director approves them.", []string{"None of the limits may take effect before the director approves them."}},
 		{"deeper heading stays in the section", "## Open Items\n- a\n### Detail\n- b\n## Next\n- c", []string{"a", "b"}},
 		{"heading inside a fence is ignored", "```\n## Open Items\n- x\n```", nil},
 		{"no section", "## Plan\n- step", nil},
 		{"two sections", "## Open Items\n- a\n## Other\n## Open item\n- b", []string{"a", "b"}},
 	} {
-		got := Extract(tc.text)
+		got := extract(tc.text)
 		if len(got) != len(tc.want) {
 			t.Errorf("%s: Extract = %q; want %q", tc.name, got, tc.want)
 			continue
@@ -64,33 +76,27 @@ func TestExtract(t *testing.T) {
 	}
 }
 
-func TestParseSummary(t *testing.T) {
-	raised := map[string]bool{"plan_drafting-1": true, "quality_validation-1": true}
-	got := ParseSummary("## Open Items\n- Approve lodging $200 per night. [plan_drafting-1, quality_validation-1, unknown-9]\n- Item without ids.\n- Brackets [inside] the text [plan_drafting-1]", raised)
+func TestSummaries(t *testing.T) {
+	got := Summaries(extract("## Open Items\n- Approve lodging $200 per night. [plan_drafting-1, quality_validation-1]\n- Item without ids.\n- Brackets [inside] the text [plan_drafting-1]\n- Follow the receipt rule [RFC 123]"))
 	want := []Summarized{
 		{Text: "Approve lodging $200 per night.", Covers: []string{"plan_drafting-1", "quality_validation-1"}},
 		{Text: "Item without ids.", Covers: nil},
 		{Text: "Brackets [inside] the text", Covers: []string{"plan_drafting-1"}},
+		{Text: "Follow the receipt rule [RFC 123]", Covers: nil},
 	}
 	if len(got) != len(want) {
-		t.Fatalf("ParseSummary = %+v", got)
+		t.Fatalf("Summaries = %+v", got)
 	}
 	for i := range want {
-		if got[i].Text != want[i].Text || len(got[i].Covers) != len(want[i].Covers) {
+		if got[i].Text != want[i].Text || strings.Join(got[i].Covers, ",") != strings.Join(want[i].Covers, ",") {
 			t.Errorf("item %d = %+v; want %+v", i, got[i], want[i])
-			continue
-		}
-		for j := range want[i].Covers {
-			if got[i].Covers[j] != want[i].Covers[j] {
-				t.Errorf("item %d covers = %v; want %v", i, got[i].Covers, want[i].Covers)
-			}
 		}
 	}
 }
 
 func TestCollectorMatchesExtractAcrossWriteBoundaries(t *testing.T) {
 	text := "VERDICT: PASS\n\n## Open Items\n- The studio director must approve the limits.\n- Confirm the currency.\n## Next\nx"
-	want := Extract(text)
+	want := extract(text)
 	for size := 1; size <= len(text); size++ {
 		var c Collector
 		for i := 0; i < len(text); i += size {

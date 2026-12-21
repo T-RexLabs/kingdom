@@ -39,7 +39,9 @@ func promptInstructions(parts ...promptDocument) promptDocument {
 	return promptJoin("\n\n"+instructionSectionSeparator+"\n\n", parts...)
 }
 
-// promptFiltered removes verdict control lines; it is for text a person wrote.
+// promptFiltered removes verdict control lines. It keeps an Open Items
+// section: for text a person wrote, for synthesis guidance the plan author
+// carries into the plan, and for documents already filtered at their source.
 func promptFiltered(body promptDocument) promptDocument { body.strip = true; return body }
 
 // promptAgentOutput also removes the Open Items section; it is for an agent's

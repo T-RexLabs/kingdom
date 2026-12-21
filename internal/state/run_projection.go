@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	executionstore "kingdom/internal/execution/store"
 )
 
 type runProjection struct {
@@ -22,7 +20,6 @@ type runProjection struct {
 	StartedAt             sql.NullString
 	StartState            string
 	ModelSelection        map[string]any
-	OpenItemCount         int
 	PendingApprovalKey    string
 	PlanState             string
 	PublishMode           string
@@ -86,11 +83,6 @@ func loadRunProjectionTx(ctx context.Context, tx *sql.Tx, runID string) (runProj
 		return runProjection{}, fmt.Errorf("decode run model selection for %q: %w", trimmedRunID, err)
 	}
 	projection.ModelSelection = decodedModelSelection
-	counts, err := executionstore.OpenItemCounts(ctx, tx, []string{trimmedRunID})
-	if err != nil {
-		return runProjection{}, fmt.Errorf("count open items for run %q: %w", trimmedRunID, err)
-	}
-	projection.OpenItemCount = counts[trimmedRunID]
 	return projection, nil
 }
 

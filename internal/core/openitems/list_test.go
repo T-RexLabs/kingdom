@@ -57,6 +57,17 @@ func TestListUsesTheSummaryAndKeepsUncoveredItems(t *testing.T) {
 	}
 }
 
+func TestListLeavesOutSummaryItemsThatCoverNoRaisedItem(t *testing.T) {
+	items, summarized := List([]StepOutput{
+		step("plan_drafting", "plan_drafting", `{"open_items":["approve limits"]}`, 1),
+		step("open_items", "open_items", `{"open_items":[{"text":"invented","covers":["ghost-1"]},{"text":"no ids","covers":null}]}`, 2),
+	})
+	want := []Item{{"approve limits", []string{"plan_drafting"}}}
+	if !summarized || !reflect.DeepEqual(items, want) {
+		t.Fatalf("List = %+v, %t", items, summarized)
+	}
+}
+
 func TestListIgnoresASummaryOlderThanTheItems(t *testing.T) {
 	items, summarized := List([]StepOutput{
 		step("open_items", "open_items", `{"open_items":[{"text":"old","covers":["plan_drafting-1"]}]}`, 2),
