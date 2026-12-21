@@ -5353,8 +5353,12 @@ components:
     RunSummary:
       type: object
       additionalProperties: false
-      required: [run_id, workflow_id, work_order_id, work_order_title, status, display_state, plan_state, created_at, updated_at, last_activity_at, start_state]
+      required: [run_id, workflow_id, work_order_id, work_order_title, status, display_state, plan_state, created_at, updated_at, last_activity_at, start_state, open_item_count]
       properties:
+        open_item_count:
+          type: integer
+          minimum: 0
+          description: How many Open Items the run has, as the run page lists them.
         run_id:
           type: string
           minLength: 1
@@ -5485,6 +5489,45 @@ components:
           type: integer
           minimum: 1
 
+    RunOpenItems:
+      type: object
+      additionalProperties: false
+      description: What the run left for a person to approve, confirm, or decide. Open Items never block a run.
+      required: [items, summarized]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunOpenItem"
+        summarized:
+          type: boolean
+          description: Whether the Open Items step merged the items into one list; otherwise each shows as its step raised it.
+    RunOpenItem:
+      type: object
+      additionalProperties: false
+      required: [text, raised_by]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: The item in Markdown.
+        raised_by:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RunOpenItemSource"
+    RunOpenItemSource:
+      type: object
+      additionalProperties: false
+      required: [node_id, required_role]
+      properties:
+        node_id:
+          type: string
+          minLength: 1
+        required_role:
+          type: string
+          minLength: 1
+          description: The step's role; the run page names the step by it, as the workflow does.
     RunDetailSummary:
       allOf:
         - $ref: "#/components/schemas/RunSummary"
@@ -5497,7 +5540,8 @@ components:
               review_current_wave,
               validation_rework_waves,
               validation_current_wave,
-               failed_nodes,
+              failed_nodes,
+              open_items,
             ]
           properties:
             tab_counts:
@@ -5526,6 +5570,8 @@ components:
                 $ref: "#/components/schemas/RunGraphNode"
             stream_cursor:
               $ref: "#/components/schemas/RunStreamCursor"
+            open_items:
+              $ref: "#/components/schemas/RunOpenItems"
       example:
         run_id: run_123
         workflow_id: work-order-v1

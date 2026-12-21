@@ -95,6 +95,7 @@ describe("useRunsCollectionEventStream", () => {
         updated_at: "2026-03-01T10:00:00Z",
         last_activity_at: "2026-03-01T10:00:00Z",
         start_state: "not_started",
+        open_item_count: 0,
         autonomous_approvals: false,
         publish_mode: "direct",
       }],
@@ -113,6 +114,7 @@ describe("useRunsCollectionEventStream", () => {
         updated_at: "2026-03-01T10:00:00Z",
         last_activity_at: "2026-03-01T10:00:00Z",
         start_state: "not_started",
+        open_item_count: 0,
         autonomous_approvals: false,
         publish_mode: "direct",
 	      }] }],
@@ -130,6 +132,7 @@ describe("useRunsCollectionEventStream", () => {
 	        updated_at: "2026-03-01T10:00:00Z",
 	        last_activity_at: "2026-03-01T10:00:00Z",
 	        start_state: "not_started",
+	        open_item_count: 0,
 	      }],
 	    });
 	    queryClient.setQueryData(["unrelated"], { ok: true });
@@ -157,6 +160,7 @@ describe("useRunsCollectionEventStream", () => {
           updated_at: "2026-03-01T10:05:00Z",
           last_activity_at: "2026-03-01T10:05:00Z",
           start_state: "not_started",
+          open_item_count: 0,
           autonomous_approvals: false,
           publish_mode: "direct",
         }),
@@ -212,6 +216,7 @@ describe("useRunsCollectionEventStream", () => {
 				updated_at: "2026-03-01T10:00:00Z",
 				last_activity_at: "2026-03-01T10:00:00Z",
 				start_state: "not_started",
+				open_item_count: 0,
 			}],
 		});
 
@@ -231,6 +236,7 @@ describe("useRunsCollectionEventStream", () => {
 				updated_at: "2026-03-01T10:05:00Z",
 				last_activity_at: "2026-03-01T10:05:00Z",
 				start_state: "not_started",
+				open_item_count: 0,
 			}),
 		})).resolves.toBe(true);
 
@@ -254,6 +260,7 @@ describe("useRunsCollectionEventStream", () => {
 				updated_at: "2026-03-01T10:06:00Z",
 				last_activity_at: "2026-03-01T10:06:00Z",
 				start_state: "not_started",
+				open_item_count: 0,
 			}),
 		})).resolves.toBe(true);
 
@@ -276,6 +283,7 @@ describe("useRunsCollectionEventStream", () => {
 				updated_at: "2026-03-01T10:00:00Z",
 				last_activity_at: "2026-03-01T10:00:00Z",
 				start_state: "not_started",
+				open_item_count: 0,
 				autonomous_approvals: false,
 			}],
 		});
@@ -296,6 +304,7 @@ describe("useRunsCollectionEventStream", () => {
 				updated_at: "2026-03-01T10:05:00Z",
 				last_activity_at: "2026-03-01T10:05:00Z",
 				start_state: "not_started",
+				open_item_count: 0,
 				autonomous_approvals: false,
 				pending_approval_key: "plan:planrev-2",
 			}),
@@ -333,6 +342,7 @@ describe("useRunsCollectionEventStream", () => {
 						updated_at: "2026-03-01T10:01:00Z",
 						last_activity_at: "2026-03-01T10:01:00Z",
 						start_state: "not_started",
+						open_item_count: 0,
 					}],
 					next_cursor: "cursor-2",
 				},
@@ -349,6 +359,7 @@ describe("useRunsCollectionEventStream", () => {
 						updated_at: "2026-03-01T10:00:00Z",
 						last_activity_at: "2026-03-01T10:00:00Z",
 						start_state: "not_started",
+						open_item_count: 0,
 					}],
 				},
 			],
@@ -376,6 +387,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:02:00Z",
 					last_activity_at: "2026-03-01T10:02:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}),
 			}),
 		).resolves.toBe(true);
@@ -411,6 +423,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:00:00Z",
 					last_activity_at: "2026-03-01T10:00:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 					autonomous_approvals: false,
 					publish_mode: "direct",
 				}],
@@ -434,6 +447,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:05:00Z",
 					last_activity_at: "2026-03-01T10:05:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 					autonomous_approvals: false,
 					publish_mode: "direct",
 				}),
@@ -466,6 +480,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:00:00Z",
 					last_activity_at: "2026-03-01T10:00:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 					autonomous_approvals: false,
 					publish_mode: "direct",
 			}],
@@ -488,6 +503,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:05:00Z",
 					last_activity_at: "2026-03-01T10:05:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 					autonomous_approvals: false,
 					publish_mode: "direct",
 				}),
@@ -516,6 +532,7 @@ describe("useRunsCollectionEventStream", () => {
 			updated_at: "2026-03-01T10:00:00Z",
 			last_activity_at: "2026-03-01T10:00:00Z",
 			start_state: "not_started",
+			open_item_count: 0,
 			autonomous_approvals: true,
 			publish_mode: "direct",
 		};
@@ -556,6 +573,7 @@ describe("useRunsCollectionEventStream", () => {
 			updated_at: "2026-03-01T10:05:00Z",
 			last_activity_at: "2026-03-01T10:05:00Z",
 			start_state: "not_started",
+			open_item_count: 0,
 			autonomous_approvals: false,
 			publish_mode: "direct",
 		};
@@ -593,6 +611,7 @@ describe("useRunsCollectionEventStream", () => {
 			updated_at: "2026-03-01T10:05:00Z",
 			last_activity_at: "2026-03-01T10:05:00Z",
 			start_state: "not_started",
+			open_item_count: 0,
 			autonomous_approvals: false,
 			publish_mode: "direct",
 			model_selection: {
@@ -659,6 +678,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:00:00Z",
 					last_activity_at: "2026-03-01T10:00:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}],
 			});
 
@@ -726,6 +746,7 @@ describe("useRunsCollectionEventStream", () => {
 					updated_at: "2026-03-01T10:05:00Z",
 					last_activity_at: "2026-03-01T10:05:00Z",
 					start_state: "not_started",
+					open_item_count: 0,
 					autonomous_approvals: false,
 					publish_mode: "direct",
 				}),

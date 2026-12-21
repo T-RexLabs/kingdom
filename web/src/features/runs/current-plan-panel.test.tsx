@@ -193,6 +193,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -221,6 +222,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -250,6 +252,7 @@ describe("current plan panel", () => {
       updated_at: "2026-03-06T10:00:00.000Z",
       last_activity_at: "2026-03-06T10:00:00.000Z",
       start_state: "not_started",
+      open_item_count: 0,
     }} />);
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByText("Plan has not yet been drafted.")).not.toBeInTheDocument();
@@ -271,6 +274,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -296,6 +300,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -321,6 +326,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -347,6 +353,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -379,6 +386,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -412,6 +420,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);
@@ -441,6 +450,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);
@@ -468,6 +478,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);
@@ -495,6 +506,7 @@ describe("current plan panel", () => {
 			updated_at: "2026-03-06T10:00:00.000Z",
 			last_activity_at: "2026-03-06T10:00:00.000Z",
 			start_state: "not_started",
+			open_item_count: 0,
         }}
       />,
     );
@@ -529,6 +541,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);
@@ -559,6 +572,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);
@@ -591,6 +605,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);
@@ -641,6 +656,7 @@ describe("current plan panel", () => {
 					updated_at: "2026-03-06T10:00:00.000Z",
 					last_activity_at: "2026-03-06T10:00:00.000Z",
 					start_state: "not_started",
+					open_item_count: 0,
 				}}
 			/>,
 		);

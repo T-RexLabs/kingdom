@@ -105,6 +105,7 @@ func projectRunCollectionPayloadTx(ctx context.Context, tx *sql.Tx, req RunColle
 		payload["pending_approval_key"] = projection.PendingApprovalKey
 	}
 	payload["publish_mode"] = projection.PublishMode
+	payload["open_item_count"] = projection.OpenItemCount
 	if len(projection.ModelSelection) > 0 {
 		payload["model_selection"] = projection.ModelSelection
 	}

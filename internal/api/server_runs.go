@@ -132,6 +132,13 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	summary.ValidationReworkWaves = metrics.validationReworkWaves
 	summary.ReviewNotRerun = notRerunField(metrics.reviewNotRerun)
 	summary.ValidationNotRerun = notRerunField(metrics.validationNotRerun)
+	openItems, err := loadRunOpenItems(r.Context(), tx, []string{runID})
+	if err != nil {
+		s.writeInternalError(w, "fetch run failed")
+		return
+	}
+	summary.OpenItems = openItems[runID]
+	summary.OpenItemCount = len(summary.OpenItems.Items)
 
 	streamCursor, streamCursorErr := s.loadRunStreamCursor(r.Context(), tx, runID)
 	if streamCursorErr != nil {
@@ -764,6 +771,10 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		response.Items = trimmed
 	} else {
 		response.Items = items
+	}
+	if err := fillOpenItemCounts(r.Context(), s.db, response.Items); err != nil {
+		s.writeInternalError(w, "list runs failed")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, response)
