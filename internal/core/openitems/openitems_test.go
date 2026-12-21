@@ -16,7 +16,10 @@ func TestHeading(t *testing.T) {
 		{"# open items:", 1, true},
 		{"## Open Items ##", 2, true},
 		{"   #### Open Items", 4, true},
-		{"## Open Items and risks", 2, false},
+		{"## Open Items and risks", 2, true},
+		{"### Dependency and Open Item", 3, true},
+		{"## Reopen items", 2, false},
+		{"## Open itemization", 2, false},
 		{"## Plan", 2, false},
 		{"##Open Items", 0, false},
 		{"    ## Open Items", 0, false},
@@ -77,12 +80,14 @@ func TestExtract(t *testing.T) {
 }
 
 func TestSummaries(t *testing.T) {
-	got := Summaries(extract("## Open Items\n- Approve lodging $200 per night. [plan_drafting-1, quality_validation-1]\n- Item without ids.\n- Brackets [inside] the text [plan_drafting-1]\n- Follow the receipt rule [RFC 123]"))
+	got := Summaries(extract("## Open Items\n- Approve lodging $200 per night. [plan_drafting-1, quality_validation-1]\n- Item without ids.\n- Brackets [inside] the text [plan_drafting-1]\n- Follow the receipt rule [RFC 123]\n- **Validate the limits**\n  - Lodging: $200 per night\n  - Reply within five days. [plan_drafting-1] [execution_review-1] [quality_validation-1]\n- **Approve the limits**\n  - Meals: $60 per day\n  [plan_drafting-1]"))
 	want := []Summarized{
 		{Text: "Approve lodging $200 per night.", Covers: []string{"plan_drafting-1", "quality_validation-1"}},
 		{Text: "Item without ids.", Covers: nil},
 		{Text: "Brackets [inside] the text", Covers: []string{"plan_drafting-1"}},
 		{Text: "Follow the receipt rule [RFC 123]", Covers: nil},
+		{Text: "**Validate the limits**\n  - Lodging: $200 per night\n  - Reply within five days.", Covers: []string{"plan_drafting-1", "execution_review-1", "quality_validation-1"}},
+		{Text: "**Approve the limits**\n  - Meals: $60 per day", Covers: []string{"plan_drafting-1"}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("Summaries = %+v", got)

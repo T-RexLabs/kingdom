@@ -16,7 +16,7 @@ import (
 const MaxLineBytes = 1024
 
 // Heading returns the level of a Markdown ATX heading line (0 when the line
-// is not a heading) and whether the heading names the Open Items section.
+// is not a heading) and whether its title names the Open Items section.
 func Heading(line string) (level int, openItems bool) {
 	rest, ok := trimIndent(line)
 	if !ok {
@@ -37,8 +37,13 @@ func Heading(line string) (level int, openItems bool) {
 		title = strings.TrimSpace(closing)
 	}
 	title = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(title, ":")))
-	return level, title == "open items" || title == "open item"
+	return level, openItemsTitle.MatchString(title)
 }
+
+// openItemsTitle matches a heading that names the Open Items section, alone
+// or with other words, such as "Dependency and Open Item": missing an item a
+// person must act on is worse than reading a little extra text as one.
+var openItemsTitle = regexp.MustCompile(`(?:^|\W)open items?(?:\W|$)`)
 
 // Fence reports whether the line opens or closes a fenced code block.
 func Fence(line string) bool {
@@ -68,31 +73,48 @@ type Summarized struct {
 var raisedID = regexp.MustCompile(`^[a-z0-9]+(?:_[a-z0-9]+)*-[1-9][0-9]*$`)
 
 // Summaries splits each of the Open Items step's items into its text and the
-// ids it covers, written in brackets at its end. A trailing bracket that
-// holds anything but ids stays part of the text.
+// ids it covers, written in brackets at its end. Bracket groups that hold
+// anything but ids stay part of the text.
 func Summaries(items []string) []Summarized {
 	out := make([]Summarized, 0, len(items))
 	for _, item := range items {
-		body, covers := item, []string(nil)
-		if open := strings.LastIndex(item, "["); open >= 0 && strings.HasSuffix(item, "]") {
-			ids := strings.Split(item[open+1:len(item)-1], ",")
-			for i := range ids {
-				ids[i] = strings.TrimSpace(ids[i])
-			}
-			if !slices.ContainsFunc(ids, func(id string) bool { return !raisedID.MatchString(id) }) {
-				body = strings.TrimSpace(item[:open])
-				for _, id := range ids {
-					if !slices.Contains(covers, id) {
-						covers = append(covers, id)
-					}
-				}
-			}
-		}
+		body, covers := trailingIDs(item)
 		if body != "" {
 			out = append(out, Summarized{Text: body, Covers: covers})
 		}
 	}
 	return out
+}
+
+// trailingIDs splits the bracket groups of raised-item ids off the end of an
+// item, in the order written, whether in one pair or several.
+func trailingIDs(item string) (string, []string) {
+	body := strings.TrimSpace(item)
+	var groups [][]string
+	for strings.HasSuffix(body, "]") {
+		open := strings.LastIndex(body, "[")
+		if open < 0 {
+			break
+		}
+		ids := strings.Split(body[open+1:len(body)-1], ",")
+		for i := range ids {
+			ids[i] = strings.TrimSpace(ids[i])
+		}
+		if slices.ContainsFunc(ids, func(id string) bool { return !raisedID.MatchString(id) }) {
+			break
+		}
+		groups = append(groups, ids)
+		body = strings.TrimSpace(body[:open])
+	}
+	var covers []string
+	for i := len(groups) - 1; i >= 0; i-- {
+		for _, id := range groups[i] {
+			if !slices.Contains(covers, id) {
+				covers = append(covers, id)
+			}
+		}
+	}
+	return body, covers
 }
 
 // maxSectionLineBytes bounds how much of one line inside a section is kept.

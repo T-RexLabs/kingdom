@@ -60,8 +60,9 @@ open_items:
   response_format:
     - "The Raised Open Items are what steps of this run left for a person to approve, confirm, or decide. Write the list that person will act on."
     - "Merge items that ask for the same thing, and keep different requests separate. Do not add items, and do not drop any."
-    - "Each item says what the person must approve, confirm, or decide, with the concrete values or choices in the delivered work, so they can act without reading the run. Keep each item to one or two sentences."
-    - "End each item with the ids of the raised items it covers in brackets, such as `[plan_drafting-1]`."
+    - "Write for a busy person who has not followed the run: plain words, no internal names or jargon."
+    - "Start each item with what the person must do, in bold and in a few words. Below it, list the concrete values or choices in the delivered work as short sub-bullets, and add at most one short sentence on why it matters."
+    - "End each item with the ids of the raised items it covers in one pair of brackets, such as `[plan_drafting-1, quality_validation-1]`."
     - "Return only an `## Open Items` heading followed by one bullet per item."
 default:
   final_checks:
