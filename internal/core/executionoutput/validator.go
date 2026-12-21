@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"kingdom/internal/core/errorcatalog"
@@ -62,12 +63,12 @@ func ValidateReader(nodeID, nodeClass string, reader io.Reader, structuredPayloa
 	result := Result{}
 
 	delete(structured, openItemsKey)
-	switch class {
-	case workflow.NodeClassPlanDrafting, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates:
+	switch {
+	case slices.Contains(openitems.RaisingClasses, class):
 		if raised := items.Items(); len(raised) > 0 {
 			structured[openItemsKey] = raised
 		}
-	case workflow.NodeClassOpenItems:
+	case class == workflow.NodeClassOpenItems:
 		if summary := openitems.Summaries(items.Items()); len(summary) > 0 {
 			structured[openItemsKey] = summary
 		}

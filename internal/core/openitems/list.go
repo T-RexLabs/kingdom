@@ -10,9 +10,12 @@ import (
 	"kingdom/internal/core/workflow"
 )
 
-// raisingClasses are the steps that raise Open Items, in the order the items
-// are listed.
-var raisingClasses = []string{workflow.NodeClassPlanDrafting, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}
+// RaisingClasses are the steps whose Open Items reach the Operator, in the
+// order the items are listed. The review also lists Open Items, so they are
+// neither reasons for rework nor forwarded to the builder, but it reads the
+// work without running it: in live runs every item only it raised was a check
+// it could not run, and every real one the plan or a validator raised too.
+var RaisingClasses = []string{workflow.NodeClassPlanDrafting, workflow.NodeClassValidationGates}
 
 // StepOutput is the latest successful settled answer of one step.
 type StepOutput struct {
@@ -42,12 +45,12 @@ type Item struct {
 func RaisedItems(outputs []StepOutput) []Raised {
 	steps := make([]StepOutput, 0, len(outputs))
 	for _, output := range outputs {
-		if slices.Contains(raisingClasses, output.NodeClass) {
+		if slices.Contains(RaisingClasses, output.NodeClass) {
 			steps = append(steps, output)
 		}
 	}
 	slices.SortStableFunc(steps, func(a, b StepOutput) int {
-		if d := slices.Index(raisingClasses, a.NodeClass) - slices.Index(raisingClasses, b.NodeClass); d != 0 {
+		if d := slices.Index(RaisingClasses, a.NodeClass) - slices.Index(RaisingClasses, b.NodeClass); d != 0 {
 			return d
 		}
 		return strings.Compare(a.NodeID, b.NodeID)
@@ -125,7 +128,7 @@ func currentSummary(outputs []StepOutput) ([]Summarized, bool) {
 		switch {
 		case output.NodeClass == workflow.NodeClassOpenItems:
 			summary = &outputs[i]
-		case slices.Contains(raisingClasses, output.NodeClass) && output.CommittedAt.After(latestRaised):
+		case slices.Contains(RaisingClasses, output.NodeClass) && output.CommittedAt.After(latestRaised):
 			latestRaised = output.CommittedAt
 		}
 	}

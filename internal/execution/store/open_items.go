@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,8 +24,8 @@ type Querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// OpenItemSteps returns, for each run, the latest settled answer of every
-// plan, review, validation, and Open Items step, in one query. A review or
+// OpenItemSteps returns, for each run, the latest settled answer of every step
+// that raises Open Items and of the Open Items step, in one query. A
 // validation answer counts whatever its verdict: one asking for rework still
 // lists what needs a person.
 func (s *Store) OpenItemSteps(ctx context.Context, runIDs []string) (map[string][]OpenItemStep, error) {
@@ -42,7 +43,7 @@ func OpenItemSteps(ctx context.Context, q Querier, runIDs []string) (map[string]
 	if len(ids) == 0 {
 		return result, nil
 	}
-	classes := []string{workflow.NodeClassPlanDrafting, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates, workflow.NodeClassOpenItems}
+	classes := append(slices.Clone(openitems.RaisingClasses), workflow.NodeClassOpenItems)
 	args := make([]any, 0, len(ids)+len(classes))
 	for _, id := range ids {
 		args = append(args, id)

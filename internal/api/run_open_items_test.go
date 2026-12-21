@@ -15,7 +15,7 @@ func seedSettledAnswer(t *testing.T, db *sql.DB, runID, nodeID, nodeClass, role,
 }
 
 // seedSettledAnswerInState records a settled answer whose attempt ended in
-// state: committed_failure for a review or validation that asked for rework.
+// state: committed_failure for a validation that asked for rework.
 func seedSettledAnswerInState(t *testing.T, db *sql.DB, runID, nodeID, nodeClass, role, structured, committedAt, attemptState string) {
 	t.Helper()
 	id := runID + ":" + nodeID
@@ -105,10 +105,10 @@ func TestRunShowsRaisedOpenItemsUntilTheyAreSummarized(t *testing.T) {
 	}
 }
 
-func TestRunKeepsOpenItemsFromAReviewThatAskedForRework(t *testing.T) {
+func TestRunKeepsOpenItemsFromAValidationThatAskedForRework(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
-	seedSettledAnswerInState(t, db, runID, "execution_review", "execution_review", "reviewer", `{"verdict":"REWORK","open_items":["The director must approve the limits."]}`, "2026-04-30T12:03:00Z", "committed_failure")
+	seedSettledAnswerInState(t, db, runID, "quality_validation", "validation_gates", "qa-validator", `{"verdict":"REWORK","open_items":["The director must approve the limits."]}`, "2026-04-30T12:03:00Z", "committed_failure")
 	got := getRunOpenItems(t, handler, runID)
 	if got.OpenItemCount != 1 || got.OpenItems.Items[0].Text != "The director must approve the limits." {
 		t.Fatalf("open items = %+v", got)

@@ -60,7 +60,7 @@ Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml)
 
 With `governance.autonomous_approvals: true`, Kingdom approves the plan and final result automatically. Set it to `false` to pause at both gates so you can approve or ask for changes.
 
-Some things only a person can settle, such as a sign-off or a decision the Work Order leaves to someone outside the run. The plan, review and validation list these as **Open Items**, and the Open Items step turns them into one list with the concrete values involved. The run page shows them under **Open Items**, and the runs list marks runs that have them. Open Items never block a run or send it back. When no step raised one, the Open Items step doesn't run; if it fails, the run carries on and the page shows each item as its step raised it.
+Some things only a person can settle, such as a sign-off or a decision the Work Order leaves to someone outside the run. The plan and the validators list these as **Open Items**, and the Open Items step turns them into one short list of actions with the concrete values involved. The review sets such things aside too, so they are never a reason to send the work back. The run page shows them under **Open Items**, and the runs list marks runs that have them. Open Items never block a run or send it back. When no step raised one, the Open Items step doesn't run; if it fails, the run carries on and the page shows each item as its step raised it.
 
 Plan rework returns the work to planning. Review and validation can each send the work back to the builder for another round. The builder gets the findings that sent it back, plus those of up to three rounds before, so it keeps the fixes earlier rounds asked for. Each check still judges the work on its own.
 

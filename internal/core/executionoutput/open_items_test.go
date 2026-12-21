@@ -25,7 +25,6 @@ func TestSettlementReadsRaisedOpenItems(t *testing.T) {
 	section := "\n\n## Open Items\n- The studio director must approve the limits.\n"
 	for _, tc := range []struct{ nodeID, class, text string }{
 		{"plan_drafting", workflow.NodeClassPlanDrafting, "## Plan\n- Draft it." + section},
-		{"execution_review", workflow.NodeClassExecutionReview, "VERDICT: PASS\n\nFine." + section},
 		{"quality_validation", workflow.NodeClassValidationGates, "VERDICT: PASS\n\nChecks passed." + section},
 	} {
 		got := structuredOpenItems(t, tc.nodeID, tc.class, tc.text, `{"open_items":["claimed by the provider"]}`)
@@ -40,6 +39,9 @@ func TestSettlementStoresNoOpenItemsForOtherClassesOrWithoutASection(t *testing.
 	section := "\n\n## Open Items\n- Approve it.\n"
 	if got := structuredOpenItems(t, "implementation", workflow.NodeClassDelegatedExecution, "Done."+section, `{"open_items":["claimed"]}`); got != nil {
 		t.Errorf("builder answer stored %#v", got)
+	}
+	if got := structuredOpenItems(t, "execution_review", workflow.NodeClassExecutionReview, "VERDICT: PASS\n\nFine."+section, ""); got != nil {
+		t.Errorf("review answer stored %#v; the review sets Open Items aside without raising them", got)
 	}
 	if got := structuredOpenItems(t, "plan_drafting", workflow.NodeClassPlanDrafting, "## Plan\n- Draft it.", ""); got != nil {
 		t.Errorf("plan without a section stored %#v", got)

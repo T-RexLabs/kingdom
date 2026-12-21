@@ -19,6 +19,7 @@ import (
 
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
+	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 )
@@ -1187,9 +1188,13 @@ func (s *TransitionService) RecordRoundDecision(ctx context.Context, req RecordR
 	return nodeClass, nil
 }
 
-// runHasRaisedOpenItems reports whether the latest settled answer of a plan,
-// review, or validation step, whatever its verdict, raised an Open Item.
+// runHasRaisedOpenItems reports whether the latest settled answer of a step
+// that raises Open Items, whatever its verdict, raised one.
 func runHasRaisedOpenItems(ctx context.Context, tx *sql.Tx, runID string) (bool, error) {
+	args := []any{runID}
+	for _, class := range openitems.RaisingClasses {
+		args = append(args, class)
+	}
 	var raised bool
 	err := tx.QueryRowContext(ctx, `WITH latest AS (
 	SELECT pcs.structured_payload_json AS structured,
@@ -1199,10 +1204,10 @@ func runHasRaisedOpenItems(ctx context.Context, tx *sql.Tx, runID string) (bool,
 	JOIN workflow_runs wr ON wr.run_id = ae.run_id
 	JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
 	JOIN provider_completion_settlements pcs ON pcs.settlement_id = ae.canonical_settlement_id AND pcs.outcome = 'success'
-	WHERE ae.run_id = ? AND ae.state IN ('committed_success', 'committed_failure') AND wn.node_class IN (?, ?, ?)
+	WHERE ae.run_id = ? AND ae.state IN ('committed_success', 'committed_failure')
+	  AND wn.node_class IN (`+strings.TrimSuffix(strings.Repeat("?, ", len(openitems.RaisingClasses)), ", ")+`)
 )
-SELECT EXISTS(SELECT 1 FROM latest WHERE node_rank = 1 AND COALESCE(json_array_length(structured, '$.open_items'), 0) > 0)`,
-		runID, workflow.NodeClassPlanDrafting, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates).Scan(&raised)
+SELECT EXISTS(SELECT 1 FROM latest WHERE node_rank = 1 AND COALESCE(json_array_length(structured, '$.open_items'), 0) > 0)`, args...).Scan(&raised)
 	if err != nil {
 		return false, fmt.Errorf("check raised open items for run %q: %w", runID, err)
 	}
