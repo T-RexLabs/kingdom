@@ -57,6 +57,7 @@ type NodeContract struct {
 	PlanningConstraints  []string `yaml:"planning_constraints" json:"planning_constraints"`
 	ResponseOnly         []string `yaml:"response_only" json:"response_only"`
 	AdvisorResponse      []string `yaml:"advisor_response" json:"advisor_response"`
+	Workspace            []string `yaml:"workspace" json:"workspace,omitempty"`
 	InspectionWorkspace  []string `yaml:"inspection_workspace" json:"inspection_workspace"`
 	ResponseFormat       []string `yaml:"response_format" json:"response_format"`
 	FinalChecks          []string `yaml:"final_checks" json:"final_checks"`
@@ -129,8 +130,11 @@ func LoadDefault(requiredRoleIDs []string) (Catalog, error) {
 			return Catalog{}, fmt.Errorf("prompt role %q runs a model and requires protected instruction and default guidance", roleID)
 		}
 	}
-	// Only new revisions must carry it; historical revisions stay valid.
+	// Only new revisions must carry these; historical revisions stay valid.
 	if _, err := catalog.ResumeContinuationSection(); err != nil {
+		return Catalog{}, err
+	}
+	if err := validateRequiredRules("delegated_execution.workspace", catalog.NodeContracts["delegated_execution"].Workspace); err != nil {
 		return Catalog{}, err
 	}
 	return catalog, nil
@@ -385,6 +389,7 @@ func (c Catalog) KingdomRules(nodeClass string) string {
 		{"Authority and Evidence", shared.AuthorityAndEvidence},
 		{"Planning Constraints", node.PlanningConstraints},
 		{"Response-Only Constraints", responseOnly},
+		{"Workspace", node.Workspace},
 		{"Inspection Workspace", node.InspectionWorkspace},
 		{"Advisor Response Requirements", node.AdvisorResponse},
 		{"Response Format Requirements", node.ResponseFormat},

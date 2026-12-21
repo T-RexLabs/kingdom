@@ -31,6 +31,9 @@ shared:
     - "The workspace holds the partial files saved when the attempt stopped. They are unverified progress, not accepted output."
     - "Commands and tools that were running when the attempt stopped did not complete. Rerun any check you still need instead of assuming its result."
     - "Inspect the current files before relying on earlier conclusions, then finish the remaining work under the same task, contract, and response requirements."
+delegated_execution:
+  workspace:
+    - "This workspace has no version control, so Git commands do not work here."
 execution_review:
   inspection_workspace:
     - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it; what only running something can show is not a reason for rework."
@@ -42,6 +45,7 @@ execution_review:
 validation_gates:
   inspection_workspace:
     - "You can read files and run commands in this attempt's private copy of the implementation. Changes you make are discarded and do not repair the implementation."
+    - "This copy has no version control, so Git commands do not work here."
     - "Generated content may be absent from this copy; recreate it with the project's own setup when a check needs it."
     - "Record the checks actually run and their results. Explain any limitation that prevents validation; do not report a check you did not run as passing."
   response_format:
