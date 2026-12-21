@@ -131,6 +131,8 @@ func TestCanonicalRetryBudgets(t *testing.T) {
 		{code: errorcatalog.CodeLLMRateLimited, maxRetries: 3},
 		{code: errorcatalog.CodeLLMModelUnavailable, maxRetries: 3},
 		{code: errorcatalog.CodeLLMUsageLimitReached, maxRetries: 0},
+		{code: errorcatalog.CodeLLMAuthenticationFailed, maxRetries: 0},
+		{code: errorcatalog.CodeLLMContentFiltered, maxRetries: 1},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.code), func(t *testing.T) {

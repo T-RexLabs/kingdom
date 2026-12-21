@@ -420,6 +420,32 @@ func TestStockUnavailableModelFailureIsProvenWithStructuredError(t *testing.T) {
 	}
 }
 
+// TestStockProviderErrorTypesAreClassifiedExactly proves the Kingdom code for
+// each provider rejection follows the structured error type OpenCode reports.
+func TestStockProviderErrorTypesAreClassifiedExactly(t *testing.T) {
+	h := newStockHarness(t)
+	for i, tt := range []struct{ reject, errorType, reason string }{
+		{reject: "content_policy_violation", errorType: "provider.content-filter", reason: "llm_content_filtered"},
+		{reject: "invalid_api_key:401", errorType: "provider.auth", reason: "llm_authentication_failed"},
+		{reject: "insufficient_quota:429", errorType: "provider.quota", reason: "llm_usage_limit_reached"},
+	} {
+		t.Run(tt.reject, func(t *testing.T) {
+			id := fmt.Sprintf("reject-%d", i)
+			_, response, err := h.run("session-"+id, "op-"+id, "inv-"+id, h.planningRequest("inv-"+id, "op-"+id, "REJECT:"+tt.reject))
+			if err != nil {
+				t.Fatal(err)
+			}
+			observation := response.StreamObservation
+			if observation.ProviderErrorCode != tt.errorType || observation.MeaningfulProgress {
+				t.Fatalf("provider error type=%q progress=%t, want %q without progress", observation.ProviderErrorCode, observation.MeaningfulProgress, tt.errorType)
+			}
+			if response.Outcome.State != "failed" || response.Outcome.ReasonCode != tt.reason {
+				t.Fatalf("outcome %#v, want reason %q", response.Outcome, tt.reason)
+			}
+		})
+	}
+}
+
 func TestStockCancellingOneRequestLeavesAConcurrentRequestUntouched(t *testing.T) {
 	h := newStockHarness(t)
 	slow := h.planningRequest("inv-slow", "op-slow", "SLEEP:30 TEXT:slow")

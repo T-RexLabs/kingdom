@@ -113,14 +113,15 @@ function presentRecovery(
 	const attempt = recovery.retry_index + 1;
 	const base = { recoveryKind, retryDetail, scheduledAt: recovery.scheduled_at, recoveryReason: reason } as const;
 
-	if (isUsageLimit(recovery.reason_code)) {
+	const providerAction = providerActions[recovery.reason_code];
+	if (providerAction) {
 		return {
 			...base,
-			tone: "failed", iconKey: "alert", heading: "Usage Limit Reached",
-			description: "Restore provider capacity or select another model, then retry this step.",
+			tone: "failed", iconKey: "alert", heading: providerAction.heading,
+			description: providerAction.action,
 			announcement: { role: "alert", ariaLive: "assertive" },
-			requiredAction: "Required Action: Restore provider capacity or select another model, then retry this step.",
-			timeline: { label: "Usage Limit Reached", status: "failed", iconKey: "alert" },
+			requiredAction: `Required Action: ${providerAction.action}`,
+			timeline: { label: providerAction.heading, status: "failed", iconKey: "alert" },
 		};
 	}
 	if (recovery.phase === "exhausted" && !automatic) {
@@ -236,15 +237,21 @@ function failureFromExecution(execution?: Pick<RunExecution, "failure_code" | "f
 	return { code: execution.failure_code, classification: "unknown", category: "runtime", retryable: false, operator_text: execution.failure_text };
 }
 
+const recoveryReasonLabels: Record<string, string> = {
+	llm_rate_limited: "Rate Limit",
+	llm_content_filtered: "Content Policy",
+	timeout: "Timeout",
+};
+
 function recoveryReasonLabel(reasonCode: string): string {
-	if (reasonCode === "llm_rate_limited") return "Rate Limit";
-	if (reasonCode === "timeout") return "Timeout";
-	return reasonCode.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+	return recoveryReasonLabels[reasonCode] ?? reasonCode.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function isUsageLimit(reasonCode: string): boolean {
-	return reasonCode === "llm_usage_limit_reached";
-}
+/** Provider failures only the operator can resolve. */
+const providerActions: Record<string, { heading: string; action: string }> = {
+	llm_usage_limit_reached: { heading: "Usage Limit Reached", action: "Restore provider capacity or select another model, then retry this step." },
+	llm_authentication_failed: { heading: "Sign-In Required", action: "Sign in to the provider again in OpenCode, then retry this step." },
+};
 
 function attemptLabels(): Pick<RunNodeExecutionPresentation, "currentAttemptLabel" | "historicalAttemptLabel"> {
 	return { currentAttemptLabel: "Current Attempt", historicalAttemptLabel: "Historical Attempt" };

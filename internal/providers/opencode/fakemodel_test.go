@@ -15,7 +15,8 @@ import (
 
 // fakeModel is a deterministic OpenAI-compatible endpoint. The last user text
 // chooses the reply: TEXT:<word>, WRITE:<file>, SLEEP:<seconds>, FINISH:<reason>,
-// TOOLS64:<script from fakeToolScript>.
+// TOOLS64:<script from fakeToolScript>, REJECT:<code>[:<status>] (an HTTP error,
+// 400 by default, with that provider error code).
 type fakeModel struct {
 	server *httptest.Server
 	mu     sync.Mutex
@@ -46,6 +47,7 @@ var (
 	fakeRead           = regexp.MustCompile(`READ:(\S+)`)
 	fakeTools          = regexp.MustCompile(`TOOLS64:(\S+)`)
 	fakeTurns          = regexp.MustCompile(`TURNS64:(\S+)`)
+	fakeReject         = regexp.MustCompile(`REJECT:(\w+)(?::(\d{3}))?`)
 )
 
 // fakeToolCall is one scripted call. All calls of a script go into one message.
@@ -152,6 +154,16 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		}
+	}
+	if reject := fakeReject.FindStringSubmatch(call.LastUser); reject != nil {
+		status := http.StatusBadRequest
+		if reject[2] != "" {
+			fmt.Sscan(reject[2], &status)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": "Request rejected: " + reject[1], "type": "invalid_request_error", "code": reject[1]}})
+		return
 	}
 	var chunks []map[string]any
 	var turns [][]fakeToolCall

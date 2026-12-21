@@ -126,6 +126,8 @@ If Kingdom can't tell what a step left running, the run shows **Recovery Blocked
 ### Other messages
 
 * **`provider_protocol_error`** means Kingdom couldn't verify a reply from OpenCode, so the step failed. It isn't a sign-in or usage problem, and Kingdom doesn't retry it on its own. The rejected reply is kept in the step's details so you can see what went wrong before you resume or rerun.
+* **Content Policy** (`llm_content_filtered`) means the model provider rejected a prompt under its content policy. Providers sometimes reject a prompt they accept when it's sent again, so Kingdom retries the step once on its own if it hadn't started any work yet.
+* **Sign-In Required** (`llm_authentication_failed`) means the provider sign-in has expired or is missing. Sign in again in OpenCode, then retry the step.
 * **Retry Resume** and **Retry Rerun** appear when Kingdom couldn't confirm that your last request went through. They send the same request again, so the work can't start twice. On the command line, `kd` reports `idempotency_pending`; run the same command again with the `--idempotency-key` it printed.
 * Losing the browser connection doesn't stop a run. Reconnect and check the run before you start anything new.
 * Older runs may show **Retry** in their history. Resume and Rerun have replaced it.
