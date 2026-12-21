@@ -17,3 +17,8 @@ export function runDisplayBadgeStatus(run: RunDisplayStateLike): string {
       return run.status;
   }
 }
+
+/** "1 Open Item" or "N Open Items". */
+export function openItemCountLabel(count: number): string {
+  return `${count} Open Item${count === 1 ? "" : "s"}`;
+}

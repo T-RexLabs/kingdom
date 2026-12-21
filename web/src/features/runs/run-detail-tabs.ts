@@ -1,4 +1,4 @@
-export const RUN_DETAIL_TABS = ["workflow", "execution"] as const;
+export const RUN_DETAIL_TABS = ["workflow", "open_items", "execution"] as const;
 export type RunDetailTab = (typeof RUN_DETAIL_TABS)[number];
 export type RunDetailPanel = "files" | "plan" | "details";
 export type RunDetailSection = "context" | "audit";
@@ -8,7 +8,7 @@ export type RunDetailSearch = {
   section?: RunDetailSection;
 };
 export function isRunDetailTab(value: unknown): value is RunDetailTab {
-  return value === "workflow" || value === "execution";
+  return RUN_DETAIL_TABS.includes(value as RunDetailTab);
 }
 export function parseRunDetailSearch(
   search: Record<string, unknown>,

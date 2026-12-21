@@ -16,6 +16,7 @@ import { ThemeIcon, useThemeCopy } from "@/theme";
 import { pendingDecisionStage, type PendingDecisionStage } from "./manual-governance-state";
 import {
   runDisplayBadgeStatus,
+  openItemCountLabel,
   runDisplayStateLabel,
 } from "./run-display-state";
 
@@ -224,6 +225,11 @@ export function RunsPage() {
                           >
                             {runDisplayStateLabel(run)}
                           </Badge>
+                          {run.open_item_count > 0 && (
+                            <Badge className="bg-status-attention/15 text-status-attention">
+                              {openItemCountLabel(run.open_item_count)}
+                            </Badge>
+                          )}
                         </div>
                         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-foreground-muted">
                           <span>
