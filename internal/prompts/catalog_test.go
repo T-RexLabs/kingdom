@@ -613,8 +613,12 @@ func TestWorkspaceGitFactReachesOnlyClassesThatRunCommands(t *testing.T) {
 // validation gates list what needs a person's approval, confirmation, or
 // decision under Open Items instead of rejecting on it, and the plan and the
 // synthesis state the details they chose as assumptions that approving the
-// plan accepts, instead of steps to confirm them later. Each rule reaches
-// exactly the classes it is written for.
+// plan accepts, instead of steps to confirm them later. Where fully meeting one
+// requirement would break another, the synthesis names the situation and the
+// plan chooses what the work does there; that choice is also accepted with the
+// plan, so independent gates judge the work against it instead of alternating
+// between the two requirements. Each rule reaches exactly the classes it is
+// written for.
 func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {
@@ -628,6 +632,10 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		{"approving the plan accepts them", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
 		{"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.", []string{workflow.NodeClassPlanDrafting}},
 		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
+		{"Find the situations where fully meeting one requirement would break another or a decision already accepted.", []string{workflow.NodeClassPlanDrafting}},
+		{"approving the plan accepts it, so it is not an Open Item, and the work is judged against it.", []string{workflow.NodeClassPlanDrafting}},
+		{"Name the situations where fully meeting one requirement would break another", []string{workflow.NodeClassAdvisorySynthesis}},
+		{"The plan chooses this, so it is not an Open Item.", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
 		{"Weaknesses the work did not introduce are findings to report, not a reason for rework.", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 		{"each REWORK costs another full attempt", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
