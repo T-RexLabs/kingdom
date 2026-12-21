@@ -635,6 +635,7 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"Put anything that needs a person's approval, confirmation, or decision under an `## Open Items` heading", []string{workflow.NodeClassPlanDrafting}},
 		{"When a detail the work needs requires a person's approval, choose it and list its approval as the Open Item; do not leave the detail out.", []string{workflow.NodeClassPlanDrafting}},
+		{"When a detail the work needs requires a person's approval, recommend it and list its approval as the Open Item; do not leave the detail out.", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"Merge items that ask for the same thing, and keep different requests separate. Do not add items, and do not drop any.", []string{workflow.NodeClassOpenItems}},
 		{"End each item with the ids of the raised items it covers in one pair of brackets", []string{workflow.NodeClassOpenItems}},
 		{"Start each item with what the person must do, in bold and in a few words.", []string{workflow.NodeClassOpenItems}},

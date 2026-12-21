@@ -13,7 +13,7 @@ advisory_synthesis:
     - "Name the situations where fully meeting one requirement would break another, and recommend what the work should do in each. The plan chooses this, so it is not an Open Item."
     - "Preserve the work order's explicit requirements and decisions already accepted; use counsel to fill unspecified details, and state material assumptions."
     - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not invent approval or ratification gates."
-    - "Choose open details to serve the work order's intent and state them as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, and keep all other work moving."
+    - "Choose open details to serve the work order's intent and state them as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, and keep all other work moving. When a detail the work needs requires a person's approval, recommend it and list its approval as the Open Item; do not leave the detail out."
     - "Keep the brief strategic and concrete."
 advisor_consultation:
   advisor_response:
