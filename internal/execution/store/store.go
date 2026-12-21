@@ -234,6 +234,14 @@ type RunExecutionDetailRecord struct {
 	CanonicalStructuredPayloadJSON sql.NullString
 }
 
+// LatestNodeAttemptOrderSQL ranks a node's attempts, newest first: attempts of
+// the current node run before superseded ones, then by attempt and time. It
+// expects attempt_executions as ae and node_runs as nr.
+const LatestNodeAttemptOrderSQL = `CASE WHEN COALESCE(TRIM(nr.superseded_at), '') = '' THEN 0 ELSE 1 END ASC,
+	nr.attempt DESC,
+	COALESCE(ae.committed_at, ae.terminal_observed_at, ae.updated_at, ae.created_at) DESC,
+	ae.attempt_id DESC`
+
 type RunExecutionOutputRecord struct {
 	AttemptID        string
 	RunID            string
@@ -735,16 +743,7 @@ func (s *Store) listRunExecutionOutputs(ctx context.Context, req ListRunExecutio
 		       COALESCE(pcs.final_text_ref_json,'') AS canonical_ref_json,
 		       COALESCE(pcs.final_text_preview,'') AS canonical_preview,
 		       CASE WHEN pcs.outcome='success' THEN COALESCE(pcs.structured_payload_json,'{}') ELSE '{}' END AS canonical_structured,
-		       ROW_NUMBER() OVER (
-		         PARTITION BY nr.node_id
-		         ORDER BY CASE
-		           WHEN COALESCE(TRIM(nr.superseded_at), '') = '' THEN 0
-		           ELSE 1
-		         END ASC,
-		                  nr.attempt DESC,
-		                  COALESCE(ae.committed_at, ae.terminal_observed_at, ae.updated_at, ae.created_at) DESC,
-		                  ae.attempt_id DESC
-		       ) AS node_rank
+		       ROW_NUMBER() OVER (PARTITION BY nr.node_id ORDER BY ` + LatestNodeAttemptOrderSQL + `) AS node_rank
 		FROM attempt_executions ae
 		JOIN node_runs nr ON nr.node_run_id = ae.node_run_id AND nr.run_id = ae.run_id
 		JOIN workflow_runs wr ON wr.run_id = ae.run_id

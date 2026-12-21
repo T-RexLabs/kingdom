@@ -37,6 +37,10 @@ type NodeBehavior struct {
 	ProjectArtifacts             bool
 	IncludeInExecutionAnalytics  bool
 	WaitsForRecordedPlanDecision bool
+	// Optional nodes inform the Operator without deciding the run: once
+	// retries are exhausted, their failure lets successors run and does not
+	// fail the run.
+	Optional bool
 }
 
 type canonicalNodeContract struct {
@@ -89,6 +93,10 @@ var canonicalNodeContracts = map[string]canonicalNodeContract{
 		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
 		requiredRoles: roleSet("qa-validator", "security-validator", "resilience-validator"),
 	},
+	NodeClassOpenItems: {
+		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true, Optional: true},
+		requiredRoles: roleSet("coordinator"),
+	},
 	NodeClassCompletion: {
 		behavior:      NodeBehavior{ExecutionOwnership: NodeExecutionOwnershipRuntimeOwned, ProviderCompletionMode: ProviderCompletionModeNotApplicable, ArtifactPersistence: NodeArtifactPersistenceDirect},
 		requiredRoles: roleSet("governance"),
@@ -117,6 +125,7 @@ func CanonicalNodeClassForNodeID(nodeID string) string {
 		NodeClassDelegatedExecution,
 		NodeClassExecutionReview,
 		NodeClassValidationGates,
+		NodeClassOpenItems,
 		NodeClassCompletion,
 	} {
 		if value == classID || strings.HasPrefix(value, classID+"_") {

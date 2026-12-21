@@ -69,6 +69,11 @@
       "node_class": "validation_gates"
     },
     {
+      "node_id": "open_items",
+      "required_role": "coordinator",
+      "node_class": "open_items"
+    },
+    {
       "node_id": "completion",
       "required_role": "governance",
       "node_class": "completion"
@@ -152,11 +157,16 @@
     },
     {
       "from": "quality_validation",
-      "to": "completion",
+      "to": "open_items",
       "on": "success"
     },
     {
       "from": "security_validation",
+      "to": "open_items",
+      "on": "success"
+    },
+    {
+      "from": "open_items",
       "to": "completion",
       "on": "success"
     }

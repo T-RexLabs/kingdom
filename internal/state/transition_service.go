@@ -20,6 +20,7 @@ import (
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/core/workflow"
+	executionstore "kingdom/internal/execution/store"
 )
 
 type EntityType string
@@ -265,6 +266,7 @@ var executionGuardNodeClasses = map[string]struct{}{
 	"delegated_execution": {},
 	"execution_review":    {},
 	"validation_gates":    {},
+	"open_items":          {},
 	"completion":          {},
 }
 
@@ -461,8 +463,8 @@ func (s *TransitionService) enforceTransitionInvariants(ctx context.Context, tx 
 				return err
 			}
 			trimmedNodeClass := strings.TrimSpace(nodeClass)
-			if _, notRerun := workflow.NotRerunCauseOfReasonCode(trimmedNodeClass, req.ReasonCode); notRerun {
-				allowed, err := s.notRerunAllowed(ctx, tx, req, trimmedNodeClass, opts)
+			if workflow.SettledWithoutRunning(trimmedNodeClass, req.ReasonCode) {
+				allowed, err := s.settleWithoutRunningAllowed(ctx, tx, req, trimmedNodeClass, opts)
 				if err != nil {
 					return err
 				}
@@ -556,6 +558,19 @@ func bypassesNodeTransitionRunStatusGate(req TransitionRequest) bool {
 
 func bypassesTransitionValidation(req TransitionRequest) bool {
 	return req.Entity == EntityTypeNode && strings.TrimSpace(req.AuthoritySource) == durableAttemptProjectionAuthoritySource
+}
+
+// settleWithoutRunningAllowed admits settling a node as succeeded without
+// running it only when the authority its reason code claims holds now.
+func (s *TransitionService) settleWithoutRunningAllowed(ctx context.Context, tx *sql.Tx, req TransitionRequest, nodeClass string, opts transitionApplyOptions) (bool, error) {
+	if nodeClass != workflow.NodeClassOpenItems {
+		return s.notRerunAllowed(ctx, tx, req, nodeClass, opts)
+	}
+	if req.FromState != "ready" {
+		return false, nil
+	}
+	raised, err := runHasRaisedOpenItems(ctx, tx, req.RunID)
+	return !raised, err
 }
 
 // notRerunAllowed admits settling a gate without running it only when the run's
@@ -1179,4 +1194,26 @@ func (s *TransitionService) RecordRoundDecision(ctx context.Context, req RecordR
 		return "", fmt.Errorf("record round decision: %w", err)
 	}
 	return nodeClass, nil
+}
+
+// runHasRaisedOpenItems reports whether the latest successful answer of a
+// plan, review, or validation step raised an Open Item.
+func runHasRaisedOpenItems(ctx context.Context, tx *sql.Tx, runID string) (bool, error) {
+	var raised bool
+	err := tx.QueryRowContext(ctx, `WITH latest AS (
+	SELECT pcs.structured_payload_json AS structured,
+	       ROW_NUMBER() OVER (PARTITION BY nr.node_id ORDER BY `+executionstore.LatestNodeAttemptOrderSQL+`) AS node_rank
+	FROM attempt_executions ae
+	JOIN node_runs nr ON nr.node_run_id = ae.node_run_id AND nr.run_id = ae.run_id
+	JOIN workflow_runs wr ON wr.run_id = ae.run_id
+	JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id AND wn.node_id = nr.node_id
+	JOIN provider_completion_settlements pcs ON pcs.settlement_id = ae.canonical_settlement_id AND pcs.outcome = 'success'
+	WHERE ae.run_id = ? AND ae.state = 'committed_success' AND wn.node_class IN (?, ?, ?)
+)
+SELECT EXISTS(SELECT 1 FROM latest WHERE node_rank = 1 AND COALESCE(json_array_length(structured, '$.open_items'), 0) > 0)`,
+		runID, workflow.NodeClassPlanDrafting, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates).Scan(&raised)
+	if err != nil {
+		return false, fmt.Errorf("check raised open items for run %q: %w", runID, err)
+	}
+	return raised, nil
 }

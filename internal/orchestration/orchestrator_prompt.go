@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/verdict"
 	"kingdom/internal/core/workflow"
@@ -71,20 +72,61 @@ func humanizePromptIdentifier(value string) string {
 	return strings.Join(parts, " ")
 }
 
-func stripControlCommandLines(text string) string {
+// stripControlCommandLines removes verdict control lines from text that
+// reaches another prompt.
+func stripControlCommandLines(text string) string { return stripPromptLines(text, false) }
+
+// stripAgentOutput removes verdict control lines and the Open Items section
+// from an agent's answer before it reaches another agent's prompt.
+func stripAgentOutput(text string) string { return stripPromptLines(text, true) }
+
+func stripPromptLines(text string, agentOutput bool) string {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return ""
 	}
 	lines := strings.Split(trimmed, "\n")
 	filtered := make([]string, 0, len(lines))
+	sections := promptSectionFilter{active: agentOutput}
 	for _, line := range lines {
-		if controlCommandLinePattern.MatchString(line) {
+		if controlCommandLinePattern.MatchString(line) || !sections.keep(line) {
 			continue
 		}
 		filtered = append(filtered, line)
 	}
 	return strings.TrimSpace(strings.Join(filtered, "\n"))
+}
+
+// promptSectionFilter drops the Open Items section of an agent's answer.
+// Open Items need a person: another agent cannot settle them, and Kingdom
+// shows them to the Operator instead.
+type promptSectionFilter struct {
+	active    bool
+	inFence   bool
+	dropLevel int
+}
+
+// keep reports whether a line, without its newline, stays in the prompt.
+func (f *promptSectionFilter) keep(line string) bool {
+	if !f.active || len(line) > openitems.MaxLineBytes {
+		return f.dropLevel == 0
+	}
+	if openitems.Fence(line) {
+		f.inFence = !f.inFence
+		return f.dropLevel == 0
+	}
+	if f.inFence {
+		return f.dropLevel == 0
+	}
+	if level, open := openitems.Heading(line); level > 0 {
+		if f.dropLevel > 0 && level <= f.dropLevel {
+			f.dropLevel = 0
+		}
+		if open {
+			f.dropLevel = level
+		}
+	}
+	return f.dropLevel == 0
 }
 
 func sanitizeFailureContextText(text string) string {
@@ -330,7 +372,7 @@ func shouldUseErrorAsResponseFallback(nodeID string, err error, reasonCode strin
 
 func formatFailureContextResponse(nodeID, nodeClass, reasonCode, response string) string {
 	trimmedReasonCode := strings.ToLower(strings.TrimSpace(reasonCode))
-	trimmedResponse := strings.TrimSpace(sanitizeFailureContextText(stripControlCommandLines(response)))
+	trimmedResponse := strings.TrimSpace(sanitizeFailureContextText(stripAgentOutput(response)))
 	if trimmedResponse != "" {
 		return trimmedResponse
 	}

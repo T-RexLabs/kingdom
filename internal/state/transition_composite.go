@@ -160,8 +160,12 @@ type DirectExecutionTerminalWithRetryRequest struct {
 	ExpectedLeaseVersion  int64
 }
 
-type GateNotRerunRecordRequest struct {
-	Transition         TransitionRequest
+// SettleWithoutRunningRequest settles a ready node as succeeded without running
+// it: a gate that is not run again, or an Open Items step with nothing raised.
+// The transition's reason code names which, and its authority is rechecked.
+type SettleWithoutRunningRequest struct {
+	Transition TransitionRequest
+	// ParticipantNodeIDs are the gate's loop participants; gates only.
 	ParticipantNodeIDs []string
 	CompletionOutbox   *executionstore.QueueOutboxRequest
 }
@@ -2101,16 +2105,13 @@ func requireDirectTerminalLeaseTx(ctx context.Context, tx *sql.Tx, attemptID, ow
 	return nil
 }
 
-func (s *TransitionService) RecordGateNotRerun(ctx context.Context, req GateNotRerunRecordRequest) error {
+func (s *TransitionService) RecordSettledWithoutRunning(ctx context.Context, req SettleWithoutRunningRequest) error {
 	transition := req.Transition
-	if err := validateGateNotRerunTransitionRequest(transition); err != nil {
+	if err := validateSettledWithoutRunningTransition(transition); err != nil {
 		return err
 	}
-	participantNodeIDs, err := validateGateNotRerunParticipantNodeIDs(req.ParticipantNodeIDs)
-	if err != nil {
-		return err
-	}
-	err = s.applyWithEffectsWithOptions(ctx, transition, func(ctx context.Context, tx *sql.Tx) error {
+	participantNodeIDs := normalizeGateNotRerunParticipantNodeIDs(req.ParticipantNodeIDs)
+	return s.applyWithEffectsWithOptions(ctx, transition, func(ctx context.Context, tx *sql.Tx) error {
 		if err := ensureAttemptExecutionRowForDirectTerminalTx(ctx, tx, transition.AttemptID, transition.RunID, transition.NodeRunID.String, transition.FromState, transition.OccurredAt); err != nil {
 			return err
 		}
@@ -2125,21 +2126,20 @@ func (s *TransitionService) RecordGateNotRerun(ctx context.Context, req GateNotR
 		}
 		return queueExecutionOutboxTx(ctx, tx, *req.CompletionOutbox)
 	}, transitionApplyOptions{GateNotRerunParticipantNodeIDs: participantNodeIDs})
-	return err
 }
 
-func (s *TransitionService) RecoverGateNotRerunConflict(ctx context.Context, req GateNotRerunRecordRequest) (bool, error) {
+func (s *TransitionService) RecoverSettledWithoutRunningConflict(ctx context.Context, req SettleWithoutRunningRequest) (bool, error) {
 	transition := req.Transition
-	if err := validateGateNotRerunTransitionRequest(transition); err != nil {
+	if err := validateSettledWithoutRunningTransition(transition); err != nil {
 		return false, err
 	}
-	if err := validateGateNotRerunCompletionOutbox(req.CompletionOutbox, transition); err != nil {
+	if err := validateSettledWithoutRunningOutbox(req.CompletionOutbox, transition); err != nil {
 		return false, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("begin gate not-rerun conflict recovery transaction: %w", err)
+		return false, fmt.Errorf("begin settle-without-running conflict recovery transaction: %w", err)
 	}
 	committed := false
 	defer func() {
@@ -2153,7 +2153,7 @@ func (s *TransitionService) RecoverGateNotRerunConflict(ctx context.Context, req
 		return false, err
 	}
 	if expectedAttemptID := strings.TrimSpace(transition.AttemptID); expectedAttemptID != "" && expectedAttemptID != attempt.AttemptID {
-		return false, fmt.Errorf("gate not-rerun conflict attempt id %q does not match durable node attempt %q", expectedAttemptID, attempt.AttemptID)
+		return false, fmt.Errorf("settle-without-running conflict attempt id %q does not match durable node attempt %q", expectedAttemptID, attempt.AttemptID)
 	}
 
 	outboxStatus, outboxFound, err := loadAttemptOutboxStatusTx(ctx, tx, req.CompletionOutbox.OutboxID)
@@ -2168,10 +2168,10 @@ func (s *TransitionService) RecoverGateNotRerunConflict(ctx context.Context, req
 			return false, err
 		}
 		if !found {
-			return false, fmt.Errorf("gate not-rerun conflict is missing durable attempt execution for %q", transition.AttemptID)
+			return false, fmt.Errorf("settle-without-running conflict is missing durable attempt execution for %q", transition.AttemptID)
 		}
 		if attemptState != "committed_success" {
-			return false, fmt.Errorf("gate not-rerun conflict found durable attempt %q in unexpected state %q", transition.AttemptID, attemptState)
+			return false, fmt.Errorf("settle-without-running conflict found durable attempt %q in unexpected state %q", transition.AttemptID, attemptState)
 		}
 		projectionRequired := false
 		switch {
@@ -2185,21 +2185,21 @@ func (s *TransitionService) RecoverGateNotRerunConflict(ctx context.Context, req
 		case outboxStatus == "published":
 			projectionRequired = false
 		default:
-			return false, fmt.Errorf("gate not-rerun conflict found outbox %q in unexpected status %q", req.CompletionOutbox.OutboxID, outboxStatus)
+			return false, fmt.Errorf("settle-without-running conflict found outbox %q in unexpected status %q", req.CompletionOutbox.OutboxID, outboxStatus)
 		}
 		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("commit gate not-rerun conflict recovery transaction: %w", err)
+			return false, fmt.Errorf("commit settle-without-running conflict recovery transaction: %w", err)
 		}
 		committed = true
 		return projectionRequired, nil
 	case transition.FromState:
-		return false, fmt.Errorf("gate not-rerun conflict left node %q in ready state", transition.NodeRunID.String)
+		return false, fmt.Errorf("settle-without-running conflict left node %q in ready state", transition.NodeRunID.String)
 	default:
 		if outboxFound {
-			return false, fmt.Errorf("gate not-rerun conflict found stale outbox %q while node %q is %q", req.CompletionOutbox.OutboxID, transition.NodeRunID.String, attempt.NodeStatus)
+			return false, fmt.Errorf("settle-without-running conflict found stale outbox %q while node %q is %q", req.CompletionOutbox.OutboxID, transition.NodeRunID.String, attempt.NodeStatus)
 		}
 		if err := tx.Commit(); err != nil {
-			return false, fmt.Errorf("commit gate not-rerun conflict winner transaction: %w", err)
+			return false, fmt.Errorf("commit settle-without-running conflict winner transaction: %w", err)
 		}
 		committed = true
 		return false, nil
@@ -3420,31 +3420,23 @@ func loadAttemptOutboxStatusTx(ctx context.Context, tx *sql.Tx, outboxID string)
 	return strings.TrimSpace(status), true, nil
 }
 
-func validateGateNotRerunCompletionOutbox(outbox *executionstore.QueueOutboxRequest, transition TransitionRequest) error {
+func validateSettledWithoutRunningOutbox(outbox *executionstore.QueueOutboxRequest, transition TransitionRequest) error {
 	if outbox == nil {
-		return fmt.Errorf("gate not-rerun conflict recovery requires completion outbox")
+		return fmt.Errorf("settle-without-running conflict recovery requires completion outbox")
 	}
 	if strings.TrimSpace(outbox.OutboxID) == "" {
-		return fmt.Errorf("gate not-rerun conflict recovery requires outbox_id")
+		return fmt.Errorf("settle-without-running conflict recovery requires outbox_id")
 	}
 	if strings.TrimSpace(outbox.AttemptID) != strings.TrimSpace(transition.AttemptID) {
-		return fmt.Errorf("gate not-rerun conflict recovery outbox attempt id must match transition attempt id")
+		return fmt.Errorf("settle-without-running conflict recovery outbox attempt id must match transition attempt id")
 	}
 	if strings.TrimSpace(outbox.RunID) != strings.TrimSpace(transition.RunID) {
-		return fmt.Errorf("gate not-rerun conflict recovery outbox run id must match transition run id")
+		return fmt.Errorf("settle-without-running conflict recovery outbox run id must match transition run id")
 	}
 	if strings.TrimSpace(outbox.NodeRunID) != strings.TrimSpace(transition.NodeRunID.String) {
-		return fmt.Errorf("gate not-rerun conflict recovery outbox node_run_id must match transition node_run_id")
+		return fmt.Errorf("settle-without-running conflict recovery outbox node_run_id must match transition node_run_id")
 	}
 	return nil
-}
-
-func validateGateNotRerunParticipantNodeIDs(nodeIDs []string) ([]string, error) {
-	normalized := normalizeGateNotRerunParticipantNodeIDs(nodeIDs)
-	if len(normalized) == 0 {
-		return nil, fmt.Errorf("gate not-rerun participant node ids are required")
-	}
-	return normalized, nil
 }
 
 func validateExecutionStartTransition(req TransitionRequest) error {
@@ -3536,24 +3528,24 @@ func validateDirectExecutionTerminalTransition(req TransitionRequest) error {
 	return nil
 }
 
-func validateGateNotRerunTransitionRequest(req TransitionRequest) error {
+func validateSettledWithoutRunningTransition(req TransitionRequest) error {
 	if req.Entity != EntityTypeNode {
-		return fmt.Errorf("gate not-rerun requires node transition")
+		return fmt.Errorf("settling without running requires node transition")
 	}
 	if !req.NodeRunID.Valid || strings.TrimSpace(req.NodeRunID.String) == "" {
-		return fmt.Errorf("gate not-rerun requires node_run_id")
+		return fmt.Errorf("settling without running requires node_run_id")
 	}
 	if strings.TrimSpace(req.AttemptID) == "" {
-		return fmt.Errorf("gate not-rerun requires attempt_id")
+		return fmt.Errorf("settling without running requires attempt_id")
 	}
 	if req.FromState != "ready" || req.ToState != "succeeded" {
-		return fmt.Errorf("gate not-rerun requires ready -> succeeded transition")
+		return fmt.Errorf("settling without running requires ready -> succeeded transition")
 	}
 	if strings.TrimSpace(req.EventType) != "attempt.succeeded" {
-		return fmt.Errorf("gate not-rerun requires attempt.succeeded event_type")
+		return fmt.Errorf("settling without running requires attempt.succeeded event_type")
 	}
 	if req.EventSeq <= 0 {
-		return fmt.Errorf("gate not-rerun requires positive event sequence")
+		return fmt.Errorf("settling without running requires positive event sequence")
 	}
 	return nil
 }

@@ -155,7 +155,7 @@ func (o *orchestrationLoop) isNodeReady(ctx context.Context, run runSnapshot, no
 		if !ok {
 			return false, nil
 		}
-		if !conditionMatches(edge.On, attempt.NodeStatus, run.PlanState) {
+		if !conditionMatches(edge.On, edgeStatus(resolvedNodeClassForNodeID(edge.FromNodeID, nodeClasses), attempt.NodeStatus), run.PlanState) {
 			return false, nil
 		}
 	}
@@ -529,6 +529,16 @@ WHERE nr.run_id = ?
 		return 0, err
 	}
 	return latestWave, nil
+}
+
+// edgeStatus is the predecessor status an edge condition sees. An optional
+// node informs the Operator without deciding the run, so its failure counts
+// as success once its retries are exhausted.
+func edgeStatus(nodeClass, status string) string {
+	if status == "failed" && coreworkflow.BehaviorForNode("", nodeClass).Optional {
+		return "succeeded"
+	}
+	return status
 }
 
 func conditionMatches(on, predecessorStatus, planState string) bool {

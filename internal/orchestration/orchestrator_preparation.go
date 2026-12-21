@@ -41,6 +41,10 @@ func (o *orchestrationLoop) dispatchNodeAttempt(ctx context.Context, run runSnap
 	if err != nil || settled {
 		return err
 	}
+	settled, err = o.maybeSettleOpenItemsWithoutRaised(ctx, run, node, attempt, now)
+	if err != nil || settled {
+		return err
+	}
 	spec := executionSpecForNode(node.NodeID, node.NodeClass)
 	if spec.Mode != executionstore.ExecutionModeProviderBacked {
 		return o.prepareNodeAttempt(ctx, run, node, attempt, now, nil)

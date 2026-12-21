@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/workflow"
 	"kingdom/internal/securefs"
@@ -22,7 +23,8 @@ type promptDocument struct {
 	text, title, separator, fallback string
 	open                             providerexecution.ContentOpener
 	children                         []promptDocument
-	strip, sanitize, dropComposed    bool
+	strip, agentOutput, sanitize     bool
+	dropComposed                     bool
 }
 
 func promptLiteral(text string) promptDocument { return promptDocument{text: strings.TrimSpace(text)} }
@@ -36,7 +38,16 @@ func promptSection(title string, body promptDocument) promptDocument { body.titl
 func promptInstructions(parts ...promptDocument) promptDocument {
 	return promptJoin("\n\n"+instructionSectionSeparator+"\n\n", parts...)
 }
+
+// promptFiltered removes verdict control lines; it is for text a person wrote.
 func promptFiltered(body promptDocument) promptDocument { body.strip = true; return body }
+
+// promptAgentOutput also removes the Open Items section; it is for an agent's
+// answer forwarded to another agent.
+func promptAgentOutput(body promptDocument) promptDocument {
+	body.strip, body.agentOutput = true, true
+	return body
+}
 
 type promptFile struct {
 	*os.File
@@ -197,7 +208,7 @@ func copyPromptTransform(ctx context.Context, dst io.Writer, source io.ReaderAt,
 			return err
 		}
 		defer func() { f.Close(); os.Remove(f.Name()) }()
-		if err := stripPromptControlLines(ctx, f, source, offset, size); err != nil {
+		if err := stripPromptControlLines(ctx, f, source, offset, size, doc.agentOutput); err != nil {
 			return err
 		}
 		info, err := f.Stat()
@@ -264,11 +275,14 @@ func (p *promptControlPrefix) accept(data []byte) {
 		}
 	}
 }
-func stripPromptControlLines(ctx context.Context, dst io.Writer, source io.ReaderAt, offset, size int64) error {
+func stripPromptControlLines(ctx context.Context, dst io.Writer, source io.ReaderAt, offset, size int64, agentOutput bool) error {
 	r := bufio.NewReaderSize(io.NewSectionReader(source, offset, size), 64*1024)
 	out := bufio.NewWriterSize(dst, 64*1024)
-	var lineStart, lineSize, written int64
+	var lineStart, lineSize int64
+	var decided, keep bool
 	prefix := promptControlPrefix{}
+	sections := promptSectionFilter{active: agentOutput}
+	head := make([]byte, 0, openitems.MaxLineBytes+1)
 	buffer := make([]byte, 64*1024)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -276,20 +290,33 @@ func stripPromptControlLines(ctx context.Context, dst io.Writer, source io.Reade
 		}
 		part, err := r.ReadSlice('\n')
 		previousSize := lineSize
-		prefix.accept(part)
 		lineSize += int64(len(part))
-		if !prefix.drop && (prefix.decided || err != bufio.ErrBufferFull) {
-			if written == 0 && previousSize > 0 {
-				if _, copyErr := io.CopyBuffer(out, promptContextReader{ctx, io.NewSectionReader(source, offset+lineStart, previousSize)}, buffer); copyErr != nil {
-					return copyErr
+		complete := err != bufio.ErrBufferFull
+		if !decided {
+			// A line is decided once its verdict prefix is known and enough of
+			// it is read to tell whether it is a heading or code fence.
+			prefix.accept(part)
+			head = append(head, part[:min(cap(head)-len(head), len(part))]...)
+			if complete || (prefix.decided && len(head) == cap(head)) {
+				decided = true
+				keep = !prefix.drop && sections.keep(strings.TrimSuffix(string(head), "\n"))
+				if keep {
+					if previousSize > 0 {
+						if _, copyErr := io.CopyBuffer(out, promptContextReader{ctx, io.NewSectionReader(source, offset+lineStart, previousSize)}, buffer); copyErr != nil {
+							return copyErr
+						}
+					}
+					if _, writeErr := out.Write(part); writeErr != nil {
+						return writeErr
+					}
 				}
 			}
+		} else if keep {
 			if _, writeErr := out.Write(part); writeErr != nil {
 				return writeErr
 			}
-			written = lineSize
 		}
-		if err == bufio.ErrBufferFull {
+		if !complete {
 			continue
 		}
 		if err != nil && err != io.EOF {
@@ -297,8 +324,9 @@ func stripPromptControlLines(ctx context.Context, dst io.Writer, source io.Reade
 		}
 		lineStart += lineSize
 		lineSize = 0
-		written = 0
+		decided = false
 		prefix = promptControlPrefix{}
+		head = head[:0]
 		if err == io.EOF {
 			return out.Flush()
 		}
@@ -456,14 +484,18 @@ func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID,
 		promptSection("Current Work Order", workOrder),
 	}
 	if classID != workflow.NodeClassDelegatedExecution {
-		blocks = append(blocks, promptSection("Approved Plan", promptFiltered(plan)))
+		blocks = append(blocks, promptSection("Approved Plan", promptAgentOutput(plan)))
 	}
 	submittedWork := ""
-	if classID == workflow.NodeClassExecutionReview || classID == workflow.NodeClassValidationGates {
+	if classID == workflow.NodeClassExecutionReview || classID == workflow.NodeClassValidationGates || classID == workflow.NodeClassOpenItems {
 		submittedWork = o.submittedWorkForRun(ctx, runID)
 	}
+	guidanceTitle := "Upstream Guidance"
+	if classID == workflow.NodeClassOpenItems {
+		guidanceTitle = "Raised Open Items"
+	}
 	blocks = append(blocks,
-		promptSection("Upstream Guidance", promptFiltered(guidance)),
+		promptSection(guidanceTitle, promptFiltered(guidance)),
 		promptSection("Submitted Work", promptLiteral(submittedWork)),
 	)
 	return promptInstructions(

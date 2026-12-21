@@ -405,7 +405,7 @@ func TestPlanningAndSynthesisAuthoritySurvivesCompleteGuidanceReplacement(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "under Open Items", "leave out their status and what you did or didn't do about them"} {
+		for _, want := range []string{"Preserve gates required by the work order, runtime policy, or decisions already accepted", "cannot change them or run commands", "needs a person's approval, confirmation, or decision under", "leave out their status and what you did or didn't do about them"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s protected contract missing %q", tc.role, want)
 			}
@@ -611,7 +611,8 @@ func TestWorkspaceGitFactReachesOnlyClassesThatRunCommands(t *testing.T) {
 
 // Rework is for what a further attempt at the work can fix: the review and
 // validation gates list what needs a person's approval, confirmation, or
-// decision under Open Items instead of rejecting on it, and the plan and the
+// decision under a fixed Open Items heading instead of rejecting on it, and the
+// Open Items step turns those into one list the person can act on, and the plan and the
 // synthesis state the details they chose as assumptions that approving the
 // plan accepts, instead of steps to confirm them later. Where fully meeting one
 // requirement would break another, the synthesis names the situation and the
@@ -628,10 +629,14 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		text    string
 		classes []string
 	}{
-		{"it cannot obtain a person's approval, confirmation, or decision. List those under Open Items", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
+		{"it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 		{"approving the plan accepts them", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
 		{"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.", []string{workflow.NodeClassPlanDrafting}},
-		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis, workflow.NodeClassPlanDrafting}},
+		{"Put anything that needs a person's approval, confirmation, or decision under Open Items", []string{workflow.NodeClassAdvisorySynthesis}},
+		{"Put anything that needs a person's approval, confirmation, or decision under an `## Open Items` heading", []string{workflow.NodeClassPlanDrafting}},
+		{"When a detail the work needs requires a person's approval, choose it and list its approval as the Open Item; do not leave the detail out.", []string{workflow.NodeClassPlanDrafting}},
+		{"Merge items that ask for the same thing, and keep different requests separate. Do not add items, and do not drop any.", []string{workflow.NodeClassOpenItems}},
+		{"End each item with the ids of the raised items it covers in brackets", []string{workflow.NodeClassOpenItems}},
 		{"Find the situations where fully meeting one requirement would break another or a decision already accepted.", []string{workflow.NodeClassPlanDrafting}},
 		{"approving the plan accepts it, so it is not an Open Item, and the work is judged against it.", []string{workflow.NodeClassPlanDrafting}},
 		{"Name the situations where fully meeting one requirement would break another", []string{workflow.NodeClassAdvisorySynthesis}},

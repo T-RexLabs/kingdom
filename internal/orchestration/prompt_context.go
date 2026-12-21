@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/verdict"
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
@@ -94,7 +95,7 @@ func (o *orchestrationLoop) advisorSynthesisDocument(ctx context.Context, runID 
 		if strings.TrimSpace(record.NodeID) == "" {
 			continue
 		}
-		body, err := a.prepare(promptFiltered(o.executionOutputDocument(record)))
+		body, err := a.prepare(promptAgentOutput(o.executionOutputDocument(record)))
 		if err != nil {
 			return promptDocument{}, err
 		}
@@ -206,7 +207,7 @@ func (o *orchestrationLoop) reworkResponsesDocument(records []executionstore.Run
 		if !asksForRework(reason) {
 			continue
 		}
-		doc := promptFiltered(o.executionOutputDocument(record))
+		doc := promptAgentOutput(o.executionOutputDocument(record))
 		doc.sanitize = true
 		body, err := a.prepare(doc)
 		if err != nil {
@@ -233,7 +234,7 @@ func (o *orchestrationLoop) reworkResponsesDocument(records []executionstore.Run
 // handoff instruction, so the rework reads oldest first. A plan revised after
 // rework keeps what remains valid and changes only what is necessary.
 func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runID string, scoped, approved promptDocument, a *promptAssembly) (promptDocument, error) {
-	approvedFile, err := a.prepare(promptFiltered(approved))
+	approvedFile, err := a.prepare(promptAgentOutput(approved))
 	if err != nil {
 		return promptDocument{}, err
 	}
@@ -243,7 +244,7 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 	if err != nil {
 		return promptDocument{}, err
 	}
-	scoped = promptFiltered(scoped)
+	scoped = promptAgentOutput(scoped)
 	scoped.dropComposed = true
 	scopedFile, err := a.prepare(scoped)
 	if err != nil {
@@ -262,10 +263,21 @@ func (o *orchestrationLoop) builderInstructionDocument(ctx context.Context, runI
 
 func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID, nodeID, nodeClass string, attempt int, delegator, delegate string, approved promptDocument, a *promptAssembly) (promptDocument, string, error) {
 	class := resolvedNodeClass(nodeID, nodeClass)
+	if class == workflow.NodeClassOpenItems {
+		raised, err := o.raisedOpenItems(ctx, runID)
+		if err != nil {
+			return promptDocument{}, "", err
+		}
+		lines := make([]string, 0, len(raised))
+		for _, item := range raised {
+			lines = append(lines, fmt.Sprintf("- [%s] %s", item.ID, item.Text))
+		}
+		return promptLiteral(strings.Join(lines, "\n")), "", nil
+	}
 	if delegator == "" {
 		return promptDocument{}, "", nil
 	}
-	scoped := strings.TrimSpace(stripControlCommandLines(o.latestScopedInstructionForNode(ctx, runID, nodeID, delegator, delegate)))
+	scoped := strings.TrimSpace(stripAgentOutput(o.latestScopedInstructionForNode(ctx, runID, nodeID, delegator, delegate)))
 	if scoped != "" && class != "advisory_synthesis" && class != "delegated_execution" {
 		return promptLiteral(scoped), scoped, nil
 	}
@@ -283,7 +295,7 @@ func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID,
 			return promptDocument{}, "", err
 		}
 		if found {
-			guidance, err := a.prepare(promptFiltered(promptSource(func(ctx context.Context) (io.ReadCloser, error) {
+			guidance, err := a.prepare(promptAgentOutput(promptSource(func(ctx context.Context) (io.ReadCloser, error) {
 				return o.planningOutputStore().OpenContent(ctx, output)
 			})))
 			if err != nil {
@@ -293,7 +305,7 @@ func (o *orchestrationLoop) dispatchGuidanceDocument(ctx context.Context, runID,
 				return promptInstructions(append(feedback, promptPrepared(guidance))...), scoped, nil
 			}
 		}
-		upstream := stripControlCommandLines(o.latestScopedInstructionForNode(ctx, runID, "advisory_synthesis", deterministicAgentIDForRole("governance"), delegator))
+		upstream := stripAgentOutput(o.latestScopedInstructionForNode(ctx, runID, "advisory_synthesis", deterministicAgentIDForRole("governance"), delegator))
 		return promptInstructions(append(feedback, promptLiteral(upstream))...), scoped, nil
 	case workflow.NodeClassDelegatedExecution:
 		doc, err := o.builderInstructionDocument(ctx, runID, promptLiteral(scoped), approved, a)
@@ -397,4 +409,18 @@ func (o *orchestrationLoop) prepareDispatchPrompt(ctx context.Context, run runSn
 	}
 	file.sha = hex.EncodeToString(h.Sum(nil))
 	return file, scoped, dispatchPromptConfiguration{SystemPrompt: systemPrompt}, nil
+}
+
+// raisedOpenItems returns the Open Items the run's steps raised, for the Open
+// Items step to summarize.
+func (o *orchestrationLoop) raisedOpenItems(ctx context.Context, runID string) ([]openitems.Raised, error) {
+	steps, err := o.canonicalExecutionStore().OpenItemSteps(ctx, []string{runID})
+	if err != nil {
+		return nil, err
+	}
+	outputs := make([]openitems.StepOutput, 0, len(steps[runID]))
+	for _, step := range steps[runID] {
+		outputs = append(outputs, step.StepOutput)
+	}
+	return openitems.RaisedItems(outputs), nil
 }

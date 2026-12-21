@@ -16,14 +16,16 @@ func gatedWorkOrder() Definition {
 			{NodeID: "execution_review", RequiredRole: "reviewer", NodeClass: NodeClassExecutionReview},
 			{NodeID: "quality_validation", RequiredRole: "qa-validator", NodeClass: NodeClassValidationGates},
 			{NodeID: "security_validation", RequiredRole: "security-validator", NodeClass: NodeClassValidationGates},
+			{NodeID: "open_items", RequiredRole: "coordinator", NodeClass: NodeClassOpenItems},
 			{NodeID: "completion", RequiredRole: "governance", NodeClass: "completion"},
 		},
 		Edges: []Edge{
 			{From: "implementation", To: "execution_review", On: "success"},
 			{From: "execution_review", To: "quality_validation", On: "success"},
 			{From: "execution_review", To: "security_validation", On: "success"},
-			{From: "quality_validation", To: "completion", On: "success"},
-			{From: "security_validation", To: "completion", On: "success"},
+			{From: "quality_validation", To: "open_items", On: "success"},
+			{From: "security_validation", To: "open_items", On: "success"},
+			{From: "open_items", To: "completion", On: "success"},
 		},
 		Metadata: Metadata{MaxExecutionReviewCycles: refInt(5), MaxValidationReworkCycles: refInt(5)},
 	}
@@ -44,15 +46,18 @@ func TestGateVariantsJoinTheNeighboursOfEachRemovedGate(t *testing.T) {
 		"work-order-without-review-v1": {
 			"implementation>quality_validation:success",
 			"implementation>security_validation:success",
-			"quality_validation>completion:success",
-			"security_validation>completion:success",
+			"open_items>completion:success",
+			"quality_validation>open_items:success",
+			"security_validation>open_items:success",
 		},
 		"work-order-without-validation-v1": {
-			"execution_review>completion:success",
+			"execution_review>open_items:success",
 			"implementation>execution_review:success",
+			"open_items>completion:success",
 		},
 		"work-order-without-review-validation-v1": {
-			"implementation>completion:success",
+			"implementation>open_items:success",
+			"open_items>completion:success",
 		},
 	}
 	if len(variants) != len(want) {
