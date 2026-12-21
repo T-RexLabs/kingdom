@@ -25,6 +25,7 @@ export function observedProviderRunning(
 }
 
 const NODE_WIDTH = 150;
+const FIT_INSET = 16;
 const GAP = 14;
 const MARGIN = 36;
 
@@ -66,7 +67,7 @@ export function layoutRunGraph(graph: RunGraphResponse) {
     const rowHeight = layer.every(
       (node) => node.execution_ownership === "runtime_owned",
     )
-      ? 34
+      ? 42
       : 58;
     const start = (width - (layer.length * (NODE_WIDTH + GAP) - GAP)) / 2;
     const row = layer.map((node, index) => ({
@@ -100,4 +101,33 @@ export function layoutRunGraph(graph: RunGraphResponse) {
     ];
   });
   return { nodes, edges, width, height: Math.max(140, y + MARGIN - 25) };
+}
+
+type Size = { width: number; height: number };
+
+/** The canvas height that shows the whole layout at the given canvas width,
+ * with the same inset fitGraph keeps. */
+export function fittedCanvasHeight(width: number, layout: Size) {
+  const k = fitGraph({ width, height: Infinity }, layout).k;
+  return Math.ceil(layout.height * k + FIT_INSET * 2);
+}
+
+/** The view that shows the whole layout inside the viewport: centered, with
+ * an inset on every side, and never enlarged past its natural size. */
+export function fitGraph(viewport: Size, layout: Size) {
+  const k = Math.min(
+    1,
+    Math.max(
+      0.01,
+      Math.min(
+        (viewport.width - FIT_INSET * 2) / layout.width,
+        (viewport.height - FIT_INSET * 2) / layout.height,
+      ),
+    ),
+  );
+  return {
+    x: (viewport.width - layout.width * k) / 2,
+    y: (viewport.height - layout.height * k) / 2,
+    k,
+  };
 }

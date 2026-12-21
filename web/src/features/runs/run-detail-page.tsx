@@ -821,6 +821,11 @@ export function RunDetailPage() {
     : governanceState.isAwaitingFinalApproval
       ? "Review Final Decision"
       : null;
+  const planPanelTitle = governanceState.isAwaitingPlanApproval
+    ? "Plan Review"
+    : governanceState.isAwaitingFinalApproval
+      ? "Final Decision"
+      : "Run Plan";
 
   const connected = runStreamState === "open";
   const startedLabel = run.started_at
@@ -1203,7 +1208,7 @@ export function RunDetailPage() {
             panel === "files"
               ? "Run Files"
               : panel === "plan"
-                ? "Plan Review"
+                ? planPanelTitle
                 : "Run Details"
           }
           size="xl"

@@ -50,6 +50,18 @@ const wideGraph: RunGraphResponse = {
   })),
 };
 
+const tallGraph: RunGraphResponse = {
+  ...graph,
+  nodes: Array.from({ length: 16 }, (_, index) => ({
+    ...graph.nodes[1],
+    node_id: `step_${index}`,
+  })),
+  edges: Array.from({ length: 15 }, (_, index) => ({
+    from: `step_${index}`,
+    to: `step_${index + 1}`,
+  })),
+};
+
 function mockViewportResize(initialWidth: number, initialHeight: number) {
   const resizeObservers: Array<(width: number, height: number) => void> = [];
 
@@ -160,6 +172,32 @@ describe("workflow DAG", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     fireEvent.click(screen.getByRole("button", { name: "Fit graph" }));
     expect(readGraphTransform(svg)).toEqual(frame);
+  });
+  it("fits a tall graph inside the canvas height, centered", () => {
+    mockViewportResize(1100, 610);
+    render(<DAGVisualization graph={tallGraph} nodes={[]} />);
+    const svg = screen.getByRole("group", { name: "Run execution DAG" });
+    const layout = layoutRunGraph(tallGraph);
+    expect(layout.height).toBeGreaterThan(610);
+
+    const frame = readGraphTransform(svg);
+    expect(frame.scale).toBeLessThan(1);
+    expect(frame.y).toBeGreaterThanOrEqual(0);
+    expect(frame.y + layout.height * frame.scale).toBeLessThanOrEqual(610);
+    expect(frame.x * 2 + layout.width * frame.scale).toBeCloseTo(1100);
+    expect(svg).toHaveAttribute("data-view", "overview");
+  });
+  it("lets a touch swipe scroll the page over the overview and pan the graph once zoomed in", () => {
+    mockViewportResize(1100, 610);
+    render(<DAGVisualization graph={tallGraph} nodes={[]} />);
+    const svg = screen.getByRole("group", { name: "Run execution DAG" });
+    expect(svg).toHaveClass("touch-pan-y");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(svg).toHaveClass("touch-none");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fit graph" }));
+    expect(svg).toHaveClass("touch-pan-y");
   });
   it("preserves a manually adjusted view when node status updates", () => {
     mockViewportResize(1100, 610);
