@@ -51,6 +51,7 @@ describe("governance actions visibility", () => {
     updated_at: "2026-03-06T10:00:00.000Z",
     last_activity_at: "2026-03-06T10:00:00.000Z",
     start_state: "not_started",
+    open_item_count: 0,
   };
 
   const failedRun: RunSummary = {

@@ -48,6 +48,7 @@ import { RunExecutionPicker } from "./run-execution-picker";
 import { RunDiagnostics } from "./run-diagnostics";
 import { RunOutput, RunPublicationPanel } from "./run-output";
 import { RunLiveStatus } from "./run-live-status";
+import { RunOpenItems } from "./run-open-items";
 import { RunReworkSummary } from "./run-rework-summary";
 import { RoundDecisionCard } from "./round-decision-card";
 import { isActiveProviderBackedExecution } from "./run-status-semantics";
@@ -97,10 +98,18 @@ type SelectedExecutionState = {
   attemptId: string | null;
 };
 
-const tabs: { id: RunDetailTab; label: string }[] = [
-  { id: "workflow", label: "Workflow" },
-  { id: "execution", label: "Agent Activity" },
-];
+type RunDetailTabItem = { id: RunDetailTab; label: string; count?: number };
+
+/** The run's tabs; Open Items shows only when the run has some. */
+function runDetailTabs(openItemCount: number): RunDetailTabItem[] {
+  return [
+    { id: "workflow", label: "Workflow" },
+    ...(openItemCount > 0
+      ? [{ id: "open_items" as const, label: "Open Items", count: openItemCount }]
+      : []),
+    { id: "execution", label: "Agent Activity" },
+  ];
+}
 export function RunDetailPage() {
   const { runId } = useParams({ from: "/runs/$runId" });
   const workName = useThemeCopy("workOrder.singular");
@@ -108,12 +117,6 @@ export function RunDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const runMountStartedAtRef = useRef(0);
-  const activeTab: RunDetailTab = search.tab ?? "workflow";
-  // Agent Activity fills the page viewport once scrolled, keeping the tabs,
-  // pickers and agent identity in view while the activity scrolls inside.
-  const fillsViewport = activeTab === "execution";
-  const [scrollViewport, setScrollViewport] = useState<HTMLDivElement | null>(null);
-  const viewportHeight = useScrollViewportHeight(scrollViewport, fillsViewport);
   const panel = search.panel;
   const detailSection = search.section ?? "context";
   const [diagnosticsRunId, setDiagnosticsRunId] = useState<string | null>(null);
@@ -124,6 +127,19 @@ export function RunDetailPage() {
   const runQuery = useRun(runId);
   const run = runQuery.data;
   const runReady = runQuery.isSuccess;
+  const openItemCount = runQuery.data?.open_item_count ?? 0;
+  const tabs = useMemo(() => runDetailTabs(openItemCount), [openItemCount]);
+  const requestedTab: RunDetailTab = search.tab ?? "workflow";
+  // A link to Open Items falls back to the workflow once the run shows none.
+  const activeTab: RunDetailTab =
+    requestedTab === "open_items" && runReady && openItemCount === 0
+      ? "workflow"
+      : requestedTab;
+  // Agent Activity fills the page viewport once scrolled, keeping the tabs,
+  // pickers and agent identity in view while the activity scrolls inside.
+  const fillsViewport = activeTab === "execution";
+  const [scrollViewport, setScrollViewport] = useState<HTMLDivElement | null>(null);
+  const viewportHeight = useScrollViewportHeight(scrollViewport, fillsViewport);
   const executionVisible =
     activeTab === "execution" || panel === "files" || diagnosticsOpen;
   const graphVisible = true;
@@ -1095,6 +1111,11 @@ export function RunDetailPage() {
                     )}
                   >
                     {tab.label}
+                    {tab.count !== undefined && (
+                      <span className="rounded-full bg-status-attention/15 px-2 py-0.5 text-xs font-semibold text-status-attention">
+                        {tab.count}
+                      </span>
+                    )}
                   </button>
                 ))}
               </nav>
@@ -1130,6 +1151,8 @@ export function RunDetailPage() {
                 ) : (
                   <TabLoading />
                 ))}
+              {activeTab === "open_items" &&
+                (run ? <RunOpenItems openItems={run.open_items} /> : <TabLoading />)}
               {activeTab === "execution" &&
                 (executionsQuery.isPending && !nodes.length ? (
                   <TabLoading />

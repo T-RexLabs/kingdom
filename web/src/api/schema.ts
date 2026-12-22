@@ -3128,6 +3128,8 @@ export interface components {
          *     }
          */
         RunSummary: {
+            /** @description How many Open Items the run has, as the run page lists them. */
+            open_item_count: number;
             run_id: string;
             workflow_id: string;
             work_order_id: string;
@@ -3193,6 +3195,22 @@ export interface components {
             event_id: string;
             run_event_seq: number;
         };
+        /** @description What the run left for a person to approve, confirm, or decide. Open Items never block a run. */
+        RunOpenItems: {
+            items: components["schemas"]["RunOpenItem"][];
+            /** @description Whether the Open Items step merged the items into one list; otherwise each shows as its step raised it. */
+            summarized: boolean;
+        };
+        RunOpenItem: {
+            /** @description The item in Markdown. */
+            text: string;
+            raised_by: components["schemas"]["RunOpenItemSource"][];
+        };
+        RunOpenItemSource: {
+            node_id: string;
+            /** @description The step's role; the run page names the step by it, as the workflow does. */
+            required_role: string;
+        };
         /**
          * @example {
          *       "run_id": "run_123",
@@ -3249,6 +3267,7 @@ export interface components {
             validation_not_rerun?: components["schemas"]["NotRerunCause"];
             failed_nodes: components["schemas"]["RunGraphNode"][];
             stream_cursor?: components["schemas"]["RunStreamCursor"];
+            open_items: components["schemas"]["RunOpenItems"];
         };
         RunListResponse: {
             items: components["schemas"]["RunSummary"][];

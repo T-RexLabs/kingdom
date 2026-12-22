@@ -6869,7 +6869,7 @@ func TestDispatchNodeAttemptCompletesGateNotRerunProjectionAfterConflict(t *test
 	}
 
 	transition := state.NewTransitionService(db, nil)
-	if err := transition.RecordGateNotRerun(context.Background(), state.GateNotRerunRecordRequest{Transition: state.TransitionRequest{
+	if err := transition.RecordSettledWithoutRunning(context.Background(), state.SettleWithoutRunningRequest{Transition: state.TransitionRequest{
 		TransitionID:    "tr_orch_run_dispatch_review_cap_conflict_custom_review_gate_2_not_rerun",
 		EventID:         "evt_orch_run_dispatch_review_cap_conflict_custom_review_gate_2_not_rerun",
 		RunID:           "run_dispatch_review_cap_conflict",
@@ -6989,7 +6989,7 @@ func TestDispatchNodeAttemptRecreatesMissingGateNotRerunOutboxAfterConflict(t *t
 	}
 
 	transition := state.NewTransitionService(db, nil)
-	if err := transition.RecordGateNotRerun(context.Background(), state.GateNotRerunRecordRequest{Transition: state.TransitionRequest{
+	if err := transition.RecordSettledWithoutRunning(context.Background(), state.SettleWithoutRunningRequest{Transition: state.TransitionRequest{
 		TransitionID:    "tr_orch_run_dispatch_review_cap_missing_outbox_conflict_custom_review_gate_2_not_rerun",
 		EventID:         "evt_orch_run_dispatch_review_cap_missing_outbox_conflict_custom_review_gate_2_not_rerun",
 		RunID:           "run_dispatch_review_cap_missing_outbox_conflict",

@@ -164,7 +164,7 @@ func seedReviewBeyondLimit(t *testing.T, db *sql.DB, whenRoundsRunOut string) {
 }
 
 func recordReviewNotRerun(svc *TransitionService, reasonCode string) error {
-	return svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	return svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_success",
 		EventID:         "evt_loop_cap_success",
 		RunID:           "run_loop_cap",
@@ -282,11 +282,11 @@ func TestTransitionServiceRecoverGateNotRerunConflictQueuesMissingOutboxAfterCom
 		EventSeq:        1,
 		PayloadJSON:     `{"status":"ok"}`,
 	}
-	if err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: transition, ParticipantNodeIDs: []string{"custom_review_gate"}}); err != nil {
+	if err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: transition, ParticipantNodeIDs: []string{"custom_review_gate"}}); err != nil {
 		t.Fatalf("record gate not-rerun without outbox: %v", err)
 	}
 
-	projectionRequired, err := svc.RecoverGateNotRerunConflict(context.Background(), GateNotRerunRecordRequest{
+	projectionRequired, err := svc.RecoverSettledWithoutRunningConflict(context.Background(), SettleWithoutRunningRequest{
 		Transition: transition,
 		CompletionOutbox: &executionstore.QueueOutboxRequest{
 			OutboxID:      "outbox_loop_cap_missing_outbox",
@@ -300,7 +300,7 @@ func TestTransitionServiceRecoverGateNotRerunConflictQueuesMissingOutboxAfterCom
 		},
 	})
 	if err != nil {
-		t.Fatalf("recover gate not-rerun conflict: %v", err)
+		t.Fatalf("recover settle-without-running conflict: %v", err)
 	}
 	if !projectionRequired {
 		t.Fatal("expected missing outbox recovery to require projection")
@@ -333,7 +333,7 @@ func TestTransitionServiceRecoverGateNotRerunConflictNoOpsWhenAnotherTransitionW
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_conflict_winner_1', 'run_loop_cap_conflict_winner', 'custom_review_gate', 1,1, 'running', 'reviewer', 'agent_review_conflict_winner', 1, '2026-03-01T12:04:59Z', NULL)`)
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, provider_session_id, started_at, failure_code, failure_text, created_at, updated_at) VALUES ('run_loop_cap_conflict_winner:custom_review_gate:1', 'run_loop_cap_conflict_winner', 'nr_loop_cap_conflict_winner_1', 'running', 'provider_backed', 'server_response', 'worker-1', '%s', 1, 'session_run_loop_cap_conflict_winner_custom_review_gate_1', 'ses_conflict_winner', '%s', '', '', '%s', '%s')`, "2026-03-01T12:10:00Z", now, now, now))
 
-	projectionRequired, err := NewTransitionService(db, nil).RecoverGateNotRerunConflict(context.Background(), GateNotRerunRecordRequest{
+	projectionRequired, err := NewTransitionService(db, nil).RecoverSettledWithoutRunningConflict(context.Background(), SettleWithoutRunningRequest{
 		Transition: TransitionRequest{
 			TransitionID:    "tr_loop_cap_conflict_winner",
 			EventID:         "evt_loop_cap_conflict_winner",
@@ -368,7 +368,7 @@ func TestTransitionServiceRecoverGateNotRerunConflictNoOpsWhenAnotherTransitionW
 		},
 	})
 	if err != nil {
-		t.Fatalf("recover gate not-rerun conflict after other winner: %v", err)
+		t.Fatalf("recover settle-without-running conflict after other winner: %v", err)
 	}
 	if projectionRequired {
 		t.Fatal("expected no projection when another transition already won")
@@ -400,7 +400,7 @@ func TestTransitionServiceRecordGateNotRerunRejectsWhenCapNotReached(t *testing.
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_reject_review_2', 'run_loop_cap_reject', 'custom_review_gate', 2,2, 'ready', 'reviewer', 'agent_review', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_reject",
 		EventID:         "evt_loop_cap_reject",
 		RunID:           "run_loop_cap_reject",
@@ -449,7 +449,7 @@ func TestTransitionServiceRecordGateNotRerunSucceedsAtCurrentReviewBoundaryAttem
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_boundary_review_2', 'run_loop_cap_boundary', 'custom_review_gate', 2,2, 'ready', 'reviewer', 'agent_review_boundary', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_boundary_reject",
 		EventID:         "evt_loop_cap_boundary_reject",
 		RunID:           "run_loop_cap_boundary",
@@ -508,7 +508,7 @@ func TestTransitionServiceRecordGateNotRerunSucceedsWhenReadyValidationAttemptIs
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_loop_cap_qa_3', 'run_validation_loop_cap', 'custom_validation_gate_qa', 3,3, 'ready', 'qa-validator', 'agent_validation_qa', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_validation_loop_cap_success",
 		EventID:         "evt_validation_loop_cap_success",
 		RunID:           "run_validation_loop_cap",
@@ -556,7 +556,7 @@ func TestTransitionServiceRecordGateNotRerunSucceedsAtCurrentValidationBoundaryA
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_loop_cap_boundary_qa_2', 'run_validation_loop_cap_boundary', 'custom_validation_gate_qa', 2,2, 'ready', 'qa-validator', 'agent_validation_boundary_qa', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_validation_loop_cap_boundary_reject",
 		EventID:         "evt_validation_loop_cap_boundary_reject",
 		RunID:           "run_validation_loop_cap_boundary",
@@ -630,7 +630,7 @@ func TestTransitionServiceRecordGateNotRerunRejectsValidationAfterMixedWaveHardF
 			mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_validation_loop_cap_reject_qa_2', 'run_validation_loop_cap_reject', 'custom_validation_gate_qa', 2,2, 'ready', 'qa-validator', 'agent_validation_qa', 1, NULL, NULL)`)
 
 			svc := NewTransitionService(db, nil)
-			err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+			err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 				TransitionID:    "tr_validation_loop_cap_reject",
 				EventID:         "evt_validation_loop_cap_reject",
 				RunID:           "run_validation_loop_cap_reject",
@@ -684,7 +684,7 @@ func TestTransitionServiceRecordGateNotRerunUsesReviewScopeParticipants(t *testi
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_scope_review_a_2', 'run_loop_cap_scope_review', 'custom_review_gate_a', 2,2, 'ready', 'reviewer', 'agent_review_scope', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_scope_review",
 		EventID:         "evt_loop_cap_scope_review",
 		RunID:           "run_loop_cap_scope_review",
@@ -733,7 +733,7 @@ func TestTransitionServiceRecordGateNotRerunUsesValidationScopeParticipants(t *t
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_loop_cap_scope_validation_qa_2', 'run_loop_cap_scope_validation', 'custom_validation_gate_qa', 2,2, 'ready', 'qa-validator', 'agent_validation_scope_qa', 1, NULL, NULL)`)
 
 	svc := NewTransitionService(db, nil)
-	err := svc.RecordGateNotRerun(context.Background(), GateNotRerunRecordRequest{Transition: TransitionRequest{
+	err := svc.RecordSettledWithoutRunning(context.Background(), SettleWithoutRunningRequest{Transition: TransitionRequest{
 		TransitionID:    "tr_loop_cap_scope_validation",
 		EventID:         "evt_loop_cap_scope_validation",
 		RunID:           "run_loop_cap_scope_validation",

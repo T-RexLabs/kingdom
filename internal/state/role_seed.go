@@ -41,7 +41,7 @@ var canonicalRoles = []CanonicalRole{
 	{
 		RoleID:                         "coordinator",
 		DisplayName:                    "Coordinator",
-		Description:                    "Combines the advisors' input, settles open questions, and gives the next roles clear direction.",
+		Description:                    "Combines the advisors' input, settles open questions, gives the next roles clear direction, and writes the run's Open Items.",
 		CanSpawn:                       true,
 		AgentModelSelectorSectionID:    "coordinator",
 		AgentModelSelectorSectionLabel: "Coordinator",

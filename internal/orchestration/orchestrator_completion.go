@@ -697,9 +697,8 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 	currentOutcome := normalizeExecutionOutcome(result.outcome, execErr)
 	hasCanonicalSettlement := hasPersistedAttemptExecution && strings.TrimSpace(persistedAttemptExecution.CanonicalSettlementID) != ""
 	currentNodeClass := resolvedNodeClass(result.node.NodeID, result.node.NodeClass)
-	_, notRerunCode := workflow.NotRerunCauseOfReasonCode(currentNodeClass, currentExecutionReasonCode(currentOutcome, nil))
-	alreadyNotRerun := execErr == nil && notRerunCode
-	if result.attempt.ExecutionMode == executionstore.ExecutionModeProviderBacked && !hasCanonicalSettlement && !alreadyNotRerun {
+	settledWithoutRunning := execErr == nil && workflow.SettledWithoutRunning(currentNodeClass, currentExecutionReasonCode(currentOutcome, nil))
+	if result.attempt.ExecutionMode == executionstore.ExecutionModeProviderBacked && !hasCanonicalSettlement && !settledWithoutRunning {
 		return fmt.Errorf("provider-backed attempt %q reached projection without a canonical settlement", result.attemptID)
 	}
 	terminalState := projectedNodeTerminalState(currentOutcome)
@@ -949,8 +948,8 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 			slog.Warn("failed to sync agent operational status after completion", "agent_id", result.attempt.AgentID, "error", statusErr)
 		}
 	}
-	evaluateReviewReworkAfterProjection := currentNodeClass == workflow.NodeClassExecutionReview && !alreadyNotRerun
-	evaluateValidationReworkAfterProjection := currentNodeClass == workflow.NodeClassValidationGates && !alreadyNotRerun
+	evaluateReviewReworkAfterProjection := currentNodeClass == workflow.NodeClassExecutionReview && !settledWithoutRunning
+	evaluateValidationReworkAfterProjection := currentNodeClass == workflow.NodeClassValidationGates && !settledWithoutRunning
 
 	if isDurableExecutionTerminalState(actualAttemptState) && (runTerminalized || nodeStatus != projectedNodeTerminalState(currentOutcome)) {
 		durablePlanningOutput := (*state.CreateRunPlanningOutputRequest)(nil)

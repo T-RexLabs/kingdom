@@ -32,7 +32,7 @@ describe("run detail tabs", () => {
     );
   });
   it("accepts the canonical run-detail tab ids", () => {
-    expect(RUN_DETAIL_TABS).toEqual(["workflow", "execution"]);
+    expect(RUN_DETAIL_TABS).toEqual(["workflow", "open_items", "execution"]);
     expect(RUN_DETAIL_TABS.every((tab) => isRunDetailTab(tab))).toBe(true);
   });
 

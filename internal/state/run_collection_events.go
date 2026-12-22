@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
+
+	executionstore "kingdom/internal/execution/store"
 )
 
 const (
@@ -105,6 +108,13 @@ func projectRunCollectionPayloadTx(ctx context.Context, tx *sql.Tx, req RunColle
 		payload["pending_approval_key"] = projection.PendingApprovalKey
 	}
 	payload["publish_mode"] = projection.PublishMode
+	// Open Items never decide a run: when they cannot be counted the event
+	// leaves the count out and lists refetch the run instead.
+	if counts, err := executionstore.OpenItemCounts(ctx, tx, []string{projection.RunID}); err == nil {
+		payload["open_item_count"] = counts[projection.RunID]
+	} else {
+		slog.Warn("count open items for run collection event", "run_id", projection.RunID, "error", err)
+	}
 	if len(projection.ModelSelection) > 0 {
 		payload["model_selection"] = projection.ModelSelection
 	}

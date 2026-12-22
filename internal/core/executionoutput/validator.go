@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"kingdom/internal/core/errorcatalog"
+	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/verdict"
 	"kingdom/internal/core/workflow"
 )
@@ -39,8 +41,14 @@ func Validate(nodeID, nodeClass, finalText, structuredPayloadJSON string) (Resul
 	return result, nil
 }
 
+// openItemsKey is the structured payload key for the Open Items Kingdom read
+// from a response. Kingdom's reading replaces anything the provider claimed.
+const openItemsKey = "open_items"
+
 func ValidateReader(nodeID, nodeClass string, reader io.Reader, structuredPayloadJSON string) (Result, error) {
-	scan, err := verdict.ScanReader(reader)
+	class := workflow.ResolveNodeClass(nodeID, nodeClass)
+	var items openitems.Collector
+	scan, err := verdict.ScanReader(io.TeeReader(reader, &items))
 	if err != nil {
 		return Result{}, &ValidationError{ReasonCode: string(errorcatalog.CodeLLMInvalidResponse), message: fmt.Sprintf("read provider response: %v", err)}
 	}
@@ -54,7 +62,18 @@ func ValidateReader(nodeID, nodeClass string, reader io.Reader, structuredPayloa
 	}
 	result := Result{}
 
-	switch workflow.ResolveNodeClass(nodeID, nodeClass) {
+	delete(structured, openItemsKey)
+	switch {
+	case slices.Contains(openitems.RaisingClasses, class):
+		if raised := items.Items(); len(raised) > 0 {
+			structured[openItemsKey] = raised
+		}
+	case class == workflow.NodeClassOpenItems:
+		if summary := openitems.Summaries(items.Items()); len(summary) > 0 {
+			structured[openItemsKey] = summary
+		}
+	}
+	switch class {
 	case workflow.NodeClassExecutionReview:
 		if err := applyVerdict(&result, structured, scan, "execution review", string(errorcatalog.CodeLLMInvalidResponse), verdict.ReworkReasonCodeExecutionReview, "review requested rework"); err != nil {
 			return Result{}, err

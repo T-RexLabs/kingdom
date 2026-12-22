@@ -191,6 +191,8 @@ func (c Catalog) Validate(requiredRoleIDs []string) error {
 		{"execution_review.response_format", c.NodeContracts["execution_review"].ResponseFormat},
 		{"validation_gates.inspection_workspace", c.NodeContracts["validation_gates"].InspectionWorkspace},
 		{"validation_gates.response_format", c.NodeContracts["validation_gates"].ResponseFormat},
+		{"open_items.inspection_workspace", c.NodeContracts["open_items"].InspectionWorkspace},
+		{"open_items.response_format", c.NodeContracts["open_items"].ResponseFormat},
 	}
 	for _, name := range []string{"default", "review", "validation"} {
 		requiredRules = append(requiredRules, struct {

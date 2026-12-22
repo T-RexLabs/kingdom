@@ -29,6 +29,7 @@ const baseRun = {
   updated_at: "2026-03-06T10:01:00.000Z",
   last_activity_at: "2026-03-06T10:01:00.000Z",
   start_state: "not_started",
+  open_item_count: 0,
   reviews: true,
   validations: true,
   when_rounds_run_out: "pass_and_continue",

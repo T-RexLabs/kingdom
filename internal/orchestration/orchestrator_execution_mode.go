@@ -50,7 +50,7 @@ func executionSpecForNode(nodeID, nodeClass string) nodeExecutionSpec {
 		switch coreworkflow.ResolveNodeClass(nodeID, nodeClass) {
 		case coreworkflow.NodeClassDelegatedExecution:
 			workspaceKind = workspaceCanonical
-		case coreworkflow.NodeClassExecutionReview, coreworkflow.NodeClassValidationGates:
+		case coreworkflow.NodeClassExecutionReview, coreworkflow.NodeClassValidationGates, coreworkflow.NodeClassOpenItems:
 			workspaceKind = workspacePrivateSnapshot
 		}
 	}

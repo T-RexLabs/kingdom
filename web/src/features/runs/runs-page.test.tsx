@@ -60,6 +60,7 @@ const runsByFilter = {
       plan_state: "approved",
       created_at: "2026-03-06T10:00:00.000Z",
       updated_at: "2026-03-06T10:03:00.000Z",
+      open_item_count: 2,
     },
   ],
   running: [
@@ -335,6 +336,15 @@ describe("runs page quick filters", () => {
     expect(screen.queryByText("Updating runs…")).not.toBeInTheDocument();
     expect(screen.getByText("1 Loaded").closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
   });
+
+	it("marks only runs with Open Items beside their status", () => {
+		render(<RunsPage />);
+
+		const finalRow = screen.getByText("Final Decision Run").closest("a") as HTMLElement;
+		expect(within(finalRow).getByText("2 Open Items")).toBeInTheDocument();
+		const runningRow = screen.getByText("Running Run").closest("a") as HTMLElement;
+		expect(within(runningRow).queryByText(/Open Item/)).not.toBeInTheDocument();
+	});
 
 	it("shows truthful execution start and meaningful activity metadata beneath each title", () => {
 		render(<RunsPage />);

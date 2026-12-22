@@ -214,6 +214,16 @@ func NotRerunCauseOfReasonCode(nodeClass, reasonCode string) (NotRerunCause, boo
 	return "", false
 }
 
+// SettledWithoutRunning reports whether reasonCode records that the runtime
+// settled a node of nodeClass as succeeded without running it: a gate not run
+// again, or an Open Items step with nothing raised.
+func SettledWithoutRunning(nodeClass, reasonCode string) bool {
+	if _, notRerun := NotRerunCauseOfReasonCode(nodeClass, reasonCode); notRerun {
+		return true
+	}
+	return strings.TrimSpace(nodeClass) == NodeClassOpenItems && strings.TrimSpace(reasonCode) == ReasonCodeNoOpenItemsRaised
+}
+
 // NotRerunReasonCodes lists every not-rerun reason code with its gate class
 // and cause, for readers that match recorded events.
 func NotRerunReasonCodes() []NotRerunReasonCodeEntry {

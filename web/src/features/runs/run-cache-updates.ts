@@ -176,11 +176,12 @@ export function buildRunSummaryFromCollectionEvent(data: Record<string, unknown>
 	const pendingApprovalKey = readString(data.pending_approval_key);
 	const awaitingRoundDecision = readString(data.awaiting_round_decision);
 	const publishMode = readString(data.publish_mode);
+	const openItemCount = typeof data.open_item_count === "number" && Number.isInteger(data.open_item_count) && data.open_item_count >= 0 ? data.open_item_count : null;
 	const start = readRunStartProjection(data);
 	if (!runId || !workflowId || !workOrderId || !workOrderTitle || !status || !planState || !displayState || !createdAt || !updatedAt || !lastActivityAt) {
 		return null;
 	}
-	if (!start) return null;
+	if (!start || openItemCount === null) return null;
 
 	const summary: RunSummary = {
 		run_id: runId,
@@ -193,6 +194,7 @@ export function buildRunSummaryFromCollectionEvent(data: Record<string, unknown>
 		created_at: createdAt,
 		updated_at: updatedAt,
 		last_activity_at: lastActivityAt,
+		open_item_count: openItemCount,
 		...start,
 		...(autonomousApprovals === undefined ? {} : { autonomous_approvals: autonomousApprovals }),
 		...(pendingApprovalKey ? { pending_approval_key: pendingApprovalKey } : {}),

@@ -31,6 +31,7 @@ In this workflow, separate advisor roles consider the request before a planner r
 | Build | The builder works in the run’s project workspace. |
 | Review | A reviewer checks the changes and can ask for another pass. |
 | Validate | The quality and security validators check the result. |
+| Open Items | Turns what the steps left for a person into one list you can act on. |
 | Final decision | Kingdom closes the run automatically or waits for your decision. |
 
 Some steps record a decision or hand the work to the next role. They do not call an LLM. The workflow definition lists every role and step.
@@ -43,7 +44,7 @@ Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml)
 | --- | --- |
 | `operator` | You. You issue Work Orders and, with manual approvals on, approve the plan and the finished work. |
 | `governance` | Approves the plan, asks for rework when needed, and closes the Work Order. |
-| `coordinator` | Combines the advisors' input, settles open questions, and gives the next roles clear direction. |
+| `coordinator` | Combines the advisors' input, settles open questions, gives the next roles clear direction, and writes the run's Open Items. |
 | `plan-author` | Turns the Work Order into a plan the builder can follow, broken into steps, and updates it during rework. |
 | `architecture-advisor` | Checks that the request fits the existing design and the way the project already works. |
 | `risk-advisor` | Looks at security, trust boundaries, and what could break if something goes wrong. |
@@ -58,6 +59,8 @@ Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml)
 ## Decide how much to oversee
 
 With `governance.autonomous_approvals: true`, Kingdom approves the plan and final result automatically. Set it to `false` to pause at both gates so you can approve or ask for changes.
+
+Some things only a person can settle, such as a sign-off or a decision the Work Order leaves to someone outside the run. The plan and the validators list these as **Open Items**, and the Open Items step turns them into one short list of actions with the concrete values involved. The review sets such things aside too, so they are never a reason to send the work back. The run page shows them under **Open Items**, and the runs list marks runs that have them. Open Items never block a run or send it back. When no step raised one, the Open Items step doesn't run; if it fails, the run carries on and the page shows each item as its step raised it.
 
 Plan rework returns the work to planning. Review and validation can each send the work back to the builder for another round. The builder gets the findings that sent it back, plus those of up to three rounds before, so it keeps the fixes earlier rounds asked for. Each check still judges the work on its own.
 

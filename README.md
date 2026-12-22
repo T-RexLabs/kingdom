@@ -25,7 +25,7 @@ Under the hood, Kingdom is a local web app and command-line tool that runs your 
 
 <h2 id="watch">Watch the Work Unfold</h2>
 
-Start in Planning to work through an idea, or create a Work Order when you know what needs doing. A Work Order follows the default path through planning, approval, Build, Review, validation, and final decision. Follow the crew, its decisions, and evidence as it goes.
+Start in Planning to work through an idea, or create a Work Order when you know what needs doing. A Work Order follows the default path through planning, approval, Build, Review, validation, Open Items, and final decision. Follow the crew, its decisions, and evidence as it goes.
 
 <picture>
   <source srcset="docs/assets/kingdom%2Dworkflow%2Ddark.svg" media="(prefers&#45;color&#45;scheme: dark)">

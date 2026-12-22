@@ -25,14 +25,6 @@ const (
 	delegationReasonLineageCycle       = "lineage_cycle"
 )
 
-var protectedGovernanceNodeClasses = map[string]struct{}{
-	"execution_kickoff":   {},
-	"delegated_execution": {},
-	"execution_review":    {},
-	"validation_gates":    {},
-	"completion":          {},
-}
-
 var governancePrerequisiteNodeClasses = []string{
 	"work_intake",
 	"advisor_consultation",
@@ -369,7 +361,7 @@ func (e *DelegationPolicyEngine) nodeContractForRun(ctx context.Context, runID, 
 }
 
 func (e *DelegationPolicyEngine) isGovernanceBlocked(ctx context.Context, runID string, node delegationNodeContract) (bool, error) {
-	if _, restricted := protectedGovernanceNodeClasses[node.nodeClass]; !restricted {
+	if !workflow.BehaviorForNode("", node.nodeClass).AfterApprovedPlan {
 		return false, nil
 	}
 

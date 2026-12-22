@@ -2,6 +2,10 @@ package workflow
 
 const CodeInvalidNodeClass = "invalid_node_class"
 
+// ReasonCodeNoOpenItemsRaised settles the Open Items step without running it
+// when no step raised an Open Item.
+const ReasonCodeNoOpenItemsRaised = "no_open_items_raised"
+
 const (
 	NodeClassWorkIntake          = "work_intake"
 	NodeClassAdvisorConsultation = "advisor_consultation"
@@ -12,6 +16,7 @@ const (
 	NodeClassDelegatedExecution  = "delegated_execution"
 	NodeClassExecutionReview     = "execution_review"
 	NodeClassValidationGates     = "validation_gates"
+	NodeClassOpenItems           = "open_items"
 	NodeClassCompletion          = "completion"
 )
 
@@ -25,6 +30,7 @@ var canonicalNodeClasses = []string{
 	NodeClassDelegatedExecution,
 	NodeClassExecutionReview,
 	NodeClassValidationGates,
+	NodeClassOpenItems,
 	NodeClassCompletion,
 }
 

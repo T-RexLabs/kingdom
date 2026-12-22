@@ -428,6 +428,9 @@ func (s *Server) buildDashboardSnapshot(ctx context.Context) (dashboardSnapshotP
 	if err != nil {
 		return dashboardSnapshotPayload{}, err
 	}
+	if err := fillOpenItemCounts(ctx, tx, recentRuns); err != nil {
+		return dashboardSnapshotPayload{}, fmt.Errorf("query dashboard open items: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return dashboardSnapshotPayload{}, fmt.Errorf("commit dashboard snapshot tx: %w", err)
 	}
@@ -815,6 +818,9 @@ func loadAnalyticsRunAnalytics(ctx context.Context, q sqlReadQuerier, since, unt
 	recentRuns, err := loadAnalyticsRecentRuns(ctx, q, since, until, 20)
 	if err != nil {
 		return analyticsRunAnalyticsPayload{}, fmt.Errorf("query analytics recent runs: %w", err)
+	}
+	if err := fillOpenItemCounts(ctx, q, recentRuns); err != nil {
+		return analyticsRunAnalyticsPayload{}, fmt.Errorf("query analytics open items: %w", err)
 	}
 
 	return analyticsRunAnalyticsPayload{

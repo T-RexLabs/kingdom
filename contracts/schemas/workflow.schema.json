@@ -86,6 +86,7 @@
             "delegated_execution",
             "execution_review",
             "validation_gates",
+            "open_items",
             "completion"
           ]
         }

@@ -220,6 +220,7 @@ type runClosureSummary struct {
 }
 
 func summarizeRunClosure(run runSnapshot, nodes []nodeDefinition, edges []edgeDefinition, latest map[string]nodeAttempt) runClosureSummary {
+	nodeClasses := buildResolvedNodeClassIndex(nodes)
 	replayNeeded := collectReplayNeededCancelledNodes(run, nodes, edges, latest)
 	summary := runClosureSummary{ReplayNodeIDs: make([]string, 0, len(replayNeeded))}
 	for _, node := range nodes {
@@ -233,6 +234,7 @@ func summarizeRunClosure(run runSnapshot, nodes []nodeDefinition, edges []edgeDe
 			summary.HasInFlight = true
 			continue
 		}
+		effectiveStatus = edgeStatus(resolvedNodeClassForNodeID(node.NodeID, nodeClasses), effectiveStatus)
 		switch effectiveStatus {
 		case "failed":
 			summary.HasFailed = true
@@ -246,7 +248,7 @@ func summarizeRunClosure(run runSnapshot, nodes []nodeDefinition, edges []edgeDe
 				summary.HasFailed = true
 			}
 		case "pending", "ready", "starting", "running", "blocked":
-			if effectiveStatus == "pending" && !nodeCanBecomeReachable(run, node.NodeID, latest, edges, replayNeeded) {
+			if effectiveStatus == "pending" && !nodeCanBecomeReachable(run, node.NodeID, nodeClasses, latest, edges, replayNeeded) {
 				continue
 			}
 			summary.HasInFlight = true
@@ -477,6 +479,7 @@ func isRunTerminalizedCancelledAttempt(attempt nodeAttempt) bool {
 }
 
 func collectReplayNeededCancelledNodes(run runSnapshot, nodes []nodeDefinition, edges []edgeDefinition, latest map[string]nodeAttempt) map[string]struct{} {
+	nodeClasses := buildResolvedNodeClassIndex(nodes)
 	candidates := make(map[string]struct{})
 	for _, node := range nodes {
 		attempt, ok := latest[node.NodeID]
@@ -493,7 +496,7 @@ func collectReplayNeededCancelledNodes(run runSnapshot, nodes []nodeDefinition, 
 			if _, exists := replayNeeded[nodeID]; exists {
 				continue
 			}
-			if !nodeCanBecomeReachable(run, nodeID, latest, edges, replayNeeded) {
+			if !nodeCanBecomeReachable(run, nodeID, nodeClasses, latest, edges, replayNeeded) {
 				continue
 			}
 			replayNeeded[nodeID] = struct{}{}
@@ -503,7 +506,7 @@ func collectReplayNeededCancelledNodes(run runSnapshot, nodes []nodeDefinition, 
 	return replayNeeded
 }
 
-func nodeCanBecomeReachable(run runSnapshot, nodeID string, latest map[string]nodeAttempt, edges []edgeDefinition, replayNeeded map[string]struct{}) bool {
+func nodeCanBecomeReachable(run runSnapshot, nodeID string, nodeClasses map[string]string, latest map[string]nodeAttempt, edges []edgeDefinition, replayNeeded map[string]struct{}) bool {
 	incoming := make([]edgeDefinition, 0)
 	for _, edge := range edges {
 		if edge.ToNodeID == nodeID {
@@ -521,7 +524,7 @@ func nodeCanBecomeReachable(run runSnapshot, nodeID string, latest map[string]no
 		if !ok {
 			return false
 		}
-		if conditionMatches(edge.On, attempt.NodeStatus, run.PlanState) {
+		if conditionMatches(edge.On, edgeStatus(resolvedNodeClassForNodeID(edge.FromNodeID, nodeClasses), attempt.NodeStatus), run.PlanState) {
 			hasMatchedCondition = true
 		}
 		if waitsForPlanDecision(edge.On, attempt.NodeStatus, run.PlanState) {

@@ -68,13 +68,17 @@ func TestPromptDocumentPreservesSectionAndStrippingSemantics(t *testing.T) {
 }
 
 func FuzzPromptTransformsMatchStringSemantics(f *testing.F) {
-	for _, seed := range []string{"VERDICT: PASS\nkeep", "A VERDICT : REWORK\nROYAL_VERDICT: remove", "VERDICT VERDICT: nested", "\u2003\n\tVERDICT:\n\u2003ROYAL_VERDICT : keep"} {
+	for _, seed := range []string{"## Plan\nkeep\n### Open Items\n- drop\n```\n# Open Items\n```\n#### deeper\n## Next\nkeep", "# Open items:\n- x\n    ## Open Items\n## Done ##\nkeep", "~~~\n## Open Items\n~~~\nkeep\n## Open Items ##\n- drop\nVERDICT: PASS", "VERDICT: PASS\nkeep", "A VERDICT : REWORK\nROYAL_VERDICT: remove", "VERDICT VERDICT: nested", "\u2003\n\tVERDICT:\n\u2003ROYAL_VERDICT : keep"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
 		input = strings.ToValidUTF8(input, "�")
-		for _, sanitize := range []bool{false, true} {
+		for _, mode := range []struct{ agentOutput, sanitize bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
+			sanitize := mode.sanitize
 			doc := promptFiltered(promptLiteral(input))
+			if mode.agentOutput {
+				doc = promptAgentOutput(promptLiteral(input))
+			}
 			doc.sanitize = sanitize
 			file, err := preparePromptDocument(context.Background(), doc)
 			if err != nil {
@@ -86,11 +90,14 @@ func FuzzPromptTransformsMatchStringSemantics(f *testing.F) {
 				t.Fatal(err)
 			}
 			want := stripControlCommandLines(input)
+			if mode.agentOutput {
+				want = stripAgentOutput(input)
+			}
 			if sanitize {
 				want = sanitizeFailureContextText(want)
 			}
 			if string(raw) != want {
-				t.Fatalf("sanitize=%t input=%q got=%q want=%q", sanitize, input, string(raw), want)
+				t.Fatalf("agentOutput=%t sanitize=%t input=%q got=%q want=%q", mode.agentOutput, sanitize, input, string(raw), want)
 			}
 		}
 	})

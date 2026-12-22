@@ -504,12 +504,33 @@ func (o *orchestrationLoop) maybeSettleGateNotRerun(ctx context.Context, run run
 	reasonCode := workflow.NotRerunReasonCode(classID, cause)
 	reasonText := notRerunReasonText(classID, cause)
 	responseText := notRerunResponse(classID, cause, failedRounds)
+	return true, o.settleWithoutRunning(ctx, run, node, attempt, now, reasonCode, reasonText, responseText, participantNodeIDs)
+}
+
+// maybeSettleOpenItemsWithoutRaised settles the Open Items step without
+// running it when no step raised an Open Item, so runs without any pay
+// nothing for it.
+func (o *orchestrationLoop) maybeSettleOpenItemsWithoutRaised(ctx context.Context, run runSnapshot, node nodeDefinition, attempt nodeAttempt, now string) (bool, error) {
+	if resolvedNodeClass(node.NodeID, node.NodeClass) != workflow.NodeClassOpenItems {
+		return false, nil
+	}
+	raised, err := o.raisedOpenItems(ctx, run.RunID)
+	if err != nil || len(raised) > 0 {
+		return false, err
+	}
+	return true, o.settleWithoutRunning(ctx, run, node, attempt, now, workflow.ReasonCodeNoOpenItemsRaised, "no step raised an Open Item; not run", "No step raised an Open Item, so Kingdom didn't run this step.", nil)
+}
+
+// settleWithoutRunning settles a ready attempt as succeeded without dispatching
+// it, with responseText as its answer. The transition service rechecks the
+// authority the reason code claims.
+func (o *orchestrationLoop) settleWithoutRunning(ctx context.Context, run runSnapshot, node nodeDefinition, attempt nodeAttempt, now, reasonCode, reasonText, responseText string, participants []string) error {
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
 	terminalSeq := o.nextEventSeq(ctx, attemptID)
 	delegatorID, _ := delegationPathForNode(node.NodeID, node.RequiredRole)
 	terminalPayload, err := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, reasonCode, map[string]any{"status": "ok"})
 	if err != nil {
-		return false, fmt.Errorf("marshal gate not-rerun payload for attempt %q: %w", attemptID, err)
+		return fmt.Errorf("marshal settle-without-running payload for attempt %q: %w", attemptID, err)
 	}
 	result := asyncExecutionResult{
 		run:        run,
@@ -527,11 +548,11 @@ func (o *orchestrationLoop) maybeSettleGateNotRerun(ctx context.Context, run run
 	}
 	payloadJSON, err := marshalExecutionOutboxPayload(result)
 	if err != nil {
-		return false, fmt.Errorf("marshal gate not-rerun outbox payload for attempt %q: %w", attemptID, err)
+		return fmt.Errorf("marshal settle-without-running outbox payload for attempt %q: %w", attemptID, err)
 	}
-	request := state.GateNotRerunRecordRequest{Transition: state.TransitionRequest{
-		TransitionID:    fmt.Sprintf("tr_orch_%s_%s_%d_not_rerun", run.RunID, attempt.NodeID, attempt.Attempt),
-		EventID:         fmt.Sprintf("evt_orch_%s_%s_%d_not_rerun", run.RunID, attempt.NodeID, attempt.Attempt),
+	request := state.SettleWithoutRunningRequest{Transition: state.TransitionRequest{
+		TransitionID:    fmt.Sprintf("tr_orch_%s_%s_%d_settled", run.RunID, attempt.NodeID, attempt.Attempt),
+		EventID:         fmt.Sprintf("evt_orch_%s_%s_%d_settled", run.RunID, attempt.NodeID, attempt.Attempt),
 		RunID:           run.RunID,
 		NodeRunID:       sql.NullString{String: attempt.NodeRunID, Valid: true},
 		Entity:          state.EntityTypeNode,
@@ -543,14 +564,14 @@ func (o *orchestrationLoop) maybeSettleGateNotRerun(ctx context.Context, run run
 		ReasonCode:      reasonCode,
 		ReasonText:      reasonText,
 		CorrelationID:   "corr_orch_" + run.RunID,
-		CausationID:     fmt.Sprintf("caus_orch_%s_%s_not_rerun", run.RunID, attempt.NodeRunID),
+		CausationID:     fmt.Sprintf("caus_orch_%s_%s_settled", run.RunID, attempt.NodeRunID),
 		OccurredAt:      now,
 		AttemptID:       attemptID,
 		SchemaVersion:   "v1",
 		EventType:       "attempt.succeeded",
 		EventSeq:        terminalSeq,
 		PayloadJSON:     terminalPayload,
-	}, ParticipantNodeIDs: participantNodeIDs, CompletionOutbox: &executionstore.QueueOutboxRequest{
+	}, ParticipantNodeIDs: participants, CompletionOutbox: &executionstore.QueueOutboxRequest{
 		OutboxID:      result.outboxID,
 		AttemptID:     attemptID,
 		RunID:         run.RunID,
@@ -560,24 +581,21 @@ func (o *orchestrationLoop) maybeSettleGateNotRerun(ctx context.Context, run run
 		PayloadJSON:   payloadJSON,
 		CreatedAt:     now,
 	}}
-	if err := o.transition.RecordGateNotRerun(ctx, request); err != nil {
+	if err := o.transition.RecordSettledWithoutRunning(ctx, request); err != nil {
 		var conflict *state.StateConflictError
 		if errors.As(err, &conflict) {
-			if err := o.completeGateNotRerunProjectionAfterConflict(ctx, request); err != nil {
-				return true, err
-			}
-			return true, nil
+			return o.completeSettledWithoutRunningAfterConflict(ctx, request)
 		}
-		return false, err
+		return err
 	}
 	if o.notifyCompletionReady != nil {
 		o.notifyCompletionReady()
 	}
-	return true, nil
+	return nil
 }
 
-func (o *orchestrationLoop) completeGateNotRerunProjectionAfterConflict(ctx context.Context, request state.GateNotRerunRecordRequest) error {
-	projectionRequired, err := o.transition.RecoverGateNotRerunConflict(ctx, request)
+func (o *orchestrationLoop) completeSettledWithoutRunningAfterConflict(ctx context.Context, request state.SettleWithoutRunningRequest) error {
+	projectionRequired, err := o.transition.RecoverSettledWithoutRunningConflict(ctx, request)
 	if err != nil {
 		return err
 	}

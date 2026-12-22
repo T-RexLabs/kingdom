@@ -264,7 +264,7 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 		"You are issuing the final validation outcome for this node now, not a progress update.",
 		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.",
 		"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.",
-		"REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework.",
+		"REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading, and judge the rest of the work; they are not a reason for rework.",
 	} {
 		if !strings.Contains(validatorPrompt, expected) {
 			t.Fatalf("expected validation prompt to include %q, got:\n%s", expected, validatorPrompt)
@@ -368,7 +368,7 @@ func TestRenderSystemPromptCouncilMemberStaysAtPlanningLayer(t *testing.T) {
 		"When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary.",
 		"Produce execution-ready planning output, not an approval memo.",
 		"authoritative external sources",
-		"Put anything that needs a person's approval, confirmation, or decision under Open Items, not in steps or criteria, and plan all other work.",
+		"Put anything that needs a person's approval, confirmation, or decision under an `## Open Items` heading, not in steps or criteria, and plan all other work. When a detail the work needs requires a person's approval, choose it and list its approval as the Open Item; do not leave the detail out.",
 	} {
 		if !strings.Contains(prompt, expected) {
 			t.Fatalf("expected plan-author prompt to include %q, got:\n%s", expected, prompt)

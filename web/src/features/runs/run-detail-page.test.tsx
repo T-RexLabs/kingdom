@@ -87,6 +87,8 @@ const mockRun = {
 	   messages: 2,
 	 },
   failed_nodes: [] as Array<Record<string, unknown>>,
+  open_item_count: 0,
+  open_items: { items: [], summarized: false } as RunDetailSummary["open_items"],
 };
 
 const mockTimelineItems: Array<Record<string, unknown>> = [];
@@ -271,6 +273,8 @@ describe("run detail page", () => {
     mockSearch.tab = "execution";
     mockRun.start_state = "not_started";
     mockRun.started_at = undefined;
+    mockRun.open_item_count = 0;
+    mockRun.open_items = { items: [], summarized: false };
     mockRun.status = "running";
     mockRun.display_state = "running";
     mockRun.plan_state = "approved";
@@ -1545,6 +1549,33 @@ describe("run detail page", () => {
 	  expect(screen.getByRole("tab", { name: /^Agent Activity$/i })).toHaveAttribute("aria-selected", "true");
 	  expect(screen.queryByRole("combobox", { name: "More run views" })).not.toBeInTheDocument();
 	});
+
+  it("shows the Open Items tab only when the run has Open Items", () => {
+    mockSearch.tab = "workflow";
+    const { unmount } = render(<RunDetailPage />);
+    expect(screen.queryByRole("tab", { name: /Open Items/ })).not.toBeInTheDocument();
+    unmount();
+
+    mockRun.open_item_count = 1;
+    mockRun.open_items = {
+      summarized: true,
+      items: [{ text: "Approve lodging **$200** per night.", raised_by: [{ node_id: "plan_drafting", required_role: "plan-author" }, { node_id: "quality_validation", required_role: "qa-validator" }] }],
+    };
+    mockSearch.tab = "open_items";
+    render(<RunDetailPage />);
+    const tab = screen.getByRole("tab", { name: "Open Items 1" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    const panel = screen.getByRole("tabpanel", { name: "Open Items" });
+    expect(within(panel).getByText("$200")).toBeInTheDocument();
+    expect(within(panel).getByText(/^Raised by .+ and .+$/)).toBeInTheDocument();
+    expect(within(panel).queryByText(/Shown as each step raised them/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the workflow when a link asks for Open Items the run does not have", () => {
+    mockSearch.tab = "open_items";
+    render(<RunDetailPage />);
+    expect(screen.getByRole("tab", { name: "Workflow" })).toHaveAttribute("aria-selected", "true");
+  });
 
   it("shows an explicit plan approval notice when the run awaits manual plan approval", () => {
     mockRun.plan_state = "awaiting_plan_decision";

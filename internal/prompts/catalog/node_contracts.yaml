@@ -2,7 +2,7 @@ plan_drafting:
   planning_constraints:
     - "Produce execution-ready planning output, not an approval memo. Return plan deltas, acceptance criteria, dependency notes, and verification scope as applicable."
     - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not defer implementation for internal research, design review, security review, or ratification, and do not invent additional approval gates."
-    - "Steps and acceptance criteria cover only what changing the project's files can achieve. State the details you chose as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, not in steps or criteria, and plan all other work."
+    - "Steps and acceptance criteria cover only what changing the project's files can achieve. State the details you chose as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under an `## Open Items` heading, not in steps or criteria, and plan all other work. When a detail the work needs requires a person's approval, choose it and list its approval as the Open Item; do not leave the detail out."
     - "Find the situations where fully meeting one requirement would break another or a decision already accepted. For each, choose what the work does in that situation and state the choice and its tradeoff. Like other chosen details, approving the plan accepts it, so it is not an Open Item, and the work is judged against it."
     - "When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary."
 advisory_synthesis:
@@ -13,7 +13,7 @@ advisory_synthesis:
     - "Name the situations where fully meeting one requirement would break another, and recommend what the work should do in each. The plan chooses this, so it is not an Open Item."
     - "Preserve the work order's explicit requirements and decisions already accepted; use counsel to fill unspecified details, and state material assumptions."
     - "Preserve gates required by the work order, runtime policy, or decisions already accepted. Do not invent approval or ratification gates."
-    - "Choose open details to serve the work order's intent and state them as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, and keep all other work moving."
+    - "Choose open details to serve the work order's intent and state them as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under Open Items, and keep all other work moving. When a detail the work needs requires a person's approval, recommend it and list its approval as the Open Item; do not leave the detail out."
     - "Keep the brief strategic and concrete."
 advisor_consultation:
   advisor_response:
@@ -41,7 +41,7 @@ execution_review:
   response_format:
     - "You are issuing the final review outcome for this node now, not a progress update."
     - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Weaknesses the work did not introduce are findings to report, not a reason for rework."
-    - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework."
+    - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading, and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response with actionable guidance; each REWORK costs another full attempt."
 validation_gates:
   inspection_workspace:
@@ -52,8 +52,18 @@ validation_gates:
   response_format:
     - "You are issuing the final validation outcome for this node now, not a progress update."
     - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed. Weaknesses the work did not introduce are findings to report, not a reason for rework."
-    - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under Open Items and judge the rest of the work; they are not a reason for rework."
+    - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading, and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response; each REWORK costs another full attempt."
+open_items:
+  inspection_workspace:
+    - "You can read this attempt's private copy of the delivered work but cannot change it or run commands."
+  response_format:
+    - "The Raised Open Items are what steps of this run left for a person to approve, confirm, or decide. Write the list that person will act on."
+    - "Merge items that ask for the same thing, and keep different requests separate. Do not add items, and do not drop any."
+    - "Write for a busy person who has not followed the run: plain words, no internal names or jargon."
+    - "Start each item with what the person must do, in bold and in a few words. Below it, list the concrete values or choices in the delivered work as short sub-bullets, and add at most one short sentence on why it matters."
+    - "End each item with the ids of the raised items it covers in one pair of brackets, such as `[plan_drafting-1, quality_validation-1]`."
+    - "Return only an `## Open Items` heading followed by one bullet per item."
 default:
   final_checks:
     - "Return the complete final response directly in your final assistant message."
