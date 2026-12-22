@@ -11,7 +11,7 @@ import (
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -233,12 +233,12 @@ func (o *orchestrationLoop) failTimedOutAttempt(ctx context.Context, run runSnap
 		expectedLeaseOwner:      attempt.LeaseOwner,
 		expectedLeaseVersion:    attempt.LeaseVersion,
 		providerDiagnosticsJSON: string(diagnosticsRaw),
-		providerStreamObservation: opencode.InvocationStreamObservation{
+		providerStreamObservation: provider.InvocationStreamObservation{
 			ProviderSessionID: attempt.ProviderSessionID,
 			TimedOut:          true,
 		},
 		occurredAt: now,
-		outcome: opencode.ExecutionOutcome{
+		outcome: provider.ExecutionOutcome{
 			State:          "failed",
 			ReasonCode:     reasonCode,
 			FailureText:    errorText,
@@ -288,7 +288,7 @@ func (o *orchestrationLoop) cancelTimedOutAttempt(ctx context.Context, attemptID
 		diagnostics["result"] = "grace_success"
 		return diagnostics, nil
 	}
-	var notFound *opencode.AttemptNotFoundError
+	var notFound *provider.AttemptNotFoundError
 	if errors.As(err, &notFound) {
 		// The request has left the provider: its worker has returned and is
 		// settling it, so there is nothing left to interrupt.

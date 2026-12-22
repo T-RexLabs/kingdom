@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -28,15 +28,15 @@ func runtimeStopContext(ctx context.Context) (context.Context, context.CancelFun
 
 // runtimeInterruptedOutcome is the outcome of an attempt whose Kingdom process
 // stopped while it ran. Completion continues the step when it can.
-func runtimeInterruptedOutcome() opencode.ExecutionOutcome {
-	return opencode.ExecutionOutcome{State: "failed", ReasonCode: state.ReasonCodeRuntimeInterrupted, FailureText: state.RuntimeInterruptedFailureText, EvidenceSource: "request"}
+func runtimeInterruptedOutcome() provider.ExecutionOutcome {
+	return provider.ExecutionOutcome{State: "failed", ReasonCode: state.ReasonCodeRuntimeInterrupted, FailureText: state.RuntimeInterruptedFailureText, EvidenceSource: "request"}
 }
 
 // interruptedByRuntimeStop reports whether a cancelled attempt was cancelled
 // by Kingdom's own stop. An operator's pending cancellation keeps its meaning,
 // as it does in lost-handoff recovery; when that cannot be read, the attempt
 // stays cancelled rather than being continued.
-func (o *orchestrationLoop) interruptedByRuntimeStop(executionCtx context.Context, attemptID string, outcome opencode.ExecutionOutcome) bool {
+func (o *orchestrationLoop) interruptedByRuntimeStop(executionCtx context.Context, attemptID string, outcome provider.ExecutionOutcome) bool {
 	if outcome.State != "cancelled" || !errors.Is(context.Cause(executionCtx), errRuntimeStopping) {
 		return false
 	}

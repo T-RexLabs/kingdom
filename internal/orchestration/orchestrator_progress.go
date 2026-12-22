@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -32,13 +32,13 @@ type bufferedExecutionProgressWriter struct {
 	err    error
 }
 
-func (o *orchestrationLoop) executeWithDurableProgress(ctx context.Context, result asyncExecutionResult, req opencode.ExecuteRequest) (opencode.ExecuteResponse, error) {
+func (o *orchestrationLoop) executeWithDurableProgress(ctx context.Context, result asyncExecutionResult, req provider.ExecuteRequest) (provider.ExecuteResponse, error) {
 	req, writer := o.attachDurableProgressWriter(ctx, result, req)
 	response, err := o.provider.Execute(ctx, req)
 	return response, closeDurableProgressWriter(writer, err)
 }
 
-func (o *orchestrationLoop) attachDurableProgressWriter(ctx context.Context, result asyncExecutionResult, req opencode.ExecuteRequest) (opencode.ExecuteRequest, *bufferedExecutionProgressWriter) {
+func (o *orchestrationLoop) attachDurableProgressWriter(ctx context.Context, result asyncExecutionResult, req provider.ExecuteRequest) (provider.ExecuteRequest, *bufferedExecutionProgressWriter) {
 	writer := o.newBufferedExecutionProgressWriter(ctx, result)
 	if writer != nil {
 		existing := req.OnProgress
@@ -194,7 +194,7 @@ func (o *orchestrationLoop) appendDurableStreamProgress(ctx context.Context, res
 		NodeRunID:       sql.NullString{String: result.attempt.NodeRunID, Valid: strings.TrimSpace(result.attempt.NodeRunID) != ""},
 		AttemptID:       result.attemptID,
 		SchemaVersion:   "v1",
-		EventType:       opencode.AttemptEventTypeProgress,
+		EventType:       provider.AttemptEventTypeProgress,
 		Seq:             seq,
 		PayloadJSON:     payloadRaw,
 		ActorID:         "runtime_orchestrator",

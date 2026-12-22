@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -40,8 +40,8 @@ func (o *orchestrationLoop) captureResumeCheckpoint(ctx context.Context, result 
 			return err
 		}
 	}
-	var boundary opencode.SessionCheckpoint
-	switch checkpointer, supported := o.provider.(opencode.SessionCheckpointer); {
+	var boundary provider.SessionCheckpoint
+	switch checkpointer, supported := o.provider.(provider.SessionCheckpointer); {
 	case !found:
 		request.UnavailableReason = "No provider conversation was saved for this attempt."
 	case !supported:

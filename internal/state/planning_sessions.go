@@ -58,8 +58,12 @@ func insertPlanningSession(ctx context.Context, exec sqlExecutor, req CreatePlan
 		ContextSnapshotID:       nullableString(req.ContextSnapshotID),
 		ProjectRoot:             strings.TrimSpace(req.ProjectRoot),
 		ModelSelectionJSON:      strings.TrimSpace(req.ModelSelectionJSON),
+		BackendEngine:           strings.TrimSpace(req.BackendEngine),
 		CreatedAt:               strings.TrimSpace(req.CreatedAt),
 		UpdatedAt:               strings.TrimSpace(req.UpdatedAt),
+	}
+	if row.BackendEngine == "" {
+		row.BackendEngine = "opencode"
 	}
 	if ref != nil {
 		row.Title = ""
@@ -69,8 +73,8 @@ func insertPlanningSession(ctx context.Context, exec sqlExecutor, req CreatePlan
 			planning_session_id, title, title_state, lifecycle_state, conversation_state,
 			active_leaf_message_id, current_operation_id, current_title_operation_id,
 			current_draft_id, context_snapshot_id, project_root, model_selection_json,
-			created_at, updated_at
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			backend_engine, created_at, updated_at
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.PlanningSessionID,
 		row.Title,
 		row.TitleState,
@@ -83,6 +87,7 @@ func insertPlanningSession(ctx context.Context, exec sqlExecutor, req CreatePlan
 		nullableStringValue(row.ContextSnapshotID),
 		row.ProjectRoot,
 		row.ModelSelectionJSON,
+		row.BackendEngine,
 		row.CreatedAt,
 		row.UpdatedAt,
 	)
@@ -267,7 +272,7 @@ func (s *PlanningStore) GetSession(ctx context.Context, planningSessionID string
 		`SELECT planning_session_id, title, title_state, lifecycle_state, conversation_state,
 		        active_leaf_message_id, current_operation_id, current_title_operation_id,
 		        current_draft_id, context_snapshot_id,
-		        project_root, model_selection_json, created_at, updated_at
+		        project_root, model_selection_json, backend_engine, created_at, updated_at
 		 FROM planning_sessions
 		 WHERE planning_session_id = ?`,
 		strings.TrimSpace(planningSessionID),
@@ -325,7 +330,7 @@ func (s *PlanningStore) listSessionsPage(ctx context.Context, limit int, beforeU
 	query := `SELECT planning_session_id, title, title_state, lifecycle_state, conversation_state,
 		        active_leaf_message_id, current_operation_id, current_title_operation_id,
 		        current_draft_id, context_snapshot_id,
-		        project_root, model_selection_json, created_at, updated_at
+		        project_root, model_selection_json, backend_engine, created_at, updated_at
 		 FROM planning_sessions`
 	args := make([]any, 0, 3)
 	if beforeID != "" {
@@ -371,7 +376,7 @@ func (s *PlanningStore) ListAutoTitleEligibleSessionsPage(ctx context.Context, a
 		`SELECT s.planning_session_id, s.title, s.title_state, s.lifecycle_state, s.conversation_state,
 		        s.active_leaf_message_id, s.current_operation_id, s.current_title_operation_id,
 		        s.current_draft_id, s.context_snapshot_id,
-		        s.project_root, s.model_selection_json, s.created_at, s.updated_at
+		        s.project_root, s.model_selection_json, s.backend_engine, s.created_at, s.updated_at
 		 FROM planning_sessions s
 		 WHERE s.planning_session_id > ?
 		   AND s.title_state = ?
@@ -431,6 +436,7 @@ func scanPlanningSession(row scannable, dest *PlanningSession) error {
 		&contextSnapshotID,
 		&dest.ProjectRoot,
 		&dest.ModelSelectionJSON,
+		&dest.BackendEngine,
 		&dest.CreatedAt,
 		&dest.UpdatedAt,
 	); err != nil {

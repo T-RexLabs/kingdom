@@ -11,7 +11,7 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/providerlimits"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -58,7 +58,7 @@ func (r *operationRunner) createPlanningProviderInvocation(ctx context.Context, 
 		LogicalSessionID:          logicalSessionID,
 		ReusableProviderSessionID: strings.TrimSpace(reusableProviderSessionID),
 		InvocationID:              invocationID,
-		Activate: func(activateCtx context.Context, prepared opencode.Prepared) error {
+		Activate: func(activateCtx context.Context, prepared provider.Prepared) error {
 			if _, err := r.deps.store.ActivatePlanningProviderInvocation(activateCtx, state.ActivatePlanningProviderInvocationRequest{
 				RequestIdentity:              prepared.Identity,
 				PlanningProviderInvocationID: invocationID,

@@ -23,7 +23,7 @@ import (
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/providerlimits"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/workspace"
@@ -57,7 +57,7 @@ type Config struct {
 	PolicyGuard *policyguard.Guard
 	// Provider runs provider-backed work. It is shared with planning and model
 	// discovery and is closed by the process that created it.
-	Provider                                opencode.Provider
+	Provider                                provider.Provider
 	ProviderEngine                          string
 	GovernanceMode                          string
 	AutonomousApprovals                     *bool

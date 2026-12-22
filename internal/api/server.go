@@ -33,6 +33,7 @@ import (
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/planning"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	"kingdom/internal/workspace"
@@ -60,7 +61,7 @@ type ServerConfig struct {
 	ProviderEngine             string
 	// ProviderService runs planner requests. It is shared with run execution and
 	// model discovery, and is closed by the process that created it.
-	ProviderService         *opencode.Service
+	ProviderService         provider.Provider
 	ProviderModelCatalog    ProviderModelCatalog
 	ProviderPolicyPath      string
 	ProjectRoot             string
@@ -69,6 +70,7 @@ type ServerConfig struct {
 	Now                     func() time.Time
 	IDGenerator             func(prefix string) string
 	PlannerAgent            planning.Agent
+	FixedPlanningModel      string
 	RetryEngine             *retryengine.Engine
 	ExternalAdapter         external.Adapter
 	GitHubKeyStore          *githubexternal.KeyStore
@@ -105,6 +107,7 @@ type Server struct {
 	tokenUsageStore         *state.TokenUsageStore
 	planningStore           *state.PlanningStore
 	planningService         *planning.Service
+	fixedPlanningModel      string
 	externalStore           *state.ExternalStore
 	externalRegistry        *external.Registry
 	githubKeys              *githubexternal.KeyStore
@@ -374,6 +377,7 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		autonomousApprovalsDefault: autonomousApprovalsDefault,
 		providerEngine:             providerEngine,
 		providerModelCatalog:       cfg.ProviderModelCatalog,
+		fixedPlanningModel:         cfg.FixedPlanningModel,
 		projectRoot:                projectRoot,
 		defaultPublishMode:         defaultPublishMode,
 		lifecycleCtx:               lifecycleCtx,
@@ -381,8 +385,8 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		cursors:                    cursorSigner,
 		auth:                       auth,
 	}
-	if cfg.ProviderService != nil {
-		s.agentTools = cfg.ProviderService.AgentTools()
+	if tools, ok := cfg.ProviderService.(interface{ AgentTools() opencode.AgentTools }); ok {
+		s.agentTools = tools.AgentTools()
 	}
 	var plannerAgent planning.Agent
 	if githubKeys != nil || githubUserTokens != nil {

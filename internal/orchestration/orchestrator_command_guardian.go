@@ -15,11 +15,11 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/processguardian"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
-func (o *orchestrationLoop) acknowledgeProviderCommandGuardian(ctx context.Context, job asyncExecutionResult, guard opencode.CommandGuardianOwnership) error {
+func (o *orchestrationLoop) acknowledgeProviderCommandGuardian(ctx context.Context, job asyncExecutionResult, guard provider.CommandGuardianOwnership) error {
 	if o == nil || o.executionStore == nil {
 		return fmt.Errorf("execution store is required for provider command guardian")
 	}
@@ -285,11 +285,11 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 		result.resultSnapshotID = strings.TrimSpace(resultSnapshotID)
 		switch {
 		case cancelPending:
-			result.outcome = opencode.ExecutionOutcome{State: "cancelled", ReasonCode: "provider_cancelled", EvidenceSource: "request"}
+			result.outcome = provider.ExecutionOutcome{State: "cancelled", ReasonCode: "provider_cancelled", EvidenceSource: "request"}
 		case runtimeStopped:
 			result.outcome = runtimeInterruptedOutcome()
 		default:
-			result.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation was lost before durable handoff.", EvidenceSource: "request"}
+			result.outcome = provider.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation was lost before durable handoff.", EvidenceSource: "request"}
 		}
 		result.providerDiagnosticsJSON = `{}`
 		candidates = append(candidates, result)
@@ -393,7 +393,7 @@ func boolToQueryInt(value bool) int {
 	return 0
 }
 
-func (o *orchestrationLoop) ingestProviderCommandGuardianQuiescence(ctx context.Context, job asyncExecutionResult, guard opencode.CommandGuardianQuiescence) error {
+func (o *orchestrationLoop) ingestProviderCommandGuardianQuiescence(ctx context.Context, job asyncExecutionResult, guard provider.CommandGuardianQuiescence) error {
 	if o == nil || o.executionStore == nil {
 		return fmt.Errorf("execution store is required for provider command guardian")
 	}

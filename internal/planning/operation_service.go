@@ -44,6 +44,9 @@ func (s *operationService) CreateOperation(ctx context.Context, planningSessionI
 	if session.LifecycleState != state.PlanningSessionLifecycleStateActive {
 		return CreateOperationResult{}, ErrSessionInactive
 	}
+	if err := s.deps.requirePlanningBackend(session); err != nil {
+		return CreateOperationResult{}, err
+	}
 
 	now := s.deps.nowString()
 	request := operationRequest{}

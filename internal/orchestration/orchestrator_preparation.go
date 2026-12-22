@@ -10,7 +10,7 @@ import (
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -197,7 +197,7 @@ func (o *orchestrationLoop) emitPreparationProgress(ctx context.Context, run run
 	// same durable activity stream so live and reopened conversations agree.
 	o.emitProviderActivityObservation(ctx, asyncExecutionResult{
 		run: run, node: node, attempt: attempt, attemptID: attemptID,
-	}, opencode.ExecuteActivityObservation{Kind: "phase", Label: phase})
+	}, provider.ExecuteActivityObservation{Kind: "phase", Label: phase})
 }
 
 // Admission persists only execution metadata. Prompt and filesystem work belong

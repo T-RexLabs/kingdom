@@ -54,6 +54,7 @@ func (s *sessionService) CreateSession(ctx context.Context, title string, modelS
 	contextSnapshot := contextSnapshotRequest(s.deps, sessionID, summary, now)
 	session, err := s.deps.store.CreateSessionBundle(ctx, state.CreatePlanningSessionBundleRequest{
 		Session: state.CreatePlanningSessionRequest{
+			BackendEngine:       s.deps.planningBackend(),
 			TitleSource:         titleSource,
 			PlanningSessionID:   sessionID,
 			Title:               firstNonEmpty(strings.TrimSpace(title), defaultTitle),
@@ -171,6 +172,9 @@ func (s *sessionService) CreateGenerateTitleOperation(ctx context.Context, plann
 	}
 	if session.LifecycleState != state.PlanningSessionLifecycleStateActive {
 		return state.PlanningSession{}, state.PlanningOperation{}, ErrSessionInactive
+	}
+	if err := s.deps.requirePlanningBackend(session); err != nil {
+		return state.PlanningSession{}, state.PlanningOperation{}, err
 	}
 	if session.CurrentTitleOperationID != nil && strings.TrimSpace(*session.CurrentTitleOperationID) != "" {
 		operation, found, getErr := s.deps.store.GetOperation(ctx, strings.TrimSpace(*session.CurrentTitleOperationID))

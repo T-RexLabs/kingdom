@@ -36,6 +36,25 @@ type runtimeDeps struct {
 	reconcileActivity                     func(context.Context, string) error
 }
 
+func (d runtimeDeps) planningBackend() string {
+	if identified, ok := d.planner.(interface{ planningBackend() string }); ok {
+		if engine := identified.planningBackend(); engine != "" {
+			return engine
+		}
+	}
+	return "opencode"
+}
+
+func (d runtimeDeps) requirePlanningBackend(session state.PlanningSession) error {
+	if session.BackendEngine == "legacy_mixed" {
+		return fmt.Errorf("planning session has mixed legacy backend history; start a new planning session")
+	}
+	if engine := d.planningBackend(); session.BackendEngine != engine {
+		return fmt.Errorf("planning session requires the %s backend, but %s is configured", session.BackendEngine, engine)
+	}
+	return nil
+}
+
 func (d runtimeDeps) nowString() string {
 	if d.now == nil {
 		return ""

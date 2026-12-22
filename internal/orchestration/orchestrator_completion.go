@@ -18,7 +18,7 @@ import (
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providerlimits"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 )
@@ -36,7 +36,7 @@ type executionOutboxPayload struct {
 	ExpectedLeaseOwner        string                                `json:"expected_lease_owner,omitempty"`
 	ExpectedLeaseVersion      int64                                 `json:"expected_lease_version,omitempty"`
 	ProviderDiagnosticsJSON   string                                `json:"provider_diagnostics_json,omitempty"`
-	ProviderStreamObservation opencode.InvocationStreamObservation  `json:"provider_stream_observation"`
+	ProviderStreamObservation provider.InvocationStreamObservation  `json:"provider_stream_observation"`
 	BaseSnapshotID            string                                `json:"base_snapshot_id,omitempty"`
 	ResultSnapshotID          string                                `json:"result_snapshot_id,omitempty"`
 	Workspace                 string                                `json:"workspace_path"`
@@ -49,8 +49,8 @@ type executionOutboxPayload struct {
 	OutputTextRef             *providerexecution.ContentReference   `json:"output_text_ref,omitempty"`
 	OutputPreview             string                                `json:"output_preview,omitempty"`
 	ProviderDiagnosticsRef    *providerexecution.ContentReference   `json:"provider_diagnostics_ref,omitempty"`
-	Tokens                    opencode.TokenUsage                   `json:"tokens"`
-	Outcome                   opencode.ExecutionOutcome             `json:"outcome,omitempty"`
+	Tokens                    provider.TokenUsage                   `json:"tokens"`
+	Outcome                   provider.ExecutionOutcome             `json:"outcome,omitempty"`
 }
 
 type completionProjectionDecision struct {
@@ -252,7 +252,7 @@ func (o *orchestrationLoop) commitExecutionCompletion(ctx context.Context, job a
 					if err := o.fsStore.UpdateExecutionTargetState(ctx, job.run.RunID, "unknown", "", "", o.now().UTC().Format(time.RFC3339Nano)); err != nil {
 						return fmt.Errorf("quarantine execution target after workspace resource limit: %w", err)
 					}
-					job.outcome = opencode.ExecutionOutcome{
+					job.outcome = provider.ExecutionOutcome{
 						State:          "failed",
 						ReasonCode:     string(errorcatalog.CodeResourceLimitExceeded),
 						FailureText:    "The workspace exceeded a Kingdom resource limit and could not be safely captured.",
@@ -428,7 +428,7 @@ func decodeExecutionPayloadJSON(raw, source string) (asyncExecutionResult, error
 	return result, nil
 }
 
-func applyExecuteResponseToAsyncResult(result *asyncExecutionResult, response opencode.ExecuteResponse, execErr error) {
+func applyExecuteResponseToAsyncResult(result *asyncExecutionResult, response provider.ExecuteResponse, execErr error) {
 	if result == nil {
 		return
 	}
@@ -442,7 +442,7 @@ func applyExecuteResponseToAsyncResult(result *asyncExecutionResult, response op
 	result.err = execErr
 }
 
-func normalizeExecutionOutcome(outcome opencode.ExecutionOutcome, err error) opencode.ExecutionOutcome {
+func normalizeExecutionOutcome(outcome provider.ExecutionOutcome, err error) provider.ExecutionOutcome {
 	outcome.State = strings.TrimSpace(outcome.State)
 	outcome.ReasonCode = providerexecution.NormalizeAdapterTerminalFailureCode(outcome.ReasonCode)
 	outcome.FailureText = strings.TrimSpace(outcome.FailureText)
@@ -487,7 +487,7 @@ func executionOutcomeStateFromError(err error) string {
 	return "failed"
 }
 
-func durableExecutionTerminalState(outcome opencode.ExecutionOutcome) string {
+func durableExecutionTerminalState(outcome provider.ExecutionOutcome) string {
 	switch strings.TrimSpace(outcome.State) {
 	case "success":
 		return "committed_success"
@@ -498,7 +498,7 @@ func durableExecutionTerminalState(outcome opencode.ExecutionOutcome) string {
 	}
 }
 
-func projectedNodeTerminalState(outcome opencode.ExecutionOutcome) string {
+func projectedNodeTerminalState(outcome provider.ExecutionOutcome) string {
 	switch strings.TrimSpace(outcome.State) {
 	case "success":
 		return "succeeded"
@@ -509,7 +509,7 @@ func projectedNodeTerminalState(outcome opencode.ExecutionOutcome) string {
 	}
 }
 
-func projectedAttemptEventType(outcome opencode.ExecutionOutcome) string {
+func projectedAttemptEventType(outcome provider.ExecutionOutcome) string {
 	switch strings.TrimSpace(outcome.State) {
 	case "success":
 		return "attempt.succeeded"
@@ -520,7 +520,7 @@ func projectedAttemptEventType(outcome opencode.ExecutionOutcome) string {
 	}
 }
 
-func errorFromExecutionOutcome(outcome opencode.ExecutionOutcome) error {
+func errorFromExecutionOutcome(outcome provider.ExecutionOutcome) error {
 	switch strings.TrimSpace(outcome.State) {
 	case "", "success":
 		return nil
@@ -532,7 +532,7 @@ func errorFromExecutionOutcome(outcome opencode.ExecutionOutcome) error {
 	}
 }
 
-func currentExecutionReasonCode(outcome opencode.ExecutionOutcome, err error) string {
+func currentExecutionReasonCode(outcome provider.ExecutionOutcome, err error) string {
 	if reasonCode := strings.TrimSpace(outcome.ReasonCode); reasonCode != "" {
 		return reasonCode
 	}
@@ -601,20 +601,20 @@ func isWorkflowReworkFailure(reasonCode string) bool {
 	}
 }
 
-func executionOutcomeFromTerminalState(terminalState, failureCode, failureText string) opencode.ExecutionOutcome {
+func executionOutcomeFromTerminalState(terminalState, failureCode, failureText string) provider.ExecutionOutcome {
 	switch strings.TrimSpace(terminalState) {
 	case "committed_success":
-		return opencode.ExecutionOutcome{State: "success", ReasonCode: "execution_completed"}
+		return provider.ExecutionOutcome{State: "success", ReasonCode: "execution_completed"}
 	case "committed_cancelled":
-		return opencode.ExecutionOutcome{State: "cancelled", ReasonCode: firstNonEmptyString(strings.TrimSpace(failureCode), "run_terminalized"), FailureText: strings.TrimSpace(failureText)}
+		return provider.ExecutionOutcome{State: "cancelled", ReasonCode: firstNonEmptyString(strings.TrimSpace(failureCode), "run_terminalized"), FailureText: strings.TrimSpace(failureText)}
 	case "committed_failure":
-		return opencode.ExecutionOutcome{State: "failed", ReasonCode: firstNonEmptyString(strings.TrimSpace(failureCode), "internal_error"), FailureText: strings.TrimSpace(failureText)}
+		return provider.ExecutionOutcome{State: "failed", ReasonCode: firstNonEmptyString(strings.TrimSpace(failureCode), "internal_error"), FailureText: strings.TrimSpace(failureText)}
 	default:
-		return opencode.ExecutionOutcome{}
+		return provider.ExecutionOutcome{}
 	}
 }
 
-func hydrateExecutionOutcomeFromDurableState(outcome opencode.ExecutionOutcome, terminalState, failureCode, failureText string) opencode.ExecutionOutcome {
+func hydrateExecutionOutcomeFromDurableState(outcome provider.ExecutionOutcome, terminalState, failureCode, failureText string) provider.ExecutionOutcome {
 	durable := executionOutcomeFromTerminalState(terminalState, failureCode, failureText)
 	if strings.TrimSpace(durable.State) == "" {
 		return outcome
@@ -1306,7 +1306,7 @@ func (o *orchestrationLoop) emitCompletionLifecycleObservation(ctx context.Conte
 // provider execution. Each observation is persisted as an attempt.activity event
 // so the run Activity tab can render the agent's reasoning and tool calls live and
 // durably, exactly as the planner does for planning operations.
-func (o *orchestrationLoop) providerExecutionActivityObserver(ctx context.Context, result asyncExecutionResult) func(opencode.ExecuteActivityObservation) {
+func (o *orchestrationLoop) providerExecutionActivityObserver(ctx context.Context, result asyncExecutionResult) func(provider.ExecuteActivityObservation) {
 	if o == nil || o.events == nil {
 		return nil
 	}
@@ -1315,12 +1315,12 @@ func (o *orchestrationLoop) providerExecutionActivityObserver(ctx context.Contex
 		baseCtx = context.Background()
 	}
 	baseCtx = context.WithoutCancel(baseCtx)
-	return func(observation opencode.ExecuteActivityObservation) {
+	return func(observation provider.ExecuteActivityObservation) {
 		o.emitProviderActivityObservation(baseCtx, result, observation)
 	}
 }
 
-func (o *orchestrationLoop) emitProviderActivityObservation(ctx context.Context, result asyncExecutionResult, observation opencode.ExecuteActivityObservation) {
+func (o *orchestrationLoop) emitProviderActivityObservation(ctx context.Context, result asyncExecutionResult, observation provider.ExecuteActivityObservation) {
 	if o == nil || o.events == nil || strings.TrimSpace(result.attemptID) == "" {
 		return
 	}

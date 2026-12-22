@@ -29,7 +29,6 @@ import (
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
-	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/external"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/localauth"
@@ -135,7 +134,8 @@ type installConfig struct {
 			ToolchainRoots []string `yaml:"toolchain_roots,omitempty"`
 		} `yaml:"sandbox,omitempty"`
 	} `yaml:"provider"`
-	GitHub struct {
+	RexyPlanner *rexyPlannerConfig `yaml:"rexy_planner,omitempty"`
+	GitHub      struct {
 		SharedApp struct {
 			Slug     string `yaml:"slug"`
 			ClientID string `yaml:"client_id"`
@@ -604,20 +604,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	if err != nil {
 		return fmt.Errorf("load shell network policy: %w", err)
 	}
-	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(cfg.KingdomHome, "runtime"))
-	runHomes, err := runHomesRootFunc()
-	if err != nil {
-		return err
-	}
-	providerService, err := opencode.NewService(opencode.ServiceConfig{
-		BinaryPath:          cfg.Provider.BinaryPath,
-		WorkDir:             filepath.Dir(cfg.KingdomHome),
-		RuntimeRoot:         providerServiceRoot,
-		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
-		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
-		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(cfg.KingdomHome, cfg.DBPath, resolvedConfigPath, credentialPath),
-		RunHomesRoot:        runHomes,
-	})
+	providerService, providerServiceRoot, err := configureWorkflowProvider(cfg, db, shellPolicy, resolvedConfigPath, credentialPath)
 	if err != nil {
 		return fmt.Errorf("configure OpenCode service: %w", err)
 	}
@@ -674,7 +661,13 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return fmt.Errorf("open theme store: %w", err)
 	}
 	defer themeStore.Close()
+	plannerAgent, fixedPlanningModel, err := configureRexyPlanner(cfg.RexyPlanner, db)
+	if err != nil {
+		return err
+	}
 	apiHandler, err := api.NewHandler(api.ServerConfig{
+		PlannerAgent:               plannerAgent,
+		FixedPlanningModel:         fixedPlanningModel,
 		ThemeStore:                 themeStore,
 		DB:                         db,
 		StartupContext:             startupCtx,
@@ -2222,6 +2215,13 @@ func readInstallConfigFromStruct(cfg installConfig) (installConfig, error) {
 		return installConfig{}, fmt.Errorf("config server.base_path: %w", err)
 	}
 	cfg.Server.BasePath = basePath
+	if cfg.RexyPlanner != nil {
+		planner, err := cfg.RexyPlanner.normalized()
+		if err != nil {
+			return installConfig{}, err
+		}
+		cfg.RexyPlanner = &planner
+	}
 	if strings.TrimSpace(cfg.Provider.Engine) == "" {
 		cfg.Provider.Engine = "opencode"
 	}

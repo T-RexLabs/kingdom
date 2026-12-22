@@ -41,8 +41,14 @@ func (s *Server) handleCreatePlanningSession(w http.ResponseWriter, r *http.Requ
 	}
 
 	modelSelectionJSON := `{}`
-	if req.ModelSelection != nil {
-		raw, err := json.Marshal(req.ModelSelection)
+	selection := req.ModelSelection
+	if s.fixedPlanningModel != "" {
+		// Existing clients seed new sessions from the execution model catalog.
+		// The planner's configured model takes precedence over that seed.
+		selection = &gen.PlanningAgentModelSelection{Model: s.fixedPlanningModel}
+	}
+	if selection != nil {
+		raw, err := json.Marshal(selection)
 		if err != nil {
 			s.writeInternalError(w, "encode planning model selection failed")
 			return
@@ -279,6 +285,10 @@ func (s *Server) handleUpdatePlanningSession(w http.ResponseWriter, r *http.Requ
 
 	input := planning.UpdateSessionInput{TitleSource: titleSource}
 	if req.ModelSelection != nil {
+		if s.fixedPlanningModel != "" && (req.ModelSelection.Model != s.fixedPlanningModel || req.ModelSelection.ThinkingEffort != nil) {
+			s.writeBadRequest(w, "the planning model is fixed by server configuration")
+			return
+		}
 		raw, err := json.Marshal(req.ModelSelection)
 		if err != nil {
 			s.writeInternalError(w, "encode planning model selection failed")
@@ -634,6 +644,9 @@ func (s *Server) presentPlanningSessionDetail(ctx context.Context, session state
 		return gen.PlanningSessionDetail{}, err
 	}
 	result := planningSessionDetailFromState(session, autoTitleEligible, presentedRuns)
+	if s.fixedPlanningModel != "" {
+		result.ModelSelection = gen.PlanningAgentModelSelection{Model: s.fixedPlanningModel}
+	}
 	links, linkErr := s.externalStore.GetLinksForTarget(ctx, "planning_session", session.PlanningSessionID)
 	if linkErr != nil {
 		return gen.PlanningSessionDetail{}, linkErr

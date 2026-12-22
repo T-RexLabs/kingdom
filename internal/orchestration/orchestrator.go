@@ -20,7 +20,7 @@ import (
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/processguardian"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/workspace"
@@ -52,7 +52,7 @@ type orchestrationLoop struct {
 	scheduler                          *workflow.Scheduler
 	sessions                           *state.SessionManager
 	events                             *state.AttemptEventIngestor
-	provider                           opencode.Provider
+	provider                           provider.Provider
 	fsStore                            *runtimefs.Store
 	schemas                            *schemas.Set
 	validator                          *state.WorkerOutputValidator
@@ -299,7 +299,7 @@ type asyncExecutionResult struct {
 	expectedLeaseExpiresAt               string
 	providerLeaseDuration                time.Duration
 	providerDiagnosticsJSON              string
-	providerStreamObservation            opencode.InvocationStreamObservation
+	providerStreamObservation            provider.InvocationStreamObservation
 	baseSnapshotID                       string
 	resultSnapshotID                     string
 	workspacePath                        string
@@ -314,8 +314,8 @@ type asyncExecutionResult struct {
 	agent                                string
 	occurredAt                           string
 	outputText                           string
-	tokens                               opencode.TokenUsage
-	outcome                              opencode.ExecutionOutcome
+	tokens                               provider.TokenUsage
+	outcome                              provider.ExecutionOutcome
 	launchObserved                       bool
 	err                                  error
 }
@@ -366,7 +366,7 @@ func marshalAsyncExecutionAttemptEventPayload(result asyncExecutionResult, reaso
 	return marshalExecutionAttemptEventPayload(result.attemptID, result.node.NodeID, result.attempt.NodeRunID, result.attempt.Attempt, reasonCode, extra)
 }
 
-func newOrchestrationLoop(db *sql.DB, provider opencode.Provider, sessionManager *state.SessionManager, fsStore *runtimefs.Store, outputValidator *state.WorkerOutputValidator, eventSchemas *schemas.Set, nodeTimeouts map[string]time.Duration, streamInactivity time.Duration, cancelGrace time.Duration, cancelForce time.Duration, yoloOutputRoot string, policy rolecomm.Policy, providerPolicy providerpolicy.Policy, retryEngine *retryengine.Engine, governanceMode string, autonomousApprovals bool, publishMode string, worktreeRetention time.Duration, closeMode *runtimeCloseMode) *orchestrationLoop {
+func newOrchestrationLoop(db *sql.DB, provider provider.Provider, sessionManager *state.SessionManager, fsStore *runtimefs.Store, outputValidator *state.WorkerOutputValidator, eventSchemas *schemas.Set, nodeTimeouts map[string]time.Duration, streamInactivity time.Duration, cancelGrace time.Duration, cancelForce time.Duration, yoloOutputRoot string, policy rolecomm.Policy, providerPolicy providerpolicy.Policy, retryEngine *retryengine.Engine, governanceMode string, autonomousApprovals bool, publishMode string, worktreeRetention time.Duration, closeMode *runtimeCloseMode) *orchestrationLoop {
 	registry := state.NewAgentRegistry(db)
 	mailbox := state.NewMailboxStore(db, eventSchemas)
 	return &orchestrationLoop{

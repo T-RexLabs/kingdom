@@ -16,14 +16,6 @@ import (
 	"kingdom/internal/processguardian"
 )
 
-// Prepared is the provider identity of a request that has been set up but not
-// dispatched. Kingdom persists it with the canonical invocation before Execute
-// is allowed to send any work.
-type Prepared struct {
-	ProviderSessionID string
-	Identity          providerexecution.RequestIdentity
-}
-
 // request tracks one prepared request from Prepare to the end of Execute.
 type request struct {
 	invocationID string

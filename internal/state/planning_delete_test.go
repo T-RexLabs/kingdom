@@ -77,13 +77,7 @@ func TestDeletePlanningSessionRemovesOwnedSnapshotAndActivityData(t *testing.T) 
 	ctx := context.Background()
 	const at = "2026-10-03T12:00:00Z"
 
-	if _, err := store.CreateSession(ctx, CreatePlanningSessionRequest{
-		PlanningSessionID: "delete-owned-session", Title: "Delete owned data", TitleState: "custom",
-		LifecycleState: PlanningSessionLifecycleStateActive, ConversationState: PlanningSessionConversationStateReady,
-		ProjectRoot: "/workspace", ModelSelectionJSON: `{}`, CreatedAt: at, UpdatedAt: at,
-	}); err != nil {
-		t.Fatalf("create session: %v", err)
-	}
+	seedLegacyPlanningSession(t, db, "delete-owned-session", "Delete owned data", at)
 	legacyMessageID := "delete-owned-legacy-message"
 	legacyMessageContentID := PlanningMessageContentID(legacyMessageID)
 	legacyMessageText := "Legacy planner message"
@@ -253,13 +247,7 @@ func TestDeletePlanningSessionKeepsContentReferencedByAnotherSession(t *testing.
 	const at = "2026-10-03T12:00:00Z"
 
 	for _, id := range []string{"content-owner-session", "content-reader-session"} {
-		if _, err := store.CreateSession(ctx, CreatePlanningSessionRequest{
-			PlanningSessionID: id, Title: id, TitleState: "custom",
-			LifecycleState: PlanningSessionLifecycleStateActive, ConversationState: PlanningSessionConversationStateReady,
-			ProjectRoot: "/workspace", ModelSelectionJSON: `{}`, CreatedAt: at, UpdatedAt: at,
-		}); err != nil {
-			t.Fatalf("create session %s: %v", id, err)
-		}
+		seedLegacyPlanningSession(t, db, id, id, at)
 	}
 	if err := dbmigrations.ApplyAll(context.Background(), db, time.Date(2026, 10, 3, 12, 0, 1, 0, time.UTC)); err != nil {
 		t.Fatalf("apply remaining migrations: %v", err)

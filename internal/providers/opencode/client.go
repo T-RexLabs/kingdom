@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"kingdom/internal/providers/provider"
 )
 
 // Client uses the public OpenCode V2 API of the service owned by Kingdom.
@@ -24,20 +26,6 @@ type Client struct {
 	// long carries calls whose duration the server, not a client timeout,
 	// controls: waiting for a session and following event streams.
 	long *http.Client
-}
-
-type Model struct {
-	ID           string
-	ProviderID   string
-	ProviderName string
-	Name         string
-	Variants     []ModelVariant
-}
-
-// ModelVariant.ID is the exact OpenCode variant selection, not a provider's
-// underlying reasoning setting. Custom providers can use arbitrary IDs.
-type ModelVariant struct {
-	ID string `json:"id"`
 }
 
 // ServiceError reports the request status without exposing response bodies,
@@ -65,10 +53,18 @@ func (e *ProtocolError) Error() string {
 }
 func (e *ProtocolError) Unwrap() error { return e.Cause }
 
+func (*ProtocolError) Is(target error) bool {
+	return target == provider.ErrInvalidResponse
+}
+
 type ConfigurationError struct{}
 
 func (*ConfigurationError) Error() string {
 	return "automatic formatting is enabled by a higher-priority OpenCode configuration and must be disabled there"
+}
+
+func (*ConfigurationError) Is(target error) bool {
+	return target == provider.ErrInvalidConfiguration
 }
 
 func NewClient(baseURL, password string) (*Client, error) {

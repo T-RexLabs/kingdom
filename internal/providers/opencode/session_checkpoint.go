@@ -14,19 +14,6 @@ import (
 	"kingdom/internal/execution/providerrequest"
 )
 
-// SessionCheckpoint identifies an idle projected conversation. It is context
-// continuity, not evidence that the interrupted request succeeded.
-type SessionCheckpoint struct {
-	MessageID      string `json:"message_id"`
-	MessagesSHA256 string `json:"messages_sha256"`
-}
-
-// SessionCheckpointer captures provider context after old ownership is closed.
-// The caller reserves the workspace until it has captured the matching files.
-type SessionCheckpointer interface {
-	CaptureSessionCheckpoint(context.Context, providerexecution.RequestIdentity) (SessionCheckpoint, error)
-}
-
 // CaptureSessionCheckpoint parks the known session without delivering pending
 // input and fingerprints its full projected conversation, including history
 // retained across a server restart. Unknown pending work makes Resume unavailable.

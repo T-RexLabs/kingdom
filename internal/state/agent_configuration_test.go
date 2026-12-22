@@ -213,13 +213,7 @@ func TestAgentConfigurationMigrationDoesNotFabricatePromptSnapshots(t *testing.T
 		t.Fatal(err)
 	}
 	planningStore := NewPlanningStore(db)
-	if _, err := insertPlanningSession(ctx, db, CreatePlanningSessionRequest{
-		PlanningSessionID: "old-planning", Title: "Old", TitleState: "custom", LifecycleState: PlanningSessionLifecycleStateActive,
-		ConversationState: PlanningSessionConversationStateReady, ProjectRoot: "/workspace", ModelSelectionJSON: `{}`,
-		CreatedAt: "2026-10-02T12:00:00Z", UpdatedAt: "2026-10-02T12:00:00Z",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyPlanningSession(t, db, "old-planning", "Old", "2026-10-02T12:00:00Z")
 	if err := dbmigrations.ApplyAll(ctx, db, time.Date(2026, 10, 2, 12, 0, 1, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}

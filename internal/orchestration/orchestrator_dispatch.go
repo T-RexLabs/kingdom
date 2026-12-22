@@ -14,7 +14,7 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providerlimits"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -541,7 +541,7 @@ func (o *orchestrationLoop) settleWithoutRunning(ctx context.Context, run runSna
 		delegator:  delegatorID,
 		occurredAt: now,
 		outputText: responseText,
-		outcome: opencode.ExecutionOutcome{
+		outcome: provider.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
 		},
@@ -827,10 +827,10 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 			startPayloadRaw = "{}"
 		}
 		request := o.providerRequest(job)
-		request.OnCommandGuardianOwnership = func(callbackCtx context.Context, guard opencode.CommandGuardianOwnership) error {
+		request.OnCommandGuardianOwnership = func(callbackCtx context.Context, guard provider.CommandGuardianOwnership) error {
 			return o.acknowledgeProviderCommandGuardian(callbackCtx, job, guard)
 		}
-		request.OnCommandGuardianQuiescence = func(callbackCtx context.Context, guard opencode.CommandGuardianQuiescence) error {
+		request.OnCommandGuardianQuiescence = func(callbackCtx context.Context, guard provider.CommandGuardianQuiescence) error {
 			return o.ingestProviderCommandGuardianQuiescence(callbackCtx, job, guard)
 		}
 		request.OnInvocationStarted = func() {
@@ -878,7 +878,7 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 					err = errors.Join(err, fmt.Errorf("mark terminal handoff recovery required: %w", recoveryMarkerErr))
 				}
 				o.recordProviderTerminalHandoffError(job, err)
-				job.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be fenced for recovery.", EvidenceSource: "request"}
+				job.outcome = provider.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be fenced for recovery.", EvidenceSource: "request"}
 				job.err = err
 				if recoveryMarkerErr != nil {
 					return
@@ -906,7 +906,7 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 					err = errors.Join(err, fmt.Errorf("mark terminal handoff recovery required: %w", recoveryMarkerErr))
 				}
 				o.recordProviderTerminalHandoffError(job, err)
-				job.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be persisted.", EvidenceSource: "request"}
+				job.outcome = provider.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be persisted.", EvidenceSource: "request"}
 				job.err = err
 				if recoveryMarkerErr != nil {
 					return
@@ -1296,8 +1296,8 @@ func (o *orchestrationLoop) awaitExecutionResult(ctx context.Context, attemptID 
 // providerRequest describes a job's request to the provider. Prepare and
 // Execute receive the same description, and the provider holds the prepared
 // identity between them.
-func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) opencode.ExecuteRequest {
-	request := opencode.ExecuteRequest{
+func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) provider.ExecuteRequest {
+	request := provider.ExecuteRequest{
 		AttemptID:               job.attemptID,
 		InvocationID:            job.providerInvocationID,
 		RunID:                   job.run.RunID,
