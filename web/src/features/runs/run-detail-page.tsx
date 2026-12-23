@@ -895,7 +895,7 @@ export function RunDetailPage() {
         <div className="mx-auto w-full max-w-5xl space-y-5">
           <header className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 grow basis-72">
                 <PageTitle eyebrow={workName} wash="splash" title={run.work_order_title} />
                 <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                   <div className="flex items-center gap-2">
