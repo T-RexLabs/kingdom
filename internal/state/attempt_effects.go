@@ -1,0 +1,66 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"kingdom/internal/core/retryengine"
+)
+
+// attemptChangedSomething reports whether an attempt wrote a file or ran a
+// command. Kingdom records every tool grant before the tool runs, so the answer
+// holds even for an attempt whose process died. Reads and searches change
+// nothing, and a grant aborted before its tool started had no effect. Doing an
+// attempt again repeats nothing only when this is false.
+func attemptChangedSomething(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, attemptID string) (bool, error) {
+	var changed bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM provider_invocations pi JOIN provider_requests pr ON pr.run_invocation_id = pi.provider_invocation_id
+		WHERE pi.attempt_id = ? AND (
+		  EXISTS(SELECT 1 FROM provider_native_grants g WHERE g.binding_id = pr.binding_id AND g.tool NOT IN ('read', 'glob', 'grep') AND g.outcome IS NOT 'aborted')
+		  OR EXISTS(SELECT 1 FROM provider_command_calls c WHERE c.binding_id = pr.binding_id AND c.aborted_at IS NULL)))`, strings.TrimSpace(attemptID)).Scan(&changed)
+	if err != nil {
+		return false, fmt.Errorf("check attempt %q effects: %w", attemptID, err)
+	}
+	return changed, nil
+}
+
+// AttemptChangedSomething reports whether an attempt wrote a file or ran a command.
+func (s *TransitionService) AttemptChangedSomething(ctx context.Context, attemptID string) (bool, error) {
+	return attemptChangedSomething(ctx, s.db, attemptID)
+}
+
+// DecideWorkOrderRetry turns the retry policy's plan for a failed work-order
+// attempt into a decision. An attempt that changed something is never retried
+// automatically, because doing it again could repeat that change.
+func DecideWorkOrderRetry(plan retryengine.PlanResult, retriesAttempted int, changedSomething bool) (RetryDecisionKind, int, string) {
+	kind := RetryDecisionFailFast
+	switch {
+	case changedSomething:
+	case plan.ShouldRetry:
+		kind = RetryDecisionRetry
+	case plan.DeadLetter:
+		kind = RetryDecisionExhausted
+	}
+	retryIndex := retriesAttempted
+	if kind == RetryDecisionRetry {
+		retryIndex++
+	}
+	return kind, min(retryIndex, plan.MaxRetries), workOrderRetryText(kind, changedSomething)
+}
+
+func workOrderRetryText(kind RetryDecisionKind, changedSomething bool) string {
+	switch {
+	case changedSomething:
+		return "The step had already changed files or run a command, so Kingdom didn't retry it on its own."
+	case kind == RetryDecisionRetry:
+		return "The provider failure is eligible for one delayed automatic retry."
+	case kind == RetryDecisionExhausted:
+		return "The provider retry limit is exhausted and has been escalated."
+	default:
+		return "The provider failure is classified fail-fast and will not retry automatically."
+	}
+}
