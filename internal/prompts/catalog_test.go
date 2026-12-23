@@ -618,8 +618,10 @@ func TestWorkspaceGitFactReachesOnlyClassesThatRunCommands(t *testing.T) {
 // requirement would break another, the synthesis names the situation and the
 // plan chooses what the work does there; that choice is also accepted with the
 // plan, so independent gates judge the work against it instead of alternating
-// between the two requirements. Each rule reaches exactly the classes it is
-// written for.
+// between the two requirements. The plan also states what the work does when a
+// limit is reached and with input at the edges of what it accepts, so gates do
+// not settle those cases one rework at a time. Each rule reaches exactly the
+// classes it is written for.
 func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {
@@ -640,7 +642,8 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		{"End each item with the ids of the raised items it covers in one pair of brackets", []string{workflow.NodeClassOpenItems}},
 		{"Start each item with what the person must do, in bold and in a few words.", []string{workflow.NodeClassOpenItems}},
 		{"Find the situations where fully meeting one requirement would break another or a decision already accepted.", []string{workflow.NodeClassPlanDrafting}},
-		{"approving the plan accepts it, so it is not an Open Item, and the work is judged against it.", []string{workflow.NodeClassPlanDrafting}},
+		{"approving the plan accepts these choices, so they are not Open Items, and the work is judged against them.", []string{workflow.NodeClassPlanDrafting}},
+		{"Also state what the work does when a limit it sets or relies on is reached, and with input at the edges of what it accepts.", []string{workflow.NodeClassPlanDrafting}},
 		{"Name the situations where fully meeting one requirement would break another", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"The plan chooses this, so it is not an Open Item.", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
