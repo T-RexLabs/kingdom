@@ -3,8 +3,13 @@ package orchestration
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/execution/providerrequest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,63 +56,136 @@ func TestClassifyExecutionReasonCodeUsesCanonicalTerminalCodes(t *testing.T) {
 	}
 }
 
-func TestAutomaticWorkOrderRetryIsBlockedAfterMeaningfulProviderProgress(t *testing.T) {
-	t.Parallel()
-	db := testdb.Open(t)
-	policy, err := retryengine.LoadPolicyFromFile(filepath.Join(repoRoot(t), "policies", "retry_policy.yaml"))
-	if err != nil {
-		t.Fatalf("load retry policy: %v", err)
-	}
-	engine, err := retryengine.NewEngine(policy)
-	if err != nil {
-		t.Fatalf("create retry engine: %v", err)
-	}
-	loop := &orchestrationLoop{db: db, transition: state.NewTransitionService(db, nil), retryEngine: engine}
-	now := time.Date(2026, 3, 1, 12, 0, 0, 123456789, time.UTC)
-	decision, planned, err := loop.planAutomaticWorkOrderRetry(context.Background(), asyncExecutionResult{
-		run:                       runSnapshot{RunID: "run_1"},
-		node:                      nodeDefinition{NodeID: "work_intake"},
-		attempt:                   nodeAttempt{NodeRunID: "node_1"},
-		attemptID:                 "run_1:work_intake:1",
-		providerStreamObservation: opencode.InvocationStreamObservation{MeaningfulProgress: true},
-	}, "timeout", now.Format(time.RFC3339))
-	if err != nil {
-		t.Fatalf("plan automatic retry: %v", err)
-	}
-	if !planned || decision.Decision != state.RetryDecisionFailFast || !decision.MeaningfulProgress {
-		t.Fatalf("meaningful progress retry decision = %#v, planned=%t", decision, planned)
-	}
-}
-
-func TestAutomaticWorkOrderRetryMeaningfulProgressDoesNotEscalateAtExhaustion(t *testing.T) {
-	t.Parallel()
+// settleProviderFailureAfterTools runs one attempt through the real request
+// layer: Kingdom grants each tool, the agent streams text, and the provider then
+// fails with the reason code. It returns the recorded retry decision.
+func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...string) (decision, operatorText string, changed bool) {
+	t.Helper()
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at) VALUES ('nr_prior_retry', 'run_1', 'work_intake', 2, 2, 'ready', 'governance', 'agent_governance', 1, NULL)`)
-	mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, created_at, updated_at) VALUES ('prior_attempt', 'run_1', 'nr_1', 'committed_failure', 'provider_backed', 'server_response', '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO retry_decisions (retry_decision_id, subject_kind, run_id, node_id, node_run_id, source_attempt_id, target_node_run_id, policy_id, retry_class, error_code, operator_text, meaningful_progress, decision, retry_index, max_retries, policy_delay_ns, due_at, dispatch_state, escalation_target, resolution, created_at) VALUES ('retry_prior_attempt', 'work_order_attempt', 'run_1', 'work_intake', 'nr_1', 'prior_attempt', 'nr_prior_retry', 'retry-policy-mvp-v1', 'internal_runtime', 'internal_error', 'retry', 0, 'retry', 1, 1, 0, '2026-03-01T12:00:00Z', 'pending', 'coordinator', 'pending', '2026-03-01T12:00:00Z')`)
+	const attemptID = "run_1:work_intake:1"
+	const invocationID = "pinv_failure_after_tools"
+	const sessionID = "session_failure_after_tools"
+	const now = "2026-03-19T18:30:00Z"
+	ctx := context.Background()
+
+	store := executionstore.New(db)
+	if err := store.EnqueueAttempt(ctx, executionstore.EnqueueAttemptRequest{AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", ExecutionMode: executionstore.ExecutionModeProviderBacked, CompletionMode: executionstore.ProviderCompletionModeServerResponse, SessionRef: sessionID, CreatedAt: now}); err != nil {
+		t.Fatalf("enqueue attempt: %v", err)
+	}
+	claim, acquired, err := store.ClaimQueuedProviderAttempt(ctx, executionstore.ClaimQueuedProviderAttemptRequest{AttemptID: attemptID, LeaseOwner: "failure-after-tools-worker", LeaseUntil: "2099-03-01T12:00:00Z", ClaimedAt: now})
+	if err != nil || !acquired {
+		t.Fatalf("claim attempt: acquired=%t err=%v", acquired, err)
+	}
+	mustExec(t, db, `UPDATE attempt_executions SET state = 'starting', launch_started_at = '`+now+`' WHERE attempt_id = '`+attemptID+`'`)
+	requests := newRequestFixture(db, nil)
+	seedOpenProviderInvocationForAttempt(t, store, requests, attemptID, "run_1", "nr_1", sessionID, invocationID, now)
+	requests.respondWith(responderFunc(func(ctx context.Context, _ opencode.ExecuteRequest) (opencode.ExecuteResponse, error) {
+		binding := requests.issueDispatch(t, invocationID)
+		var projected []providerexecution.RequestTool
+		for _, tool := range tools {
+			input := json.RawMessage(`{"path":"notes.txt"}`)
+			call := providerrequest.NativeCall{Identity: binding.Identity, MessageID: "msg_fixture_tools", CallID: "call_" + tool, Tool: tool, Input: input}
+			grant, err := requests.authority.AdmitNative(ctx, call)
+			if err != nil {
+				return opencode.ExecuteResponse{}, err
+			}
+			started := true
+			if err := requests.authority.FinishNative(ctx, binding.Identity, providerrequest.NativeReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}); err != nil {
+				return opencode.ExecuteResponse{}, err
+			}
+			digests, err := providerexecution.ToolInputDigests(input)
+			if err != nil {
+				return opencode.ExecuteResponse{}, err
+			}
+			projected = append(projected, providerexecution.RequestTool{ID: call.CallID, MessageID: call.MessageID, Name: tool, Status: "completed", Input: digests})
+		}
+		response := opencode.ExecuteResponse{
+			OutputText: "I read the notes and started on the change.",
+			Outcome:    opencode.ExecutionOutcome{State: "failed", ReasonCode: reasonCode, FailureText: "the provider stopped the response", EvidenceSource: "stream"},
+		}
+		response.StreamObservation.MeaningfulProgress = true
+		response.StreamObservation.Request = &providerexecution.RequestObservation{Terminal: providerexecution.RequestTerminal{Tools: projected}}
+		return response, nil
+	}))
+	response, err := requests.provider.Execute(ctx, requests.request(attemptID, invocationID))
+	if err != nil {
+		t.Fatalf("execute provider request: %v", err)
+	}
+
 	policy, err := retryengine.LoadPolicyFromFile(filepath.Join(repoRoot(t), "policies", "retry_policy.yaml"))
 	if err != nil {
 		t.Fatalf("load retry policy: %v", err)
 	}
-	engine, err := retryengine.NewEngine(policy)
+	retries, err := retryengine.NewEngine(policy)
 	if err != nil {
 		t.Fatalf("create retry engine: %v", err)
 	}
-	loop := &orchestrationLoop{db: db, transition: state.NewTransitionService(db, nil), retryEngine: engine}
-	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-	decision, planned, err := loop.planAutomaticWorkOrderRetry(context.Background(), asyncExecutionResult{
-		run:                       runSnapshot{RunID: "run_1"},
-		node:                      nodeDefinition{NodeID: "work_intake"},
-		attempt:                   nodeAttempt{NodeRunID: "nr_1"},
-		attemptID:                 "current_attempt",
-		providerStreamObservation: opencode.InvocationStreamObservation{MeaningfulProgress: true},
-	}, "internal_error", now.Format(time.RFC3339))
+	nowTime, err := time.Parse(time.RFC3339, now)
 	if err != nil {
-		t.Fatalf("plan exhausted automatic retry: %v", err)
+		t.Fatal(err)
 	}
-	if !planned || decision.Decision != state.RetryDecisionFailFast {
-		t.Fatalf("meaningful exhausted retry decision = %#v, planned=%t", decision, planned)
+	loop := &orchestrationLoop{db: db, transition: state.NewTransitionService(db, nil), executionStore: store, retryEngine: retries, now: func() time.Time { return nowTime }}
+	job := asyncExecutionResult{
+		run:                       runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "draft"},
+		node:                      nodeDefinition{NodeID: "work_intake", RequiredRole: "governance", NodeClass: "work_intake"},
+		attempt:                   nodeAttempt{NodeRunID: "nr_1", NodeID: "work_intake", Attempt: 1, RequiredRole: "governance", AgentID: "agent_governance", ExecutionMode: executionstore.ExecutionModeProviderBacked, CompletionMode: executionstore.ProviderCompletionModeServerResponse},
+		attemptID:                 attemptID,
+		sessionID:                 sessionID,
+		providerSessionID:         response.ProviderSessionID,
+		providerInvocationID:      invocationID,
+		providerInvocationAt:      now,
+		completionMode:            executionstore.ProviderCompletionModeServerResponse,
+		expectedLeaseOwner:        claim.LeaseOwner,
+		expectedLeaseVersion:      claim.LeaseVersion,
+		occurredAt:                now,
+		outcome:                   response.Outcome,
+		providerStreamObservation: response.StreamObservation,
+	}
+	if !job.providerStreamObservation.MeaningfulProgress {
+		t.Fatal("the attempt must stream text before it fails")
+	}
+	persistProviderTerminalHandoffForTest(t, loop, &job)
+	if err := loop.commitExecutionCompletion(ctx, job); err != nil {
+		t.Fatalf("settle provider failure: %v", err)
+	}
+	if _, err := loop.drainExecutionOutbox(ctx); err != nil {
+		t.Fatalf("project provider failure: %v", err)
+	}
+	var code string
+	if err := db.QueryRow(`SELECT error_code, decision, operator_text, meaningful_progress FROM retry_decisions WHERE source_attempt_id = ?`, attemptID).Scan(&code, &decision, &operatorText, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if code != reasonCode {
+		t.Fatalf("retry decision code=%q, want %q", code, reasonCode)
+	}
+	return decision, operatorText, changed
+}
+
+// A provider failure is retried when the attempt only read files and wrote
+// text, whatever the failure, and never once Kingdom granted it a write.
+func TestAutomaticWorkOrderRetryDependsOnlyOnWhetherTheAttemptChangedSomething(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		reasonCode string
+		tools      []string
+		decision   state.RetryDecisionKind
+	}{
+		{reasonCode: "llm_content_filtered", tools: []string{"read", "glob", "grep"}, decision: state.RetryDecisionRetry},
+		{reasonCode: "timeout", tools: []string{"read"}, decision: state.RetryDecisionRetry},
+		{reasonCode: "llm_content_filtered", tools: []string{"read", "patch"}, decision: state.RetryDecisionFailFast},
+	} {
+		t.Run(fmt.Sprintf("%s_after_%s", tc.reasonCode, strings.Join(tc.tools, "_")), func(t *testing.T) {
+			t.Parallel()
+			decision, text, changed := settleProviderFailureAfterTools(t, tc.reasonCode, tc.tools...)
+			wantChanged := tc.decision == state.RetryDecisionFailFast
+			if decision != string(tc.decision) || changed != wantChanged {
+				t.Fatalf("decision=%s changed=%t text=%q, want %s", decision, changed, text, tc.decision)
+			}
+			if wantChanged && text != "The step had already changed files or run a command, so Kingdom didn't retry it on its own." {
+				t.Fatalf("operator text=%q", text)
+			}
+		})
 	}
 }
 

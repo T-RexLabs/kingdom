@@ -763,15 +763,16 @@ func TestReconcilerTransactionFencePreservesInvocationWhenRecoveryMarkerAppearsA
 	}
 }
 
-func TestReconcilerFailsStaleAttemptWithMeaningfulDurableEvidenceWithoutSuccessor(t *testing.T) {
-	t.Parallel()
-
+// staleAttemptWithActivity seeds a stale attempt that streamed text and
+// reasoning, used tokens and left a workspace snapshot, but was granted no write
+// and no command.
+func staleAttemptWithActivity(t *testing.T) (*sql.DB, *executionstore.Store, string, string) {
+	t.Helper()
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
-	ctx := context.Background()
+	ctx := t.Context()
 	const attemptID = "run_1:work_intake:1"
 	const invocationID = "invocation_stale_meaningful_progress"
-	const now = "2026-03-01T12:13:00Z"
 	mustExec(t, db, `UPDATE agents SET status = 'busy' WHERE agent_id = 'agent_governance'`)
 
 	store := executionstore.New(db)
@@ -789,24 +790,30 @@ func TestReconcilerFailsStaleAttemptWithMeaningfulDurableEvidenceWithoutSuccesso
 	mustExec(t, db, `INSERT INTO filesystem_snapshots (snapshot_id, run_id, parent_snapshot_id, snapshot_kind, created_at) VALUES ('snap_stale_result', 'run_1', 'snap_stale_base', 'attempt_result', '2026-03-01T12:01:04Z')`)
 	mustExec(t, db, `INSERT INTO filesystem_snapshot_entries (snapshot_id, path, entry_type, blob_id, size_bytes, mode_bits, mtime_ns) VALUES ('snap_stale_result', 'changed.txt', 'file', 'blob', 1, 420, 0)`)
 
+	return db, store, attemptID, invocationID
+}
+
+func TestReconcilerFailsStaleAttemptThatWroteAFileWithoutSuccessor(t *testing.T) {
+	t.Parallel()
+
+	db, store, attemptID, invocationID := staleAttemptWithActivity(t)
+	ctx := context.Background()
+	const now = "2026-03-01T12:13:00Z"
+	mustExec(t, db, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT 'grant',pr.binding_id,'message','write','write','{}','`+strings.Repeat("c", 64)+`','completed',1,'2026-03-01T12:01:06Z','2026-03-01T12:01:05Z' FROM provider_requests pr WHERE pr.run_invocation_id = '`+invocationID+`'`)
 	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), loadRetryEngine(t), nil)
-	meaningful, err := reconciler.hasMeaningfulStaleAttemptProgress(ctx, attemptID)
-	if err != nil || !meaningful {
-		t.Fatalf("meaningful durable stale evidence=%t err=%v", meaningful, err)
-	}
 	result, err := reconciler.recoverAttempt(ctx, withLeaseSnapshot(t, db, staleAttempt{NodeRunID: "nr_1", RunID: "run_1", NodeID: "work_intake", Attempt: 1, Wave: 1, RequiredRole: "governance", AgentID: "agent_governance", CurrentStatus: "running", StartedAt: "2026-03-01T12:00:00Z"}, attemptID), mustParseRFC3339(t, now))
 	if err != nil || !result.failed || result.reassigned {
-		t.Fatalf("recover meaningful stale attempt result=%+v err=%v", result, err)
+		t.Fatalf("recover stale attempt that wrote a file attempt result=%+v err=%v", result, err)
 	}
 	if status := queryNodeStatus(t, db, "nr_1"); status != "failed" {
-		t.Fatalf("meaningful stale attempt status=%q, want failed", status)
+		t.Fatalf("stale attempt that wrote a file attempt status=%q, want failed", status)
 	}
 	var successors int
 	if err := db.QueryRow(`SELECT COUNT(1) FROM node_runs WHERE run_id = 'run_1' AND node_id = 'work_intake' AND attempt > 1`).Scan(&successors); err != nil {
 		t.Fatal(err)
 	}
 	if successors != 0 {
-		t.Fatalf("meaningful stale attempt created %d retry successors", successors)
+		t.Fatalf("stale attempt that wrote a file attempt created %d retry successors", successors)
 	}
 	var decision, dispatch, resolution string
 	var recordedMeaningful int
@@ -814,7 +821,7 @@ func TestReconcilerFailsStaleAttemptWithMeaningfulDurableEvidenceWithoutSuccesso
 		t.Fatal(err)
 	}
 	if decision != string(RetryDecisionFailFast) || dispatch != string(RetryDispatchStateNotApplicable) || resolution != string(RetryDecisionResolutionNotApplicable) || recordedMeaningful != 1 {
-		t.Fatalf("meaningful stale retry decision=%q dispatch=%q resolution=%q progress=%d", decision, dispatch, resolution, recordedMeaningful)
+		t.Fatalf("stale attempt that wrote a file retry decision=%q dispatch=%q resolution=%q progress=%d", decision, dispatch, resolution, recordedMeaningful)
 	}
 	invocation, found, err := store.GetProviderInvocation(ctx, invocationID)
 	if err != nil || !found || invocation.InvocationState != executionstore.ProviderInvocationStateSuperseded {
@@ -829,58 +836,24 @@ func TestReconcilerFailsStaleAttemptWithMeaningfulDurableEvidenceWithoutSuccesso
 	}
 }
 
-func TestReconcilerRecognizesEachMeaningfulStaleEvidenceSource(t *testing.T) {
+// Text, reasoning, tokens and a snapshot are activity, not changes: without a
+// granted write or command, an unresponsive attempt gets its automatic retry.
+func TestReconcilerRetriesStaleAttemptThatChangedNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name string
-		seed func(*testing.T, *sql.DB)
-	}{
-		{
-			name: "assistant text",
-			seed: func(t *testing.T, db *sql.DB) {
-				mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_stale_text_source', 'run_1', 2, 'nr_1', 'stale_evidence_attempt', 'v1', 'attempt.progress', 1, '{"text":"assistant response"}', 'runtime', 'governance', 'runtime', 'stream_event', 'streamed assistant text', 'corr', 'caus_text', 'prev', 'entry', '2026-03-01T12:01:00Z')`)
-			},
-		},
-		{
-			name: "reasoning activity",
-			seed: func(t *testing.T, db *sql.DB) {
-				mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_stale_reasoning_source', 'run_1', 2, 'nr_1', 'stale_evidence_attempt', 'v1', 'attempt.activity', 1, '{"kind":"kingdom.reasoning","summary":"thinking"}', 'runtime', 'governance', 'runtime', 'provider_activity', 'provider reasoning', 'corr', 'caus_reasoning', 'prev', 'entry', '2026-03-01T12:01:00Z')`)
-			},
-		},
-		{
-			name: "tool activity",
-			seed: func(t *testing.T, db *sql.DB) {
-				mustExec(t, db, `INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('evt_stale_tool_source', 'run_1', 2, 'nr_1', 'stale_evidence_attempt', 'v1', 'attempt.activity', 1, '{"kind":"kingdom.tool","tool_name":"shell"}', 'runtime', 'governance', 'runtime', 'provider_activity', 'provider tool', 'corr', 'caus_tool', 'prev', 'entry', '2026-03-01T12:01:00Z')`)
-			},
-		},
-		{
-			name: "token usage",
-			seed: func(t *testing.T, db *sql.DB) {
-				mustExec(t, db, `INSERT INTO token_usage (usage_id, run_id, node_run_id, attempt_id, required_role, model, variant, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, created_at) VALUES ('usage_stale_evidence', 'run_1', 'nr_1', 'stale_evidence_attempt', 'governance', 'model', '', 1, 0, 1, 0, 0, 0, '2026-03-01T12:01:00Z')`)
-			},
-		},
-		{
-			name: "workspace delta",
-			seed: func(t *testing.T, db *sql.DB) {
-				mustExec(t, db, `UPDATE attempt_executions SET base_snapshot_id = 'snap_evidence_base', result_snapshot_id = 'snap_evidence_result' WHERE attempt_id = 'stale_evidence_attempt'`)
-				mustExec(t, db, `INSERT INTO filesystem_snapshots (snapshot_id, run_id, parent_snapshot_id, snapshot_kind, created_at) VALUES ('snap_evidence_base', 'run_1', NULL, 'baseline', '2026-03-01T12:00:00Z')`)
-				mustExec(t, db, `INSERT INTO filesystem_snapshots (snapshot_id, run_id, parent_snapshot_id, snapshot_kind, created_at) VALUES ('snap_evidence_result', 'run_1', 'snap_evidence_base', 'attempt_result', '2026-03-01T12:01:00Z')`)
-				mustExec(t, db, `INSERT INTO filesystem_snapshot_entries (snapshot_id, path, entry_type, blob_id, size_bytes, mode_bits, mtime_ns) VALUES ('snap_evidence_result', 'changed.txt', 'file', 'blob', 1, 420, 0)`)
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := testdb.Open(t)
-			seedMinimumGraph(t, db)
-			mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, created_at, updated_at) VALUES ('stale_evidence_attempt', 'run_1', 'nr_1', 'running', 'provider_backed', 'server_response', '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
-			tc.seed(t, db)
-
-			meaningful, err := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), loadRetryEngine(t), nil).hasMeaningfulStaleAttemptProgress(context.Background(), "stale_evidence_attempt")
-			if err != nil || !meaningful {
-				t.Fatalf("meaningful stale evidence=%t err=%v", meaningful, err)
-			}
-		})
+	db, _, attemptID, _ := staleAttemptWithActivity(t)
+	reconciler := NewReconciler(db, NewSessionManager(db, NewSessionLifecycleMetrics()), loadRetryEngine(t), nil)
+	result, err := reconciler.recoverAttempt(context.Background(), withLeaseSnapshot(t, db, staleAttempt{NodeRunID: "nr_1", RunID: "run_1", NodeID: "work_intake", Attempt: 1, Wave: 1, RequiredRole: "governance", AgentID: "agent_governance", CurrentStatus: "running", StartedAt: "2026-03-01T12:00:00Z"}, attemptID), mustParseRFC3339(t, "2026-03-01T12:13:00Z"))
+	if err != nil || !result.reassigned {
+		t.Fatalf("recover unchanged stale attempt result=%+v err=%v", result, err)
+	}
+	var decision string
+	var changed int
+	if err := db.QueryRow(`SELECT decision, meaningful_progress FROM retry_decisions WHERE source_attempt_id = ?`, attemptID).Scan(&decision, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if decision != string(RetryDecisionRetry) || changed != 0 {
+		t.Fatalf("unchanged stale retry decision=%q changed=%d", decision, changed)
 	}
 }
 
@@ -1175,7 +1148,9 @@ func TestReconcilerImmediatelyConvergesRecentSettledProviderAttemptFailure(t *te
 	}
 }
 
-func TestReconcilerMeaningfulProgressDoesNotEscalateExhaustedRetry(t *testing.T) {
+// An attempt that wrote a file is not retried, so its exhausted retry policy is
+// never escalated either.
+func TestReconcilerChangedAttemptDoesNotEscalateExhaustedRetry(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -1191,6 +1166,7 @@ func TestReconcilerMeaningfulProgressDoesNotEscalateExhaustedRetry(t *testing.T)
 		t.Fatalf("enqueue provider-backed attempt: %v", err)
 	}
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", LogicalSessionID: "session_meaningful_exhaustion", ProviderSessionID: "ses_meaningful_exhaustion", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:00:01Z", CreatedAt: "2026-03-01T12:00:01Z", OpenedAt: "2026-03-01T12:00:02Z"})
+	mustExec(t, db, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT 'grant',binding_id,'message','write','write','{}','`+strings.Repeat("c", 64)+`','completed',1,'2026-03-01T12:00:03Z','2026-03-01T12:00:02Z' FROM provider_requests WHERE run_invocation_id = 'invocation_meaningful_exhaustion'`)
 	evidenceID := executionstore.TerminalProviderCompletionEvidenceID("invocation_meaningful_exhaustion")
 	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{EvidenceID: evidenceID, ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", PayloadJSON: `{"observation":{"meaningful_progress":true}}`, CreatedAt: "2026-03-01T12:00:03Z"})
 	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{SettlementID: executionstore.ProviderCompletionSettlementID("invocation_meaningful_exhaustion"), ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", Outcome: executionstore.ProviderCompletionOutcomeFailed, PrimaryEvidenceID: evidenceID, ProviderDiagnosticsJSON: `{}`, FailureReasonCode: "internal_error", FailureReasonText: "provider made progress before failure", StructuredPayloadJSON: `{}`, SettledAt: "2026-03-01T12:00:04Z"})
@@ -1647,8 +1623,8 @@ func TestReconcilerIncludesDiagnosticsInStaleFailurePayload(t *testing.T) {
 	if payload["node_id"] != "work_intake" {
 		t.Fatalf("expected node_id=work_intake, got %#v", payload["node_id"])
 	}
-	if payload["retry_allowed"] != false || payload["meaningful_progress"] != true {
-		t.Fatalf("expected meaningful provider text to disable retry, got retry_allowed=%#v meaningful_progress=%#v", payload["retry_allowed"], payload["meaningful_progress"])
+	if payload["retry_allowed"] != true || payload["changed_something"] != false {
+		t.Fatalf("streamed text must not count as a change, got retry_allowed=%#v changed_something=%#v", payload["retry_allowed"], payload["changed_something"])
 	}
 	if payload["retries_attempted"] == nil || payload["max_retries"] == nil {
 		t.Fatalf("expected retries_attempted/max_retries diagnostics in payload, got %#v", payload)

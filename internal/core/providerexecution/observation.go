@@ -50,7 +50,10 @@ type InvocationStreamObservation struct {
 	MalformedProtocolCount      int    `json:"malformed_protocol_count"`
 	ConflictingTerminalEvidence bool   `json:"conflicting_terminal_evidence"`
 	LaterEventAfterTerminal     bool   `json:"later_event_after_terminal"`
-	MeaningfulProgress          bool   `json:"meaningful_progress"`
+	// MeaningfulProgress reports that the request produced text or called a
+	// tool. A planner reply that already reached the operator is not retried;
+	// a work-order retry asks instead whether the attempt changed something.
+	MeaningfulProgress bool `json:"meaningful_progress"`
 }
 
 // openCodeErrorCodes maps the Session.StructuredError types OpenCode reports
