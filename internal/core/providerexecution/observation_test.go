@@ -7,7 +7,8 @@ import (
 )
 
 // TestCanonicalProviderErrorCodeClassifiesOpenCodeErrorTypes pins every
-// Session.StructuredError type OpenCode 2.5.1 reports for a failed execution.
+// Session.StructuredError type OpenCode 2.5.1 through 2.6.7 reports for a failed
+// execution.
 func TestCanonicalProviderErrorCodeClassifiesOpenCodeErrorTypes(t *testing.T) {
 	t.Parallel()
 
@@ -26,6 +27,7 @@ func TestCanonicalProviderErrorCodeClassifiesOpenCodeErrorTypes(t *testing.T) {
 		{code: "provider.budget-limit", status: 402, want: "llm_usage_limit_reached"},
 		{code: "provider.model-budget-limit", status: 402, want: "llm_usage_limit_reached"},
 		{code: "provider.go-limit", status: 429, want: "llm_usage_limit_reached"},
+		{code: "provider.go-active", status: 429, want: "llm_usage_limit_reached"},
 		{code: "provider.rate-limit", status: 429, want: "llm_rate_limited"},
 		{code: "provider.no-route", want: "llm_model_unavailable"},
 		{code: "provider.invalid-output", want: "llm_invalid_response"},
