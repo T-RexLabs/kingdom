@@ -28,17 +28,41 @@ describe("run execution presentation", () => {
   });
 	it("keeps rate-limit and usage-limit recovery copy and actions distinct", () => {
 		const rateLimit = presentRunNodeExecution(node({ recovery: { phase: "scheduled", trigger: "automatic_retry", reason_code: "llm_rate_limited", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }));
-		const usageLimit = presentRunNodeExecution(node({ recovery: { phase: "exhausted", trigger: "automatic_retry", reason_code: "llm_usage_limit_reached", source_attempt_id: "a", source_node_run_id: "n", retry_index: 3, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }));
+		const usageLimit = presentRunNodeExecution(node({ failure: { code: "llm_usage_limit_reached", classification: "non_retryable", category: "provider", retryable: false, operator_text: "The provider usage limit was reached." } }));
 		expect(rateLimit).toMatchObject({ heading: "Retry Scheduled", timeline: { label: "Retry Scheduled - Rate Limit" } });
-		expect(usageLimit).toMatchObject({ heading: "Usage Limit Reached", requiredAction: "Required Action: Restore provider capacity or select another model, then retry this step." });
+		expect(usageLimit).toMatchObject({ heading: "Usage Limit Reached", description: "The provider usage limit was reached.", requiredAction: "Required Action: Restore provider capacity or select another model, then resume or rerun this step." });
 	});
 
 	it("names content-policy retries and asks the operator to sign in again", () => {
 		const recovery = { source_attempt_id: "a", source_node_run_id: "n", scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z", trigger: "automatic_retry" as const };
 		const filtered = presentRunNodeExecution(node({ recovery: { ...recovery, phase: "scheduled", reason_code: "llm_content_filtered", retry_index: 1, retry_max: 1 } }));
-		const signIn = presentRunNodeExecution(node({ recovery: { ...recovery, phase: "exhausted", reason_code: "llm_authentication_failed", retry_index: 0, retry_max: 0 } }));
+		const signIn = presentRunNodeExecution(node({ failure: { code: "llm_authentication_failed", classification: "non_retryable", category: "provider", retryable: false, operator_text: "The provider rejected the sign-in." } }));
 		expect(filtered).toMatchObject({ heading: "Retry Scheduled", timeline: { label: "Retry Scheduled - Content Policy" } });
-		expect(signIn).toMatchObject({ heading: "Sign-In Required", requiredAction: "Required Action: Sign in to the provider again in OpenCode, then retry this step." });
+		expect(signIn).toMatchObject({ heading: "Sign-In Required", requiredAction: "Required Action: Sign in to the provider again in OpenCode, then resume or rerun this step." });
+	});
+
+	it("says why Kingdom didn't retry a step that had already changed something", () => {
+		const failure = { code: "llm_content_filtered", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider stopped this response under its content policy." };
+		const presentation = presentRunNodeExecution(node({ failure }), { status: "failed", not_retried: "changed_something" });
+		expect(presentation).toMatchObject({
+			status: "failed",
+			heading: "Step Failed",
+			description: "The provider stopped this response under its content policy.",
+			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
+			failureDetail: "conditional limited (llm_content_filtered)",
+			requiredAction: "Required Action: Resume to continue from its work, or rerun the step to start over.",
+		});
+		expect(presentation.retryDetail).toBeUndefined();
+	});
+
+	it("shows a failure Kingdom never retries as the failure itself", () => {
+		const presentation = presentRunNodeExecution(node({ failure: { code: "provider_empty_output", classification: "non_retryable", category: "provider", retryable: false, operator_text: "The provider returned no output." } }), { status: "failed" });
+		expect(presentation).toMatchObject({ heading: "Step Failed", description: "The provider returned no output.", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
+	});
+
+	it("asks to resume or rerun after automatic retries are exhausted", () => {
+		const presentation = presentRunNodeExecution(node({ recovery: { phase: "exhausted", trigger: "automatic_retry", reason_code: "timeout", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 1, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }));
+		expect(presentation).toMatchObject({ heading: "Retries Exhausted", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
 	});
 
 	it("explains an unresponsive step that is still being stopped without asking the operator to act", () => {
