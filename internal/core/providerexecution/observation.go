@@ -70,6 +70,7 @@ var openCodeErrorCodes = map[string]errorcatalog.Code{
 	"provider.model-budget-limit":      errorcatalog.CodeLLMUsageLimitReached,
 	"provider.go-limit":                errorcatalog.CodeLLMUsageLimitReached,
 	"provider.go-access":               errorcatalog.CodeLLMUsageLimitReached,
+	"provider.go-active":               errorcatalog.CodeLLMUsageLimitReached,
 	"provider.rate-limit":              errorcatalog.CodeLLMRateLimited,
 	"provider.no-route":                errorcatalog.CodeLLMModelUnavailable,
 	"provider.invalid-output":          errorcatalog.CodeLLMInvalidResponse,
