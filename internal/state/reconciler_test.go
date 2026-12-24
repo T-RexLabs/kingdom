@@ -835,6 +835,20 @@ func TestReconcilerFailsStaleAttemptThatWroteAFileWithoutSuccessor(t *testing.T)
 	if cancelStatus != "pending" {
 		t.Fatalf("stale meaningful attempt cancellation status=%q, want pending", cancelStatus)
 	}
+	records, err := executionstore.New(db).ListRunNodeExecutions(ctx, "run_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The step shows its own failure and why Kingdom didn't retry it, not a
+	// recovery that never happened.
+	for _, record := range records {
+		if record.NodeID != "work_intake" {
+			continue
+		}
+		if record.Recovery != nil || record.Current == nil || record.Current.FailureCode.String != "agent_unresponsive" || record.Current.FailureText.String == "" || record.Current.NotRetriedCause != executionstore.NotRetriedChangedSomething {
+			t.Fatalf("projected step recovery=%#v current=%#v, want its own failure and why it wasn't retried", record.Recovery, record.Current)
+		}
+	}
 }
 
 // Text, reasoning, tokens and a snapshot are activity, not changes: without a

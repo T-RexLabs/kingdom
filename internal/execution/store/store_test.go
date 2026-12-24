@@ -1537,6 +1537,100 @@ func TestStoreProjectsAutomaticRetryRunningOnlyAfterTargetRuns(t *testing.T) {
 	assertRecoveryPhase("exhausted")
 }
 
+// A decision not to retry is not a recovery: the step stays a failed step,
+// and the attempt says why Kingdom held back.
+func TestStoreProjectsANotRetriedAttemptAsAFailedStepWithItsCause(t *testing.T) {
+	t.Parallel()
+	const now = "2026-03-01T12:00:00Z"
+	insertFailFast := func(t *testing.T, db *sql.DB, id, nodeRunID, attemptID, errorCode string, changed, retryIndex int) {
+		t.Helper()
+		_, err := db.Exec(`INSERT INTO retry_decisions (retry_decision_id, subject_kind, run_id, node_id, node_run_id, source_attempt_id, policy_id, retry_class, error_code, operator_text, meaningful_progress, decision, retry_index, max_retries, policy_delay_ns, due_at, dispatch_state, escalation_target, resolution, created_at)
+			VALUES (?, 'work_order_attempt', 'run_1', 'work_intake', ?, ?, 'policy', 'conditional_limited', ?, 'not retried', ?, 'fail_fast', ?, 1, 0, ?, 'not_applicable', 'coordinator', 'not_applicable', ?)`, id, nodeRunID, attemptID, errorCode, changed, retryIndex, now, now)
+		if err != nil {
+			t.Fatalf("insert fail-fast decision: %v", err)
+		}
+	}
+	project := func(t *testing.T, db *sql.DB) (RunNodeExecutionRecord, RunNodeAttemptsPage) {
+		t.Helper()
+		records, err := New(db).ListRunNodeExecutions(context.Background(), "run_1")
+		if err != nil {
+			t.Fatalf("list logical node executions: %v", err)
+		}
+		history, err := New(db).ListRunNodeAttemptsPage(context.Background(), "run_1", "work_intake", 0, "", 10)
+		if err != nil {
+			t.Fatalf("list attempt history: %v", err)
+		}
+		for _, record := range records {
+			if record.NodeID == "work_intake" {
+				return record, history
+			}
+		}
+		t.Fatal("work_intake logical node is missing")
+		return RunNodeExecutionRecord{}, history
+	}
+
+	for _, tc := range []struct {
+		name      string
+		errorCode string
+		changed   int
+		wantCause string
+	}{
+		{name: "changed something", errorCode: "llm_content_filtered", changed: 1, wantCause: NotRetriedChangedSomething},
+		{name: "never retried", errorCode: "provider_empty_output", changed: 0, wantCause: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			seedMinimumGraph(t, db)
+			mustExec(t, db, `UPDATE node_runs SET node_status = 'failed', finished_at = '`+now+`' WHERE node_run_id = 'nr_1'`)
+			mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at) VALUES ('attempt_1', 'run_1', 'nr_1', 'committed_failure', 'provider_backed', 'server_response', '`+tc.errorCode+`', 'provider text', '`+now+`', '`+now+`')`)
+			insertFailFast(t, db, "decision_1", "nr_1", "attempt_1", tc.errorCode, tc.changed, 0)
+
+			record, history := project(t, db)
+			if record.Recovery != nil {
+				t.Fatalf("recovery = %#v, want none for a decision not to retry", record.Recovery)
+			}
+			if record.Current == nil || record.Current.NotRetriedCause != tc.wantCause {
+				t.Fatalf("current attempt = %#v, want not-retried cause %q", record.Current, tc.wantCause)
+			}
+			if len(history.Items) != 1 || len(history.Items[0].RetryRelationships) != 0 || history.Items[0].NotRetriedCause != tc.wantCause {
+				t.Fatalf("history = %#v, want one attempt with no retry relationship and cause %q", history.Items, tc.wantCause)
+			}
+		})
+	}
+
+	// The orchestrator resolves the earlier retry in the same instant it
+	// records the new decision; recovery after a restart resolves it later.
+	for _, resolvedAt := range []string{now, "2026-03-01T12:05:00Z"} {
+		t.Run("after an earlier retry resolved at "+resolvedAt, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			seedMinimumGraph(t, db)
+			mustExec(t, db, `UPDATE node_runs SET node_status = 'failed', finished_at = '`+now+`' WHERE node_run_id = 'nr_1'`)
+			mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version) VALUES ('nr_2', 'run_1', 'work_intake', 2, 1, 'failed', 'governance', 'agent_governance', 1)`)
+			mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, created_at, updated_at) VALUES ('attempt_1', 'run_1', 'nr_1', 'committed_failure', 'provider_backed', 'server_response', '`+now+`', '`+now+`')`)
+			mustExec(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, created_at, updated_at) VALUES ('attempt_2', 'run_1', 'nr_2', 'committed_failure', 'provider_backed', 'server_response', '`+now+`', '`+now+`')`)
+			mustExec(t, db, `INSERT INTO retry_decisions (retry_decision_id, subject_kind, run_id, node_id, node_run_id, source_attempt_id, target_node_run_id, policy_id, retry_class, error_code, operator_text, meaningful_progress, decision, retry_index, max_retries, policy_delay_ns, due_at, dispatch_state, dispatched_at, escalation_target, resolution, resolved_at, created_at) VALUES ('decision_1', 'work_order_attempt', 'run_1', 'work_intake', 'nr_1', 'attempt_1', 'nr_2', 'policy', 'conditional_limited', 'llm_content_filtered', 'retry', 0, 'retry', 1, 1, 0, '`+now+`', 'dispatched', '`+now+`', 'coordinator', 'failed', '`+resolvedAt+`', '`+now+`')`)
+			insertFailFast(t, db, "a_decision_2", "nr_2", "attempt_2", "llm_content_filtered", 1, 1)
+
+			record, history := project(t, db)
+			if record.Recovery != nil {
+				t.Fatalf("recovery = %#v, want none: the step's latest event is a failure Kingdom didn't retry", record.Recovery)
+			}
+			if record.Current == nil || record.Current.NotRetriedCause != NotRetriedChangedSomething {
+				t.Fatalf("current attempt = %#v, want it to say why Kingdom didn't retry it", record.Current)
+			}
+			for _, item := range history.Items {
+				for _, relationship := range item.RetryRelationships {
+					if relationship.SourceAttemptID == "attempt_2" {
+						t.Fatalf("history for %q = %#v, want no relationship from the attempt that wasn't retried", item.AttemptID, item.RetryRelationships)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestStoreListRunNodeAttemptsPageOrdersRetryRelationshipsAndPreservesCurrentLineageForEmptyPage(t *testing.T) {
 	t.Parallel()
 	db := testdb.Open(t)

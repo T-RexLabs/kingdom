@@ -59,7 +59,7 @@ func TestClassifyExecutionReasonCodeUsesCanonicalTerminalCodes(t *testing.T) {
 // settleProviderFailureAfterTools runs one attempt through the real request
 // layer: Kingdom grants each tool, the agent streams text, and the provider then
 // fails with the reason code. It returns the recorded retry decision.
-func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...string) (decision, operatorText string, changed bool) {
+func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...string) (decision, operatorText string, changed bool, node executionstore.RunNodeExecutionRecord) {
 	t.Helper()
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
@@ -159,7 +159,17 @@ func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...s
 	if code != reasonCode {
 		t.Fatalf("retry decision code=%q, want %q", code, reasonCode)
 	}
-	return decision, operatorText, changed
+	records, err := store.ListRunNodeExecutions(ctx, "run_1")
+	if err != nil {
+		t.Fatalf("project run node executions: %v", err)
+	}
+	for _, record := range records {
+		if record.NodeID == "work_intake" {
+			return decision, operatorText, changed, record
+		}
+	}
+	t.Fatal("work_intake logical node is missing")
+	return decision, operatorText, changed, node
 }
 
 // A provider failure is retried when the attempt only read files and wrote
@@ -177,13 +187,24 @@ func TestAutomaticWorkOrderRetryDependsOnlyOnWhetherTheAttemptChangedSomething(t
 	} {
 		t.Run(fmt.Sprintf("%s_after_%s", tc.reasonCode, strings.Join(tc.tools, "_")), func(t *testing.T) {
 			t.Parallel()
-			decision, text, changed := settleProviderFailureAfterTools(t, tc.reasonCode, tc.tools...)
+			decision, text, changed, node := settleProviderFailureAfterTools(t, tc.reasonCode, tc.tools...)
 			wantChanged := tc.decision == state.RetryDecisionFailFast
 			if decision != string(tc.decision) || changed != wantChanged {
 				t.Fatalf("decision=%s changed=%t text=%q, want %s", decision, changed, text, tc.decision)
 			}
-			if wantChanged && text != "The step had already changed files or run a command, so Kingdom didn't retry it on its own." {
+			if !wantChanged {
+				return
+			}
+			if text != "The step had already changed files or run a command, so Kingdom didn't retry it on its own." {
 				t.Fatalf("operator text=%q", text)
+			}
+			// Not retrying is not a recovery: the step shows its own failure
+			// and says why Kingdom held back.
+			if node.Recovery != nil {
+				t.Fatalf("recovery=%#v, want none for a step Kingdom didn't retry", node.Recovery)
+			}
+			if node.Current == nil || node.Current.NotRetriedCause != executionstore.NotRetriedChangedSomething || node.Current.FailureCode.String != tc.reasonCode {
+				t.Fatalf("current attempt=%#v, want its failure and why Kingdom didn't retry it", node.Current)
 			}
 		})
 	}

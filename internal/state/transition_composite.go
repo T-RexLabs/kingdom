@@ -1600,7 +1600,7 @@ func (s *TransitionService) appendAutomaticRetryScheduledEventTx(ctx context.Con
 }
 
 func retryRecoveryPhase(decision RetryDecision) string {
-	if decision.Decision == RetryDecisionExhausted || decision.Decision == RetryDecisionFailFast || decision.Resolution == RetryDecisionResolutionEscalated {
+	if decision.Decision == RetryDecisionExhausted || decision.Resolution == RetryDecisionResolutionEscalated {
 		return "exhausted"
 	}
 	if decision.Resolution == RetryDecisionResolutionRecovered {

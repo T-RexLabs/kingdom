@@ -3576,6 +3576,7 @@ export interface components {
             handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
             not_rerun?: components["schemas"]["NotRerunCause"];
+            not_retried?: components["schemas"]["NotRetriedCause"];
         };
         RunExecutionDetail: components["schemas"]["RunExecution"] & {
             provider_invocation_id?: string;
@@ -3749,6 +3750,7 @@ export interface components {
             handoff_state?: "cancellation_requested" | "cancellation_dispatched" | "awaiting_quiescence" | "stop_retry_requested" | "stop_retry_dispatched" | "awaiting_workspace_quiescence" | "workspace_restore_failed";
             stop_retry_available: boolean;
             not_rerun?: components["schemas"]["NotRerunCause"];
+            not_retried?: components["schemas"]["NotRetriedCause"];
             superseded: boolean;
             /** Format: date-time */
             superseded_at?: string;
@@ -3830,6 +3832,11 @@ export interface components {
          * @enum {string}
          */
         NotRerunCause: "limit_reached" | "operator_continued";
+        /**
+         * @description Why Kingdom didn't retry a failed step on its own although its error is otherwise retried. changed_something means the step had already written a file or run a command. Present only when Kingdom held back.
+         * @enum {string}
+         */
+        NotRetriedCause: "changed_something";
         /**
          * @description The gate class a Stop and Ask Me run is waiting on, after it used all its rounds.
          * @enum {string}

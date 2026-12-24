@@ -2684,6 +2684,58 @@ func TestServerListRunExecutionsProjectsExhaustedRecovery(t *testing.T) {
 	t.Fatal("missing plan_drafting logical node")
 }
 
+// A decision not to retry is not a recovery: the step reports its own failure,
+// and says why Kingdom held back when the error is otherwise retried.
+func TestServerListRunExecutionsReportsANotRetriedStepAsItsFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, code, text string
+		changed          int
+		want             gen.NotRetriedCause
+	}{
+		{name: "changed something", code: "llm_content_filtered", text: "The provider stopped this response under its content policy.", changed: 1, want: gen.ChangedSomething},
+		{name: "never retried", code: "provider_empty_output", text: "The provider returned no output.", changed: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			handler, db := newAPIServerForTest(t)
+			runID := seedRunWithLinearExecutionWorkflow(t, handler)
+			const now = "2026-03-06T10:01:00Z"
+			mustExecSQL(t, db, `INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent-not-retried', 'plan-author', 'Council', 'idle', NULL, 0, ?, ?)`, now, now)
+			mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, finished_at) VALUES ('nr-not-retried', ?, 'plan_drafting', 1, 1, 'failed', 'plan-author', 'agent-not-retried', 1, ?)`, runID, now)
+			mustExecSQL(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, failure_code, failure_text, created_at, updated_at) VALUES ('attempt-not-retried', ?, 'nr-not-retried', 'committed_failure', 'provider_backed', 'server_response', ?, ?, ?, ?)`, runID, tc.code, tc.text, now, now)
+			mustExecSQL(t, db, `INSERT INTO retry_decisions (retry_decision_id, subject_kind, run_id, node_id, node_run_id, source_attempt_id, policy_id, retry_class, error_code, operator_text, meaningful_progress, decision, retry_index, max_retries, policy_delay_ns, due_at, dispatch_state, escalation_target, resolution, created_at) VALUES ('retry-not-retried', 'work_order_attempt', ?, 'plan_drafting', 'nr-not-retried', 'attempt-not-retried', 'policy', 'conditional_limited', ?, 'Kingdom did not retry.', ?, 'fail_fast', 0, 1, 0, ?, 'not_applicable', 'coordinator', 'not_applicable', ?)`, runID, tc.code, tc.changed, now, now)
+			res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/executions"})
+			if res.Code != http.StatusOK {
+				t.Fatalf("list logical executions: %d %s", res.Code, res.Body.String())
+			}
+			var payload gen.RunExecutionsResponse
+			if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			for _, node := range payload.Items {
+				if node.NodeId != "plan_drafting" {
+					continue
+				}
+				if node.Recovery != nil {
+					t.Fatalf("recovery = %#v, want none for a decision not to retry", node.Recovery)
+				}
+				if node.Failure == nil || node.Failure.Code != tc.code || node.Failure.OperatorText != tc.text {
+					t.Fatalf("failure = %#v, want the attempt's own failure", node.Failure)
+				}
+				if node.CurrentExecution == nil {
+					t.Fatal("current execution is missing")
+				}
+				if got := node.CurrentExecution.NotRetried; (got == nil) != (tc.want == "") || (got != nil && *got != tc.want) {
+					t.Fatalf("current execution not_retried = %v, want %q", got, tc.want)
+				}
+				return
+			}
+			t.Fatal("missing plan_drafting logical node")
+		})
+	}
+}
+
 func TestServerListRunNodeAttemptsPaginatesAndScopesCursor(t *testing.T) {
 	t.Parallel()
 	handler, db := newAPIServerForTest(t)

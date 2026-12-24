@@ -1158,6 +1158,7 @@ func buildRunExecutionItem(record executionstore.RunExecutionRecord) runExecutio
 	}
 	item.StopRetryAvailable = record.StopRetryAvailable
 	item.NotRerun = notRerunField(record.NotRerunCause)
+	item.NotRetried = notRetriedField(record.NotRetriedCause)
 	return item
 }
 
@@ -1168,6 +1169,16 @@ func notRerunField(cause workflow.NotRerunCause) *gen.NotRerunCause {
 		return nil
 	}
 	value := gen.NotRerunCause(cause)
+	return &value
+}
+
+// notRetriedField reports not_retried only for failed attempts Kingdom held
+// back from retrying.
+func notRetriedField(cause string) *gen.NotRetriedCause {
+	if cause == "" {
+		return nil
+	}
+	value := gen.NotRetriedCause(cause)
 	return &value
 }
 
@@ -1186,6 +1197,7 @@ func buildGeneratedRunExecution(record executionstore.RunExecutionRecord) gen.Ru
 		UpdatedAt:          mustParseRFC3339(record.UpdatedAt),
 		StopRetryAvailable: record.StopRetryAvailable,
 		NotRerun:           notRerunField(record.NotRerunCause),
+		NotRetried:         notRetriedField(record.NotRetriedCause),
 	}
 	if value := nullableString(record.LogicalSessionID); value != nil {
 		item.LogicalSessionId = value
@@ -1247,6 +1259,7 @@ func buildRunNodeAttemptHistoryItem(record executionstore.RunNodeAttemptHistoryR
 		UpdatedAt:          mustParseRFC3339(record.UpdatedAt),
 		StopRetryAvailable: record.StopRetryAvailable,
 		NotRerun:           notRerunField(record.NotRerunCause),
+		NotRetried:         notRetriedField(record.NotRetriedCause),
 		Superseded:         record.SupersededAt.Valid,
 		RetryRelationships: make([]gen.RunAttemptRetryRelationship, 0, len(record.RetryRelationships)),
 	}

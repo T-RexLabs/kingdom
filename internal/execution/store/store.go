@@ -166,7 +166,21 @@ type RunExecutionRecord struct {
 	// NotRerunCause is set on an attempt Kingdom settled without running: its
 	// gate used all its rounds, or the Operator continued without it.
 	NotRerunCause coreworkflow.NotRerunCause
+	// NotRetriedCause says why Kingdom didn't retry this failed attempt on its
+	// own although its error is otherwise retried, or is empty.
+	NotRetriedCause string
 }
+
+// NotRetriedChangedSomething marks a failed attempt that Kingdom didn't retry
+// because it had already written a file or run a command.
+const NotRetriedChangedSomething = "changed_something"
+
+// notRetriedSelectExpr is the not-retried cause of attempt ae.attempt_id. A
+// work-order retry decision's meaningful_progress records whether the attempt
+// changed something.
+var notRetriedSelectExpr = `CASE WHEN EXISTS(SELECT 1 FROM retry_decisions nrd
+	WHERE nrd.subject_kind = 'work_order_attempt' AND nrd.source_attempt_id = ae.attempt_id
+	  AND nrd.decision = 'fail_fast' AND nrd.meaningful_progress = 1) THEN '` + NotRetriedChangedSomething + `' ELSE '' END`
 
 // notRerunSelectExpr is the not-rerun cause of the attempt of node run
 // ae.node_run_id, or ” when Kingdom ran it.
@@ -589,6 +603,7 @@ func (s *Store) GetRunExecutionDetail(ctx context.Context, runID, attemptID stri
 	             AND aco.handoff_state IN ('awaiting_quiescence', 'cancellation_dispatched', 'stop_retry_dispatched')
 	       ) THEN 1 ELSE 0 END AS stop_retry_available,
 	       `+notRerunSelectExpr+` AS not_rerun,
+	       `+notRetriedSelectExpr+` AS not_retried,
 	       COALESCE(lao.payload_json, '') AS payload_json,
 	       NULLIF(TRIM(ae.active_provider_invocation_id), '') AS active_provider_invocation_id,
 	       NULLIF(TRIM(api.created_at), '') AS active_provider_invocation_at,
@@ -637,6 +652,7 @@ func (s *Store) GetRunExecutionDetail(ctx context.Context, runID, attemptID stri
 		&rec.CancellationHandoffState,
 		&rec.StopRetryAvailable,
 		&rec.NotRerunCause,
+		&rec.NotRetriedCause,
 		&payloadJSON,
 		&activeProviderInvocationID,
 		&activeProviderInvocationAt,
