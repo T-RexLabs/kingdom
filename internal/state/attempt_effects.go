@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,6 +28,10 @@ func attemptChangedSomething(ctx context.Context, q interface {
 	}
 	return changed, nil
 }
+
+// errStaleAttemptChanged reports that an unresponsive attempt changed something
+// before its provider admission was closed, so it must not be retried.
+var errStaleAttemptChanged = errors.New("stale attempt changed something before admission closed")
 
 // AttemptChangedSomething reports whether an attempt wrote a file or ran a command.
 func (s *TransitionService) AttemptChangedSomething(ctx context.Context, attemptID string) (bool, error) {

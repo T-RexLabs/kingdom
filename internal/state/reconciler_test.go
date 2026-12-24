@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -857,6 +858,29 @@ func TestReconcilerRetriesStaleAttemptThatChangedNothing(t *testing.T) {
 	}
 }
 
+// The reconciler decides before it fences the attempt, so a write granted in
+// between is caught where admission closes: the retry is refused and nothing
+// the fence did is kept.
+func TestFencedStaleRetryRefusesAnAttemptThatChangedBeforeAdmissionClosed(t *testing.T) {
+	t.Parallel()
+
+	db, _, attemptID, invocationID := staleAttemptWithActivity(t)
+	mustExec(t, db, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT 'grant',pr.binding_id,'message','write','write','{}','`+strings.Repeat("c", 64)+`','completed',1,'2026-03-01T12:01:06Z','2026-03-01T12:01:05Z' FROM provider_requests pr WHERE pr.run_invocation_id = '`+invocationID+`'`)
+	attempt := withLeaseSnapshot(t, db, staleAttempt{NodeRunID: "nr_1", RunID: "run_1", NodeID: "work_intake", Attempt: 1, Wave: 1, RequiredRole: "governance", AgentID: "agent_governance", CurrentStatus: "running", StartedAt: "2026-03-01T12:00:00Z"}, attemptID)
+	_, err := NewTransitionService(db, nil).ScheduleFencedStaleRetry(context.Background(), ScheduleFencedStaleRetryRequest{
+		Attempt: attempt, ReplacementAgentID: "agent_governance", OccurredAt: "2026-03-01T12:13:00Z", CurrentAttemptID: attemptID, CurrentEventSeq: 5,
+	})
+	if !errors.Is(err, errStaleAttemptChanged) {
+		t.Fatalf("fenced retry of a changed attempt err=%v, want errStaleAttemptChanged", err)
+	}
+	if status := queryNodeStatus(t, db, "nr_1"); status != "running" {
+		t.Fatalf("refused retry left node status=%q", status)
+	}
+	if count := countRowsForReconcilerTest(t, db, `SELECT COUNT(1) FROM node_runs WHERE run_id = 'run_1' AND node_id = 'work_intake' AND attempt > 1`); count != 0 {
+		t.Fatalf("refused retry queued %d attempts", count)
+	}
+}
+
 func TestReconcilerSchedulesSameAgentExecutionRetryOnlyAfterHandoff(t *testing.T) {
 	t.Parallel()
 
@@ -1168,7 +1192,7 @@ func TestReconcilerChangedAttemptDoesNotEscalateExhaustedRetry(t *testing.T) {
 	activateBoundInvocation(t, db, store, executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", LogicalSessionID: "session_meaningful_exhaustion", ProviderSessionID: "ses_meaningful_exhaustion", CompletionMode: executionstore.ProviderCompletionModeServerResponse, IssuedAt: "2026-03-01T12:00:01Z", CreatedAt: "2026-03-01T12:00:01Z", OpenedAt: "2026-03-01T12:00:02Z"})
 	mustExec(t, db, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT 'grant',binding_id,'message','write','write','{}','`+strings.Repeat("c", 64)+`','completed',1,'2026-03-01T12:00:03Z','2026-03-01T12:00:02Z' FROM provider_requests WHERE run_invocation_id = 'invocation_meaningful_exhaustion'`)
 	evidenceID := executionstore.TerminalProviderCompletionEvidenceID("invocation_meaningful_exhaustion")
-	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{EvidenceID: evidenceID, ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", PayloadJSON: `{"observation":{"meaningful_progress":true}}`, CreatedAt: "2026-03-01T12:00:03Z"})
+	seedProviderCompletionEvidence(t, db, providerEvidenceSeed{EvidenceID: evidenceID, ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", PayloadJSON: `{"observation":{}}`, CreatedAt: "2026-03-01T12:00:03Z"})
 	seedHistoricalProviderSettlementWithoutTerminal(t, db, executionstore.FinalizeProviderCompletionSettlementRequest{SettlementID: executionstore.ProviderCompletionSettlementID("invocation_meaningful_exhaustion"), ProviderInvocationID: "invocation_meaningful_exhaustion", AttemptID: attemptID, RunID: "run_1", NodeRunID: "nr_1", Outcome: executionstore.ProviderCompletionOutcomeFailed, PrimaryEvidenceID: evidenceID, ProviderDiagnosticsJSON: `{}`, FailureReasonCode: "internal_error", FailureReasonText: "provider made progress before failure", StructuredPayloadJSON: `{}`, SettledAt: "2026-03-01T12:00:04Z"})
 	mustExec(t, db, `UPDATE attempt_executions SET state = 'committed_failure', terminal_observed_at = '2026-03-01T12:00:03Z', committed_at = '2026-03-01T12:00:04Z', failure_code = 'internal_error', failure_text = 'provider made progress before failure', updated_at = '2026-03-01T12:00:04Z' WHERE attempt_id = 'run_1:work_intake:3'`)
 

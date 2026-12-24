@@ -563,17 +563,20 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 			CurrentEventSeq:    nextSeq,
 			RetryDecision:      retryDecision,
 		})
-		if err != nil {
+		switch {
+		case errors.Is(err, errStaleAttemptChanged):
+			// A grant landed before admission closed: fail it as changed.
+			changed, allowSelfRetry = true, false
+		case err != nil:
 			if deferred, outcome := deferredStaleRecovery(err); deferred {
 				return outcome, nil
 			}
 			return recoveryOutcome{}, err
-		}
-		if queued.NodeRunID == "" {
+		case queued.NodeRunID == "":
 			return recoveryOutcome{failed: true, agentBlocked: hasReplacement}, nil
+		default:
+			return recoveryOutcome{reassigned: true, agentBlocked: hasReplacement}, nil
 		}
-
-		return recoveryOutcome{reassigned: true, agentBlocked: hasReplacement}, nil
 	}
 
 	staleSeconds := 0
