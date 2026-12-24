@@ -548,6 +548,10 @@ func (o *orchestrationLoop) planAutomaticWorkOrderRetry(ctx context.Context, res
 	if err != nil {
 		return state.RetryDecisionCreateRequest{}, false, err
 	}
+	changed, err := o.transitionService().AttemptChangedSomething(ctx, result.attemptID)
+	if err != nil {
+		return state.RetryDecisionCreateRequest{}, false, err
+	}
 	plan, err := o.retryEngine.Plan(code, retriesAttempted)
 	if err != nil {
 		return state.RetryDecisionCreateRequest{}, false, err
@@ -557,19 +561,7 @@ func (o *orchestrationLoop) planAutomaticWorkOrderRetry(ctx context.Context, res
 		return state.RetryDecisionCreateRequest{}, false, fmt.Errorf("parse automatic retry timestamp: %w", err)
 	}
 	dueAt := createdAt.Add(plan.NextDelay)
-	decision := state.RetryDecisionFailFast
-	if plan.ShouldRetry && !result.providerStreamObservation.MeaningfulProgress {
-		decision = state.RetryDecisionRetry
-	} else if plan.DeadLetter && !result.providerStreamObservation.MeaningfulProgress {
-		decision = state.RetryDecisionExhausted
-	}
-	retryIndex := retriesAttempted
-	if decision == state.RetryDecisionRetry {
-		retryIndex++
-	}
-	if retryIndex > plan.MaxRetries {
-		retryIndex = plan.MaxRetries
-	}
+	decision, retryIndex, operatorText := state.DecideWorkOrderRetry(plan, retriesAttempted, changed)
 	return state.RetryDecisionCreateRequest{
 		DecisionID:         fmt.Sprintf("retry_decision_%s", sanitizeFileToken(result.attemptID)),
 		SubjectKind:        state.RetrySubjectKindWorkOrderAttempt,
@@ -580,8 +572,8 @@ func (o *orchestrationLoop) planAutomaticWorkOrderRetry(ctx context.Context, res
 		PolicyID:           o.retryEngine.PolicyID(),
 		RetryClass:         plan.RetryClass,
 		ErrorCode:          string(code),
-		OperatorText:       automaticRetryOperatorText(decision, result.providerStreamObservation.MeaningfulProgress),
-		MeaningfulProgress: result.providerStreamObservation.MeaningfulProgress,
+		OperatorText:       operatorText,
+		MeaningfulProgress: changed,
 		Decision:           decision,
 		RetryIndex:         retryIndex,
 		MaxRetries:         plan.MaxRetries,
@@ -598,19 +590,6 @@ func canonicalAutomaticRetryCode(raw string) errorcatalog.Code {
 		return code
 	}
 	return errorcatalog.CodeProviderUnknownFailure
-}
-
-func automaticRetryOperatorText(decision state.RetryDecisionKind, meaningfulProgress bool) string {
-	if meaningfulProgress {
-		return "The provider made meaningful progress, so automatic retry is disabled."
-	}
-	if decision == state.RetryDecisionRetry {
-		return "The provider failure is eligible for one delayed automatic retry."
-	}
-	if decision == state.RetryDecisionExhausted {
-		return "The provider retry limit is exhausted and has been escalated."
-	}
-	return "The provider failure is classified fail-fast and will not retry automatically."
 }
 
 func isWorkflowReworkFailure(reasonCode string) bool {

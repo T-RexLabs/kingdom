@@ -1,0 +1,81 @@
+package state
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"kingdom/internal/core/retryengine"
+)
+
+// An attempt changed something only when Kingdom granted it a write or a
+// command that started. Reading or searching, or a grant aborted before its
+// tool ran, changes nothing.
+func TestAttemptChangedSomethingReadsKingdomsOwnGrants(t *testing.T) {
+	grant := func(id, tool, outcome string) string {
+		receipt := `'completed',1,created_at`
+		if outcome == "aborted" {
+			receipt = `'aborted',0,created_at`
+		}
+		return `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT '` + id + `',binding_id,'message','` + id + `','` + tool + `','{}','` + strings.Repeat("c", 64) + `',` + receipt + `,created_at FROM provider_requests`
+	}
+	command := func(aborted bool) string {
+		abortedAt := "NULL"
+		if aborted {
+			abortedAt = "created_at"
+		}
+		return `INSERT INTO provider_command_calls(claim_id,binding_id,message_id,call_id,tool,input_json,identity_digest,command_ordinal,aborted_at,created_at) SELECT 'claim',binding_id,'message','command','shell','{}','` + strings.Repeat("b", 64) + `',1,` + abortedAt + `,created_at FROM provider_requests`
+	}
+	for _, tc := range []struct {
+		name    string
+		seed    []string
+		changed bool
+	}{
+		{name: "no tools"},
+		{name: "reads and searches", seed: []string{grant("read", "read", "completed"), grant("glob", "glob", "completed"), grant("grep", "grep", "completed")}},
+		{name: "a patch", seed: []string{grant("read", "read", "completed"), grant("patch", "patch", "completed")}, changed: true},
+		{name: "a write aborted before it started", seed: []string{grant("write", "write", "aborted")}},
+		{name: "a command", seed: []string{command(false)}, changed: true},
+		{name: "a command aborted before it started", seed: []string{command(true)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, capture := resumeCheckpointFixture(t)
+			for _, statement := range tc.seed {
+				mustExec(t, db, statement)
+			}
+			changed, err := NewTransitionService(db, nil).AttemptChangedSomething(context.Background(), capture.SourceAttemptID)
+			if err != nil || changed != tc.changed {
+				t.Fatalf("changed=%t err=%v, want %t", changed, err, tc.changed)
+			}
+		})
+	}
+}
+
+func TestDecideWorkOrderRetryNeverRetriesAnAttemptThatChangedSomething(t *testing.T) {
+	retry := retryengine.PlanResult{ShouldRetry: true, MaxRetries: 1}
+	exhausted := retryengine.PlanResult{DeadLetter: true, MaxRetries: 1}
+	for _, tc := range []struct {
+		name      string
+		plan      retryengine.PlanResult
+		attempted int
+		changed   bool
+		kind      RetryDecisionKind
+		index     int
+	}{
+		{name: "retryable and unchanged", plan: retry, kind: RetryDecisionRetry, index: 1},
+		{name: "retryable but changed", plan: retry, changed: true, kind: RetryDecisionFailFast},
+		{name: "exhausted and unchanged", plan: exhausted, attempted: 1, kind: RetryDecisionExhausted, index: 1},
+		{name: "exhausted and changed", plan: exhausted, attempted: 1, changed: true, kind: RetryDecisionFailFast, index: 1},
+		{name: "not retryable", plan: retryengine.PlanResult{}, kind: RetryDecisionFailFast},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kind, index, text := DecideWorkOrderRetry(tc.plan, tc.attempted, tc.changed)
+			if kind != tc.kind || index != tc.index || text == "" {
+				t.Fatalf("decision=%s index=%d text=%q, want %s %d", kind, index, text, tc.kind, tc.index)
+			}
+			if tc.changed != strings.Contains(text, "changed files or run a command") {
+				t.Fatalf("text=%q does not say whether the step changed something", text)
+			}
+		})
+	}
+}

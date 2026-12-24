@@ -3985,6 +3985,12 @@ func (s *TransitionService) scheduleFencedStaleRetryOnce(ctx context.Context, re
 	if err := fenceStaleAttemptExecutionTx(ctx, tx, current, occurredAt); err != nil {
 		return QueuedNodeAttempt{}, err
 	}
+	// Admission is closed now, so no grant can follow this answer.
+	if changed, err := attemptChangedSomething(ctx, tx, current.AttemptID); err != nil {
+		return QueuedNodeAttempt{}, err
+	} else if changed {
+		return QueuedNodeAttempt{}, errStaleAttemptChanged
+	}
 	if err := resolveFailedWorkOrderRetryTx(ctx, tx, TransitionRequest{Entity: EntityTypeNode, ToState: "failed", NodeRunID: sql.NullString{String: current.NodeRunID, Valid: true}, OccurredAt: occurredAt}); err != nil {
 		return QueuedNodeAttempt{}, err
 	}

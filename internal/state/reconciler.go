@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"kingdom/internal/core/errorcatalog"
-	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/retryengine"
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
@@ -223,11 +222,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ReconcileRequest) (Recon
 }
 
 func (r *Reconciler) recoverUnprojectedAutomaticWorkOrderRetries(ctx context.Context, now time.Time) error {
-	rows, err := r.db.QueryContext(ctx, `SELECT ae.attempt_id, ae.run_id, ae.node_run_id, nr.node_id, nr.required_role, nr.node_status, COALESCE(ae.failure_code, ''), COALESCE(pce.payload_json, '{}'), COALESCE(ae.committed_at, ae.updated_at)
+	rows, err := r.db.QueryContext(ctx, `SELECT ae.attempt_id, ae.run_id, ae.node_run_id, nr.node_id, nr.required_role, nr.node_status, COALESCE(ae.failure_code, ''), COALESCE(ae.committed_at, ae.updated_at)
 		FROM attempt_executions ae
 		JOIN node_runs nr ON nr.node_run_id = ae.node_run_id AND nr.run_id = ae.run_id
 		JOIN workflow_runs wr ON wr.run_id = ae.run_id
-		LEFT JOIN provider_completion_evidence pce ON pce.provider_invocation_id = ae.active_provider_invocation_id AND pce.evidence_kind = 'stream_observation'
 		LEFT JOIN retry_decisions rd ON rd.source_attempt_id = ae.attempt_id AND rd.subject_kind = 'work_order_attempt'
 		WHERE ae.execution_mode = 'provider_backed' AND ae.state = 'committed_failure' AND nr.node_status IN ('starting', 'running') AND wr.run_status = 'running' AND rd.retry_decision_id IS NULL
 		  AND COALESCE(ae.failure_code, '') NOT IN ('execution_review_rework', 'validation_gate_rework')
@@ -238,12 +236,12 @@ func (r *Reconciler) recoverUnprojectedAutomaticWorkOrderRetries(ctx context.Con
 	}
 	defer rows.Close()
 	type candidate struct {
-		attemptID, runID, nodeRunID, nodeID, roleID, nodeStatus, code, evidence, settledAt string
+		attemptID, runID, nodeRunID, nodeID, roleID, nodeStatus, code, settledAt string
 	}
 	var candidates []candidate
 	for rows.Next() {
 		var candidate candidate
-		if err := rows.Scan(&candidate.attemptID, &candidate.runID, &candidate.nodeRunID, &candidate.nodeID, &candidate.roleID, &candidate.nodeStatus, &candidate.code, &candidate.evidence, &candidate.settledAt); err != nil {
+		if err := rows.Scan(&candidate.attemptID, &candidate.runID, &candidate.nodeRunID, &candidate.nodeID, &candidate.roleID, &candidate.nodeStatus, &candidate.code, &candidate.settledAt); err != nil {
 			return fmt.Errorf("scan unprojected automatic work order retry: %w", err)
 		}
 		candidates = append(candidates, candidate)
@@ -262,10 +260,10 @@ func (r *Reconciler) recoverUnprojectedAutomaticWorkOrderRetries(ctx context.Con
 		if err != nil {
 			return fmt.Errorf("parse automatic retry settlement timestamp: %w", err)
 		}
-		var evidence struct {
-			Observation providerexecution.InvocationStreamObservation `json:"observation"`
+		changed, err := attemptChangedSomething(ctx, r.db, candidate.attemptID)
+		if err != nil {
+			return err
 		}
-		_ = json.Unmarshal([]byte(candidate.evidence), &evidence)
 		count, err := r.transition.CountWorkOrderRetryDecisions(ctx, candidate.runID, candidate.nodeID)
 		if err != nil {
 			return err
@@ -275,25 +273,13 @@ func (r *Reconciler) recoverUnprojectedAutomaticWorkOrderRetries(ctx context.Con
 		if err != nil {
 			return err
 		}
-		kind := RetryDecisionFailFast
-		if plan.ShouldRetry && !evidence.Observation.MeaningfulProgress {
-			kind = RetryDecisionRetry
-		} else if plan.DeadLetter && !evidence.Observation.MeaningfulProgress {
-			kind = RetryDecisionExhausted
-		}
-		retryIndex := count
-		if kind == RetryDecisionRetry {
-			retryIndex++
-		}
-		if retryIndex > plan.MaxRetries {
-			retryIndex = plan.MaxRetries
-		}
+		kind, retryIndex, operatorText := DecideWorkOrderRetry(plan, count, changed)
 		dueAt := settledAt.UTC().Add(plan.NextDelay)
 		eventSeq, err := r.nextEventSeq(ctx, candidate.attemptID)
 		if err != nil {
 			return err
 		}
-		err = r.transition.recoverAutomaticWorkOrderRetry(ctx, AutomaticWorkOrderRetryRecordRequest{Transition: TransitionRequest{TransitionID: fmt.Sprintf("tr_reconcile_%s_retry_projection", candidate.attemptID), EventID: fmt.Sprintf("evt_reconcile_%s_retry_projection", candidate.attemptID), RunID: candidate.runID, NodeRunID: sql.NullString{String: candidate.nodeRunID, Valid: true}, Entity: EntityTypeNode, FromState: candidate.nodeStatus, ToState: "failed", ActorID: "reconciler", RoleID: candidate.roleID, AuthoritySource: "system.reconciler", ReasonCode: string(code), ReasonText: "recovered settled provider failure", CorrelationID: "corr_reconcile_" + candidate.runID, CausationID: "caus_reconcile_" + candidate.attemptID, OccurredAt: now.UTC().Format(time.RFC3339Nano), AttemptID: candidate.attemptID, SchemaVersion: "v1", EventType: "attempt.failed", EventSeq: eventSeq, PayloadJSON: `{}`}, Decision: RetryDecisionCreateRequest{DecisionID: fmt.Sprintf("retry_decision_%s", strings.ReplaceAll(candidate.attemptID, ":", "_")), SubjectKind: RetrySubjectKindWorkOrderAttempt, RunID: candidate.runID, NodeID: candidate.nodeID, NodeRunID: candidate.nodeRunID, SourceAttemptID: candidate.attemptID, PolicyID: retryPlannerPolicyID(r.retryPlanner), RetryClass: plan.RetryClass, ErrorCode: string(code), OperatorText: automaticRetryDecisionText(kind, evidence.Observation.MeaningfulProgress), MeaningfulProgress: evidence.Observation.MeaningfulProgress, Decision: kind, RetryIndex: retryIndex, MaxRetries: plan.MaxRetries, PolicyDelay: plan.NextDelay, DueAt: dueAt, CreatedAt: settledAt.UTC(), EscalationTarget: plan.EscalationTarget}})
+		err = r.transition.recoverAutomaticWorkOrderRetry(ctx, AutomaticWorkOrderRetryRecordRequest{Transition: TransitionRequest{TransitionID: fmt.Sprintf("tr_reconcile_%s_retry_projection", candidate.attemptID), EventID: fmt.Sprintf("evt_reconcile_%s_retry_projection", candidate.attemptID), RunID: candidate.runID, NodeRunID: sql.NullString{String: candidate.nodeRunID, Valid: true}, Entity: EntityTypeNode, FromState: candidate.nodeStatus, ToState: "failed", ActorID: "reconciler", RoleID: candidate.roleID, AuthoritySource: "system.reconciler", ReasonCode: string(code), ReasonText: "recovered settled provider failure", CorrelationID: "corr_reconcile_" + candidate.runID, CausationID: "caus_reconcile_" + candidate.attemptID, OccurredAt: now.UTC().Format(time.RFC3339Nano), AttemptID: candidate.attemptID, SchemaVersion: "v1", EventType: "attempt.failed", EventSeq: eventSeq, PayloadJSON: `{}`}, Decision: RetryDecisionCreateRequest{DecisionID: fmt.Sprintf("retry_decision_%s", strings.ReplaceAll(candidate.attemptID, ":", "_")), SubjectKind: RetrySubjectKindWorkOrderAttempt, RunID: candidate.runID, NodeID: candidate.nodeID, NodeRunID: candidate.nodeRunID, SourceAttemptID: candidate.attemptID, PolicyID: retryPlannerPolicyID(r.retryPlanner), RetryClass: plan.RetryClass, ErrorCode: string(code), OperatorText: operatorText, MeaningfulProgress: changed, Decision: kind, RetryIndex: retryIndex, MaxRetries: plan.MaxRetries, PolicyDelay: plan.NextDelay, DueAt: dueAt, CreatedAt: settledAt.UTC(), EscalationTarget: plan.EscalationTarget}})
 		if err != nil {
 			return err
 		}
@@ -307,19 +293,6 @@ func canonicalRetryDecisionCode(raw string) errorcatalog.Code {
 		return code
 	}
 	return errorcatalog.CodeProviderUnknownFailure
-}
-
-func automaticRetryDecisionText(kind RetryDecisionKind, meaningfulProgress bool) string {
-	if meaningfulProgress {
-		return "The provider made meaningful progress, so automatic retry is disabled."
-	}
-	if kind == RetryDecisionRetry {
-		return "The provider failure is eligible for one delayed automatic retry."
-	}
-	if kind == RetryDecisionExhausted {
-		return "The provider retry limit is exhausted and has been escalated."
-	}
-	return "The provider failure is classified fail-fast and will not retry automatically."
 }
 
 func retryPlannerPolicyID(planner retryPlanner) string {
@@ -528,7 +501,7 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 	} else if shouldSkip {
 		return recoveryOutcome{}, nil
 	}
-	meaningfulProgress, err := r.hasMeaningfulStaleAttemptProgress(ctx, currentAttemptID)
+	changed, err := attemptChangedSomething(ctx, r.db, currentAttemptID)
 	if err != nil {
 		return recoveryOutcome{}, err
 	}
@@ -552,12 +525,12 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 	}
 	// A same-agent execution retry remains fenced behind the cancellation and
 	// workspace handoff. Planning retains its narrower first-attempt policy.
-	allowSelfRetry := plan.ShouldRetry && !meaningfulProgress && !hasReplacement && (!isPlanningNodeClass(workflow.ResolveNodeClass(attempt.NodeID, attempt.NodeClass)) || attempt.Attempt <= 1)
+	allowSelfRetry := plan.ShouldRetry && !changed && !hasReplacement && (!isPlanningNodeClass(workflow.ResolveNodeClass(attempt.NodeID, attempt.NodeClass)) || attempt.Attempt <= 1)
 	if allowSelfRetry {
 		replacementAgentID = attempt.AgentID
 	}
 
-	if plan.ShouldRetry && !meaningfulProgress && (hasReplacement || allowSelfRetry) {
+	if plan.ShouldRetry && !changed && (hasReplacement || allowSelfRetry) {
 		dueAt := nowTime.UTC().Add(plan.NextDelay)
 		var retryDecision *RetryDecisionCreateRequest
 		if plan.RetryClass != "" && plan.EscalationTarget != "" {
@@ -590,17 +563,20 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 			CurrentEventSeq:    nextSeq,
 			RetryDecision:      retryDecision,
 		})
-		if err != nil {
+		switch {
+		case errors.Is(err, errStaleAttemptChanged):
+			// A grant landed before admission closed: fail it as changed.
+			changed, allowSelfRetry = true, false
+		case err != nil:
 			if deferred, outcome := deferredStaleRecovery(err); deferred {
 				return outcome, nil
 			}
 			return recoveryOutcome{}, err
-		}
-		if queued.NodeRunID == "" {
+		case queued.NodeRunID == "":
 			return recoveryOutcome{failed: true, agentBlocked: hasReplacement}, nil
+		default:
+			return recoveryOutcome{reassigned: true, agentBlocked: hasReplacement}, nil
 		}
-
-		return recoveryOutcome{reassigned: true, agentBlocked: hasReplacement}, nil
 	}
 
 	staleSeconds := 0
@@ -624,8 +600,8 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 		"stale_threshold_seconds": int(DefaultReassignCandidateThreshold.Seconds()),
 		"planning_grace_seconds":  int(defaultPlanningStaleGraceWindow().Seconds()),
 		"reason":                  "stale_attempt",
-		"retry_allowed":           plan.ShouldRetry && !meaningfulProgress,
-		"meaningful_progress":     meaningfulProgress,
+		"retry_allowed":           plan.ShouldRetry && !changed,
+		"changed_something":       changed,
 		"replacement_available":   hasReplacement,
 		"retries_attempted":       retriesAttempted,
 		"max_retries":             maxInt(0, plan.MaxRetries),
@@ -664,15 +640,8 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 		EventSeq:            nextSeq,
 		PayloadJSON:         string(payloadRaw),
 	}
-	if meaningfulProgress || plan.DeadLetter {
-		decision := RetryDecisionExhausted
-		if meaningfulProgress {
-			decision = RetryDecisionFailFast
-		}
-		retryIndex := retriesAttempted
-		if retryIndex > plan.MaxRetries {
-			retryIndex = plan.MaxRetries
-		}
+	if changed || plan.DeadLetter {
+		decision, retryIndex, operatorText := DecideWorkOrderRetry(plan, retriesAttempted, changed)
 		if err := r.transition.RecordDirectExecutionTerminalWithRetry(ctx, DirectExecutionTerminalWithRetryRequest{
 			Transition:   terminalTransition,
 			StaleAttempt: &attempt,
@@ -686,8 +655,8 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 				PolicyID:           retryPlannerPolicyID(r.retryPlanner),
 				RetryClass:         plan.RetryClass,
 				ErrorCode:          string(errorcatalog.CodeAgentUnresponsive),
-				OperatorText:       automaticRetryDecisionText(decision, meaningfulProgress),
-				MeaningfulProgress: meaningfulProgress,
+				OperatorText:       operatorText,
+				MeaningfulProgress: changed,
 				Decision:           decision,
 				RetryIndex:         retryIndex,
 				MaxRetries:         plan.MaxRetries,
@@ -714,138 +683,6 @@ func (r *Reconciler) recoverAttempt(ctx context.Context, attempt staleAttempt, n
 	}
 
 	return recoveryOutcome{failed: true, agentBlocked: true}, nil
-}
-
-// hasMeaningfulStaleAttemptProgress only admits durable provider-produced work.
-// Runtime diagnostics and lifecycle heartbeats are intentionally excluded: they
-// establish liveness, not work that makes an automatic retry unsafe.
-func (r *Reconciler) hasMeaningfulStaleAttemptProgress(ctx context.Context, attemptID string) (bool, error) {
-	if r == nil || r.db == nil || strings.TrimSpace(attemptID) == "" {
-		return false, nil
-	}
-
-	rows, err := r.db.QueryContext(ctx, `SELECT event_type, reason_code, payload_json
-		FROM events
-		WHERE attempt_id = ?
-		  AND event_type IN ('attempt.progress', 'attempt.activity')`, strings.TrimSpace(attemptID))
-	if err != nil {
-		return false, fmt.Errorf("load stale attempt progress evidence: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var eventType, reasonCode, payload string
-		if err := rows.Scan(&eventType, &reasonCode, &payload); err != nil {
-			return false, fmt.Errorf("scan stale attempt progress evidence: %w", err)
-		}
-		if staleAttemptEventShowsMeaningfulProgress(eventType, reasonCode, payload) {
-			return true, nil
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("iterate stale attempt progress evidence: %w", err)
-	}
-
-	var tokenCount int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(1)
-		FROM token_usage
-		WHERE attempt_id = ?
-		  AND (input_tokens > 0 OR output_tokens > 0 OR total_tokens > 0 OR reasoning_tokens > 0 OR cache_read_tokens > 0 OR cache_write_tokens > 0)`, strings.TrimSpace(attemptID)).Scan(&tokenCount); err != nil {
-		return false, fmt.Errorf("load stale attempt token evidence: %w", err)
-	}
-	if tokenCount > 0 {
-		return true, nil
-	}
-
-	var workspaceDeltaCount int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(1)
-		FROM attempt_executions ae
-		JOIN filesystem_snapshot_entries fse ON fse.snapshot_id = ae.result_snapshot_id
-		WHERE ae.attempt_id = ?
-		  AND TRIM(ae.base_snapshot_id) <> ''
-		  AND TRIM(ae.result_snapshot_id) <> ''`, strings.TrimSpace(attemptID)).Scan(&workspaceDeltaCount); err != nil {
-		return false, fmt.Errorf("load stale attempt workspace evidence: %w", err)
-	}
-	if workspaceDeltaCount > 0 {
-		return true, nil
-	}
-
-	return r.providerEvidenceShowsMeaningfulProgress(ctx, attemptID)
-}
-
-func staleAttemptEventShowsMeaningfulProgress(eventType, reasonCode, payloadRaw string) bool {
-	var payload map[string]any
-	if json.Unmarshal([]byte(payloadRaw), &payload) != nil {
-		return false
-	}
-	switch strings.TrimSpace(eventType) {
-	case "attempt.progress":
-		return strings.TrimSpace(stringValue(payload["text"])) != ""
-	case AttemptActivityEventType:
-		if strings.TrimSpace(reasonCode) != "provider_activity" {
-			return false
-		}
-		switch strings.TrimSpace(stringValue(payload["kind"])) {
-		case "kingdom.reasoning", "kingdom.tool":
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
-}
-
-func (r *Reconciler) providerEvidenceShowsMeaningfulProgress(ctx context.Context, attemptID string) (bool, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT payload_json
-		FROM provider_completion_evidence
-		WHERE attempt_id = ? AND evidence_kind = 'stream_observation'
-		UNION ALL
-		SELECT stream_observation_json
-		FROM provider_terminal_handoffs
-		WHERE attempt_id = ?`, strings.TrimSpace(attemptID), strings.TrimSpace(attemptID))
-	if err != nil {
-		return false, fmt.Errorf("load stale provider stream evidence: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
-			return false, fmt.Errorf("scan stale provider stream evidence: %w", err)
-		}
-		if providerStreamEvidenceShowsMeaningfulProgress(payload) {
-			return true, nil
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("iterate stale provider stream evidence: %w", err)
-	}
-	return false, nil
-}
-
-func providerStreamEvidenceShowsMeaningfulProgress(payloadRaw string) bool {
-	var envelope struct {
-		Observation *providerexecution.InvocationStreamObservation `json:"observation"`
-	}
-	if json.Unmarshal([]byte(payloadRaw), &envelope) != nil {
-		return false
-	}
-	observation := providerexecution.InvocationStreamObservation{}
-	if envelope.Observation != nil {
-		observation = *envelope.Observation
-	} else {
-		if json.Unmarshal([]byte(payloadRaw), &observation) != nil {
-			return false
-		}
-	}
-	return observation.MeaningfulProgress ||
-		strings.TrimSpace(observation.CanonicalTerminalText) != "" ||
-		len(observation.ToolCalls) > 0 ||
-		observation.Tokens.InputTokens > 0 ||
-		observation.Tokens.OutputTokens > 0 ||
-		observation.Tokens.TotalTokens > 0 ||
-		observation.Tokens.ReasoningTokens > 0 ||
-		observation.Tokens.CacheReadTokens > 0 ||
-		observation.Tokens.CacheWriteTokens > 0
 }
 
 func (r *Reconciler) shouldSkipStaleRecovery(ctx context.Context, attempt staleAttempt, attemptID string) (bool, error) {

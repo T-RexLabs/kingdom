@@ -193,14 +193,9 @@ func planInterruptedAttemptRecoveryTx(ctx context.Context, tx *sql.Tx, req Inter
 		return plan, false, err
 	}
 	if !resumable {
-		// Starting again from the trusted base repeats nothing only when the
-		// interrupted attempt changed nothing: no write and no command.
-		var changed bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM provider_invocations pi JOIN provider_requests pr ON pr.run_invocation_id = pi.provider_invocation_id
-			WHERE pi.attempt_id = ? AND (
-			  EXISTS(SELECT 1 FROM provider_native_grants g WHERE g.binding_id = pr.binding_id AND g.tool NOT IN ('read', 'glob', 'grep'))
-			  OR EXISTS(SELECT 1 FROM provider_command_calls c WHERE c.binding_id = pr.binding_id)))`, plan.sourceAttemptID).Scan(&changed); err != nil {
-			return plan, false, fmt.Errorf("check interrupted attempt effects: %w", err)
+		changed, err := attemptChangedSomething(ctx, tx, plan.sourceAttemptID)
+		if err != nil {
+			return plan, false, err
 		}
 		return plan, !changed, nil
 	}
