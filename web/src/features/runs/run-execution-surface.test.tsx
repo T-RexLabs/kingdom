@@ -386,6 +386,30 @@ describe("focused execution inspector", () => {
     );
     expect(props.onLoadMoreAttempts).toHaveBeenCalledOnce();
   });
+  it("shows a failure Kingdom didn't retry with its reason on its own line", () => {
+    renderSurface({
+      nodes: [
+        node({
+          status: "failed",
+          failure: {
+            code: "llm_content_filtered",
+            classification: "conditional_limited",
+            category: "provider",
+            retryable: true,
+            operator_text: "Provider blocked the response",
+          },
+          current_execution: execution({ status: "failed", not_retried: "changed_something" }),
+        }),
+      ],
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Provider blocked the response");
+    expect(
+      screen.getByText("Kingdom didn't retry it because the step had already changed files or run a command."),
+    ).toBeInTheDocument();
+    expect(alert).toHaveTextContent("Required Action: Resume to continue from its work, or rerun the step to start over.");
+    expect(screen.queryByText(/Retries Exhausted/)).not.toBeInTheDocument();
+  });
   it("keeps the exact historical settled attempt selected without another details action", () => {
     renderSurface({
       selectedAttemptId: "attempt-old",

@@ -187,6 +187,9 @@ export function RunExecutionSurface({
           aria-live={presentation.announcement?.ariaLive}
         >
           <p>{presentation.description}</p>
+          {presentation.notRetriedReason && (
+            <p>{presentation.notRetriedReason}</p>
+          )}
           {presentation.retryDetail && (
             <p className="mt-1 text-xs text-foreground-muted">
               {presentation.recoveryKind} · {presentation.retryDetail}

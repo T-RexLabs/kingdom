@@ -6269,6 +6269,8 @@ components:
           type: boolean
         not_rerun:
           $ref: "#/components/schemas/NotRerunCause"
+        not_retried:
+          $ref: "#/components/schemas/NotRetriedCause"
 
     RunExecutionDetail:
       allOf:
@@ -6668,6 +6670,8 @@ components:
           type: boolean
         not_rerun:
           $ref: "#/components/schemas/NotRerunCause"
+        not_retried:
+          $ref: "#/components/schemas/NotRetriedCause"
         superseded:
           type: boolean
         superseded_at:
@@ -6880,6 +6884,11 @@ components:
       type: string
       enum: [limit_reached, operator_continued]
       description: Why Kingdom settled a review or validation without running it again, after the builder acted on its last findings. Present only when it did.
+
+    NotRetriedCause:
+      type: string
+      enum: [changed_something]
+      description: Why Kingdom didn't retry a failed step on its own although its error is otherwise retried. changed_something means the step had already written a file or run a command. Present only when Kingdom held back.
 
     RoundDecisionGate:
       type: string

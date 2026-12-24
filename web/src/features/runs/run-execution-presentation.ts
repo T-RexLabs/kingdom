@@ -23,6 +23,8 @@ export type RunNodeExecutionPresentation = {
 	recoveryReason?: string;
 	scheduledAt?: string;
 	pauseReason?: string;
+	/** Why Kingdom didn't retry a failed step on its own, as its own line. */
+	notRetriedReason?: string;
 	requiredAction?: string;
 	currentAttemptLabel: "Current Attempt";
 	historicalAttemptLabel: "Historical Attempt";
@@ -42,7 +44,7 @@ export type RecoveryLike = Pick<RunRecoveryState, "phase" | "trigger" | "reason_
 // into operator copy. Presentation consumers must not infer recovery from attempt order.
 export function presentRunNodeExecution(
 	node: { status: string; failure?: RunExecutionFailure; recovery?: RunRecoveryState },
-	execution?: Pick<RunExecution, "status" | "failure_code" | "failure_text" | "handoff_state" | "not_rerun"> & { output_verdict?: string } | null,
+	execution?: Pick<RunExecution, "status" | "failure_code" | "failure_text" | "handoff_state" | "not_rerun" | "not_retried"> & { output_verdict?: string } | null,
 ): RunNodeExecutionPresentation {
 	const recovery = node.recovery;
 	const failure = node.failure ?? failureFromExecution(execution);
@@ -67,20 +69,40 @@ export function presentRunNodeExecution(
 		return { ...labels, status: "rework", tone: "rework", iconKey: "rotate", heading: "Rework Requested", description: "Changes were requested for this step." };
 	}
 	if (failure) {
-		const nonRetryable = !failure.retryable;
-		return {
-			...labels,
-			status,
-			tone: "failed",
-			iconKey: "x",
-			heading: failure.classification === "interrupted" ? "Step Interrupted" : "Step Failed",
-			description: failure.operator_text,
-			failureDetail: `${failure.classification.replaceAll("_", " ")} (${failure.code})`,
-			announcement: nonRetryable ? { role: "alert", ariaLive: "assertive" } : undefined,
-			requiredAction: nonRetryable ? "Required Action: Resolve the issue, then retry this step." : undefined,
-		};
+		return { ...labels, status, ...presentFailure(failure, execution?.not_retried) };
 	}
 	return { ...labels, status, ...presentStatus(status, execution?.handoff_state) };
+}
+
+function presentFailure(
+	failure: RunExecutionFailure,
+	notRetried?: RunExecution["not_retried"],
+): Omit<RunNodeExecutionPresentation, "status" | "currentAttemptLabel" | "historicalAttemptLabel"> {
+	const base = { tone: "failed", failureDetail: `${failure.classification.replaceAll("_", " ")} (${failure.code})` } as const;
+	if (notRetried === "changed_something") {
+		return {
+			...base,
+			iconKey: "x",
+			heading: "Step Failed",
+			description: failure.operator_text,
+			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
+			announcement: { role: "alert", ariaLive: "assertive" },
+			requiredAction: "Required Action: Resume to continue from its work, or rerun the step to start over.",
+		};
+	}
+	// A retryable failure is Kingdom's to retry, or was Kingdom's own stop.
+	if (failure.retryable) {
+		return { ...base, iconKey: "x", heading: failure.classification === "interrupted" ? "Step Interrupted" : "Step Failed", description: failure.operator_text };
+	}
+	const providerAction = providerActions[failure.code];
+	return {
+		...base,
+		iconKey: providerAction ? "alert" : "x",
+		heading: providerAction?.heading ?? "Step Failed",
+		description: failure.operator_text,
+		announcement: { role: "alert", ariaLive: "assertive" },
+		requiredAction: `Required Action: ${providerAction?.action ?? "Resolve the issue, then resume or rerun this step."}`,
+	};
 }
 
 export function presentRecoveryTimeline(recovery: RecoveryLike): RecoveryTimelineInput {
@@ -113,17 +135,6 @@ function presentRecovery(
 	const attempt = recovery.retry_index + 1;
 	const base = { recoveryKind, retryDetail, scheduledAt: recovery.scheduled_at, recoveryReason: reason } as const;
 
-	const providerAction = providerActions[recovery.reason_code];
-	if (providerAction) {
-		return {
-			...base,
-			tone: "failed", iconKey: "alert", heading: providerAction.heading,
-			description: providerAction.action,
-			announcement: { role: "alert", ariaLive: "assertive" },
-			requiredAction: `Required Action: ${providerAction.action}`,
-			timeline: { label: providerAction.heading, status: "failed", iconKey: "alert" },
-		};
-	}
 	if (recovery.phase === "exhausted" && !automatic) {
 		return {
 			...base,
@@ -140,7 +151,7 @@ function presentRecovery(
 			tone: "failed", iconKey: "alert", heading: "Retries Exhausted",
 			description: `Kingdom could not complete this step after ${recovery.retry_index} automatic retries.`,
 			announcement: { role: "alert", ariaLive: "assertive" },
-			requiredAction: "Required Action: Resolve the issue, then retry this step.",
+			requiredAction: "Required Action: Resolve the issue, then resume or rerun this step.",
 			timeline: { label: `Retries Exhausted - ${reason}`, status: "failed", iconKey: "alert" },
 		};
 	}
@@ -249,8 +260,8 @@ function recoveryReasonLabel(reasonCode: string): string {
 
 /** Provider failures only the operator can resolve. */
 const providerActions: Record<string, { heading: string; action: string }> = {
-	llm_usage_limit_reached: { heading: "Usage Limit Reached", action: "Restore provider capacity or select another model, then retry this step." },
-	llm_authentication_failed: { heading: "Sign-In Required", action: "Sign in to the provider again in OpenCode, then retry this step." },
+	llm_usage_limit_reached: { heading: "Usage Limit Reached", action: "Restore provider capacity or select another model, then resume or rerun this step." },
+	llm_authentication_failed: { heading: "Sign-In Required", action: "Sign in to the provider again in OpenCode, then resume or rerun this step." },
 };
 
 function attemptLabels(): Pick<RunNodeExecutionPresentation, "currentAttemptLabel" | "historicalAttemptLabel"> {

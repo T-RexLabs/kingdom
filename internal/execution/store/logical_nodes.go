@@ -111,10 +111,15 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 		FROM ranked_logical_activity
 		WHERE activity_rank = 1
 	), recovery_candidates AS (
+		-- A decision not to retry still ranks, so it can be a step's latest
+		-- event, but it is never reported as a recovery: the step shows its
+		-- own failure instead. A later attempt's decision supersedes earlier
+		-- ones whatever their timestamps: recovery after a restart resolves
+		-- the earlier retry later than it records the new decision.
 		SELECT rd.node_id,
 		       CASE
-		         WHEN rd.decision IN ('exhausted', 'fail_fast') OR rd.resolution = 'escalated' THEN 'exhausted'
-		         WHEN rd.resolution = 'failed' THEN 'exhausted'
+		         WHEN rd.decision = 'fail_fast' THEN 'not_retried'
+		         WHEN rd.decision = 'exhausted' OR rd.resolution IN ('escalated', 'failed') THEN 'exhausted'
 		         WHEN rd.resolution = 'recovered' THEN 'recovered'
 		         WHEN target_nr.node_status = 'running' THEN 'running'
 		         WHEN rd.dispatch_state = 'dispatched' AND rd.resolution = 'pending' THEN 'scheduled'
@@ -134,7 +139,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 		       rd.operator_text,
 		       ROW_NUMBER() OVER (
 		         PARTITION BY rd.node_id
-		         ORDER BY %[3]s, rd.retry_index DESC, rd.retry_decision_id DESC
+		         ORDER BY source_nr.attempt DESC, %[3]s, rd.retry_index DESC, rd.retry_decision_id DESC
 		       ) AS recovery_rank
 		FROM retry_decisions rd
 		JOIN node_runs source_nr ON source_nr.run_id = rd.run_id AND source_nr.node_run_id = rd.node_run_id
@@ -193,7 +198,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 		   WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending' AND aco.reason_code = 'agent_unresponsive'
 		     AND aco.handoff_state IN ('awaiting_quiescence', 'cancellation_dispatched', 'stop_retry_dispatched')
 		 ) THEN 1 ELSE 0 END,
-	       `+notRerunSelectExpr+`,
+	       `+notRerunSelectExpr+`, `+notRetriedSelectExpr+`,
 	       COALESCE(cr.phase, ''), COALESCE(cr.trigger, ''), COALESCE(cr.reason_code, ''), COALESCE(cr.source_attempt_id, ''), COALESCE(cr.source_node_run_id, ''), cr.target_attempt_id,
 	       cr.target_node_run_id, COALESCE(cr.retry_index, 0), COALESCE(cr.retry_max, 0), COALESCE(cr.scheduled_at, ''), COALESCE(cr.last_updated_at, ''), cr.operator_text
 	FROM workflow_runs wr
@@ -203,7 +208,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 	LEFT JOIN logical_activity la ON la.node_id = wn.node_id
 	LEFT JOIN node_runs nr ON nr.run_id = wr.run_id AND nr.node_run_id = vnr.node_run_id
 	LEFT JOIN attempt_executions ae ON ae.run_id = wr.run_id AND ae.node_run_id = vnr.node_run_id
-	LEFT JOIN current_recovery cr ON cr.node_id = wn.node_id AND cr.current_rank = 1
+	LEFT JOIN current_recovery cr ON cr.node_id = wn.node_id AND cr.current_rank = 1 AND cr.phase <> 'not_retried'
 	WHERE wr.run_id = ?
 	ORDER BY CASE COALESCE(vnr.node_status, 'pending')
 		WHEN 'starting' THEN 1
@@ -242,7 +247,7 @@ func ListRunNodeExecutions(ctx context.Context, q ReadQuerier, runID string) ([]
 			&current.State, &currentExecutionMode, &current.LogicalSessionID, &current.ProviderSessionID, &current.QueuedAt, &current.ActivityAt,
 			&current.ProgressEventType, &current.ProgressReasonCode, &current.ProgressAt, &current.LaunchStartedAt, &current.StartedAt, &current.UpdatedAt,
 			&current.TerminalObservedAt, &current.CommittedAt, &current.FailureCode, &current.FailureText,
-			&current.CancellationPending, &current.CancellationHandoffState, &current.StopRetryAvailable, &current.NotRerunCause,
+			&current.CancellationPending, &current.CancellationHandoffState, &current.StopRetryAvailable, &current.NotRerunCause, &current.NotRetriedCause,
 			&recovery.Phase, &recovery.Trigger, &recovery.ReasonCode, &recovery.SourceAttemptID, &recovery.SourceNodeRunID, &recovery.TargetAttemptID,
 			&recovery.TargetNodeRunID, &recovery.RetryIndex, &recovery.RetryMax, &recovery.ScheduledAt, &recovery.LastUpdatedAt, &recovery.OperatorText,
 		); err != nil {
@@ -310,8 +315,7 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 		       (SELECT attempt_id FROM current_attempt) AS attempt_id
 	), retry_relationships AS (
 		SELECT selected.attempt_id, 'source' AS direction,
-		       CASE WHEN rd.decision IN ('exhausted', 'fail_fast') OR rd.resolution = 'escalated' THEN 'exhausted'
-		            WHEN rd.resolution = 'failed' THEN 'exhausted'
+		       CASE WHEN rd.decision = 'exhausted' OR rd.resolution IN ('escalated', 'failed') THEN 'exhausted'
 		            WHEN rd.resolution = 'recovered' THEN 'recovered'
 		            WHEN target_nr.node_status = 'running' THEN 'running'
 		            WHEN rd.dispatch_state = 'dispatched' AND rd.resolution = 'pending' THEN 'scheduled'
@@ -320,14 +324,13 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 		       target_ae.attempt_id AS target_attempt_id, rd.target_node_run_id, rd.retry_index, rd.max_retries AS retry_max,
 		       rd.due_at AS scheduled_at, COALESCE(rd.resolved_at, rd.dispatched_at, rd.created_at) AS last_updated_at
 		FROM selected_attempts selected
-		JOIN retry_decisions rd ON rd.subject_kind = 'work_order_attempt' AND rd.source_attempt_id = selected.attempt_id
+		JOIN retry_decisions rd ON rd.subject_kind = 'work_order_attempt' AND rd.decision <> 'fail_fast' AND rd.source_attempt_id = selected.attempt_id
 		JOIN node_runs source_nr ON source_nr.run_id = rd.run_id AND source_nr.node_run_id = rd.node_run_id
 		LEFT JOIN node_runs target_nr ON target_nr.run_id = rd.run_id AND target_nr.node_run_id = rd.target_node_run_id
 		LEFT JOIN attempt_executions target_ae ON target_ae.run_id = rd.run_id AND target_ae.node_run_id = rd.target_node_run_id
 		UNION ALL
 		SELECT selected.attempt_id, 'target',
-		       CASE WHEN rd.decision IN ('exhausted', 'fail_fast') OR rd.resolution = 'escalated' THEN 'exhausted'
-		            WHEN rd.resolution = 'failed' THEN 'exhausted'
+		       CASE WHEN rd.decision = 'exhausted' OR rd.resolution IN ('escalated', 'failed') THEN 'exhausted'
 		            WHEN rd.resolution = 'recovered' THEN 'recovered'
 		            WHEN target_nr.node_status = 'running' THEN 'running'
 		            WHEN rd.dispatch_state = 'dispatched' AND rd.resolution = 'pending' THEN 'scheduled'
@@ -386,7 +389,7 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 			WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending' AND aco.reason_code = 'agent_unresponsive'
 			  AND aco.handoff_state IN ('awaiting_quiescence', 'cancellation_dispatched', 'stop_retry_dispatched')
 		) THEN 1 ELSE 0 END,
-		`+notRerunSelectExpr+`,
+		`+notRerunSelectExpr+`, `+notRetriedSelectExpr+`,
 		nr.superseded_at, COALESCE(NULLIF(TRIM(pcs.provider_invocation_id), ''), NULLIF(TRIM(ae.active_provider_invocation_id), '')),
 		COALESCE(usage.usage_count, 0), COALESCE(usage.input_tokens, 0), COALESCE(usage.output_tokens, 0), COALESCE(usage.total_tokens, 0),
 		COALESCE(usage.reasoning_tokens, 0), COALESCE(usage.cache_read_tokens, 0), COALESCE(usage.cache_write_tokens, 0),
@@ -429,7 +432,7 @@ func (s *Store) ListRunNodeAttemptsPage(ctx context.Context, runID, nodeID strin
 			&record.RequiredRole, &record.AgentID, &record.State, &executionMode, &record.LogicalSessionID, &record.ProviderSessionID,
 			&record.QueuedAt, &record.ActivityAt, &record.ProgressEventType, &record.ProgressReasonCode, &record.ProgressAt, &record.LaunchStartedAt,
 			&record.StartedAt, &record.UpdatedAt, &record.TerminalObservedAt, &record.CommittedAt, &record.FailureCode, &record.FailureText,
-			&record.CancellationPending, &record.CancellationHandoffState, &record.StopRetryAvailable, &record.NotRerunCause,
+			&record.CancellationPending, &record.CancellationHandoffState, &record.StopRetryAvailable, &record.NotRerunCause, &record.NotRetriedCause,
 			&record.SupersededAt, &record.ProviderInvocationID, &usageCount, &usage.InputTokens, &usage.OutputTokens, &usage.TotalTokens, &usage.ReasoningTokens, &usage.CacheReadTokens, &usage.CacheWriteTokens, &relationshipsJSON); err != nil {
 			return RunNodeAttemptsPage{}, fmt.Errorf("scan node attempt for run=%q node=%q: %w", runID, nodeID, err)
 		}
