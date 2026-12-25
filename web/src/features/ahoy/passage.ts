@@ -68,7 +68,7 @@ export async function rowOut({ strip, stage, ready, opening, hear, signal }: {
   strip.toggleAttribute("data-rexie-away", true);
   const flier = standing.cloneNode(true) as HTMLElement;
   flier.classList.add("ahoy-flier");
-  flier.setAttribute("style", `--rx-weight:${getComputedStyle(standing).getPropertyValue("--rx-weight")};width:${from.width}px`);
+  flier.style.cssText = `--rx-weight:${getComputedStyle(standing).getPropertyValue("--rx-weight")};width:${from.width}px`;
   layer.append(flier);
   const lands = { x: water.left + seat.x + width * 0.28, y: water.top + seat.y - height * 0.12, width: from.width * 0.9 };
   const arc = Math.min(water.height * inward.arc, 90);

@@ -51,7 +51,7 @@ The fresh directory keeps this check separate from the repository and from your 
 
 ## Run the web app while developing
 
-`make dev-web` starts Vite at `http://localhost:5173` with live reload. It sends API requests to the Kingdom on the default port, 8080, so start one with `kd summon` first. This is for working on the web app. To check a change the way users will see it, use a sandbox on its own port as described above.
+`make dev-web` starts Vite at `http://127.0.0.1:5173` with live reload. It sends API requests to the Kingdom on the default port, 8080, so start one with `kd summon` first. This is for working on the web app. To check a change the way users will see it, use a sandbox on its own port as described above.
 
 Kingdom serves the built web app from the Go process. Rebuild it with `make install` when you need to check the embedded version.
 

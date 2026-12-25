@@ -457,6 +457,10 @@ func TestResolveSummonListenAddress(t *testing.T) {
 		{name: "invalid port", configListen: "127.0.0.1:8080", overridePort: 70000, portExplicit: true, wantErr: "--port must be between 1 and 65535"},
 		{name: "explicit zero port", configListen: "127.0.0.1:8080", overridePort: 0, portExplicit: true, wantErr: "--port must be between 1 and 65535"},
 		{name: "invalid listen", configListen: "127.0.0.1:8080", overrideListen: "19090", wantErr: "summon listen address must be host:port"},
+		{name: "ipv6 loopback", configListen: "[::1]:8080", want: "[::1]:8080"},
+		{name: "localhost in config", configListen: "localhost:8080", wantErr: "localhost is kept for agent content"},
+		{name: "localhost listen override", configListen: "127.0.0.1:8080", overrideListen: "LocalHost:19090", wantErr: "localhost is kept for agent content"},
+		{name: "localhost host override", configListen: "127.0.0.1:8080", overrideHost: "localhost", wantErr: "localhost is kept for agent content"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

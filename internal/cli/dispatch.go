@@ -251,12 +251,20 @@ func validateCLIAPIAuthentication(cfg Config) error {
 	return nil
 }
 
+// isLoopbackAPIHost reports whether host is a loopback IP address. A local
+// Kingdom serves only on one; any other host must be a remote HTTPS server.
 func isLoopbackAPIHost(host string) bool {
-	if strings.EqualFold(strings.TrimSpace(host), "localhost") {
-		return true
-	}
 	address, err := netip.ParseAddr(strings.TrimSpace(host))
 	return err == nil && address.Unmap().IsLoopback()
+}
+
+// errLocalhostReserved explains why Kingdom never uses the localhost name for
+// itself: browsers share cookies across ports but not hosts, so agent content
+// served on localhost stays apart from Kingdom's session.
+var errLocalhostReserved = errors.New("localhost is kept for agent content; use Kingdom's loopback address, such as 127.0.0.1")
+
+func isLocalhostName(host string) bool {
+	return strings.EqualFold(strings.TrimSpace(host), "localhost")
 }
 
 func normalizeAPIServerAddress(raw string) (string, error) {
@@ -272,6 +280,9 @@ func normalizeAPIServerAddress(raw string) (string, error) {
 	}
 	if parsed.User != nil {
 		return "", errors.New("must not include user information")
+	}
+	if isLocalhostName(parsed.Hostname()) {
+		return "", errLocalhostReserved
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
 		return "", errors.New("must not include a query or fragment")

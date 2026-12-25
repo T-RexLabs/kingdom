@@ -25,7 +25,7 @@ function scene() {
   const strip = document.createElement("div"), ship = document.createElement("div"), rexie = document.createElement("div");
   ship.className = "sea-ship";
   rexie.className = "sea-rexie";
-  rexie.setAttribute("style", "left:12%;top:30%;width:4%;--rx-weight:1.4");
+  rexie.style.cssText = "left:12%;top:30%;width:4%;--rx-weight:1.4";
   rexie.innerHTML = '<svg viewBox="-8 -8 656 501.5"></svg>';
   rexie.getBoundingClientRect = () => new DOMRect(300, 60, 40, 40);
   strip.getBoundingClientRect = () => new DOMRect(200, 50, 1000, 150);
@@ -45,7 +45,8 @@ describe("the way in", () => {
     // The leap starts from where he stands on the screen, whatever placed him in the strip.
     await vi.waitFor(() => expect(document.querySelector(".ahoy-boat")).not.toBeNull());
     const flier = animated.find((a) => a.el.classList.contains("ahoy-flier"))!;
-    expect(flier.el.getAttribute("style")).toBe("--rx-weight:1.4;width:40px");
+    const { style } = flier.el as HTMLElement;
+    expect([style.getPropertyValue("--rx-weight"), style.width, style.left]).toEqual(["1.4", "40px", ""]);
     expect(flier.frames[0]).toMatchObject({ transform: "translate(300px, 60px) rotate(0deg)" });
     expect(strip).toHaveAttribute("data-rexie-away");
     // The boat rows in the strip's own box, cut to it.

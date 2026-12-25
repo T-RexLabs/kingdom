@@ -61,7 +61,7 @@ func TestExecutionInstructionsExactScopedAndVerified(t *testing.T) {
 	if res.Code != 200 || res.Body.String() != expected {
 		t.Fatalf("exact content: status=%d bytes=%d", res.Code, res.Body.Len())
 	}
-	if res.Header().Get("Cache-Control") != "no-store" || res.Header().Get("X-Content-Type-Options") != "nosniff" {
+	if res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("unsafe headers: %v", res.Header())
 	}
 	anonymous := httptest.NewRecorder()

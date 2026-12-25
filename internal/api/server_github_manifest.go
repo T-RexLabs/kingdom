@@ -81,7 +81,7 @@ func (s *Server) handleStartGitHubManifestFlow(w http.ResponseWriter, r *http.Re
 	oauthCallback := origin + s.basePath + "/connections/github/manifest-flows/oauth-callback"
 	// hook_attributes is deliberately absent: Kingdom subscribes to no events and
 	// needs no webhook, and GitHub validates the hook URL for public reachability
-	// even when the hook is inactive, which rejects every localhost manifest.
+	// even when the hook is inactive, which rejects every loopback manifest.
 	manifest := map[string]any{
 		"name":                     "Kingdom Issues",
 		"url":                      origin,
@@ -316,7 +316,6 @@ func (s *Server) handleCompleteGitHubManifestFlow(w http.ResponseWriter, r *http
 const githubSetupReturnPath = "/connections/github/return"
 
 func (s *Server) handleGitHubManifestCallback(w http.ResponseWriter, r *http.Request) {
-	s.callbackHeaders(w)
 	flow, err := s.manifestFlows.RecordManifestCode(r.URL.Query().Get("state"), r.URL.Query().Get("code"))
 	if err != nil {
 		writeCanonicalError(w, http.StatusBadRequest, errorcatalog.CodePolicyViolation, "GitHub setup callback is invalid, expired, or already used", "api.github_manifest.callback", nil)
@@ -326,7 +325,6 @@ func (s *Server) handleGitHubManifestCallback(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Request) {
-	s.callbackHeaders(w)
 	flow, err := s.manifestFlows.RecordInstallation(r.URL.Query().Get("state"), r.URL.Query().Get("installation_id"), r.URL.Query().Get("setup_action"))
 	if err != nil {
 		writeCanonicalError(w, http.StatusBadRequest, errorcatalog.CodePolicyViolation, "GitHub installation callback is invalid, expired, or already used", "api.github_manifest.setup_callback", nil)
@@ -336,18 +334,12 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	s.callbackHeaders(w)
 	flow, err := s.manifestFlows.RecordOAuthCode(r.URL.Query().Get("state"), r.URL.Query().Get("code"))
 	if err != nil {
 		writeCanonicalError(w, http.StatusBadRequest, errorcatalog.CodePolicyViolation, "GitHub authorization callback is invalid, expired, or already used", "api.github_manifest.oauth_callback", nil)
 		return
 	}
 	http.Redirect(w, r, flow.Origin+githubSetupReturnPath, http.StatusSeeOther)
-}
-
-func (s *Server) callbackHeaders(w http.ResponseWriter) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
 }
 
 func (s *Server) manifestBrowserBinding(w http.ResponseWriter, r *http.Request, requireOriginHeader bool) (string, string, bool) {

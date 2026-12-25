@@ -306,9 +306,6 @@ func TestServerGetRunArtifactsArchive(t *testing.T) {
 	if got := res.Header().Get("Content-Disposition"); !strings.Contains(got, runID+"-artifacts.zip") {
 		t.Fatalf("expected archive filename in content disposition, got %q", got)
 	}
-	if got := res.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-		t.Fatalf("expected nosniff artifact archive response, got %q", got)
-	}
 
 	archive, err := zip.NewReader(bytes.NewReader(res.Body.Bytes()), int64(res.Body.Len()))
 	if err != nil {
@@ -554,9 +551,6 @@ func TestServerGetArtifactContent(t *testing.T) {
 	}
 	if got := res.Header().Get("Content-Disposition"); !strings.HasPrefix(got, "attachment;") {
 		t.Fatalf("expected attachment content disposition, got %q", got)
-	}
-	if got := res.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-		t.Fatalf("expected nosniff artifact response, got %q", got)
 	}
 	if !strings.Contains(res.Body.String(), "seed artifact") {
 		t.Fatalf("expected artifact body, got %q", res.Body.String())

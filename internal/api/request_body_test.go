@@ -102,7 +102,7 @@ func TestCreateAuthSessionSlowBodyIsBoundedByReadTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := conn.Write([]byte("POST /api/v1/auth/session HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\nX-Kingdom-Browser-Bootstrap: 1\r\nContent-Type: application/json\r\nContent-Length: 32\r\nConnection: close\r\n\r\n{")); err != nil {
+	if _, err := conn.Write([]byte("POST /api/v1/auth/session HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://127.0.0.1\r\nX-Kingdom-Browser-Bootstrap: 1\r\nContent-Type: application/json\r\nContent-Length: 32\r\nConnection: close\r\n\r\n{")); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {

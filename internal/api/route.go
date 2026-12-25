@@ -83,12 +83,21 @@ func MatchesBasePath(path, basePath string) bool {
 //   - Everything else falls through to the SPA handler so deep-link
 //     refreshes work without server-side route enumeration.
 //
+// Every response carries the browser security headers, and a request for
+// the localhost host is sent to Kingdom's loopback address instead of
+// being served.
+//
 // Centralising the predicate here means the two front doors can never
 // drift on routing semantics (e.g. one accepting trailing slashes, the
 // other not), and the test suite covers both call sites with one
 // table-driven test against a single function.
 func NewSPAMux(apiHandler, spaHandler http.Handler, basePath string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setBrowserSecurityHeaders(w.Header())
+		if requestsLocalhost(r) {
+			redirectToCanonicalHost(w, r)
+			return
+		}
 		if MatchesBasePath(r.URL.Path, basePath) {
 			apiHandler.ServeHTTP(w, r)
 			return

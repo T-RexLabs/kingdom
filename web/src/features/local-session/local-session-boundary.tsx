@@ -174,7 +174,7 @@ export function LocalSessionBoundary({ children }: { children: ReactNode }) {
           </h1>
           <p className="mt-3 max-w-lg text-sm leading-6 text-foreground-muted sm:text-base sm:leading-7">
             {unsupported
-              ? "This browser is not connecting through the machine where Kingdom is running. Open the runtime there using localhost or its loopback address."
+              ? "This browser is not connecting through the machine where Kingdom is running. Open the runtime there at the address kd summon reports, such as 127.0.0.1."
               : state.message}
           </p>
 

@@ -1,12 +1,11 @@
-import Ajv from "ajv";
 import type { components } from "@/api/schema";
-import schemaText from "../../../contracts/theme/theme.schema.json?raw";
 import obsidianText from "../../../contracts/theme/builtin/obsidian-court.json?raw";
 import nautilusText from "../../../contracts/theme/builtin/nautilus.json?raw";
 import astralText from "../../../contracts/theme/builtin/astral-council.json?raw";
 import labText from "../../../contracts/theme/builtin/software-lab.json?raw";
 import workstationText from "../../../contracts/theme/builtin/workstation-98.json?raw";
 import type { Time } from "./time-of-day";
+import validate from "./manifest-validator.gen.js";
 
 export type ThemeManifest = components["schemas"]["ThemeManifest"];
 export type ThemePackage = Omit<components["schemas"]["ThemePackage"], "manifest"> & { manifest: ResolvedThemeManifest };
@@ -39,9 +38,9 @@ export type ResolvedThemeManifest = Omit<ThemeManifest, "base" | "times" | "typo
   assets: NonNullable<ThemeManifest["assets"]>;
 };
 
-// The authoring schema is imported from the same file as the Go validator.
-// Browser validation accepts complete resolver responses only, never derivation.
-const validate = new Ajv({ strict: false, allErrors: false }).compile(JSON.parse(schemaText));
+// The validator is compiled ahead of time from the schema the Go resolver uses
+// (scripts/generate_theme_validator.mjs). Browser validation accepts complete
+// resolver responses only, never derivation.
 export function resolvedManifest(value: unknown): ResolvedThemeManifest {
   if (!validate(value) || !value || typeof value !== "object" || "base" in value) {
     throw new Error("The theme response is not a complete supported presentation.");

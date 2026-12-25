@@ -41,7 +41,7 @@ export function startBottle(layer: HTMLElement, { button, home, surfaced }: Bott
   const picture = (src: string, style: string) => {
     const img = document.createElement("img");
     Object.assign(img, { src, alt: "", className: "sea-bottle", decoding: "async" });
-    img.setAttribute("style", `${style};opacity:0`);
+    img.style.cssText = `${style};opacity:0`;
     return img;
   };
   const foam = picture(foamURL, F.style), bottle = picture(bottleURL, B.style);

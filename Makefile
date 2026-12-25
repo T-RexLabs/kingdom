@@ -33,6 +33,7 @@ STOCK_OPENCODE_NOTICE := $(if $(OPENCODE_BINARY),:,echo "No OpenCode release is 
 OPENAPI_SPEC ?= contracts/openapi/openapi.yaml
 OPENAPI_GENERATED ?= internal/apigen/types.gen.go
 WEB_OPENAPI_GENERATED ?= web/src/api/schema.ts
+WEB_THEME_VALIDATOR ?= web/src/theme/manifest-validator.gen.js
 # Core package coverage counts every test that runs core code, not only the core packages' own tests: much of the core
 # is exercised through the API, planning and orchestration. `make test` records it as it runs.
 CORE_COVERAGE_PACKAGES := ./internal/core/workflow,./internal/state,./internal/core/policyguard,./internal/core/schemas
@@ -123,8 +124,9 @@ scripts-check: ## Run lightweight script verification checks
 verify: test test-web lint-web test-race vet coverage-core contracts-check ## Run the main verification sweep
 
 ##@ Contracts
-contracts-check: $(WEB_NODE_MODULES_STAMP) ## Verify generated OpenAPI types are up to date
+contracts-check: $(WEB_NODE_MODULES_STAMP) ## Verify generated contracts are up to date
 	node scripts/generate_theme_contract.mjs --check
+	node scripts/generate_theme_validator.mjs --check
 	@tmp_dir="$$(mktemp -d)"; trap 'rm -rf "$$tmp_dir"' EXIT; \
 	$(GO) run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION) -generate types,client,spec -package apigen -o "$$tmp_dir/types.gen.go" $(OPENAPI_SPEC); \
 	($(WEB_PNPM) exec openapi-typescript ../$(OPENAPI_SPEC) -o "$$tmp_dir/schema.ts"); \
@@ -141,7 +143,7 @@ tool-versions: ## Print the pinned local tool versions
 		"$(GO_VERSION)" "$(NODE_VERSION)" "$(PNPM_VERSION)" "$(OAPI_CODEGEN_VERSION)" "$(GOLANG_MIGRATE_VERSION)" "$(OPENCODE_VERSION)"
 
 # Internal targets
-contracts-generate: $(OPENAPI_GENERATED) $(WEB_OPENAPI_GENERATED)
+contracts-generate: $(OPENAPI_GENERATED) $(WEB_OPENAPI_GENERATED) $(WEB_THEME_VALIDATOR)
 
 ifneq ($(OPENCODE_BINARY),)
 $(OPENCODE_BINARY):
@@ -150,6 +152,9 @@ endif
 
 $(OPENAPI_SPEC): contracts/theme/theme.schema.json scripts/generate_theme_contract.mjs
 	node scripts/generate_theme_contract.mjs
+
+$(WEB_THEME_VALIDATOR): contracts/theme/theme.schema.json scripts/generate_theme_validator.mjs $(WEB_NODE_MODULES_STAMP)
+	node scripts/generate_theme_validator.mjs
 
 $(WEB_NODE_MODULES_STAMP): web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml Makefile
 	rm -rf web/node_modules

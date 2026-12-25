@@ -366,16 +366,16 @@ func TestIdempotencyMiddlewareBindsBrowserSessionAndOrigin(t *testing.T) {
 		return res
 	}
 
-	if first := request("session-a", "http://localhost:8080"); first.Code != http.StatusCreated {
+	if first := request("session-a", "http://127.0.0.1:8080"); first.Code != http.StatusCreated {
 		t.Fatalf("first status=%d body=%s", first.Code, first.Body.String())
 	}
-	if replay := request("session-b", "http://localhost:8080"); replay.Code != http.StatusConflict {
+	if replay := request("session-b", "http://127.0.0.1:8080"); replay.Code != http.StatusConflict {
 		t.Fatalf("cross-session replay status=%d body=%s", replay.Code, replay.Body.String())
 	}
 	if calls != 1 {
 		t.Fatalf("cross-session replay executed mutation: calls=%d", calls)
 	}
-	if replay := request("session-a", "http://localhost:8081"); replay.Code != http.StatusConflict {
+	if replay := request("session-a", "http://127.0.0.1:8081"); replay.Code != http.StatusConflict {
 		t.Fatalf("cross-origin replay status=%d body=%s", replay.Code, replay.Body.String())
 	}
 	if calls != 1 {
@@ -499,7 +499,7 @@ func TestIdempotencyMiddlewareFinalizesCommittedResponseAfterRequestCancellation
 	request := func(body, sessionID string, ctx context.Context) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/runs", bytes.NewBufferString(body)).WithContext(ctx)
 		req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{
-			ActorID: operatorActorID, RoleID: operatorRoleID, Method: "cookie", SessionID: sessionID, SessionOrigin: "http://localhost",
+			ActorID: operatorActorID, RoleID: operatorRoleID, Method: "cookie", SessionID: sessionID, SessionOrigin: "http://127.0.0.1",
 		}))
 		req.Header.Set(idempotencyKeyHeader, key)
 		res := httptest.NewRecorder()
@@ -560,7 +560,7 @@ func TestSensitiveIdempotencyResponseFinalizesAfterRequestCancellation(t *testin
 	request := func(body, sessionID string, ctx context.Context) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/connections/github/device-flows", bytes.NewBufferString(body)).WithContext(ctx)
 		req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{
-			ActorID: operatorActorID, RoleID: operatorRoleID, Method: "cookie", SessionID: sessionID, SessionOrigin: "http://localhost", ExpiresAt: now.Add(time.Minute),
+			ActorID: operatorActorID, RoleID: operatorRoleID, Method: "cookie", SessionID: sessionID, SessionOrigin: "http://127.0.0.1", ExpiresAt: now.Add(time.Minute),
 		}))
 		req.Header.Set(idempotencyKeyHeader, key)
 		res := httptest.NewRecorder()
@@ -875,7 +875,7 @@ func TestSensitiveIdempotencyResponseDoesNotOutliveFlowOrBrowserSession(t *testi
 	}))
 	request := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/connections/github/device-flows", bytes.NewBufferString(`{}`))
-		req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{ActorID: operatorActorID, RoleID: operatorRoleID, Method: "cookie", SessionID: "session", SessionOrigin: "http://localhost", ExpiresAt: now.Add(5 * time.Minute)}))
+		req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{ActorID: operatorActorID, RoleID: operatorRoleID, Method: "cookie", SessionID: "session", SessionOrigin: "http://127.0.0.1", ExpiresAt: now.Add(5 * time.Minute)}))
 		req.Header.Set(idempotencyKeyHeader, testIdempotencyKey(t, "short-flow", now))
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, req)

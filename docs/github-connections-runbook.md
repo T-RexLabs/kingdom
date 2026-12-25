@@ -34,7 +34,7 @@ Select **Create a Private GitHub App**, choose a personal account or organizatio
 
 Kingdom asks you to install the App only on accounts and repositories you want it to discover. After installation, Kingdom asks you to authorize the App and verifies the installation and its access before saving the connection. GitHub lets you edit the App name before creating it. The App's private key stays on the Kingdom host under `.kingdom/secrets/github-apps/`. Kingdom discards the temporary client secret, user token, OAuth code, and webhook secret when setup finishes.
 
-Use Kingdom over HTTPS unless the browser address is localhost or a loopback address. Setup callbacks use the browser's exact origin. Forwarded headers do not change that origin.
+Use Kingdom over HTTPS unless the browser address is a loopback address such as `127.0.0.1`. Setup callbacks use the browser's exact origin. Forwarded headers do not change that origin.
 
 If you leave partway through, return to **Connections** and select **Resume Setup**. If a step fails, use **Retry This Step** when Kingdom offers it, or select **Start Again** when the flow cannot continue. Select **Abandon Setup** to clear a private App flow. Setup data is held in memory for your browser session, not in browser storage. A Kingdom restart clears unfinished setup. A private App setup also expires after an hour or when the browser session expires.
 

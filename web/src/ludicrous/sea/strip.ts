@@ -36,13 +36,19 @@ const spray: Partial<Record<FxName, string>> = {
   "spray-large": sprayLargeURL, "spray-medium": sprayMediumURL, "spray-small": spraySmallURL, droplets: dropletsURL,
   "wash-large": washLargeURL, "wash-medium": washMediumURL, "wash-small": washSmallURL,
 };
-/** Rexie's doodle as the homepage draws it: lines weighted to the ship's pen; the strip mirrors him to face the bow. */
+/** Rexie's doodles, sized by the strip and coloured by its stylesheet. */
 const doodles: Record<RexiePose, string> = { spyglass, dozing, fishing, proud, surprised };
-const drawRexie = (raw: string) => raw
+const doodle = (raw: string) => raw
   .replace(/ width="\d+" height="\d+"/, "")
   .replace(/ style="color:#[0-9a-f]+"/i, "")
-  .replace(/<title>.*?<\/title>/, "")
-  .replace(/stroke-width="([\d.]+)"/g, (_, w) => `style="stroke-width:calc(${w}px * var(--rx-weight))"`);
+  .replace(/<title>.*?<\/title>/, "");
+/** Draws Rexie's doodle in `root` as the homepage does: lines weighted to the ship's pen; the strip mirrors him to face the bow. */
+const drawRexie = (root: HTMLElement, raw: string) => {
+  root.innerHTML = doodle(raw);
+  for (const line of root.querySelectorAll<SVGElement>("[stroke-width]")) {
+    line.style.strokeWidth = `calc(${line.getAttribute("stroke-width")}px * var(--rx-weight))`;
+  }
+};
 
 /** Where the ship's middle sits across the strip. */
 const shipAcross = 0.3;
@@ -50,19 +56,18 @@ const shipAcross = 0.3;
 const repose = { fade: 0.15 };
 /** A few gulls circling over the bow: where each circles (shares of the flock's box), its wingbeat (s) and phase. */
 const flock = [[0.12, 0.5, 0.9, 0], [0.42, 0.2, 1.02, 0.31], [0.7, 0.62, 1.14, 0.62], [0.9, 0.3, 0.9, 0.93]] as const;
-const gull = (x: number, y: number, beat: number, phase: number) =>
-  `<svg class="sea-gull" style="left:${x * 100}%;top:${y * 100}%;--beat:${beat}s;--phase:${phase}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path class="up" d="M0 9Q4.5 4.5 9 9Q13.5 4.5 18 9"/><path class="level" d="M0 9Q4.5 7.5 9 9Q13.5 7.5 18 9"/><path class="down" d="M0 12Q4.5 8 9 9Q13.5 8 18 12"/></svg>`;
+const gull = `<svg class="sea-gull" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path class="up" d="M0 9Q4.5 4.5 9 9Q13.5 4.5 18 9"/><path class="level" d="M0 9Q4.5 7.5 9 9Q13.5 7.5 18 9"/><path class="down" d="M0 12Q4.5 8 9 9Q13.5 8 18 12"/></svg>`;
 
 const el = (cls: string, style = "") => {
   const div = document.createElement("div");
   div.className = cls;
-  if (style) div.setAttribute("style", style);
+  div.style.cssText = style;
   return div;
 };
 const picture = (src: string, cls: string, style = "") => {
   const img = document.createElement("img");
   Object.assign(img, { src, alt: "", className: cls, decoding: "async" });
-  if (style) img.setAttribute("style", style);
+  img.style.cssText = style;
   return img;
 };
 
@@ -91,7 +96,11 @@ export function startSeaStrip(root: HTMLElement, bottleParts?: BottleParts): Sea
   ship.append(picture(shipBackURL, "sea-layer"), picture(shipFrontURL, "sea-layer"), rexie);
   const [gx, gy, gw, gh] = scene.gulls.box;
   const gulls = el("sea-gulls", `left:${(gx / scene.world.w) * 100}%;top:${(gy / scene.world.h) * 100}%;width:${(gw / scene.world.w) * 100}%;height:${(gh / scene.world.h) * 100}%`);
-  gulls.innerHTML = flock.map(([x, y, beat, phase]) => gull(x, y, beat, phase)).join("");
+  gulls.innerHTML = gull.repeat(flock.length);
+  gulls.querySelectorAll<SVGElement>(".sea-gull").forEach((bird, i) => {
+    const [x, y, beat, phase] = flock[i];
+    bird.style.cssText = `left:${x * 100}%;top:${y * 100}%;--beat:${beat}s;--phase:${phase}`;
+  });
   const sprays = el("sea-sprays");
   for (const s of sprayLayout()) for (let i = 0; i < sprayCopies(); i++) {
     const img = picture(spray[s.name]!, "sea-splash", s.style);
@@ -105,7 +114,7 @@ export function startSeaStrip(root: HTMLElement, bottleParts?: BottleParts): Sea
 
   let current: Time | undefined, swells: Strip = seaStrip(scene.sea.swells), near: Strip = seaStrip(scene.sea.near);
   const fill = (row: HTMLElement, strip: Strip, src: string) => {
-    row.setAttribute("style", strip.style);
+    row.style.cssText = strip.style;
     row.replaceChildren(...Array.from({ length: strip.count }, () => picture(src, "sea-tile")));
   };
   const layout = () => {
@@ -142,8 +151,8 @@ export function startSeaStrip(root: HTMLElement, bottleParts?: BottleParts): Sea
   let work: ShipWork = "resting", posed: RexiePose | undefined, reposing: Animation | undefined;
   const drawPose = (pose: RexiePose) => {
     const r = rexieLayout(pose);
-    rexie.setAttribute("style", `${r.style};--rx-weight:${r.weight}`);
-    rexie.innerHTML = drawRexie(doodles[pose]);
+    rexie.style.cssText = `${r.style};--rx-weight:${r.weight}`;
+    drawRexie(rexie, doodles[pose]);
   };
   const poseRexie = () => {
     if (!current) return;

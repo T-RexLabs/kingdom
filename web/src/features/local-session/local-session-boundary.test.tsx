@@ -114,7 +114,7 @@ describe("LocalSessionBoundary", () => {
     renderBoundary(<div>Kingdom application</div>, undefined, true);
 
     expect(await screen.findByRole("heading", { name: "Open Kingdom on its host machine" })).toHaveFocus();
-    expect(screen.getByText(/localhost or its loopback address/i)).toBeInTheDocument();
+    expect(screen.getByText(/address kd summon reports, such as 127\.0\.0\.1/i)).toBeInTheDocument();
     expect(screen.queryByText("Kingdom application")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
   });

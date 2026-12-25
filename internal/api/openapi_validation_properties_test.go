@@ -191,9 +191,9 @@ func TestOpenAPISecurityValidationDoesNotMaterializeValidLargeBody(t *testing.T)
 
 func TestRequestAuthorityAndHeaderRejectionPrecedeBodySpooling(t *testing.T) {
 	handler, _ := newAPIServerForTest(t)
-	bootstrap := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/auth/session", nil)
+	bootstrap := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/auth/session", nil)
 	bootstrap.RemoteAddr = "127.0.0.1:49152"
-	bootstrap.Header.Set("Origin", "http://localhost")
+	bootstrap.Header.Set("Origin", "http://127.0.0.1")
 	bootstrap.Header.Set(browserBootstrapHeader, "1")
 	bootResponse := httptest.NewRecorder()
 	handler.ServeHTTP(bootResponse, bootstrap)
@@ -213,14 +213,14 @@ func TestRequestAuthorityAndHeaderRejectionPrecedeBodySpooling(t *testing.T) {
 		{"insecure remote bearer", http.StatusForbidden, func(r *http.Request) { authenticateAPITestRequest(r); r.RemoteAddr = "203.0.113.7:49152" }},
 		{"invalid CSRF", http.StatusForbidden, func(r *http.Request) {
 			r.AddCookie(cookies[0])
-			r.Header.Set("Origin", "http://localhost")
+			r.Header.Set("Origin", "http://127.0.0.1")
 			r.Header.Set("X-CSRF-Token", "invalid")
 		}},
 		{"missing idempotency header", http.StatusBadRequest, func(r *http.Request) { authenticateAPITestRequest(r); r.Header.Del(idempotencyKeyHeader) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probe := &forbiddenValueProbe{}
-			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/work-orders", probe)
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/work-orders", probe)
 			req.RemoteAddr = "127.0.0.1:49152"
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set(idempotencyKeyHeader, testIdempotencyKey(t, "body-auth-order", time.Now()))

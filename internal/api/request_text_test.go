@@ -296,12 +296,12 @@ func TestAuthBootstrapProbesOneByteOnlyAfterOriginAuthority(t *testing.T) {
 	handler, _ := newAPIServerForTest(t)
 	for _, validOrigin := range []bool{false, true} {
 		body := &authBodyProbe{t: t}
-		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/auth/session", body)
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/auth/session", body)
 		req.ContentLength = -1
 		req.RemoteAddr = "127.0.0.1:49152"
 		req.Header.Set(browserBootstrapHeader, "1")
 		if validOrigin {
-			req.Header.Set("Origin", "http://localhost")
+			req.Header.Set("Origin", "http://127.0.0.1")
 		} else {
 			req.Header.Set("Origin", "https://outside.example")
 		}
