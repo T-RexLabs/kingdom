@@ -204,6 +204,11 @@ describe("focused provider activity", () => {
     view.rerender(<RunExecutionActivity runId="run" attemptId="a" status="failed" />);
     expect(state.historyProps).toHaveBeenLastCalledWith(expect.objectContaining({ hasEnded: true }));
   });
+  it.each(["queued", "starting", "running", "blocked", "paused", "verifying"] as const)("does not treat a %s attempt as ended", (status) => {
+    state.items = observedThoughtAndTool();
+    render(<RunExecutionActivity runId="run" attemptId="a" status={status} />);
+    expect(state.historyProps).toHaveBeenLastCalledWith(expect.objectContaining({ hasEnded: false }));
+  });
   it("tells the folded history that its attempt has ended", async () => {
     state.items = observedThoughtAndTool();
     render(<RunExecutionActivity runId="run" attemptId="a" status="succeeded" detail={{
