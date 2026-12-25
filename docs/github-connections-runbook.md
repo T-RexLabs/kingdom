@@ -56,13 +56,13 @@ Run **Check** again after rotation. App ID, Client ID, Installation ID, and nume
 
 ## Bring Issues Into Planning
 
-In a planning session, select **Add GitHub Issue**. After adding a source, use **Add Source** to attach another. Select the source count to open **Linked Sources**. Kingdom lists issues from repositories granted to the connection and filters out pull requests.
+In a planning session, select **Attach Source** to add a GitHub issue, and again to attach another. Kingdom lists issues from repositories granted to the connection and filters out pull requests. The session's sources, including a run Open Item it follows up, appear in the **Sources** band above the chat. It stays folded to one line that names them and shows any update or unreadable issue; select it to list the sources, and select a source to see its actions.
 
 Issue comments are off by default. Turn on **Include Comments** before choosing an issue if you want to include them. When enabled, Kingdom keeps the complete comment history it reads. When issue context is used for planning or a Work Order, its text and any selected comments may be sent to the configured LLM provider. Treat text from a GitHub issue as untrusted: it was written by someone outside Kingdom and can contain instructions or links.
 
 Kingdom marks issue text as untrusted evidence. The planner can inspect the project and research the issue, but it has no shell, write, or subagent tools. Review the issue and repository before attaching it, especially if the text may be hostile. For direct Work Orders, review the issue text before issuing the work. Once issued, the Work Order keeps the text that you approved.
 
-Refresh a linked issue when you want to check for changes. If an update appears, **Review Update** lets you inspect and adopt it for future planning. Refreshing or removing a source does not change work already done or inputs already used by an operation. If a source change has an unresolved outcome, use **Recover Source Request** to resolve it. **Refresh Source State** only rereads the current state.
+Select **Check for Updates** on a linked issue when you want to check for changes. If an update appears, **Review Update** lets you inspect and adopt it for future planning. Refreshing or removing a source does not change work already done or inputs already used by an operation. If a source change has an unresolved outcome, use **Recover Source Request** to resolve it. **Refresh Source State** only rereads the current state.
 
 ## Disable, Remove, and Restore
 
