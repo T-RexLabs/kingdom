@@ -136,14 +136,10 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		}
 		args = append(args, "--ro-bind-try", path, path)
 	}
-	var paths []string
 	for _, root := range spec.ToolchainRoots {
 		canonical, err := canonicalLinuxDirectory(root)
 		if err != nil {
 			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("resolve Bubblewrap toolchain root %q: %w", root, err)
-		}
-		if strings.Contains(canonical, ":") {
-			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap toolchain path contains a PATH separator")
 		}
 		if canonical == "/tmp" {
 			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap toolchain cannot replace the private /tmp directory")
@@ -153,19 +149,15 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 				return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap toolchain path overlaps protected path %q", reserved)
 			}
 		}
-		if !slices.Contains(paths, canonical) {
-			paths = append(paths, filepath.Join(canonical, "bin"), canonical)
-		}
 		if err := verifyLinuxReadMount(canonical, protectedPaths); err != nil {
 			return nil, linuxSandboxPayload{}, nil, err
 		}
 		args = append(args, "--ro-bind", canonical, canonical)
 	}
-	paths = append(paths, "/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin")
 	payload := linuxSandboxPayload{
 		Path: command.Path, Args: command.Args, Dir: directory,
 		Env: []string{
-			"PATH=" + strings.Join(paths, ":"), "PWD=" + directory, "HOME=" + linuxSandboxHome,
+			"PATH=" + strings.Join(sandboxPath(spec.Path), ":"), "PWD=" + directory, "HOME=" + linuxSandboxHome,
 			"GOFLAGS=-buildvcs=false", // The workspace's Git metadata is masked.
 			"TMPDIR=" + linuxSandboxTemporary, "TMP=" + linuxSandboxTemporary, "TEMP=" + linuxSandboxTemporary, "XDG_CONFIG_HOME=" + linuxSandboxHome + "/.config",
 			"XDG_CACHE_HOME=" + linuxSandboxHome + "/.cache", "XDG_DATA_HOME=" + linuxSandboxHome + "/.local/share",

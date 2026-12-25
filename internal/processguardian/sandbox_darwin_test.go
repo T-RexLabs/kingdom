@@ -197,10 +197,18 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 	toolchain := filepath.Join(root, "tools", "toolchain")
 	sibling := filepath.Join(root, "projects", "sibling")
 	protected := filepath.Join(workspace, ".git")
-	for _, directory := range []string{workspace, toolchain, sibling, protected} {
+	toolchainBin := filepath.Join(toolchain, "bin")
+	beside := filepath.Join(root, "tools", "credentials.toml")
+	for _, directory := range []string{workspace, toolchainBin, sibling, protected} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(toolchainBin, "kd-hello"), []byte("#!/bin/sh\necho hello\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(beside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(workspace, "main.c"), []byte("#include <stdio.h>\nint main(void) { return puts(\"built\") < 0; }\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -247,6 +255,9 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 		{name: "shared system data is readable", script: "/usr/bin/file main.c >/dev/null && /usr/bin/perl -e 1"},
 		{name: "time zones work", script: `test "$(TZ=Asia/Tokyo /bin/date -r 0 +%H)" = 09`},
 		{name: "curl starts and stays offline", script: "/usr/bin/curl -s --max-time 5 https://kingdom.invalid", exit: 6},
+		{name: "programs on the given PATH run by name", script: `test "$(kd-hello)" = hello`},
+		{name: "the given PATH comes before the system folders", script: `test "$PATH" = ` + strconv.Quote(toolchainBin+":/usr/bin:/bin:/usr/sbin:/sbin")},
+		{name: "files beside a granted folder stay hidden", script: "/bin/cat " + strconv.Quote(beside) + " 2>/dev/null", exit: 1},
 		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
 		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
 		{name: "the usr folder cannot be listed", script: "/bin/ls /usr 2>/dev/null", exit: 1},
@@ -265,7 +276,7 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
 				Sandbox: &SandboxSpec{
 					Workspace: workspace, ScratchDir: t.TempDir(),
-					ToolchainRoots: []string{toolchain}, ProtectedPaths: []string{protected},
+					ToolchainRoots: []string{toolchain}, Path: []string{toolchainBin}, ProtectedPaths: []string{protected},
 				},
 			}, func(context.Context, Ownership) error { return nil })
 			if err != nil {
@@ -303,7 +314,7 @@ func TestSeatbeltRunsNPMScripts(t *testing.T) {
 	}
 	handle, err := runner.Start(t.Context(), Command{
 		Path: "/bin/sh", Args: []string{"-c", "npm run --silent greet 2>&1"}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ToolchainRoots: []string{toolchain}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ToolchainRoots: []string{toolchain}, Path: []string{filepath.Join(toolchain, "bin")}},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)
