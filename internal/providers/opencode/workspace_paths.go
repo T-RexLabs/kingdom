@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"kingdom/internal/core/agenttools"
 )
 
 // resolveWorkspacePath returns where a path really is after following links,
@@ -104,7 +106,7 @@ func checkFileToolPath(workspace, tool, path string) (root, resolved string, err
 	if names(".kingdom") {
 		return "", "", fmt.Errorf("%s belongs to Kingdom and is not available", path)
 	}
-	if names(".git") && slices.Contains([]string{"write", "edit", "patch"}, tool) {
+	if registered, _ := agenttools.Lookup(tool); names(".git") && registered.ChangesWorkspace {
 		return "", "", fmt.Errorf("%s is Git metadata and cannot be changed", path)
 	}
 	return root, resolved, nil

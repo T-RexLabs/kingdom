@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/workflow"
 )
@@ -38,7 +39,7 @@ func commandNetworkScope(row *sql.Row, guard *policyguard.Guard) (policyguard.Ne
 
 func ClaimCommandTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.Time) (CommandClaim, error) {
 	var claim CommandClaim
-	if call.Tool != "shell" {
+	if call.Tool != agenttools.Shell {
 		return claim, fmt.Errorf("unsupported managed command tool")
 	}
 	b, err := Get(ctx, tx, call.BindingID)

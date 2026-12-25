@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 )
 
@@ -79,14 +80,10 @@ type admittedCall struct{ id, messageID, tool, input string }
 func matchAdmissions(ctx context.Context, q Reader, bindingID string, tools []providerexecution.RequestTool) error {
 	projected := make(map[string]providerexecution.RequestTool, len(tools))
 	for _, tool := range tools {
-		switch tool.Name {
-		case "write", "edit", "patch", "read", "glob", "grep", "shell":
-		default:
-			// Managed requests are refused every other tool, so only a refused
-			// call can appear. A tool that completed was not admitted.
-			if tool.Status != "error" {
-				return fmt.Errorf("provider terminal contains an unowned tool")
-			}
+		// Managed requests are refused every other tool, so only a refused call
+		// can appear. A tool that completed was not admitted.
+		if _, known := agenttools.Lookup(tool.Name); !known && tool.Status != "error" {
+			return fmt.Errorf("provider terminal contains an unowned tool")
 		}
 		projected[tool.ID] = tool
 	}
