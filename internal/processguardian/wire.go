@@ -24,6 +24,8 @@ type wireSpec struct {
 	CancelForceMS     int64   `json:"cancel_force_ms"`
 	Command           Command `json:"command"`
 	BrokerReservation []byte  `json:"broker_reservation,omitempty"`
+	// ExtraFiles counts the Command.ExtraFiles the guardian inherited.
+	ExtraFiles int `json:"extra_files,omitempty"`
 }
 
 type wireStatus struct {
@@ -100,6 +102,9 @@ func validateWireSpec(spec wireSpec) error {
 	}
 	if spec.CancelGraceMS <= 0 || spec.CancelForceMS <= 0 {
 		return fmt.Errorf("guardian cancellation periods must be positive")
+	}
+	if spec.ExtraFiles < 0 || spec.ExtraFiles > maxCommandExtraFiles {
+		return fmt.Errorf("guardian command has %d extra files, at most %d are supported", spec.ExtraFiles, maxCommandExtraFiles)
 	}
 	if spec.Command.Sandbox != nil {
 		return validateSandboxSpec(spec.Command)

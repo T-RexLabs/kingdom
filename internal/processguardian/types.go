@@ -30,6 +30,10 @@ const (
 	HiddenSandboxMode  = "--kingdom-process-sandbox"
 
 	maxWireBytes = 4 << 20
+
+	// maxCommandExtraFiles bounds Command.ExtraFiles, so each launcher keeps
+	// its own descriptors at fixed numbers above them.
+	maxCommandExtraFiles = 4
 )
 
 // Failure codes that callers tell apart.
@@ -50,6 +54,11 @@ type Command struct {
 	Dir     string
 	Env     []string
 	Sandbox *SandboxSpec `json:",omitempty"`
+	// ExtraFiles become the command's descriptors 3, 4, and so on, as with
+	// exec.Cmd, at most maxCommandExtraFiles. They reach the command through
+	// every launcher and no other process keeps them. The caller owns its
+	// copies. macOS and Linux only.
+	ExtraFiles []*os.File `json:"-"`
 }
 
 // SandboxSpec comes from the trusted command bridge. All filesystem paths

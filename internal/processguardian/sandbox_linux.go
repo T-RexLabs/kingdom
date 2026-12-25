@@ -35,6 +35,9 @@ type linuxSandboxPayload struct {
 	Env       []string
 	ProxyPort int
 	Binds     []linuxSandboxBind
+	// ExtraFiles counts the command's extra files, which Bubblewrap passes on
+	// right after the bind descriptors.
+	ExtraFiles int
 }
 
 type linuxSandboxProcess struct {
@@ -64,19 +67,20 @@ func execSandboxedUnixGate(wireSpec, *os.File) error {
 	return fmt.Errorf("Linux sandbox requires a namespace guardian")
 }
 
-func runNativeUnixGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File) (bool, error) {
-	return true, runLinuxSandboxGuardian(spec, control, status, stdout, stderr, stdin)
+func runNativeUnixGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File, extraFiles []*os.File) (bool, error) {
+	return true, runLinuxSandboxGuardian(spec, control, status, stdout, stderr, stdin, extraFiles)
 }
 
-func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File) error {
+func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File, extraFiles []*os.File) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: fmt.Sprintf("resolve Bubblewrap supervisor executable: %v", err)})
 	}
-	process, err := startLinuxSandbox(executable, spec.Command, stdin, stdout, stderr)
+	process, err := startLinuxSandbox(executable, spec.Command, extraFiles, stdin, stdout, stderr)
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
 	}
+	closeFiles(extraFiles...)
 	defer process.close()
 	startup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	pid, err := process.namespaceReady(startup)
@@ -154,7 +158,7 @@ func cancelLinuxSandbox(status *os.File, spec wireSpec, process *linuxSandboxPro
 	return publishLinuxSandboxResult(status, spec, process, ownership, true, FailureCancelled, detail)
 }
 
-func startLinuxSandbox(executable string, command Command, stdin, stdout, stderr *os.File) (*linuxSandboxProcess, error) {
+func startLinuxSandbox(executable string, command Command, extraFiles []*os.File, stdin, stdout, stderr *os.File) (*linuxSandboxProcess, error) {
 	bwrap, err := bubblewrapExecutable()
 	if err != nil {
 		return nil, err
@@ -203,6 +207,8 @@ func startLinuxSandbox(executable string, command Command, stdin, stdout, stderr
 	process.cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
 	process.cmd.ExtraFiles = []*os.File{controlRead, readyWrite, relayChild, infoWrite, stderr, filter}
 	process.cmd.ExtraFiles = append(process.cmd.ExtraFiles, binds...)
+	process.cmd.ExtraFiles = append(process.cmd.ExtraFiles, extraFiles...)
+	payload.ExtraFiles = len(extraFiles)
 	process.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := process.cmd.Start(); err != nil {
 		closeFiles(controlWrite, readyRead, infoRead, relayHost)
@@ -363,7 +369,7 @@ func runLinuxSandboxProbe(ctx context.Context, executable string, command Comman
 		return err
 	}
 	defer devNull.Close()
-	process, err := startLinuxSandbox(executable, command, devNull, devNull, devNull)
+	process, err := startLinuxSandbox(executable, command, nil, devNull, devNull, devNull)
 	if err != nil {
 		return err
 	}

@@ -23,11 +23,17 @@ import (
 
 func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
 	const childFlag = "KINGDOM_TEST_SEATBELT_DESCRIPTOR_CHILD"
-	const readinessFD, inheritedFD = 4, 64
+	const extraFiles, readinessFD, inheritedFD = 2, commandExecStatusFD, 64
+	// The command's extra files and the readiness pipe survive exec. The
+	// descriptor right after the extra files and any other inherited one do not.
+	kept := []int{3, 4, readinessFD}
+	closed := []int{3 + extraFiles, inheritedFD}
 	if os.Getenv(childFlag) == "1" {
-		flags, err := unix.FcntlInt(inheritedFD, unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC != 0 {
-			t.Fatalf("fixture did not inherit its test descriptor: flags %d, error %v", flags, err)
+		for _, fd := range slices.Concat(kept, closed) {
+			flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+			if err != nil || flags&unix.FD_CLOEXEC != 0 {
+				t.Fatalf("fixture did not inherit test descriptor %d: flags %d, error %v", fd, flags, err)
+			}
 		}
 		var limit unix.Rlimit
 		if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
@@ -37,19 +43,25 @@ func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
 		if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := unix.FcntlInt(readinessFD, unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+		for _, fd := range kept {
+			if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := prepareSeatbeltExecDescriptors(readinessFD, extraFiles); err != nil {
 			t.Fatal(err)
 		}
-		if err := prepareSeatbeltExecDescriptors(readinessFD); err != nil {
-			t.Fatal(err)
+		for _, fd := range closed {
+			flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+			if err != nil || flags&unix.FD_CLOEXEC == 0 {
+				t.Fatalf("descriptor %d was not marked close-on-exec: flags %d, error %v", fd, flags, err)
+			}
 		}
-		flags, err = unix.FcntlInt(inheritedFD, unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC == 0 {
-			t.Fatalf("inherited descriptor was not marked close-on-exec: flags %d, error %v", flags, err)
-		}
-		flags, err = unix.FcntlInt(readinessFD, unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC != 0 {
-			t.Fatalf("trusted readiness descriptor was not preserved: flags %d, error %v", flags, err)
+		for _, fd := range kept {
+			flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+			if err != nil || flags&unix.FD_CLOEXEC != 0 {
+				t.Fatalf("descriptor %d was not preserved: flags %d, error %v", fd, flags, err)
+			}
 		}
 		return
 	}
@@ -66,8 +78,9 @@ func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
 	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestSeatbeltExecDescriptorAllowlist$")
 	command.Env = append(os.Environ(), childFlag+"=1")
 	command.ExtraFiles = make([]*os.File, inheritedFD-2)
-	command.ExtraFiles[readinessFD-3] = fixture
-	command.ExtraFiles[inheritedFD-3] = fixture
+	for _, fd := range slices.Concat(kept, closed) {
+		command.ExtraFiles[fd-3] = fixture
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("descriptor allowlist check: %v\n%s", err, output)
 	}

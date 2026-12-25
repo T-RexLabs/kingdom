@@ -220,7 +220,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		}
 		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
 	}
-	if err := prepareSeatbeltExecDescriptors(execStatus.Fd()); err != nil {
+	if err := prepareSeatbeltExecDescriptors(execStatus.Fd(), spec.ExtraFiles); err != nil {
 		return err
 	}
 	argv = append(argv, "launch", commandName, spec.Command.Path)
@@ -271,10 +271,11 @@ func runSeatbeltHelper(args []string) error {
 		if len(args) < 3 {
 			return fmt.Errorf("missing command name or shell executable")
 		}
-		status := os.NewFile(4, "seatbelt-exec-status")
+		status := os.NewFile(commandExecStatusFD, "seatbelt-exec-status")
 		defer status.Close()
 		// The helper needs the pipe to verify Seatbelt and report readiness.
-		// Only stdio belongs in the managed shell's descriptor table.
+		// Only stdio and the command's extra files belong in the managed
+		// shell's descriptor table.
 		if _, err := unix.FcntlInt(status.Fd(), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
 			return fmt.Errorf("close Seatbelt readiness pipe on shell exec: %w", err)
 		}

@@ -55,3 +55,10 @@ func inheritedFile(name, label string) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(raw), label), nil
 }
+
+func attachGuardianExtraFiles(_ *exec.Cmd, files []*os.File) error {
+	if len(files) != 0 {
+		return fmt.Errorf("guardian command extra files are unsupported on Windows")
+	}
+	return nil
+}

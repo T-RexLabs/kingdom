@@ -54,6 +54,11 @@ func runLinuxSandboxPayload() (int, error) {
 	if err := validateLinuxSandboxBinds(payload.Binds); err != nil {
 		return 0, err
 	}
+	extraFiles, err := linuxSandboxExtraFiles(len(payload.Binds), payload.ExtraFiles)
+	if err != nil {
+		return 0, err
+	}
+	defer closeFiles(extraFiles...)
 	if payload.ProxyPort != 0 {
 		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: payload.ProxyPort})
 		if err != nil {
@@ -99,10 +104,12 @@ func runLinuxSandboxPayload() (int, error) {
 	command.Dir = payload.Dir
 	command.Env = payload.Env
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, stderr
+	command.ExtraFiles = extraFiles
 	if err := command.Start(); err != nil {
 		return 0, fmt.Errorf("start sandboxed command: %w", err)
 	}
 	close(commandStarted)
+	closeFiles(extraFiles...)
 	if _, err := status.Write([]byte{linuxSandboxStarted}); err != nil {
 		return 0, err
 	}
@@ -132,6 +139,25 @@ func runLinuxSandboxPayload() (int, error) {
 		return 0, err
 	}
 	return code, nil
+}
+
+// linuxSandboxExtraFiles opens the command's extra files, which Bubblewrap
+// passed on right after the bind descriptors. They stay private to this init
+// until the command starts.
+func linuxSandboxExtraFiles(binds, count int) ([]*os.File, error) {
+	if count < 0 || count > maxCommandExtraFiles {
+		return nil, fmt.Errorf("sandboxed command has %d extra files, at most %d are supported", count, maxCommandExtraFiles)
+	}
+	files := make([]*os.File, count)
+	for index := range files {
+		fd := linuxFirstBindFD + binds + index
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+			closeFiles(files[:index]...)
+			return nil, fmt.Errorf("open sandboxed command extra file %d: %w", index, err)
+		}
+		files[index] = os.NewFile(uintptr(fd), fmt.Sprintf("sandbox-extra-file-%d", index))
+	}
+	return files, nil
 }
 
 func linuxNamespaceHasLiveDescendants(wait bool) (bool, error) {
