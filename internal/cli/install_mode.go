@@ -1111,6 +1111,9 @@ func normalizeSummonListenAddress(listen string) (string, error) {
 	if strings.TrimSpace(host) == "" {
 		return "", fmt.Errorf("summon listen host cannot be empty")
 	}
+	if isLocalhostName(host) {
+		return "", fmt.Errorf("summon listen host: %w", errLocalhostReserved)
+	}
 	if !isLoopbackAPIHost(host) {
 		return "", fmt.Errorf("summon listen host must be loopback until TLS listener support exists")
 	}

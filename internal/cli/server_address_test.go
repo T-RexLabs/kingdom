@@ -151,6 +151,20 @@ func TestParseGlobalFlagsRejectsUnsafeAPIServer(t *testing.T) {
 	}
 }
 
+func TestParseGlobalFlagsRefusesLocalhostServer(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{"http://localhost:18091", "https://LOCALHOST:18091/api/v1"} {
+		_, _, err := parseGlobalFlags([]string{"--server", raw, "run", "status"})
+		if err == nil || !strings.Contains(err.Error(), "localhost is kept for agent content") || !strings.Contains(err.Error(), "127.0.0.1") {
+			t.Fatalf("--server %s: err=%v, want the localhost refusal naming 127.0.0.1", raw, err)
+		}
+	}
+	if _, _, err := parseGlobalFlags([]string{"--server", "http://[::1]:18091", "run", "status"}); err != nil {
+		t.Fatalf("--server http://[::1]:18091: %v", err)
+	}
+}
+
 func TestParseGlobalFlagsRequiresExplicitCredentialAndHTTPSForRemoteServer(t *testing.T) {
 	t.Parallel()
 
