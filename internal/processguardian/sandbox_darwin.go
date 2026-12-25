@@ -23,9 +23,11 @@ const seatbeltExecutable = "/usr/bin/sandbox-exec"
 
 // Directory and executable filters use parameters so host paths are never
 // evaluated as profile source. The kernel denies Mach services, host sockets,
-// and process inspection or signals across sandbox boundaries by default. The
-// one exception is Rosetta's translation service, com.apple.oahd, which macOS
-// grants every Intel program on Apple silicon whatever its profile says.
+// and process inspection or signals across sandbox boundaries by default. A
+// command with HTTPS access also reaches the user's certificate trust agent.
+// Rosetta's translation service, com.apple.oahd, is reachable regardless:
+// macOS grants it every Intel program on Apple silicon whatever its profile
+// says.
 const seatbeltBaseProfile = `(version 1)
 (deny default)
 (allow process-fork)
@@ -148,6 +150,10 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 		// command is proven stopped.
 		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET) (socket-type SOCK_STREAM)))\n")
 		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"localhost:%d\"))\n", address.Port)
+		// Programs that use the system's certificate verification, such as
+		// Go, ask the user's trust agent. Apple's base profile grants it to
+		// every sandboxed process.
+		profile.WriteString("(allow mach-lookup (global-name \"com.apple.trustd.agent\"))\n")
 	}
 	argv := []string{seatbeltExecutable, "-p", profile.String()}
 	argv = append(argv, parameters...)

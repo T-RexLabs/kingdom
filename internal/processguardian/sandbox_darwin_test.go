@@ -104,6 +104,7 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	for _, rule := range []string{
 		"(deny default)", "(syscall-number SYS_ptrace)", `(deny process-exec (literal "/sbin/launchd"))`,
 		`(allow file-read-data (literal "/"))`, "(deny file-link)", `(remote tcp4 "localhost:42371")`,
+		`(allow mach-lookup (global-name "com.apple.trustd.agent"))`,
 	} {
 		if !strings.Contains(profile, rule) {
 			t.Fatalf("missing profile restriction %q", rule)
