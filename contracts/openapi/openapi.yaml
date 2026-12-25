@@ -4522,12 +4522,15 @@ components:
     ExternalProvenanceSummary:
       type: object
       additionalProperties: false
-      required: [link_id, provider, repository, issue_number, canonical_url, used_snapshot_id, latest_snapshot_id, status]
+      required: [link_id, provider, repository, issue_number, title, canonical_url, used_snapshot_id, latest_snapshot_id, status]
       properties:
         link_id: { type: string, minLength: 1 }
         provider: { type: string, enum: [github] }
         repository: { type: string }
         issue_number: { type: integer, minimum: 1 }
+        title:
+          type: string
+          description: The issue title in the snapshot the target uses.
         canonical_url: { type: string, format: uri }
         used_snapshot_id: { type: string, minLength: 1 }
         active_snapshot_id: { type: string, minLength: 1 }

@@ -1599,7 +1599,7 @@ func TestTransferredSourceKeepsTargetProvenanceAndRefreshCoordinatesSeparate(t *
 		t.Fatal(err)
 	}
 	finished := "2026-08-12T11:00:00Z"
-	newIssue := NormalizedExternalIssue{Title: "Moved", Body: "body", State: "open", Repository: "owner/new", IssueNumber: 9, CanonicalURL: "https://github.com/owner/new/issues/9", CreatedAt: at, UpdatedAt: finished}
+	newIssue := NormalizedExternalIssue{Title: "Moved and renamed", Body: "body", State: "open", Repository: "owner/new", IssueNumber: 9, CanonicalURL: "https://github.com/owner/new/issues/9", CreatedAt: at, UpdatedAt: finished}
 	newCapture := CaptureExternalIssueRequest{SourceID: oldSnapshot.SourceID, SnapshotID: "snapshot-two-links-new", ConnectionID: connection.ConnectionID, ProviderNativeID: "100", RepositoryNativeID: "300", Issue: newIssue, Profile: oldSnapshot.Profile, ProviderUpdatedAt: finished, FetchedAt: finished}
 	if _, created, outcome, err := store.ApplyRefresh(ctx, ApplyExternalRefreshRequest{Basis: workOrderBasis, Capture: &newCapture, ObservationID: "observation-two-links-work order", AuditEventID: "audit-two-links-work order", AliasID: "alias-two-links-old", ActorID: "local-operator", Outcome: "changed", StartedAt: finished, FinishedAt: finished}); err != nil || !created || outcome != "changed" {
 		t.Fatalf("work order transfer created=%v outcome=%q err=%v", created, outcome, err)
@@ -1617,18 +1617,18 @@ func TestTransferredSourceKeepsTargetProvenanceAndRefreshCoordinatesSeparate(t *
 	if err != nil || len(workOrderLinks) != 1 {
 		t.Fatalf("work order links=%#v err=%v", workOrderLinks, err)
 	}
-	assertExternalLinkCoordinates(t, workOrderLinks[0], oldSnapshot.SnapshotID, "", newCapture.SnapshotID, "owner/old", 7)
+	assertExternalLinkCoordinates(t, workOrderLinks[0], oldSnapshot.SnapshotID, "", newCapture.SnapshotID, "owner/old", 7, "Moved")
 
 	planningLinks, err := store.GetLinksForTarget(ctx, "planning_session", "planning-two-links")
 	if err != nil || len(planningLinks) != 1 {
 		t.Fatalf("planning links=%#v err=%v", planningLinks, err)
 	}
-	assertExternalLinkCoordinates(t, planningLinks[0], oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, "owner/old", 7)
+	assertExternalLinkCoordinates(t, planningLinks[0], oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, "owner/old", 7, "Moved")
 	planningBasis, err := store.GetRefreshBasis(ctx, "link-two-links-planning")
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertExternalLinkCoordinates(t, planningBasis.Link, oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, "owner/old", 7)
+	assertExternalLinkCoordinates(t, planningBasis.Link, oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, "owner/old", 7, "Moved")
 	if planningBasis.FetchRepositoryNativeID != "300" || planningBasis.FetchRepository != "owner/new" || planningBasis.FetchIssueNumber != 9 || planningBasis.FetchCanonicalURL != newIssue.CanonicalURL {
 		t.Fatalf("planning refresh did not follow current source locator: %#v", planningBasis)
 	}
@@ -1643,7 +1643,7 @@ func TestTransferredSourceKeepsTargetProvenanceAndRefreshCoordinatesSeparate(t *
 	if err != nil || len(planningLinks) != 1 {
 		t.Fatalf("refreshed planning links=%#v err=%v", planningLinks, err)
 	}
-	assertExternalLinkCoordinates(t, planningLinks[0], oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, newCapture.SnapshotID, "owner/old", 7)
+	assertExternalLinkCoordinates(t, planningLinks[0], oldSnapshot.SnapshotID, oldSnapshot.SnapshotID, newCapture.SnapshotID, "owner/old", 7, "Moved")
 	if err := store.AdoptLatest(ctx, "link-two-links-planning", "adoption-two-links-new", "local-operator", "2026-08-12T12:01:00Z", "audit-two-links-adopt"); err != nil {
 		t.Fatal(err)
 	}
@@ -1651,12 +1651,12 @@ func TestTransferredSourceKeepsTargetProvenanceAndRefreshCoordinatesSeparate(t *
 	if err != nil || len(planningLinks) != 1 {
 		t.Fatalf("adopted planning links=%#v err=%v", planningLinks, err)
 	}
-	assertExternalLinkCoordinates(t, planningLinks[0], oldSnapshot.SnapshotID, newCapture.SnapshotID, newCapture.SnapshotID, "owner/new", 9)
+	assertExternalLinkCoordinates(t, planningLinks[0], oldSnapshot.SnapshotID, newCapture.SnapshotID, newCapture.SnapshotID, "owner/new", 9, "Moved and renamed")
 	workOrderLinks, err = store.GetLinksForTarget(ctx, "work_order", "work-order-two-links")
 	if err != nil || len(workOrderLinks) != 1 {
 		t.Fatalf("final work order links=%#v err=%v", workOrderLinks, err)
 	}
-	assertExternalLinkCoordinates(t, workOrderLinks[0], oldSnapshot.SnapshotID, "", newCapture.SnapshotID, "owner/old", 7)
+	assertExternalLinkCoordinates(t, workOrderLinks[0], oldSnapshot.SnapshotID, "", newCapture.SnapshotID, "owner/old", 7, "Moved")
 
 	for _, linkID := range []string{"link-two-links-work order", "link-two-links-planning"} {
 		history, err := store.LinkHistory(ctx, linkID)
@@ -1679,10 +1679,10 @@ func TestTransferredSourceKeepsTargetProvenanceAndRefreshCoordinatesSeparate(t *
 	}
 }
 
-func assertExternalLinkCoordinates(t *testing.T, link ExternalLinkSummary, used, active, latest, repository string, issueNumber int) {
+func assertExternalLinkCoordinates(t *testing.T, link ExternalLinkSummary, used, active, latest, repository string, issueNumber int, title string) {
 	t.Helper()
-	if link.UsedSnapshotID != used || link.ActiveSnapshotID != active || link.LatestSnapshotID != latest || link.Repository != repository || link.IssueNumber != issueNumber || !strings.Contains(link.CanonicalURL, "/"+repository+"/issues/") {
-		t.Fatalf("link coordinates=%#v, want used=%q active=%q latest=%q repository=%q issue=%d", link, used, active, latest, repository, issueNumber)
+	if link.UsedSnapshotID != used || link.ActiveSnapshotID != active || link.LatestSnapshotID != latest || link.Repository != repository || link.IssueNumber != issueNumber || link.Title != title || !strings.Contains(link.CanonicalURL, "/"+repository+"/issues/") {
+		t.Fatalf("link coordinates=%#v, want used=%q active=%q latest=%q repository=%q issue=%d title=%q", link, used, active, latest, repository, issueNumber, title)
 	}
 }
 
@@ -1871,7 +1871,7 @@ func TestDetachPlanningExternalSourceStopsFutureOperationsAndAllowsReattach(t *t
 	if err != nil || len(workOrderLinks) != 1 {
 		t.Fatalf("control work order links=%#v err=%v", workOrderLinks, err)
 	}
-	assertExternalLinkCoordinates(t, workOrderLinks[0], capture.SnapshotID, "", capture.SnapshotID, "owner/repo", 7)
+	assertExternalLinkCoordinates(t, workOrderLinks[0], capture.SnapshotID, "", capture.SnapshotID, "owner/repo", 7, "Version A")
 	var attachmentChanges, adoptions int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM external_source_link_attachment_changes WHERE link_id=?`, link.LinkID).Scan(&attachmentChanges); err != nil {
 		t.Fatal(err)

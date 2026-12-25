@@ -817,7 +817,7 @@ func externalProvenanceListFromState(links []state.ExternalLinkSummary, planning
 }
 
 func externalProvenanceFromState(link state.ExternalLinkSummary, planning bool) gen.ExternalProvenanceSummary {
-	result := gen.ExternalProvenanceSummary{LinkId: link.LinkID, Provider: gen.ExternalProvenanceSummaryProvider(link.Provider), Repository: link.Repository, IssueNumber: link.IssueNumber, CanonicalUrl: link.CanonicalURL, UsedSnapshotId: link.UsedSnapshotID, LatestSnapshotId: link.LatestSnapshotID, Status: gen.ExternalSourceStatus(link.Status)}
+	result := gen.ExternalProvenanceSummary{LinkId: link.LinkID, Provider: gen.ExternalProvenanceSummaryProvider(link.Provider), Repository: link.Repository, IssueNumber: link.IssueNumber, Title: link.Title, CanonicalUrl: link.CanonicalURL, UsedSnapshotId: link.UsedSnapshotID, LatestSnapshotId: link.LatestSnapshotID, Status: gen.ExternalSourceStatus(link.Status)}
 	if planning {
 		active := link.ActiveSnapshotID
 		if active == "" {

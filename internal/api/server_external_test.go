@@ -1067,13 +1067,20 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 		if response.Code != http.StatusCreated {
 			t.Fatalf("attach issue %d status=%d body=%s", number, response.Code, response.Body.String())
 		}
+		var attached gen.ExternalProvenanceSummary
+		if err := json.Unmarshal(response.Body.Bytes(), &attached); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[int]string{7: "First", 8: "Second"}[number]; attached.Title != want {
+			t.Fatalf("attached issue %d title=%q, want %q", number, attached.Title, want)
+		}
 	}
 	detail := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/planning-sessions/" + firstSession.Session.PlanningSessionId})
 	var planningDetail gen.PlanningSessionDetail
 	if err := json.Unmarshal(detail.Body.Bytes(), &planningDetail); err != nil {
 		t.Fatal(err)
 	}
-	if len(planningDetail.ExternalSources) != 2 {
+	if len(planningDetail.ExternalSources) != 2 || planningDetail.ExternalSources[0].Title != "First" || planningDetail.ExternalSources[1].Title != "Second" {
 		t.Fatalf("planning detail sources=%#v", planningDetail.ExternalSources)
 	}
 

@@ -218,6 +218,16 @@ type ExternalLinkSummary struct {
 	Repository       string  `json:"repository"`
 	CanonicalURL     string  `json:"canonical_url"`
 	IssueNumber      int     `json:"issue_number"`
+	Title            string  `json:"title"`
+}
+
+// applyIssue copies what a link shows about its issue from the snapshot the
+// target uses.
+func (l *ExternalLinkSummary) applyIssue(issue NormalizedExternalIssue) {
+	l.Repository = issue.Repository
+	l.IssueNumber = issue.IssueNumber
+	l.CanonicalURL = issue.CanonicalURL
+	l.Title = issue.Title
 }
 
 type AttachPlanningExternalSourceRequest struct {
@@ -354,10 +364,8 @@ func (s *ExternalStore) AttachPlanningExternalSource(ctx context.Context, req At
 		CreatedAt:        createdAt,
 		RowVersion:       rowVersion,
 		Provider:         "github",
-		Repository:       snapshot.Issue.Repository,
-		CanonicalURL:     snapshot.Issue.CanonicalURL,
-		IssueNumber:      snapshot.Issue.IssueNumber,
 	}
+	link.applyIssue(snapshot.Issue)
 	if err := s.commitTx(tx); err != nil {
 		return s.reconcilePlanningExternalSourceAttachCommitFailure(ctx, req, link, err)
 	}
@@ -1893,9 +1901,7 @@ func (s *ExternalStore) GetLinksForTarget(ctx context.Context, targetKind, targe
 		if err := json.Unmarshal([]byte(issueJSON), &issue); err != nil {
 			return nil, err
 		}
-		link.Repository = issue.Repository
-		link.IssueNumber = issue.IssueNumber
-		link.CanonicalURL = issue.CanonicalURL
+		link.applyIssue(issue)
 		link.CheckedAt = nullableStringFromSQL(checked)
 		links = append(links, link)
 	}
@@ -1948,9 +1954,7 @@ func (s *ExternalStore) GetRefreshBasis(ctx context.Context, linkID string) (Ext
 	if err := json.Unmarshal([]byte(issueJSON), &issue); err != nil {
 		return out, err
 	}
-	out.Link.Repository = issue.Repository
-	out.Link.IssueNumber = issue.IssueNumber
-	out.Link.CanonicalURL = issue.CanonicalURL
+	out.Link.applyIssue(issue)
 	out.Link.CheckedAt = nullableStringFromSQL(checked)
 	out.Connection.LastCheckedAt = nullableStringFromSQL(connectionChecked)
 	out.Connection.LastSuccessAt = nullableStringFromSQL(connectionSuccess)

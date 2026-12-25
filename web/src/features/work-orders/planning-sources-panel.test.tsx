@@ -17,6 +17,7 @@ const source = {
   provider: "github" as const,
   repository: "owner/repo",
   issue_number: 1,
+  title: "Plan the release",
   canonical_url: "https://github.com/owner/repo/issues/1",
   used_snapshot_id: "old",
   active_snapshot_id: "old",

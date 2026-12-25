@@ -2665,6 +2665,8 @@ export interface components {
             provider: "github";
             repository: string;
             issue_number: number;
+            /** @description The issue title in the snapshot the target uses. */
+            title: string;
             /** Format: uri */
             canonical_url: string;
             used_snapshot_id: string;
