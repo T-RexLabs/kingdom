@@ -71,6 +71,9 @@ type SandboxSpec struct {
 	// BrokerReservation is shared with the native guardian and kept away
 	// from the shell. The caller owns its copy.
 	BrokerReservation *os.File `json:"-"`
+	// BrokerPortHold holds the broker's port on every IPv4 and IPv6 address
+	// on macOS, where Seatbelt grants the port on every local address.
+	BrokerPortHold *os.File `json:"-"`
 }
 
 // Ownership identifies the process group acknowledged before the caller lets

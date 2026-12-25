@@ -25,10 +25,6 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 					workflow.NodeClassDelegatedExecution: {"REGISTRY.example.", "default.example"},
 					workflow.NodeClassValidationGates:    {"other-node.example"},
 				},
-				PlatformNodeClassOverrides: map[string]map[string][]string{
-					"darwin": {workflow.NodeClassDelegatedExecution: {"platform.example", "denied.example"}},
-					"linux":  {workflow.NodeClassDelegatedExecution: {"other-platform.example"}},
-				},
 			},
 			"qa-validator": {DefaultAllowedDomains: []string{"other-role.example"}},
 		},
@@ -36,16 +32,15 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.networkPlatform = "darwin"
 	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
-	want := []string{"default.example", "platform.example", "registry.example"}
+	want := []string{"default.example", "registry.example"}
 	if !slices.Equal(scope.AllowedDomains, want) {
 		t.Fatalf("allowed domains: got %q, want %q", scope.AllowedDomains, want)
 	}
 	if !scope.AllowsDomain("Registry.Example.") {
 		t.Fatal("normalized allowed hostname was refused")
 	}
-	for _, host := range []string{"denied.example", "other-node.example", "other-role.example", "other-platform.example", "nested.registry.example", "registry.example.evil", "127.0.0.1"} {
+	for _, host := range []string{"denied.example", "other-node.example", "other-role.example", "nested.registry.example", "registry.example.evil", "127.0.0.1"} {
 		if scope.AllowsDomain(host) {
 			t.Errorf("unexpectedly allowed %q", host)
 		}
@@ -82,8 +77,7 @@ func TestNetworkPolicyRejectsNoncanonicalNodeClasses(t *testing.T) {
 		{"build", "node_class_overrides:\n      build: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
 		{"dependency_install", "node_class_overrides:\n      dependency_install: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
 		{"delegated_executon", "node_class_overrides:\n      delegated_executon: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
-		{"validation_gate", "platform_node_class_overrides:\n      linux:\n        validation_gate: [proxy.golang.org]", workflow.NodeClassValidationGates},
-		{"macos", "platform_node_class_overrides:\n      macos:\n        delegated_execution: [proxy.golang.org]", "darwin"},
+		{"validation_gate", "node_class_overrides:\n      validation_gate: [proxy.golang.org]", workflow.NodeClassValidationGates},
 	} {
 		t.Run(test.key, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "network_policy.yaml")
@@ -132,27 +126,23 @@ func TestNetworkPolicyRejectsMalformedDestinations(t *testing.T) {
 	}
 }
 
-func TestShippedNetworkPolicyScopesRegistriesByPlatform(t *testing.T) {
+func TestShippedNetworkPolicyGrantsRegistries(t *testing.T) {
 	rolePath, networkPath := policyPaths(t)
 	guard, err := LoadFromFiles(rolePath, networkPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, platform := range []string{"linux", "windows", "darwin"} {
-		guard.networkPlatform = platform
-		for role, class := range map[string]string{
-			"builder":              workflow.NodeClassDelegatedExecution,
-			"reviewer":             workflow.NodeClassExecutionReview,
-			"qa-validator":         workflow.NodeClassValidationGates,
-			"security-validator":   workflow.NodeClassValidationGates,
-			"resilience-validator": workflow.NodeClassValidationGates,
-		} {
-			scope := guard.NetworkScope(role, class)
-			if platform == "darwin" && len(scope.AllowedDomains) != 0 {
-				t.Errorf("stock Darwin %s grants = %q, want offline", role, scope.AllowedDomains)
-			}
-			if platform != "darwin" && !scope.AllowsDomain("proxy.golang.org") {
-				t.Errorf("stock %s %s lacks the module proxy: %q", platform, role, scope.AllowedDomains)
+	for role, class := range map[string]string{
+		"builder":              workflow.NodeClassDelegatedExecution,
+		"reviewer":             workflow.NodeClassExecutionReview,
+		"qa-validator":         workflow.NodeClassValidationGates,
+		"security-validator":   workflow.NodeClassValidationGates,
+		"resilience-validator": workflow.NodeClassValidationGates,
+	} {
+		scope := guard.NetworkScope(role, class)
+		for _, registry := range []string{"proxy.golang.org", "sum.golang.org", "registry.npmjs.org"} {
+			if !scope.AllowsDomain(registry) {
+				t.Errorf("stock %s lacks %s: %q", role, registry, scope.AllowedDomains)
 			}
 		}
 	}

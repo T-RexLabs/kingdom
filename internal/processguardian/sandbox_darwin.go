@@ -23,9 +23,11 @@ const seatbeltExecutable = "/usr/bin/sandbox-exec"
 
 // Directory and executable filters use parameters so host paths are never
 // evaluated as profile source. The kernel denies Mach services, host sockets,
-// and process inspection or signals across sandbox boundaries by default. The
-// one exception is Rosetta's translation service, com.apple.oahd, which macOS
-// grants every Intel program on Apple silicon whatever its profile says.
+// and process inspection or signals across sandbox boundaries by default. A
+// command with HTTPS access also reaches the user's certificate trust agent.
+// Rosetta's translation service, com.apple.oahd, is reachable regardless:
+// macOS grants it every Intel program on Apple silicon whatever its profile
+// says.
 const seatbeltBaseProfile = `(version 1)
 (deny default)
 (allow process-fork)
@@ -142,11 +144,16 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 		if err != nil {
 			return nil, err
 		}
-		// Seatbelt's "localhost" is any address assigned to this machine. A
-		// version that cannot compile and enforce an exact address must refuse
-		// the networked command, even if its offline profile is available.
+		// Seatbelt grants a port only on "localhost", which is every address
+		// of this Mac. The broker listens on loopback and holds its port on
+		// every IPv4 and IPv6 address, which the guardian keeps until the
+		// command is proven stopped.
 		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET) (socket-type SOCK_STREAM)))\n")
-		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 %q))\n", address.String())
+		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"localhost:%d\"))\n", address.Port)
+		// Programs that use the system's certificate verification, such as
+		// Go, ask the user's trust agent. Apple's base profile grants it to
+		// every sandboxed process.
+		profile.WriteString("(allow mach-lookup (global-name \"com.apple.trustd.agent\"))\n")
 	}
 	argv := []string{seatbeltExecutable, "-p", profile.String()}
 	argv = append(argv, parameters...)
@@ -209,7 +216,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		probeErr := probeSeatbeltLaunchNetwork(ctx, argv, env, address)
 		cancel()
 		if probeErr != nil {
-			return fmt.Errorf("exact loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
+			return fmt.Errorf("loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
 		}
 		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
 	}
@@ -287,7 +294,7 @@ func runSeatbeltHelper(args []string) error {
 		}
 		return verifySeatbeltProbe(args[1:])
 	case "probe-network":
-		if len(args) != 4 {
+		if len(args) != 3 {
 			return fmt.Errorf("incomplete Seatbelt network probe")
 		}
 		return verifySeatbeltNetwork(args[1], args[2:])
@@ -440,14 +447,8 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 			return err
 		}
 		defer allowed.Close()
-		alternate, err := seatbeltNonloopbackProbe(ctx, allowed.Addr().(*net.TCPAddr).Port)
-		if err != nil {
-			return err
-		}
-		defer alternate.Close()
 		spec.ProxyURL = "http://probe:probe@" + allowed.Addr().String()
 		probeArgs[4] = allowed.Addr().String()
-		probeArgs = append(probeArgs, alternate.Addr().String())
 	}
 	argv, err := seatbeltArguments(executable, seatbeltCommandName("probe"), spec, probeArgs...)
 	if err != nil {
@@ -469,55 +470,21 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 }
 
 // Request preflight verifies the host's sandbox capabilities. At launch the
-// actual profile must also admit only this command's reserved broker endpoint.
+// actual profile must also admit this command's broker and no other loopback
+// port.
 func probeSeatbeltLaunchNetwork(ctx context.Context, argv, env []string, endpoint *net.TCPAddr) error {
-	alternate, err := seatbeltNonloopbackProbe(ctx, endpoint.Port)
-	if err != nil {
-		return err
-	}
-	defer alternate.Close()
 	other, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return err
 	}
 	defer other.Close()
-	args := slices.Concat(argv[1:], []string{"probe-network", endpoint.String(), other.Addr().String(), alternate.Addr().String()})
+	args := slices.Concat(argv[1:], []string{"probe-network", endpoint.String(), other.Addr().String()})
 	cmd := exec.CommandContext(ctx, argv[0], args...)
 	cmd.Env = env
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("verify Seatbelt command broker: %w %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil
-}
-
-func seatbeltNonloopbackProbe(ctx context.Context, port int) (*net.TCPListener, error) {
-	addresses, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil, err
-	}
-	dialer := net.Dialer{Timeout: time.Second}
-	for _, address := range addresses {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		network, ok := address.(*net.IPNet)
-		if !ok || network.IP.To4() == nil || network.IP.IsLoopback() || network.IP.IsUnspecified() {
-			continue
-		}
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: network.IP, Port: port})
-		if err != nil {
-			continue
-		}
-		// Verify the host can reach this particular listener. An unavailable
-		// peer cannot establish that Seatbelt denied the connection.
-		connection, err := dialer.DialContext(ctx, "tcp4", listener.Addr().String())
-		if err == nil {
-			_ = connection.Close()
-			return listener, nil
-		}
-		_ = listener.Close()
-	}
-	return nil, fmt.Errorf("cannot verify exact Seatbelt proxy scoping without a reachable non-loopback IPv4 interface")
 }
 
 func verifySeatbeltProbe(args []string) error {

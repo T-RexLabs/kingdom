@@ -23,7 +23,7 @@ func (s NetworkScope) AllowsDomain(host string) bool {
 func (g *Guard) NetworkScope(roleID, nodeClass string) NetworkScope {
 	scope := NetworkScope{DeniedCIDRs: slices.Clone(g.deniedNetworkRanges)}
 	rules := g.networkPolicy.Roles[roleID]
-	domains := slices.Concat(rules.DefaultAllowedDomains, rules.NodeClassOverrides[nodeClass], rules.PlatformNodeClassOverrides[g.networkPlatform][nodeClass])
+	domains := slices.Concat(rules.DefaultAllowedDomains, rules.NodeClassOverrides[nodeClass])
 	slices.Sort(domains)
 	for _, domain := range slices.Compact(domains) {
 		if !slices.Contains(g.networkPolicy.GlobalDenies.Hostnames, domain) {
@@ -73,20 +73,7 @@ func normalizeNetworkPolicy(policy NetworkPolicy) (NetworkPolicy, []netip.Prefix
 		if err != nil {
 			return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q node_class_overrides: %w", roleID, err)
 		}
-		platformOverrides := make(map[string]map[string][]string, len(rules.PlatformNodeClassOverrides))
-		for platform, classes := range rules.PlatformNodeClassOverrides {
-			if platform != "linux" && platform != "windows" && platform != "darwin" {
-				return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q has unsupported platform_node_class_overrides key %q; use linux, windows, or darwin", roleID, platform)
-			}
-			normalized, err := normalizeNodeClassOverrides(classes)
-			if err != nil {
-				return NetworkPolicy{}, nil, fmt.Errorf("network policy role %q platform_node_class_overrides %q: %w", roleID, platform, err)
-			}
-			platformOverrides[platform] = normalized
-		}
-		roles[roleID] = NetworkRoleRule{
-			DefaultAllowedDomains: defaults, NodeClassOverrides: overrides, PlatformNodeClassOverrides: platformOverrides,
-		}
+		roles[roleID] = NetworkRoleRule{DefaultAllowedDomains: defaults, NodeClassOverrides: overrides}
 	}
 	policy.Roles = roles
 	return policy, ranges, nil

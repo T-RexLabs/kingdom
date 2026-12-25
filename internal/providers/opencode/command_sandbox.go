@@ -149,7 +149,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	}
 	sandbox.spec.ProxyURL, sandbox.spec.ProxySocket = sandbox.broker.ProxyURL, sandbox.broker.SocketPath
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		sandbox.spec.BrokerReservation, err = sandbox.broker.DuplicateTCPListener()
+		sandbox.spec.BrokerReservation, sandbox.spec.BrokerPortHold, err = sandbox.broker.DuplicateReservation()
 		if err != nil {
 			sandbox.close(processguardian.Result{Quiescent: true})
 			return nil, fmt.Errorf("reserve shell HTTPS broker endpoint: %w", err)
@@ -163,25 +163,35 @@ func (s *commandSandbox) close(result processguardian.Result) {
 		_ = s.broker.Close()
 	}
 	if s.spec.BrokerReservation != nil {
+		reservation := []*os.File{s.spec.BrokerReservation}
+		if s.spec.BrokerPortHold != nil {
+			reservation = append(reservation, s.spec.BrokerPortHold)
+		}
 		if result.Quiescent || result.ChildPID == 0 {
-			_ = s.spec.BrokerReservation.Close()
+			closeReservation(reservation)
 		} else {
-			// Keep the address reserved if the guardian exits while the shell
+			// Keep the port reserved if the guardian exits while the shell
 			// could still hold its native network permission.
-			go func(reservation *os.File, owner processguardian.Ownership) {
+			go func(owner processguardian.Ownership) {
 				ticker := time.NewTicker(250 * time.Millisecond)
 				defer ticker.Stop()
 				for !processguardian.ManagedProcessAbsent(owner.ChildPID, owner.TreeID, owner.ChildIdentityToken, owner.TreeIdentityToken) {
 					<-ticker.C
 				}
-				_ = reservation.Close()
-			}(s.spec.BrokerReservation, result.Ownership)
+				closeReservation(reservation)
+			}(result.Ownership)
 		}
 	}
 	// The request releases the directory; a proven stopped command only
 	// releases its own hold on it.
 	if result.Quiescent && result.GuardID != "" {
 		_ = processguardian.ReleaseCommandScratch(context.Background(), s.runtimeRoot, result.GuardID)
+	}
+}
+
+func closeReservation(files []*os.File) {
+	for _, file := range files {
+		_ = file.Close()
 	}
 }
 

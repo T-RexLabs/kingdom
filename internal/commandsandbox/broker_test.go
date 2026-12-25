@@ -294,7 +294,7 @@ func TestBrokerUnixListenerLifecycle(t *testing.T) {
 	if proxy.Host != RelayAddress || broker.SocketPath == "" {
 		t.Fatal("Unix proxy did not report the relay endpoint")
 	}
-	if copy, err := broker.DuplicateTCPListener(); err == nil {
+	if copy, _, err := broker.DuplicateReservation(); err == nil {
 		_ = copy.Close()
 		t.Fatal("Unix proxy returned a TCP listener reservation")
 	}

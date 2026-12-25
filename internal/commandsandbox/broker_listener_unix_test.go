@@ -10,13 +10,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestBrokerDuplicateTCPListenerReservesPortAfterClose(t *testing.T) {
+func TestBrokerDuplicateReservationReservesPortAfterClose(t *testing.T) {
 	broker, proxy := startTestBroker(t, t.Context(), Options{AllowedHosts: []string{approvedHost}, lookup: publicLookup})
-	reservation, err := broker.DuplicateTCPListener()
+	reservation, portHold, err := broker.DuplicateReservation()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reservation.Close() })
+	if portHold != nil {
+		t.Cleanup(func() { _ = portHold.Close() })
+	}
 	// Export the descriptor the same way os/exec does for ExtraFiles.
 	fd := reservation.Fd()
 	flags, err := unix.FcntlInt(fd, unix.F_GETFL, 0)
@@ -32,7 +35,7 @@ func TestBrokerDuplicateTCPListenerReservesPortAfterClose(t *testing.T) {
 	if err := broker.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if extra, err := broker.DuplicateTCPListener(); !errors.Is(err, net.ErrClosed) {
+	if extra, _, err := broker.DuplicateReservation(); !errors.Is(err, net.ErrClosed) {
 		if extra != nil {
 			_ = extra.Close()
 		}

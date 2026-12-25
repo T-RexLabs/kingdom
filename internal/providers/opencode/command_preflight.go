@@ -28,10 +28,6 @@ func sandboxPreflightMessage(platform string, proxy bool, err error) string {
 		}
 	case "darwin":
 		switch {
-		case proxy && strings.Contains(diagnostic, "host must be * or localhost"):
-			return "This macOS Seatbelt version cannot enforce the exact IPv4 loopback broker address. Clear the shell HTTPS grants that apply to this step and restart Kingdom, or use a host that supports exact loopback filtering."
-		case strings.Contains(diagnostic, "without a reachable non-loopback IPv4 interface"):
-			return "Seatbelt could not verify that approved HTTPS access stays on loopback. Connect the host to a network with a reachable non-loopback IPv4 interface, or clear the shell HTTPS grants that apply to this step and restart Kingdom."
 		case strings.Contains(diagnostic, "host endpoint denial was not verified"):
 			return "Seatbelt could not verify that the shell sandbox blocks other host network endpoints. Use a macOS host that supports the required network restrictions."
 		case strings.Contains(diagnostic, "broker connection"):

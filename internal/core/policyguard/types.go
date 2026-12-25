@@ -31,7 +31,6 @@ type NetworkGlobalDenies struct {
 }
 
 type NetworkRoleRule struct {
-	DefaultAllowedDomains      []string                       `yaml:"default_allowed_domains"`
-	NodeClassOverrides         map[string][]string            `yaml:"node_class_overrides"`
-	PlatformNodeClassOverrides map[string]map[string][]string `yaml:"platform_node_class_overrides"`
+	DefaultAllowedDomains []string            `yaml:"default_allowed_domains"`
+	NodeClassOverrides    map[string][]string `yaml:"node_class_overrides"`
 }
