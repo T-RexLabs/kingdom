@@ -1080,8 +1080,13 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 	if err := json.Unmarshal(detail.Body.Bytes(), &planningDetail); err != nil {
 		t.Fatal(err)
 	}
-	if len(planningDetail.ExternalSources) != 2 || planningDetail.ExternalSources[0].Title != "First" || planningDetail.ExternalSources[1].Title != "Second" {
+	if len(planningDetail.ExternalSources) != 2 {
 		t.Fatalf("planning detail sources=%#v", planningDetail.ExternalSources)
+	}
+	for _, source := range planningDetail.ExternalSources {
+		if want := map[int]string{7: "First", 8: "Second"}[source.IssueNumber]; source.Title != want {
+			t.Fatalf("planning detail issue %d title=%q, want %q", source.IssueNumber, source.Title, want)
+		}
 	}
 
 	replay := attach(firstSession.Session.PlanningSessionId, 7, "attach-first")
