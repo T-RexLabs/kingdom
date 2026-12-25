@@ -12,16 +12,17 @@ import (
 
 // attemptChangedSomething reports whether an attempt wrote a file or ran a
 // command. Kingdom records every tool grant before the tool runs, so the answer
-// holds even for an attempt whose process died. Reads and searches change
-// nothing, and a grant aborted before its tool started had no effect. Doing an
-// attempt again repeats nothing only when this is false.
+// holds even for an attempt whose process died. A grant whose tool cannot
+// change the workspace changed nothing, and neither did a grant aborted before
+// its tool started. Doing an attempt again repeats nothing only when this is
+// false.
 func attemptChangedSomething(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, attemptID string) (bool, error) {
 	var changed bool
 	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM provider_invocations pi JOIN provider_requests pr ON pr.run_invocation_id = pi.provider_invocation_id
 		WHERE pi.attempt_id = ? AND (
-		  EXISTS(SELECT 1 FROM provider_native_grants g WHERE g.binding_id = pr.binding_id AND g.tool NOT IN ('read', 'glob', 'grep') AND g.outcome IS NOT 'aborted')
+		  EXISTS(SELECT 1 FROM provider_tool_grants g WHERE g.binding_id = pr.binding_id AND g.changes_workspace = 1 AND g.outcome IS NOT 'aborted')
 		  OR EXISTS(SELECT 1 FROM provider_command_calls c WHERE c.binding_id = pr.binding_id AND c.aborted_at IS NULL)))`, strings.TrimSpace(attemptID)).Scan(&changed)
 	if err != nil {
 		return false, fmt.Errorf("check attempt %q effects: %w", attemptID, err)

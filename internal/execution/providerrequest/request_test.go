@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/testutil/testdb"
 	_ "modernc.org/sqlite"
@@ -208,6 +209,52 @@ func TestNativeGrantIsOneShotAndLateReceiptClosesDebt(t *testing.T) {
 		t.Fatal("late receipt reopened admission")
 	}
 }
+
+// Admission grants exactly the registered tools OpenCode runs and records
+// whether each can change the workspace. A command must go through its own
+// claim and guardian, and an unknown tool is never granted.
+func TestNativeAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	ctx := context.Background()
+	admit := func(tool string) error {
+		call := native(b)
+		call.Tool, call.CallID = tool, "call-"+tool
+		return transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(ctx, tx, call, now); return err })
+	}
+	for _, tool := range agenttools.All() {
+		err := admit(tool.Name)
+		if tool.Runner != agenttools.OpenCode {
+			if err == nil {
+				t.Fatalf("%s, run by %s, was granted as a native tool", tool.Name, tool.Runner)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tool.Name, err)
+		}
+		var changes bool
+		if err := db.QueryRow(`SELECT changes_workspace FROM provider_tool_grants WHERE call_id=?`, "call-"+tool.Name).Scan(&changes); err != nil || changes != tool.ChangesWorkspace {
+			t.Fatalf("%s grant records changes_workspace=%t (%v), want %t", tool.Name, changes, err, tool.ChangesWorkspace)
+		}
+	}
+	for _, tool := range []string{"", "bash", "apply_patch", "webfetch", "Write"} {
+		if err := admit(tool); err == nil {
+			t.Fatalf("unknown tool %q was granted", tool)
+		}
+	}
+	var granted, want int
+	for _, tool := range agenttools.All() {
+		if tool.Runner == agenttools.OpenCode {
+			want++
+		}
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&granted); err != nil || granted != want {
+		t.Fatalf("%d grants, want one per OpenCode tool (%d): %v", granted, want, err)
+	}
+}
+
 func TestNativeReceiptsRequireExplicitStartedState(t *testing.T) {
 	for _, outcome := range []string{"completed", "failed", "aborted"} {
 		t.Run(outcome, func(t *testing.T) {
@@ -309,7 +356,7 @@ func TestNativeSchemaRejectsPartialReceiptAndTerminalReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, assignment := range []string{`outcome='completed'`, `native_started=1`, `completed_at='now'`} {
-		if _, err := db.Exec(`UPDATE provider_native_grants SET `+assignment+` WHERE grant_id=?`, grant.ID); err == nil {
+		if _, err := db.Exec(`UPDATE provider_tool_grants SET `+assignment+` WHERE grant_id=?`, grant.ID); err == nil {
 			t.Fatalf("partial receipt accepted: %s", assignment)
 		}
 	}

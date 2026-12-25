@@ -73,7 +73,7 @@ func TestRunTerminalizationClosesBoundRequestAdmission(t *testing.T) {
 
 func TestStaleRecoveryCannotSupersedeBoundRequestThatAdmittedATool(t *testing.T) {
 	db, attempt, _, stamp := boundTransitionRequestFixture(t)
-	if _, err := db.Exec(`INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,created_at) SELECT 'grant',binding_id,'assistant','call','write','{}',?,? FROM provider_requests`, strings.Repeat("a", 64), stamp); err != nil {
+	if _, err := db.Exec(`INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,created_at) SELECT 'grant',binding_id,'assistant','call','write','{}',?,1,? FROM provider_requests`, strings.Repeat("a", 64), stamp); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.BeginTx(context.Background(), nil)

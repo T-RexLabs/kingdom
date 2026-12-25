@@ -197,7 +197,7 @@ func stockRestartContinuation(t *testing.T, parked bool) {
 		t.Fatalf("old profile instructions survived: %q", system)
 	}
 	var grants int
-	if err := h.db.QueryRow(`SELECT count(*) FROM provider_native_grants`).Scan(&grants); err != nil || grants != 1 {
+	if err := h.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 1 {
 		t.Fatalf("old write replayed: grants=%d err=%v", grants, err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(h.workspace, "partial.txt")); err != nil || string(raw) != "hello\n" {

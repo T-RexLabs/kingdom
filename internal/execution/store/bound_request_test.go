@@ -132,7 +132,7 @@ func finishBoundRequest(t testing.TB, s *Store, req *SettleProviderCompletionAnd
 	ctx := context.Background()
 	invocationID := req.Settlement.ProviderInvocationID
 	rows, err := s.db.QueryContext(ctx, `SELECT call_id, message_id, tool, input_json FROM (
-		SELECT call_id, message_id, tool, input_json, binding_id FROM provider_native_grants
+		SELECT call_id, message_id, tool, input_json, binding_id FROM provider_tool_grants
 		UNION ALL
 		SELECT call_id, message_id, tool, input_json, binding_id FROM provider_command_calls
 	) WHERE binding_id = ? ORDER BY call_id`, invocationID)

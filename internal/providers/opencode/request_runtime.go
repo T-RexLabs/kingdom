@@ -46,12 +46,14 @@ func newRequestRuntime(authority *providerrequest.Authority, runner GuardianRunn
 	return &requestRuntime{authority: authority, commands: commands, gateway: gateway, registry: newRequestRegistry(), outboxDir: outbox, spoolDir: spool, settleLimit: 2 * time.Minute}, nil
 }
 
-// environment tells the Kingdom plugin where to reach the gateway. The values
-// are read once by the plugin and removed from its process environment.
+// environment tells the Kingdom plugin where to reach the gateway and which
+// tools exist. The values are read once by the plugin and removed from its
+// process environment.
 func (r *requestRuntime) environment(env []string, instanceID string) []string {
 	env = replaceServiceEnv(env, "KINGDOM_AUTHORITY_URL", r.gateway.url())
 	env = replaceServiceEnv(env, "KINGDOM_AUTHORITY_TOKEN", r.gateway.token)
 	env = replaceServiceEnv(env, "KINGDOM_INSTANCE_ID", instanceID)
+	env = replaceServiceEnv(env, "KINGDOM_TOOLS", pluginTools())
 	return replaceServiceEnv(env, "KINGDOM_OUTBOX_DIR", r.outboxDir)
 }
 

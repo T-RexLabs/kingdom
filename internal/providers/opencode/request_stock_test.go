@@ -215,7 +215,7 @@ func TestStockNativeWriteIsAdmittedReceiptedAndMatched(t *testing.T) {
 		t.Fatalf("tool activity %v", statuses)
 	}
 	var grants, completed int
-	if err := h.db.QueryRow(`SELECT count(*),count(outcome) FROM provider_native_grants`).Scan(&grants, &completed); err != nil || grants != 1 || completed != 1 {
+	if err := h.db.QueryRow(`SELECT count(*),count(outcome) FROM provider_tool_grants`).Scan(&grants, &completed); err != nil || grants != 1 || completed != 1 {
 		t.Fatalf("grants=%d completed=%d err=%v", grants, completed, err)
 	}
 	tools := response.StreamObservation.Request.Terminal.Tools
@@ -237,7 +237,7 @@ func TestStockPlanningProfileCannotWrite(t *testing.T) {
 		t.Fatalf("a read-only profile wrote a file: %v", statErr)
 	}
 	var grants int
-	if err := h.db.QueryRow(`SELECT count(*) FROM provider_native_grants`).Scan(&grants); err != nil || grants != 0 {
+	if err := h.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("a denied tool received a grant: %d %v", grants, err)
 	}
 	if response.StreamObservation.Request == nil {
@@ -536,7 +536,7 @@ func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
 		t.Fatalf("a builder profile must be offered only its own tools: %v", offered)
 	}
 	var grants int
-	if err := h.db.QueryRow(`SELECT count(*) FROM provider_native_grants`).Scan(&grants); err != nil || grants != 0 {
+	if err := h.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("a refused tool received a grant: %d %v", grants, err)
 	}
 	if err := providerexecution.ValidateServerResponseSuccess(response.StreamObservation); err != nil {
@@ -574,7 +574,7 @@ func TestStockPlanningSearchToolsAreAdmittedAndReturnMatches(t *testing.T) {
 				t.Fatalf("model did not receive search match: %#v", calls)
 			}
 			var grants, completed int
-			if err := h.db.QueryRow(`SELECT count(*),count(outcome) FROM provider_native_grants WHERE tool=?`, tool).Scan(&grants, &completed); err != nil || grants != 1 || completed != 1 {
+			if err := h.db.QueryRow(`SELECT count(*),count(outcome) FROM provider_tool_grants WHERE tool=?`, tool).Scan(&grants, &completed); err != nil || grants != 1 || completed != 1 {
 				t.Fatalf("search admission and receipt: grants=%d completed=%d err=%v", grants, completed, err)
 			}
 		})

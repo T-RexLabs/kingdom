@@ -98,7 +98,7 @@ func TestAttemptResumeCheckpointRejectsUntrustedSourceAndOpenResources(t *testin
 				mustExec(t, db, `DROP TRIGGER provider_requests_facts_monotonic`)
 				mustExec(t, db, `UPDATE provider_requests SET admission_closed_at=NULL`)
 			case "pending_native":
-				mustExecArgs(t, db, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,created_at) VALUES ('grant',?,'message','call','write','{}',?,?)`, req.BindingID, strings.Repeat("b", 64), req.CapturedAt)
+				mustExecArgs(t, db, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,created_at) VALUES ('grant',?,'message','call','write','{}',?,1,?)`, req.BindingID, strings.Repeat("b", 64), req.CapturedAt)
 			case "pending_command":
 				mustExecArgs(t, db, `INSERT INTO provider_command_calls(claim_id,binding_id,message_id,call_id,tool,input_json,identity_digest,command_ordinal,created_at) VALUES ('claim',?,'message','call','shell','{}',?,1,?)`, req.BindingID, strings.Repeat("b", 64), req.CapturedAt)
 			case "invalid_digest":

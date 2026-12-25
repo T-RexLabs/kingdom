@@ -62,7 +62,7 @@ func TestGatewayRequiresTheServiceCredential(t *testing.T) {
 		})
 	}
 	var grants int
-	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_native_grants`).Scan(&grants); err != nil || grants != 0 {
+	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("an unauthenticated call created a grant: %d %v", grants, err)
 	}
 	request, _ := http.NewRequest(http.MethodGet, g.url()+"/v1/native/admit", nil)
@@ -139,7 +139,7 @@ func TestRecoverReceiptsDeliversPersistedReceiptsOnce(t *testing.T) {
 		t.Fatalf("a delivered receipt stayed in the outbox: %v", err)
 	}
 	var open int
-	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_native_grants WHERE outcome IS NULL`).Scan(&open); err != nil || open != 0 {
+	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_tool_grants WHERE outcome IS NULL`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("recovered receipt did not close the grant: %d %v", open, err)
 	}
 	// A receipt the plugin already delivered is acknowledged again harmlessly.

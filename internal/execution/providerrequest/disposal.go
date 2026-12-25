@@ -41,7 +41,7 @@ func RequireDisposedTx(ctx context.Context, q Reader, owner Owner) error {
 			return fmt.Errorf("%w: undispatched request lacks explicit abandonment", ErrResourcesOpen)
 		}
 		var claims int
-		if err := q.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM provider_native_grants WHERE binding_id=?)+(SELECT count(*) FROM provider_command_calls WHERE binding_id=?)`, b.ID, b.ID).Scan(&claims); err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM provider_tool_grants WHERE binding_id=?)+(SELECT count(*) FROM provider_command_calls WHERE binding_id=?)`, b.ID, b.ID).Scan(&claims); err != nil {
 			return err
 		}
 		if claims != 0 {
