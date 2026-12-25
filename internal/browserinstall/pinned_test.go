@@ -18,15 +18,16 @@ func TestInstallThePinnedBrowser(t *testing.T) {
 		t.Skipf("set %s to download and check the pinned browser", CacheEnv)
 	}
 	started := time.Now()
-	executable, err := Install(t.Context(), root)
+	installation, err := Install(t.Context(), root)
 	if errors.Is(err, ErrUnsupported) {
 		t.Skip(err)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("installed %s in %v", executable, time.Since(started).Round(time.Millisecond))
-	if err := CheckLibraries(t.Context(), executable); err != nil {
+	defer installation.Close()
+	t.Logf("installed %s in %v", installation.Executable, time.Since(started).Round(time.Millisecond))
+	if err := CheckLibraries(t.Context(), installation.Executable); err != nil {
 		t.Fatal(err)
 	}
 }

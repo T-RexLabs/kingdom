@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/chromedp/cdproto"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/emulation"
@@ -143,14 +144,27 @@ func (t *Tab) element(ctx context.Context, target *chromedp.Target, ref string) 
 	if !t.refs[id] {
 		return 0, ErrStaleRef
 	}
-	if err := callOn(ctx, target, id, `function () { if (!this.isConnected) throw new Error("detached") }`); err != nil {
+	err = callOn(ctx, target, id, `function () { if (!this.isConnected) throw new Error("detached") }`)
+	var gone *cdproto.Error
+	var thrown *exceptionError
+	switch {
+	case errors.As(err, &gone), errors.As(err, &thrown):
+		// The browser no longer knows the node, or it left the page.
 		return 0, ErrStaleRef
+	case err != nil:
+		return 0, fmt.Errorf("find the element of %s: %w", ref, err)
 	}
 	return id, nil
 }
 
-// callOn calls a function on the element of a DOM node. It fails when the
-// node is gone or the function throws.
+// exceptionError is an exception the function of callOn threw.
+type exceptionError struct{ text string }
+
+func (e *exceptionError) Error() string { return e.text }
+
+// callOn calls a function on the element of a DOM node. It returns the
+// protocol's *cdproto.Error when the browser does not know the node, and an
+// *exceptionError when the function throws.
 func callOn(ctx context.Context, target *chromedp.Target, id cdp.BackendNodeID, function string) error {
 	node, err := cdp.Call(ctx, target, dom.ResolveNode, dom.ResolveNodeParams{BackendNodeID: id})
 	if err != nil {
@@ -164,7 +178,7 @@ func callOn(ctx context.Context, target *chromedp.Target, id cdp.BackendNodeID, 
 		return err
 	}
 	if result.ExceptionDetails != nil {
-		return errors.New(result.ExceptionDetails.Text)
+		return &exceptionError{text: result.ExceptionDetails.Text}
 	}
 	return nil
 }

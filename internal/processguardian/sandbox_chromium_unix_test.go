@@ -34,10 +34,11 @@ func TestSandboxedChromiumRendersWithSystemFonts(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	executable, err := browserinstall.Install(ctx, cache)
+	installation, err := browserinstall.Install(ctx, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer installation.Close()
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +57,7 @@ func TestSandboxedChromiumRendersWithSystemFonts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executable, err = filepath.EvalSymlinks(executable)
+	executable, err := filepath.EvalSymlinks(installation.Executable)
 	if err != nil {
 		t.Fatal(err)
 	}

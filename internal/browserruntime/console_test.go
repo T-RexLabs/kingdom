@@ -3,6 +3,7 @@ package browserruntime
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +25,9 @@ func consoleText(entries []ConsoleEntry) string {
 	return strings.Join(lines, "\n")
 }
 
-// waitConsole waits until the tab has logged an entry that contains text,
+// waitConsole waits until the tab has logged an entry with each of texts,
 // and returns the entries and how many were dropped until then.
-func waitConsole(t *testing.T, tab *Tab, text string) ([]ConsoleEntry, int) {
+func waitConsole(t *testing.T, tab *Tab, texts ...string) ([]ConsoleEntry, int) {
 	t.Helper()
 	var seen []ConsoleEntry
 	dropped := 0
@@ -34,12 +35,12 @@ func waitConsole(t *testing.T, tab *Tab, text string) ([]ConsoleEntry, int) {
 	for time.Now().Before(deadline) {
 		entries, more := tab.ConsoleErrors()
 		seen, dropped = append(seen, entries...), dropped+more
-		if strings.Contains(consoleText(seen), text) {
+		if !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(consoleText(seen), text) }) {
 			return seen, dropped
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("no console entry with %q in:\n%s", text, consoleText(seen))
+	t.Fatalf("no console entries with %q in:\n%s", texts, consoleText(seen))
 	return nil, 0
 }
 
@@ -59,9 +60,8 @@ func TestConsoleErrorsAndDialogs(t *testing.T) {
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := waitConsole(t, tab, "late failure")
-	more, _ := waitConsole(t, tab, "404")
-	text := consoleText(append(entries, more...))
+	entries, _ := waitConsole(t, tab, "late failure", "404")
+	text := consoleText(entries)
 	if !strings.Contains(text, "error: boom: widget failed") || !regexp.MustCompile(`(?m)^exception: .*late failure`).MatchString(text) {
 		t.Fatalf("missing the console error or the exception in:\n%s", text)
 	}
