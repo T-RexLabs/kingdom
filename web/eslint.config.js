@@ -20,10 +20,13 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
-      'no-restricted-syntax': ['error', {
-        selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value='style']",
-        message: "Kingdom's Content-Security-Policy refuses style attributes written as text. Set element.style instead.",
-      }],
+      'no-restricted-syntax': ['error', ...[
+        "CallExpression[callee.property.name=/^setAttribute(NS)?$/] > Literal[value='style']",
+        "CallExpression[callee.property.name=/^setAttribute(NS)?$/] > TemplateLiteral > TemplateElement[value.raw='style']",
+      ].map((selector) => ({
+        selector,
+        message: "Kingdom's Content-Security-Policy refuses style attributes written as text, in markup too. Set element.style instead.",
+      }))],
     },
   },
 ])

@@ -189,6 +189,12 @@ func TestNewSPAMuxSendsLocalhostToTheCanonicalHost(t *testing.T) {
 		{name: "head", method: http.MethodHead, url: "http://localhost:4321/", local: "127.0.0.1:4321", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1:4321/"},
 		{name: "any case", method: http.MethodGet, url: "http://LOCALHOST:4321/api/v1/health", local: "127.0.0.1:4321", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1:4321/api/v1/health"},
 		{name: "ipv6 listener", method: http.MethodGet, url: "http://localhost:4321/planning", local: "[::1]:4321", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://[::1]:4321/planning"},
+		{name: "encoded path", method: http.MethodGet, url: "http://localhost:4321/runs/a%2Fb?q=%20", local: "127.0.0.1:4321", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1:4321/runs/a%2Fb?q=%20"},
+		// An SSH tunnel or port forward: the browser's port, not the socket's.
+		{name: "forwarded port", method: http.MethodGet, url: "http://localhost:9000/runs", local: "127.0.0.1:8080", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1:9000/runs"},
+		{name: "default port", method: http.MethodGet, url: "http://localhost/runs", local: "127.0.0.1:80", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1/runs"},
+		{name: "trailing dot", method: http.MethodGet, url: "http://localhost.:4321/", local: "127.0.0.1:4321", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1:4321/"},
+		{name: "localhost subdomain", method: http.MethodGet, url: "http://preview.localhost:4321/", local: "127.0.0.1:4321", wantStatus: http.StatusTemporaryRedirect, wantLocation: "http://127.0.0.1:4321/"},
 		{name: "mutation", method: http.MethodPost, url: "http://localhost:4321/api/v1/runs", local: "127.0.0.1:4321", wantStatus: http.StatusMisdirectedRequest},
 	}
 	for _, tc := range cases {

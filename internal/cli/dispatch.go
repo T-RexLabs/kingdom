@@ -251,8 +251,8 @@ func validateCLIAPIAuthentication(cfg Config) error {
 	return nil
 }
 
-// isLoopbackAPIHost reports whether host is a loopback IP address, the only
-// kind of host Kingdom serves on.
+// isLoopbackAPIHost reports whether host is a loopback IP address. A local
+// Kingdom serves only on one; any other host must be a remote HTTPS server.
 func isLoopbackAPIHost(host string) bool {
 	address, err := netip.ParseAddr(strings.TrimSpace(host))
 	return err == nil && address.Unmap().IsLoopback()

@@ -81,7 +81,7 @@ func (s *Server) handleStartGitHubManifestFlow(w http.ResponseWriter, r *http.Re
 	oauthCallback := origin + s.basePath + "/connections/github/manifest-flows/oauth-callback"
 	// hook_attributes is deliberately absent: Kingdom subscribes to no events and
 	// needs no webhook, and GitHub validates the hook URL for public reachability
-	// even when the hook is inactive, which rejects every localhost manifest.
+	// even when the hook is inactive, which rejects every loopback manifest.
 	manifest := map[string]any{
 		"name":                     "Kingdom Issues",
 		"url":                      origin,
