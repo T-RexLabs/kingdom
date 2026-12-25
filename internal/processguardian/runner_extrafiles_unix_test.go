@@ -107,7 +107,7 @@ func TestRunnerRefusesTooManyExtraFiles(t *testing.T) {
 		files[index] = file
 	}
 	persisted := false
-	_, err = runner.Start(t.Context(), Command{Path: "/bin/true", Dir: t.TempDir(), ExtraFiles: files}, func(context.Context, Ownership) error {
+	_, err = runner.Start(t.Context(), Command{Path: "/bin/sh", Dir: t.TempDir(), ExtraFiles: files}, func(context.Context, Ownership) error {
 		persisted = true
 		return nil
 	})

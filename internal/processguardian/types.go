@@ -83,6 +83,20 @@ type SandboxSpec struct {
 	// BrokerPortHold holds the broker's port on every IPv4 and IPv6 address
 	// on macOS, where Seatbelt grants the port on every local address.
 	BrokerPortHold *os.File `json:"-"`
+	// LoopbackPorts are host ports on IPv4 loopback that the command may
+	// connect to. Every other address stays unreachable. macOS and Linux only.
+	LoopbackPorts []LoopbackPort `json:",omitempty"`
+}
+
+// LoopbackPort grants TCP connections to 127.0.0.1:Port.
+type LoopbackPort struct {
+	Port int
+	// Hold owns Port on every IPv4 and IPv6 address of this Mac, as
+	// commandsandbox.ReserveLoopbackPort makes it. macOS requires it, because
+	// Seatbelt grants a port on every local address; the guardian keeps it
+	// until the command is proven stopped. Linux relays exactly 127.0.0.1:Port
+	// and refuses a hold. The caller owns its copy.
+	Hold *os.File `json:"-"`
 }
 
 // Ownership identifies the process group acknowledged before the caller lets

@@ -25,3 +25,27 @@ func TestValidateWireSpecBoundsExtraFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateSandboxSpecChecksLoopbackPorts(t *testing.T) {
+	workspace, scratch := t.TempDir(), t.TempDir()
+	sandbox := func(ports ...int) Command {
+		spec := &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProxyURL: "http://user:secret@127.0.0.1:42371"}
+		for _, port := range ports {
+			spec.LoopbackPorts = append(spec.LoopbackPorts, LoopbackPort{Port: port})
+		}
+		return Command{Path: "/bin/true", Dir: workspace, Sandbox: spec}
+	}
+	if err := validateSandboxSpec(sandbox(41001, 41002)); err != nil {
+		t.Fatal(err)
+	}
+	for name, command := range map[string]Command{
+		"zero":         sandbox(0),
+		"out of range": sandbox(65536),
+		"duplicate":    sandbox(41001, 41001),
+		"broker port":  sandbox(42371),
+	} {
+		if err := validateSandboxSpec(command); err == nil || !strings.Contains(err.Error(), "loopback port") {
+			t.Errorf("%s: got %v, want a refusal", name, err)
+		}
+	}
+}

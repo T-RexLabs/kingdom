@@ -33,11 +33,21 @@ type linuxSandboxPayload struct {
 	Args      []string
 	Dir       string
 	Env       []string
-	ProxyPort int
-	Binds     []linuxSandboxBind
+	// Relays are the namespace loopback ports the init serves. The guardian
+	// connects each to the host endpoint in targets with the same index.
+	Relays []int
+	Binds  []linuxSandboxBind
 	// ExtraFiles counts the command's extra files, which Bubblewrap passes on
 	// right after the bind descriptors.
 	ExtraFiles int
+	// targets stay with the guardian and never reach the namespace.
+	targets []linuxRelayTarget
+}
+
+// linuxRelayTarget is the host endpoint behind a relayed namespace port.
+type linuxRelayTarget struct {
+	network string
+	address string
 }
 
 type linuxSandboxProcess struct {
@@ -224,8 +234,8 @@ func startLinuxSandbox(executable string, command Command, extraFiles []*os.File
 			_ = controlWrite.Close()
 		}
 	}()
-	if command.Sandbox.ProxySocket != "" {
-		go forwardLinuxSandboxProxy(relayHost, command.Sandbox.ProxySocket)
+	if len(payload.targets) > 0 {
+		go forwardLinuxSandboxRelay(relayHost, payload.targets)
 	} else {
 		_ = relayHost.Close()
 	}
