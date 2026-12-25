@@ -1,0 +1,28 @@
+package browserinstall
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+// CacheEnv names a folder that real-browser tests install the pinned browser
+// into. make test-sandbox sets it; without it these tests skip, so ordinary
+// test runs never download the browser.
+const CacheEnv = "KINGDOM_TEST_BROWSER_CACHE"
+
+func TestInstallThePinnedBrowser(t *testing.T) {
+	root := os.Getenv(CacheEnv)
+	if root == "" {
+		t.Skipf("set %s to download and check the pinned browser", CacheEnv)
+	}
+	started := time.Now()
+	executable, err := Install(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("installed %s in %v", executable, time.Since(started).Round(time.Millisecond))
+	if err := CheckLibraries(t.Context(), executable); err != nil {
+		t.Fatal(err)
+	}
+}
