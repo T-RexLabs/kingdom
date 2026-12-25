@@ -222,6 +222,8 @@ func browserFlags(profile string) []string {
 		"--mute-audio",
 		"--hide-scrollbars",
 		"--force-color-profile=srgb",
-		"about:blank",
+		// Every agent request opens a tab of its own, so a startup page
+		// would only cost a renderer.
+		"--no-startup-window",
 	}
 }
