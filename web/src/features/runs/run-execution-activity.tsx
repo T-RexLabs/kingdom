@@ -151,6 +151,7 @@ function RunAttemptActivity({
             fill
             scopeKey={JSON.stringify([runId, attemptId])}
             items={conversationItems}
+            hasEnded={hasFinished}
             gaps={durable.gaps}
             isLoadingMore={durable.isLoadingMore}
             loadError={durable.loadError}
@@ -171,6 +172,7 @@ function RunAttemptActivity({
           <ActivityDisclosure
             scopeKey={JSON.stringify([runId, attemptId])}
             items={conversationItems}
+            hasEnded={hasFinished}
             gaps={durable.gaps}
             isLoadingMore={durable.isLoadingMore}
             loadError={durable.loadError}

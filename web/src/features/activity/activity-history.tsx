@@ -5,7 +5,7 @@ import { apiFetch } from "@/api/client";
 import type { components } from "@/api/schema";
 import type { ActivityGap } from "@/api/activity-history";
 import { MarkdownBlock } from "@/components/ui/markdown-block";
-import { activityToolSummary } from "./activity-tool-summary";
+import { activityToolBadge, activityToolSummary, type ActivityToolBadge } from "./activity-tool-summary";
 import { ActivityChecklist } from "./activity-checklist";
 import type { ActivityContent, ActivityItem } from "./activity-view";
 import {
@@ -23,6 +23,8 @@ export type ActivityHistoryControls = {
 type HistoryProps = {
   scopeKey: string;
   items: ActivityItem[];
+  /** The attempt or planner turn this activity belongs to has ended. */
+  hasEnded: boolean;
   /** Fill the parent's height instead of sizing to content. */
   fill?: boolean;
 } & ActivityHistoryControls;
@@ -48,6 +50,7 @@ function VirtualActivityHistory({
   isLoadingMore,
   loadError,
   loadMore,
+  hasEnded,
   fill = false,
 }: HistoryProps) {
   const rows = useMemo<HistoryRow[]>(
@@ -177,6 +180,7 @@ function VirtualActivityHistory({
               ) : row.item ? (
                 <ActivityHistoryRow
                   item={row.item}
+                  hasEnded={hasEnded}
                   expanded={
                     expanded[
                       JSON.stringify([row.item.invocationId, row.item.id])
@@ -203,16 +207,25 @@ function VirtualActivityHistory({
   );
 }
 
+const badgeTone: Record<ActivityToolBadge["tone"], string> = {
+  active: "text-accent",
+  muted: "text-foreground-subtle",
+  failed: "text-status-failed",
+};
+
 function ActivityHistoryRow({
   item,
+  hasEnded,
   expanded,
   setExpanded,
 }: {
   item: ActivityItem;
+  hasEnded: boolean;
   expanded: Expansion;
   setExpanded: (field: keyof Expansion, open: boolean) => void;
 }) {
   const checklistTool = item.kind === "tool" ? item.toolName?.toLowerCase() : undefined;
+  const badge = item.kind === "tool" ? activityToolBadge(item.toolStatus, hasEnded) : undefined;
   if (item.kind === "thinking") {
     return <div data-activity-event={item.eventId} className="py-2">
       <ActivityContentReader label="Provider Reasoning" presentation="reasoning" content={item.reasoningContent ?? { availability: "not_provided" }} open={expanded.row ?? false} onOpenChange={(open) => setExpanded("row", open)} />
@@ -232,21 +245,14 @@ function ActivityHistoryRow({
         <span className="inline-block max-w-[90%] truncate align-bottom">
           {item.kind === "tool" ? activityToolSummary(item) : item.label}
         </span>
-        {item.kind === "tool" && item.toolStatus === "running" && (
-          <span aria-label="Tool running" className="ml-2 text-xs text-accent">
-            Running
+        {badge && (
+          <span
+            aria-label={badge.tone === "active" ? "Tool running" : undefined}
+            className={`ml-2 text-xs ${badgeTone[badge.tone]}`}
+          >
+            {badge.label}
           </span>
         )}
-        {item.toolStatus &&
-          ["failed", "error", "cancelled"].includes(item.toolStatus) && (
-            <span className="ml-2 text-xs text-status-failed">
-              {
-                { failed: "Failed", error: "Error", cancelled: "Cancelled" }[
-                  item.toolStatus
-                ]
-              }
-            </span>
-          )}
       </summary>
       {expanded.row && (
         <div className="space-y-3 py-3 pl-4">

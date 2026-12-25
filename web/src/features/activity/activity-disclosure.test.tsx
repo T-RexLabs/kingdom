@@ -40,7 +40,7 @@ describe("shared activity disclosure", () => {
 
   it("shows one status line while live and keeps every thinking and tool entry inside the panel", async () => {
     const controls = { scopeKey: "live", gaps: [], isLoadingMore: false, loadError: null, loadMore: vi.fn() };
-    const view = render(<ActivityDisclosure {...controls} isLive items={[
+    const view = render(<ActivityDisclosure hasEnded={false} {...controls} isLive items={[
       { id: "launch", eventId: "launch", sequence: 1, kind: "progress", label: "Launching provider" },
     ]} />, { wrapper: Wrapper });
     expect(screen.getByRole("status")).toHaveTextContent("Thinking…");
@@ -50,20 +50,20 @@ describe("shared activity disclosure", () => {
       input: JSON.stringify({ filePath: `/repo/${file}` }),
     }));
     const thought = { id: "thought", eventId: "thought", sequence: 1, kind: "thinking" as const, label: "Thinking", reasoningContent: availableActivityContent("Private provider thought") };
-    view.rerender(<ActivityDisclosure {...controls} isLive items={[thought, ...reads]} />);
+    view.rerender(<ActivityDisclosure hasEnded={false} {...controls} isLive items={[thought, ...reads]} />);
     expect(screen.getByRole("status")).toHaveTextContent("Reading 3 files…");
     expect(screen.queryByText("Private provider thought")).not.toBeInTheDocument();
     expect(screen.queryByText("Read")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show Activity" })).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
     await waitFor(() => expect(screen.getByText("Private provider thought")).toBeVisible());
-    view.rerender(<ActivityDisclosure {...controls} isLive={false} items={[thought, ...reads]} />);
+    view.rerender(<ActivityDisclosure hasEnded={false} {...controls} isLive={false} items={[thought, ...reads]} />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide Activity" })).toBeVisible();
   });
 
   it("shows only the toggle for a settled turn", () => {
-    render(<ActivityDisclosure scopeKey="settled" isLive={false} gaps={[]} isLoadingMore={false} loadError={null} loadMore={vi.fn()} items={[
+    render(<ActivityDisclosure hasEnded={false} scopeKey="settled" isLive={false} gaps={[]} isLoadingMore={false} loadError={null} loadMore={vi.fn()} items={[
       { id: "thought", eventId: "e", sequence: 1, kind: "thinking", label: "Thinking", reasoningContent: availableActivityContent("Saved provider thought") },
     ]} />, { wrapper: Wrapper });
     expect(screen.queryByText("Saved provider thought")).not.toBeInTheDocument();
@@ -96,7 +96,7 @@ describe("shared activity disclosure", () => {
             : ("progress" as const),
     }));
     render(
-      <ActivityDisclosure {...settledPlanner}
+      <ActivityDisclosure hasEnded={false} {...settledPlanner}
         scopeKey="one-read"
         items={items}
         gaps={[]}
@@ -124,7 +124,7 @@ describe("shared activity disclosure", () => {
   });
 
   it("does not create an empty disclosure for message-only history", () => {
-    render(<ActivityDisclosure {...settledPlanner}
+    render(<ActivityDisclosure hasEnded={false} {...settledPlanner}
       scopeKey="messages-only" items={[{ id: "m", eventId: "m", sequence: 1, kind: "message", label: "Provider Message" }]}
       gaps={[]} isLoadingMore={false} loadError={null} loadMore={vi.fn()} />, { wrapper: Wrapper });
     expect(screen.queryByRole("button", { name: "Show Activity" })).not.toBeInTheDocument();
@@ -133,7 +133,7 @@ describe("shared activity disclosure", () => {
 
   it("omits the activity disclosure when the complete loaded history only contains routine progress", () => {
     render(
-      <ActivityDisclosure {...settledPlanner}
+      <ActivityDisclosure hasEnded={false} {...settledPlanner}
         scopeKey="routine-only"
         items={[
           {
@@ -162,7 +162,7 @@ describe("shared activity disclosure", () => {
   it("preserves exact gap paging when the loaded window only contains routine progress", async () => {
     const loadMore = vi.fn(async () => undefined);
     render(
-      <ActivityDisclosure {...settledPlanner}
+      <ActivityDisclosure hasEnded={false} {...settledPlanner}
         scopeKey="routine-window"
         items={[
           {
@@ -209,7 +209,7 @@ describe("shared activity disclosure", () => {
   it("does not claim that history is empty when its initial read failed", async () => {
     const retry = vi.fn(async () => undefined);
     render(
-      <ActivityDisclosure {...settledPlanner}
+      <ActivityDisclosure hasEnded={false} {...settledPlanner}
         scopeKey="failed-read"
         items={[]}
         gaps={[]}
@@ -262,7 +262,7 @@ describe("shared activity disclosure", () => {
       loadMore: vi.fn(),
     };
     const view = render(
-      <ActivityDisclosure {...settledPlanner} scopeKey="attempt-a" {...props} />,
+      <ActivityDisclosure hasEnded={false} {...settledPlanner} scopeKey="attempt-a" {...props} />,
       { wrapper: Wrapper },
     );
     const show = screen.getByRole("button", { name: "Show Activity" });
@@ -283,7 +283,7 @@ describe("shared activity disclosure", () => {
     await user.click(screen.getByRole("button", { name: "Show Activity" }));
     expect(screen.getByText("Exact captured output")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledOnce();
-    view.rerender(<ActivityDisclosure {...settledPlanner} scopeKey="attempt-b" {...props} />);
+    view.rerender(<ActivityDisclosure hasEnded={false} {...settledPlanner} scopeKey="attempt-b" {...props} />);
     expect(
       screen.getByRole("button", { name: "Show Activity" }),
     ).toHaveAttribute("aria-expanded", "false");
@@ -299,7 +299,7 @@ describe("shared activity disclosure", () => {
       label: `Event ${index + 1}`,
     }));
     render(
-      <ActivityDisclosure {...settledPlanner}
+      <ActivityDisclosure hasEnded={false} {...settledPlanner}
         scopeKey="large"
         items={items}
         gaps={[]}

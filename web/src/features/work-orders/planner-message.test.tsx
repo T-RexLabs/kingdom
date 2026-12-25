@@ -504,6 +504,81 @@ describe("PlannerMessageCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
     const history = screen.getByRole("region", { name: "Provider activity history" });
     expect(await within(history).findByText("Searching ACP activity handlers")).toBeInTheDocument();
+    expect(within(history).getByLabelText("Tool running")).toBeInTheDocument();
+  });
+
+  it("shows a tool left running by a reply that has ended as Interrupted", async () => {
+    mockUseAcpRunActivity.mockReturnValue({
+      data: {
+        items: [{
+          ...apiActivityDefaults,
+          id: "fetch",
+          event_id: "fetch-event",
+          sequence: 2,
+          kind: "tool",
+          tool_name: "webfetch",
+          tool_status: "running",
+          label: "Fetching https://example.com",
+          input: availableActivityContent('{"url":"https://example.com"}'),
+        }],
+      },
+    });
+    render(
+      <PlannerMessageCard
+        message={{
+          planning_message_id: "assistant-failed",
+          planning_session_id: "session-1",
+          role: "assistant",
+          content_markdown: "",
+          source_run_id: "run-1",
+          failure: { reason_code: "runtime_interrupted", message: "Kingdom stopped while this reply was running." },
+          created_at: "2026-06-12T10:00:00Z",
+        }}
+        activityRunId="run-1"
+        isCanonical
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
+    const history = screen.getByRole("region", { name: "Provider activity history" });
+    expect(await within(history).findByText("Interrupted")).toBeInTheDocument();
+    expect(within(history).queryByLabelText("Tool running")).not.toBeInTheDocument();
+  });
+
+  it("keeps a tool Running while its reply's turn is not known to have ended", async () => {
+    mockUseAcpRunActivity.mockReturnValue({
+      data: {
+        items: [{
+          ...apiActivityDefaults,
+          id: "fetch",
+          event_id: "fetch-event",
+          sequence: 2,
+          kind: "tool",
+          tool_name: "webfetch",
+          tool_status: "running",
+          label: "Fetching https://example.com",
+          input: availableActivityContent('{"url":"https://example.com"}'),
+        }],
+      },
+    });
+    // A reload before the planner operation loads: not streaming, not yet saved.
+    render(
+      <PlannerMessageCard
+        message={{
+          planning_message_id: "assistant-pending",
+          planning_session_id: "session-1",
+          role: "assistant",
+          content_markdown: "",
+          source_run_id: "run-1",
+          created_at: "2026-06-12T10:00:00Z",
+        }}
+        activityRunId="run-1"
+        isCanonical={false}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
+    const history = screen.getByRole("region", { name: "Provider activity history" });
+    expect(await within(history).findByLabelText("Tool running")).toBeInTheDocument();
+    expect(within(history).queryByText("Interrupted")).not.toBeInTheDocument();
   });
 
   it("retains each real webfetch record without fabricating an aggregate event", async () => {

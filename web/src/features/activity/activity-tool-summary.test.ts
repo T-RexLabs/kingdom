@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityItem } from "./activity-view";
-import { activityToolSummary } from "./activity-tool-summary";
+import { activityToolBadge, activityToolSummary } from "./activity-tool-summary";
 
 const tool = (overrides: Partial<ActivityItem>): ActivityItem => ({
   id: "p",
@@ -68,5 +68,21 @@ describe("quiet tool summaries", () => {
     expect(activityToolSummary(tool({ toolName: "todowrite", inputContent: { availability: "available", preview: todos } }))).toBe("Update Tasks · 1 of 2");
     expect(activityToolSummary(tool({ toolName: "todoread", outputContent: { availability: "available", preview: '[{"content":"a","status":"completed"}]' } }))).toBe("Read Tasks · 1 of 1");
     expect(activityToolSummary(tool({ toolName: "todowrite", inputContent: { availability: "available", preview: '{"todos":[{"con' } }))).toBe("Update Tasks");
+  });
+});
+
+describe("tool badges", () => {
+  it.each([
+    ["running", false, { label: "Running", tone: "active" }],
+    ["running", true, { label: "Interrupted", tone: "muted" }],
+    ["pending", false, undefined],
+    ["pending", true, { label: "Interrupted", tone: "muted" }],
+    ["failed", false, { label: "Failed", tone: "failed" }],
+    ["error", true, { label: "Error", tone: "failed" }],
+    ["cancelled", true, { label: "Cancelled", tone: "failed" }],
+    ["completed", true, undefined],
+    [undefined, true, undefined],
+  ] as const)("shows %s with hasEnded=%s as %o", (status, hasEnded, badge) => {
+    expect(activityToolBadge(status, hasEnded)).toEqual(badge);
   });
 });

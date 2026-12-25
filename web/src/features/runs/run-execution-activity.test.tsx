@@ -197,6 +197,26 @@ describe("focused provider activity", () => {
     }));
     expect(screen.queryByRole("button", { name: "Show Activity" })).not.toBeInTheDocument();
   });
+  it("tells the history whether its attempt has ended", () => {
+    state.items = observedThoughtAndTool();
+    const view = render(<RunExecutionActivity runId="run" attemptId="a" status="running" />);
+    expect(state.historyProps).toHaveBeenLastCalledWith(expect.objectContaining({ hasEnded: false }));
+    view.rerender(<RunExecutionActivity runId="run" attemptId="a" status="failed" />);
+    expect(state.historyProps).toHaveBeenLastCalledWith(expect.objectContaining({ hasEnded: true }));
+  });
+  it.each(["queued", "starting", "running", "blocked", "paused", "verifying"] as const)("does not treat a %s attempt as ended", (status) => {
+    state.items = observedThoughtAndTool();
+    render(<RunExecutionActivity runId="run" attemptId="a" status={status} />);
+    expect(state.historyProps).toHaveBeenLastCalledWith(expect.objectContaining({ hasEnded: false }));
+  });
+  it("tells the folded history that its attempt has ended", async () => {
+    state.items = observedThoughtAndTool();
+    render(<RunExecutionActivity runId="run" attemptId="a" status="succeeded" detail={{
+      attempt_id: "a", output_status: "settled", settlement_status: "succeeded", output_text: "## Complete result",
+    } as import("@/api/hooks").RunExecutionDetail} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
+    expect(state.historyProps).toHaveBeenLastCalledWith(expect.objectContaining({ hasEnded: true }));
+  });
   it("folds thinking and tool calls above the response once the attempt settles and resets its scope on attempt change", async () => {
     state.items = observedThoughtAndTool();
     const view = render(<RunExecutionActivity runId="run" attemptId="a" status="running" />);

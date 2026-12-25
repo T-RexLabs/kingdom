@@ -11,6 +11,8 @@ type ActivityDisclosureProps = ActivityHistoryControls & {
   scopeKey: string;
   items: ActivityItem[];
   isLive: boolean;
+  /** The attempt or planner turn this activity belongs to has ended. */
+  hasEnded: boolean;
   isLoading?: boolean;
   error?: Error | null;
   retry?: () => Promise<unknown>;
