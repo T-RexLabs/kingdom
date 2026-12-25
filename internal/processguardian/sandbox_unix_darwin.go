@@ -124,18 +124,32 @@ func validateSeatbeltReservation(listener, portHold *os.File, proxyURL string) e
 	if listening, err := seatbeltSocketListening(listener); err != nil || !listening {
 		return errors.Join(fmt.Errorf("Seatbelt broker reservation is not a listening socket"), err)
 	}
-	address, err = unix.Getsockname(int(portHold.Fd()))
+	if err := validatePortHold(portHold, endpoint.Port); err != nil {
+		return fmt.Errorf("Seatbelt broker %w", err)
+	}
+	return nil
+}
+
+// validatePortHold checks that hold owns port on every IPv4 and IPv6 address
+// of this Mac without accepting connections: a dual-stack socket bound to
+// [::]:port that is not listening. Seatbelt grants a port on every address,
+// so each granted port needs one for the command's whole life.
+func validatePortHold(hold *os.File, port int) error {
+	if hold == nil {
+		return fmt.Errorf("port hold for %d is missing", port)
+	}
+	address, err := unix.Getsockname(int(hold.Fd()))
 	if err != nil {
-		return fmt.Errorf("identify Seatbelt broker port hold: %w", err)
+		return fmt.Errorf("port hold for %d cannot be identified: %w", port, err)
 	}
-	if bound, ok := address.(*unix.SockaddrInet6); !ok || bound.Addr != [16]byte{} || bound.Port != endpoint.Port {
-		return fmt.Errorf("Seatbelt broker port hold does not own the proxy port on every address")
+	if bound, ok := address.(*unix.SockaddrInet6); !ok || bound.Addr != [16]byte{} || bound.Port != port {
+		return fmt.Errorf("port hold does not own port %d on every address", port)
 	}
-	if v6only, err := unix.GetsockoptInt(int(portHold.Fd()), unix.IPPROTO_IPV6, unix.IPV6_V6ONLY); err != nil || v6only != 0 {
-		return errors.Join(fmt.Errorf("Seatbelt broker port hold does not cover IPv4"), err)
+	if v6only, err := unix.GetsockoptInt(int(hold.Fd()), unix.IPPROTO_IPV6, unix.IPV6_V6ONLY); err != nil || v6only != 0 {
+		return errors.Join(fmt.Errorf("port hold for %d does not cover IPv4", port), err)
 	}
-	if listening, err := seatbeltSocketListening(portHold); err != nil || listening {
-		return errors.Join(fmt.Errorf("Seatbelt broker port hold accepts connections"), err)
+	if listening, err := seatbeltSocketListening(hold); err != nil || listening {
+		return errors.Join(fmt.Errorf("port hold for %d accepts connections", port), err)
 	}
 	return nil
 }
@@ -143,7 +157,7 @@ func validateSeatbeltReservation(listener, portHold *os.File, proxyURL string) e
 func seatbeltSocketListening(socket *os.File) (bool, error) {
 	info, err := unix.GetsockoptTCPConnectionInfo(int(socket.Fd()), unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
 	if err != nil {
-		return false, fmt.Errorf("inspect Seatbelt broker socket: %w", err)
+		return false, fmt.Errorf("inspect Seatbelt socket: %w", err)
 	}
 	const tcpListen = 1 // XNU TCPS_LISTEN.
 	return info.State == tcpListen, nil
