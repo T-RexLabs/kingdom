@@ -94,9 +94,9 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	}
 	ownership := Ownership{GuardID: spec.GuardID, GuardianPID: os.Getpid(), GuardianIdentityToken: guardianIdentity, ChildPID: gate.Process.Pid, ChildIdentityToken: childIdentity, TreeID: gate.Process.Pid, TreeIdentityToken: treeIdentity, Platform: "unix_process_group", QuiescenceCapability: spec.Capability}
 	if len(reservation) > 0 {
-		// The caller can revoke all proxy traffic immediately. Keep the broker
-		// port reserved until the native command group is proven absent, so its
-		// Seatbelt port exception cannot transfer to another listener.
+		// The port owners may stop at any time. Keep every granted port
+		// reserved until the native command group is proven absent, so no
+		// Seatbelt port grant can pass to another listener.
 		defer func() {
 			closeFiles(stdout, stderr, childStdin)
 			for {

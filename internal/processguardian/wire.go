@@ -160,6 +160,18 @@ func validateSandboxSpec(command Command) error {
 			return fmt.Errorf("sandbox reserved name must be a single path component")
 		}
 	}
+	brokerPort := 0
+	if sandbox.ProxyURL != "" {
+		if endpoint, err := url.Parse(sandbox.ProxyURL); err == nil {
+			brokerPort, _ = strconv.Atoi(endpoint.Port())
+		}
+	}
+	for index, grant := range sandbox.LoopbackPorts {
+		if grant.Port < 1 || grant.Port > 65535 || grant.Port == brokerPort ||
+			slices.ContainsFunc(sandbox.LoopbackPorts[:index], func(other LoopbackPort) bool { return other.Port == grant.Port }) {
+			return fmt.Errorf("sandbox loopback port %d must be a distinct TCP port other than the broker's", grant.Port)
+		}
+	}
 	if sandbox.ProxySocket != "" && (!filepath.IsAbs(sandbox.ProxySocket) || sandbox.ProxyURL == "") {
 		return fmt.Errorf("sandbox proxy socket requires an absolute path and a proxy URL")
 	}

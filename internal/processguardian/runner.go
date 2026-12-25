@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -151,7 +152,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 
 	cmd := exec.Command(r.executable, HiddenGuardianMode)
 	configureGuardianIO(cmd, specReader, controlReader, statusWriter, stdoutWriter, stderrWriter, childStdinReader)
-	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || runtime.GOOS == "windows")
+	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || holdsLoopbackPort(command.Sandbox) || runtime.GOOS == "windows")
 	if err := attachGuardianReservation(cmd, command.Sandbox); err != nil {
 		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
 		return nil, err
@@ -464,7 +465,7 @@ func (r *Runner) abortAcknowledgedLaunch(control *os.File, statuses *statusReade
 			haveGuardian = true
 		case <-deadline.C:
 			if retainGuardian && !haveGuardian {
-				// The guardian may still hold the broker endpoint or protected
+				// The guardian may still hold a port reservation or protected
 				// directory handles. Its Wait goroutine can reap it later.
 				return r.localQuiescenceResult(ownership, durable, fmt.Errorf("sandbox guardian has not proved quiescence before the cancellation deadline"))
 			}
@@ -669,4 +670,9 @@ func closeFiles(files ...*os.File) {
 			_ = file.Close()
 		}
 	}
+}
+
+// holdsLoopbackPort reports whether the guardian will keep a port hold.
+func holdsLoopbackPort(sandbox *SandboxSpec) bool {
+	return slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Hold != nil })
 }
