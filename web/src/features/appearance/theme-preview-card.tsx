@@ -20,7 +20,7 @@ const navigation: { slot: IconSlot; label: string }[] = [
   { slot: "nav.overview", label: "Overview" }, { slot: "nav.planning", label: "Planning" },
   { slot: "nav.runs", label: "Runs" }, { slot: "nav.agents", label: "Agents" },
   { slot: "nav.analytics", label: "Analytics" }, { slot: "nav.connections", label: "Connections" },
-  { slot: "nav.appearance", label: "Appearance" },
+  { slot: "nav.appearance", label: "Appearance" }, { slot: "nav.tools", label: "Tools" },
 ];
 
 type SampleProps = { manifest: ResolvedThemeManifest; urls: ThemeAssetURLs };

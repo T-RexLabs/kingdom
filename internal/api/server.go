@@ -94,8 +94,10 @@ type Server struct {
 	providerModelCatalog       ProviderModelCatalog
 	projectRoot                string
 	defaultPublishMode         string
-	lifecycleCtx               context.Context
-	lifecycleCancel            context.CancelFunc
+	// agentTools is read once: Kingdom discovers its PATH at start.
+	agentTools      opencode.AgentTools
+	lifecycleCtx    context.Context
+	lifecycleCancel context.CancelFunc
 
 	eventIngestor           *state.AttemptEventIngestor
 	transitionService       *state.TransitionService
@@ -379,6 +381,9 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		cursors:                    cursorSigner,
 		auth:                       auth,
 	}
+	if cfg.ProviderService != nil {
+		s.agentTools = cfg.ProviderService.AgentTools()
+	}
 	var plannerAgent planning.Agent
 	if githubKeys != nil || githubUserTokens != nil {
 		selectedGeneration := func(strategy string) func(string) (int, error) {
@@ -526,6 +531,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /agent-configuration/roles/{roleId}/guidance/reset", s.handleResetAgentRoleGuidance)
 	mux.HandleFunc("GET /provider/models", s.handleListProviderModels)
 	mux.HandleFunc("GET /workspace-capabilities", s.handleGetWorkspaceCapabilities)
+	mux.HandleFunc("GET /agent-tools", s.handleGetAgentTools)
 	mux.HandleFunc("GET /connections", s.handleListConnections)
 	mux.HandleFunc("POST /connections", s.handleCreateConnection)
 	mux.HandleFunc("GET /connections/github/setup-options", s.handleGitHubSetupOptions)

@@ -1490,6 +1490,25 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /agent-tools:
+    get:
+      tags: [system]
+      operationId: getAgentTools
+      summary: Read the host folders agents' shell commands can run tools from.
+      responses:
+        "200":
+          description: The folders on the PATH Kingdom started with, in order, and the configured extra folders.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTools"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs:
     get:
       tags: [runs]
@@ -4966,6 +4985,50 @@ components:
         default_max_execution_review_cycles: 5
         default_max_validation_rework_cycles: 5
 
+    AgentTools:
+      type: object
+      additionalProperties: false
+      required: [folders, extra_folders]
+      properties:
+        folders:
+          type: array
+          description: Every distinct folder on the PATH Kingdom started with, in order. Empty on Windows, where only extra folders are used.
+          items:
+            $ref: "#/components/schemas/AgentToolFolder"
+        extra_folders:
+          type: array
+          description: Folders from provider.sandbox.toolchain_roots, searched before the PATH folders.
+          items: { type: string, minLength: 1 }
+        home:
+          type: string
+          minLength: 1
+          description: The host home folder, so paths can be shown relative to it.
+      example:
+        home: /Users/ada
+        folders:
+          - { path: /Users/ada/.nvm/versions/node/v22.14.0/bin, status: available }
+          - { path: /Users/ada/.pyenv/shims, status: left_out, reason: Version manager shims aren't supported yet. }
+          - { path: /usr/bin, status: system }
+        extra_folders: [/opt/toolchains/go]
+
+    AgentToolFolder:
+      type: object
+      additionalProperties: false
+      required: [path, status]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          description: The PATH entry as Kingdom started with it.
+        status:
+          type: string
+          enum: [available, left_out, system]
+          description: available folders are shared read-only, system folders come with the sandbox, left_out folders are not shared.
+        reason:
+          type: string
+          minLength: 1
+          description: Why a left_out folder is not shared.
+
     PlanningSessionListResponse:
       type: object
       additionalProperties: false
@@ -7369,6 +7432,9 @@ components:
                 "$ref": "#/components/schemas/ThemeIcon"
               },
               "nav.appearance": {
+                "$ref": "#/components/schemas/ThemeIcon"
+              },
+              "nav.tools": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
               "role.operator": {

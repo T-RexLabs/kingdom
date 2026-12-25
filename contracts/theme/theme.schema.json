@@ -194,6 +194,9 @@
         "nav.appearance": {
           "$ref": "#/definitions/icon"
         },
+        "nav.tools": {
+          "$ref": "#/definitions/icon"
+        },
         "role.operator": {
           "$ref": "#/definitions/icon"
         },
@@ -514,6 +517,7 @@
             "nav.analytics": {},
             "nav.connections": {},
             "nav.appearance": {},
+            "nav.tools": {},
             "role.operator": {},
             "role.governance": {},
             "role.coordinator": {},
@@ -550,6 +554,7 @@
             "nav.analytics",
             "nav.connections",
             "nav.appearance",
+            "nav.tools",
             "role.operator",
             "role.governance",
             "role.coordinator",

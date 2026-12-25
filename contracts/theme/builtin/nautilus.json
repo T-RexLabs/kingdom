@@ -267,6 +267,7 @@
     "nav.analytics": "lucide:chart-no-axes-combined",
     "nav.connections": "lucide:link",
     "nav.appearance": "lucide:palette",
+    "nav.tools": "lucide:wrench",
     "work-order": "lucide:file-text",
     "node.work-intake": "lucide:inbox",
     "node.advisor-consultation": "lucide:messages-square",
