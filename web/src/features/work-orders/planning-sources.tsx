@@ -1,6 +1,5 @@
 import { ChevronRight, Github } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { useId, useState, type ReactNode } from "react";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
 import { readStored, writeStored } from "@/lib/stored";
@@ -10,13 +9,12 @@ import { openItemHeadline } from "./open-item-headline";
 import { sourceAttention } from "./planning-source-attention";
 import { AttentionPill, GitHubSourceRow, RunSourceRow } from "./planning-source-rows";
 import { PlanningSourceUpdateReview } from "./planning-source-update-review";
-import { revealInSourceList, SOURCE_LIST_ATTRIBUTE } from "./source-list-scroll";
+import { SOURCE_LIST_ATTRIBUTE } from "./source-list-scroll";
 import type { PlanningExternalSource, PlanningSourceWrites } from "./use-planning-source-writes";
 
 type OpenItemOrigin = components["schemas"]["PlanningSessionOpenItemOrigin"];
 
 const PEEK_LIMIT = 2;
-const ROW_LIMIT = 4;
 
 const foldKey = (sessionId: string) => `kingdom.planning-sources-open.${sessionId}`;
 
@@ -42,10 +40,8 @@ export function PlanningSources({
   onChanged: () => Promise<unknown>;
 }) {
   const [open, setOpenState] = useState(() => readStored(() => localStorage, foldKey(sessionId)) === "open");
-  const [showAll, setShowAll] = useState(false);
   const [reviewing, setReviewing] = useState<PlanningExternalSource>();
   const listID = useId();
-  const listRef = useRef<HTMLDivElement>(null);
   const setOpen = (next: boolean) => {
     setOpenState(next);
     writeStored(() => localStorage, foldKey(sessionId), next ? "open" : "folded");
@@ -66,31 +62,6 @@ export function PlanningSources({
       name: `${source.repository.split("/").pop()}#${source.issue_number}`,
     })),
   ];
-  const rows: { key: string; row: ReactNode }[] = [
-    ...(origin ? [{ key: "run", row: <RunSourceRow origin={origin} /> }] : []),
-    ...sources.map((source) => ({
-      key: source.link_id,
-      row: (
-        <GitHubSourceRow
-          source={source}
-          writes={writes}
-          recoveryPending={recoveryPending}
-          onReviewUpdate={() => setReviewing(source)}
-          onChanged={onChanged}
-        />
-      ),
-    })),
-  ];
-  const hiddenRows = showAll ? 0 : Math.max(0, rows.length - ROW_LIMIT);
-  const toggleShowAll = () => {
-    const revealing = !showAll;
-    // Showing more scrolls the first revealed row into view inside the list; showing fewer returns to the top.
-    flushSync(() => setShowAll(revealing));
-    const list = listRef.current;
-    if (!list) return;
-    if (revealing) revealInSourceList(list.children[ROW_LIMIT]);
-    else list.scrollTop = 0;
-  };
 
   // The recovery notice keeps one place in the tree whether or not sources remain, so a request that resolves by
   // removing the last source doesn't remount it and drop focus or its progress.
@@ -128,24 +99,25 @@ export function PlanningSources({
       ) : null}
       {/* An unresolved request is never folded away: nothing else about sources can change until it is resolved. */}
       {!reviewing && recoveryNotice ? <div className={cn(count > 0 && "px-3 pb-2")}>{recoveryNotice}</div> : null}
-      <div id={listID} hidden={!open || count === 0} className="border-t border-accent/15">
-        {/* The list scrolls inside the band past about four rows, so showing more or opening a row never pushes the
-            chat off the page. Rows past the limit are hidden rather than unmounted, so a row busy with a check or a
-            removal keeps its state. */}
-        <div ref={listRef} {...{ [SOURCE_LIST_ATTRIBUTE]: "" }} className="relative max-h-44 divide-y divide-accent/15 overflow-y-auto overscroll-contain">
-          {rows.map(({ key, row }, index) => (
-            <div key={key} hidden={index >= rows.length - hiddenRows}>
-              {row}
-            </div>
-          ))}
-        </div>
-        {rows.length > ROW_LIMIT ? (
-          <div className="border-t border-accent/15 px-3 py-1">
-            <Button type="button" variant="ghost" size="sm" onClick={toggleShowAll}>
-              {showAll ? "Show Fewer" : `Show ${hiddenRows} More`}
-            </Button>
-          </div>
-        ) : null}
+      {/* The list scrolls inside the band, so many sources or an opened row never push the chat off the page. It stops
+          partway into a fifth row, and that cut-off row is what says there is more to scroll to. */}
+      <div
+        id={listID}
+        hidden={!open || count === 0}
+        {...{ [SOURCE_LIST_ATTRIBUTE]: "" }}
+        className="relative max-h-[10.5rem] divide-y divide-accent/15 overflow-y-auto overscroll-contain border-t border-accent/15"
+      >
+        {origin ? <RunSourceRow origin={origin} /> : null}
+        {sources.map((source) => (
+          <GitHubSourceRow
+            key={source.link_id}
+            source={source}
+            writes={writes}
+            recoveryPending={recoveryPending}
+            onReviewUpdate={() => setReviewing(source)}
+            onChanged={onChanged}
+          />
+        ))}
       </div>
       {reviewing ? (
         <PlanningSourceUpdateReview

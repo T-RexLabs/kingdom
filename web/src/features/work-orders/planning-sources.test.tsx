@@ -177,32 +177,15 @@ describe("PlanningSources", () => {
     expect(screen.getByText(/^Retry after /)).toBeVisible();
   });
 
-  it("keeps a row's work when Show Fewer hides it", async () => {
+  it("lists every source in one list that scrolls instead of growing", async () => {
     const user = userEvent.setup();
-    mount([quiet(1), quiet(2), quiet(3), quiet(4), quiet(5)]);
+    mount([quiet(1), quiet(2), quiet(3), quiet(4), quiet(5)], undefined, { origin });
     await user.click(band());
-    await user.click(screen.getByRole("button", { name: "Show 1 More" }));
-    const last = screen.getByRole("region", { name: "Linked GitHub source owner/repo#5" });
-    await user.click(within(last).getByRole("button", { name: /owner\/repo#5/ }));
-    await user.click(within(last).getByRole("button", { name: "Remove owner/repo#5" }));
-    await user.click(screen.getByRole("button", { name: "Show Fewer" }));
-    await user.click(screen.getByRole("button", { name: "Show 1 More" }));
-    expect(within(last).getByRole("button", { name: "Confirm removing owner/repo#5" })).toBeVisible();
-  });
-
-  it("shows four rows, then the rest on request inside a list that scrolls instead of growing", async () => {
-    const user = userEvent.setup();
-    mount([quiet(1), quiet(2), quiet(3), quiet(4)], undefined, { origin });
-    await user.click(band());
-    expect(screen.getAllByRole("region", { name: /Linked GitHub source|Open Item/ })).toHaveLength(4);
-    await user.click(screen.getByRole("button", { name: "Show 1 More" }));
     const rows = screen.getAllByRole("region", { name: /Linked GitHub source|Open Item/ });
-    expect(rows).toHaveLength(5);
-    // The rows share one scroll container with a capped height, so the band stops growing.
-    const list = rows[4].parentElement!.parentElement!;
-    expect(rows.every((row) => row.parentElement!.parentElement === list)).toBe(true);
-    expect(list).toHaveClass("max-h-44", "overflow-y-auto");
-    expect(screen.getByRole("button", { name: "Show Fewer" })).toBeInTheDocument();
+    expect(rows).toHaveLength(6);
+    expect(rows.every((row) => row.parentElement === rows[0].parentElement)).toBe(true);
+    expect(rows[0].parentElement).toHaveClass("max-h-[10.5rem]", "overflow-y-auto");
+    expect(screen.queryByRole("button", { name: /^Show / })).not.toBeInTheDocument();
   });
 });
 
