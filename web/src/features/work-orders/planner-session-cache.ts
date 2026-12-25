@@ -1,6 +1,6 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { mapHistoryPages } from "@/api/history-pages";
-import type { PlanningSessionDetail, PlanningSessionListResponse } from "@/api/hooks";
+import type { PlanningSessionDetail, PlanningSessionListResponse, RunDetailSummary } from "@/api/hooks";
 import { plannerKeys } from "./planner-query-keys";
 import { plannerWorkspaceState } from "./planner-workspace-state";
 
@@ -9,6 +9,11 @@ export function removeDeletedPlanningSession(qc: QueryClient, sessionId: string)
   plannerWorkspaceState(qc).removeSession(sessionId);
   void qc.invalidateQueries({ queryKey: plannerKeys.all() });
   qc.removeQueries({ queryKey: plannerKeys.detail(sessionId) });
+  // A run whose Open Item links to the session is read again when next shown.
+  qc.removeQueries({
+    queryKey: ["runs"],
+    predicate: (query) => (query.state.data as RunDetailSummary | undefined)?.open_items?.items?.some((item) => item.planning_session_id === sessionId) ?? false,
+  });
 }
 
 export function invalidatePlanningBranch(qc: QueryClient, sessionId: string): void {

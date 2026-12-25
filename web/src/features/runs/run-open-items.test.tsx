@@ -16,8 +16,8 @@ const createSession = {
 };
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, params, className }: { children: ReactNode; to: string; params?: Record<string, string>; className?: string }) => (
-    <a href={to.replace("$sessionId", params?.sessionId ?? "")} className={className}>{children}</a>
+  Link: ({ children, to, params, ...props }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
+    <a href={to.replace("$sessionId", params?.sessionId ?? "")} {...props}>{children}</a>
   ),
   useNavigate: () => navigate,
 }));
@@ -26,9 +26,13 @@ vi.mock("@/features/work-orders/use-create-planning-session-navigation", () => (
   useCreatePlanningSessionNavigation: () => createSession,
 }));
 
+let client = new QueryClient();
+
 function renderItems(openItems: Parameters<typeof RunOpenItems>[0]["openItems"]) {
+  client = new QueryClient();
+  client.setQueryData(["runs", "run-1"], { run_id: "run-1", open_items: openItems });
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <TestThemeProvider>
         <RunOpenItems runId="run-1" openItems={openItems} />
       </TestThemeProvider>
@@ -72,6 +76,8 @@ describe("RunOpenItems", () => {
 
     expect(createSession.mutateAsync).toHaveBeenCalledWith({ open_item: { run_id: "run-1", text: "Confirm the currency." } });
     expect(navigate).toHaveBeenCalledWith(openedSession);
+    // Back on the run, the item continues that session without waiting for a refetch.
+    expect(client.getQueryData<{ open_items: { items: Array<{ planning_session_id?: string }> } }>(["runs", "run-1"])?.open_items.items[0].planning_session_id).toBe("session-9");
   });
 
   it("confirms an unresolved earlier request instead of starting a second session", async () => {
@@ -88,7 +94,9 @@ describe("RunOpenItems", () => {
   it("continues the item's planning session once there is one", () => {
     renderItems({ summarized: true, items: [{ ...currency, planning_session_id: "session-9" }] });
     expect(screen.queryByRole("button", { name: "Discuss in Planning" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Continue in Planning" })).toHaveAttribute("href", "/work-orders/planning/session-9");
+    const link = screen.getByRole("link", { name: "Continue in Planning" });
+    expect(link).toHaveAttribute("href", "/work-orders/planning/session-9");
+    expect(link).toHaveAccessibleDescription("Confirm the currency.");
   });
 
   it("shows why a session couldn't start", () => {
