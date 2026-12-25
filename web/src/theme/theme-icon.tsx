@@ -6,6 +6,9 @@ import type { ThemeAssetURLs } from "./assets";
 import type { IconSlot, ResolvedThemeManifest } from "./contract";
 
 const lucideNames = new Set<string>(iconNames);
+// Slots added after themes were first published; a complete theme that
+// predates one shows its default.
+const defaultIcons: Partial<Record<IconSlot, string>> = { "nav.tools": "lucide:wrench" };
 function IconFallback() { return <Circle size="100%" aria-hidden="true" />; }
 function AssetIcon({ url, size, title, className, original }: { url: string; size: number | string; title?: string; className?: string; original: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -21,7 +24,7 @@ export function ThemeIcon({ slot, size = 20, title, className }: { slot: IconSlo
 }
 /** Scoped package icon for previews; never changes the active appearance. */
 export function ManifestIcon({ theme, assetURLs, slot, size = 20, title, className }: { theme: ResolvedThemeManifest; assetURLs: ThemeAssetURLs; slot: IconSlot | `role.${string}`; size?: number | string; title?: string; className?: string }) {
-  const reference = theme.icons[slot as IconSlot];
+  const reference = theme.icons[slot as IconSlot] ?? defaultIcons[slot as IconSlot];
   const assetID = reference?.startsWith("asset:") ? reference.slice(6) : "";
   if (assetID && theme.assets[assetID]?.mediaType === "image/svg+xml" && assetURLs[assetID]) {
     // The brand is always a shape in the current color (the accent, where Kingdom draws it), so it reads at every time of

@@ -38,6 +38,31 @@ describe("tools page", () => {
     expect(within(screen.getByRole("list", { name: "Extra folders" })).getByText("/opt/toolchains/go")).toBeInTheDocument();
   });
 
+  it("keeps PATH order: system folders split by another folder stay apart, and only real home paths shorten", () => {
+    useAgentToolsMock.mockReturnValue({
+      data: {
+        home: "/Users/ada",
+        folders: [
+          { path: "/usr/bin", status: "system" },
+          { path: "/Users/adam/bin", status: "available" },
+          { path: "/Users/ada", status: "left_out", reason: "It holds your home folder or the whole system." },
+          { path: "/bin", status: "system" },
+        ],
+        extra_folders: [],
+      },
+    });
+    render(<ToolsPage />);
+    const rows = within(screen.getByRole("list", { name: "PATH folders" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual(["/usr/bin", "/Users/adam/bin", "~", "/bin"]);
+    expect(screen.queryByRole("list", { name: "Extra folders" })).not.toBeInTheDocument();
+  });
+
+  it("says it is loading until the folders arrive", () => {
+    useAgentToolsMock.mockReturnValue({});
+    render(<ToolsPage />);
+    expect(screen.getByText("Loading tool folders…")).toHaveAttribute("role", "status");
+  });
+
   it("explains how to add folders when there are none", () => {
     useAgentToolsMock.mockReturnValue({ data: { folders: [], extra_folders: [] } });
     render(<ToolsPage />);

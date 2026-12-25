@@ -71,3 +71,14 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 		t.Errorf("extra folders %v, home %v", payload.ExtraFolders, payload.Home)
 	}
 }
+
+func TestServerGetAgentToolsWithoutAProviderReturnsEmptyLists(t *testing.T) {
+	handler, _ := newAPIServerForTestWithConfig(t, ServerConfig{})
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/agent-tools"})
+	if res.Code != http.StatusOK {
+		t.Fatalf("agent tools = %d (%s)", res.Code, res.Body.String())
+	}
+	if body := strings.TrimSpace(res.Body.String()); body != `{"extra_folders":[],"folders":[]}` {
+		t.Fatalf("body = %s, want empty lists, never null", body)
+	}
+}

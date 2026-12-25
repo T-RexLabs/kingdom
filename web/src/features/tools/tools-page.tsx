@@ -2,12 +2,13 @@ import { EmptyState } from "@/components/empty-state";
 import { WorkspacePage } from "@/components/workspace-page";
 import { Button } from "@/components/ui/button";
 import { useAgentTools, type AgentTools } from "@/api/hooks";
+import { statusDotClass, statusTextClass } from "@/lib/status-system";
+import { cn } from "@/lib/utils";
 
 type Folder = AgentTools["folders"][number];
 type Row = { status: Folder["status"]; paths: string[]; reason?: string };
 
 const statusLabels: Record<Folder["status"], string> = { available: "Available", left_out: "Left Out", system: "System" };
-const statusTones: Record<Folder["status"], string> = { available: "succeeded", left_out: "attention", system: "neutral" };
 
 /** Consecutive system folders share one row; every other folder keeps its own,
  * so the rows read in PATH order. */
@@ -28,11 +29,8 @@ function displayPath(path: string, home?: string) {
 
 function Status({ status }: { status: Folder["status"] }) {
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-2 text-xs"
-      style={{ color: `var(--theme-status-${statusTones[status]}-foreground)` }}
-    >
-      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+    <span className={cn("inline-flex shrink-0 items-center gap-2 text-xs", statusTextClass(status))}>
+      <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", statusDotClass(status))} />
       {statusLabels[status]}
     </span>
   );
@@ -66,7 +64,7 @@ export function ToolsPage() {
       eyebrow="What Agents Can Run"
       wash="stroke"
       title="Tools"
-      description="Agents run the tools on the PATH Kingdom started with, read-only. Restart Kingdom to pick up changes."
+      description="The folders agents' commands can run tools from, read-only. Kingdom reads them when it starts, so restart it to pick up changes."
     >
       {query.error ? (
         <div role="alert" className="rounded-lg border border-status-failed/40 p-4 text-sm">
@@ -79,7 +77,7 @@ export function ToolsPage() {
         <p role="status" className="text-sm text-foreground-muted">Loading tool folders…</p>
       ) : pathRows.length === 0 && extraRows.length === 0 ? (
         <EmptyState title="No Tool Folders">
-          Agents can run only the system's own programs. Add folders under provider.sandbox.toolchain_roots in the Kingdom configuration.
+          Agents can run only the programs their sandbox provides. Add folders under provider.sandbox.toolchain_roots in the Kingdom configuration.
         </EmptyState>
       ) : (
         <div className="space-y-8">

@@ -16,11 +16,13 @@ export function statusToneForKey(status: string): StatusTone {
 		case "awaiting_round_decision":
 		case "awaiting_final_decision":
 		case "blocked":
+		case "left_out":
 		case "paused":
 		case "not_rerun":
 		case "awaiting_decision":
 			return "attention";
 		case "succeeded":
+		case "available":
 		case "committed_success":
 		case "pass":
 			return "succeeded";

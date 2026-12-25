@@ -383,5 +383,8 @@ func discoverShellTools(inherited, protected []string) (shelltools.Tools, string
 			slog.Info("shell PATH folder left out", "folder", folder.Entry, "reason", folder.Reason)
 		}
 	}
+	if home != "" {
+		home = filepath.Clean(home)
+	}
 	return tools, home
 }
