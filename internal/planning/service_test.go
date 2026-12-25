@@ -4248,7 +4248,7 @@ func TestRecoveryLeavesAStuckOperationBlockedWhenItsRequestAdmittedATool(t *test
 	t.Parallel()
 	service, store, db := stuckBoundOperation(t)
 	ctx := context.Background()
-	if _, err := db.Exec(`INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,created_at) VALUES('grant','ppinv_bound','assistant','call','write','{}',?,'2026-04-26T08:55:03Z')`, strings.Repeat("a", 64)); err != nil {
+	if _, err := db.Exec(`INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,created_at) VALUES('grant','ppinv_bound','assistant','call','write','{}',?,1,'2026-04-26T08:55:03Z')`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.RecoverOperations(ctx); err != nil {

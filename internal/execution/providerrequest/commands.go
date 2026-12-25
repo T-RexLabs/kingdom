@@ -63,7 +63,7 @@ func ClaimCommandTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.T
 		return claim, err
 	}
 	var other int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM provider_native_grants WHERE binding_id=? AND message_id=? AND call_id=?`, b.ID, call.MessageID, call.CallID).Scan(&other); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM provider_tool_grants WHERE binding_id=? AND message_id=? AND call_id=?`, b.ID, call.MessageID, call.CallID).Scan(&other); err != nil {
 		return claim, err
 	}
 	if other != 0 {

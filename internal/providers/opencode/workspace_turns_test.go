@@ -51,7 +51,7 @@ func TestFileToolChecksItsPathAfterARunningCommandHasEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	var grants int
-	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_native_grants`).Scan(&grants); err != nil || grants != 0 {
+	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("a refused file tool received a grant: %d %v", grants, err)
 	}
 }
@@ -238,7 +238,7 @@ func TestGatewayRefusesAFileToolOutsideTheWorkspace(t *testing.T) {
 		}
 	}
 	var grants int
-	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_native_grants`).Scan(&grants); err != nil || grants != 0 {
+	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("a refused file tool received a grant: %d %v", grants, err)
 	}
 }

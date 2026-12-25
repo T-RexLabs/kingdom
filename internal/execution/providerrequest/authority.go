@@ -86,7 +86,7 @@ func (a *Authority) AdmitNative(ctx context.Context, call NativeCall) (Grant, er
 func (a *Authority) FinishNative(ctx context.Context, identity providerexecution.RequestIdentity, receipt NativeReceipt) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
 		var owner string
-		if err := tx.QueryRowContext(ctx, `SELECT binding_id FROM provider_native_grants WHERE grant_id=?`, receipt.GrantID).Scan(&owner); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT binding_id FROM provider_tool_grants WHERE grant_id=?`, receipt.GrantID).Scan(&owner); err != nil {
 			return err
 		}
 		if owner != b.ID {

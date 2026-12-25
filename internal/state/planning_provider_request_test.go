@@ -211,7 +211,7 @@ func TestPlanningProviderRequestDeletionRetainsUnclosedOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "native":
-				if _, err := store.db.Exec(`INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,created_at) VALUES('pending-native',?,'assistant','call','write','{}',?,'2026-04-21T16:01:00Z')`, activation.PlanningProviderInvocationID, strings.Repeat("a", 64)); err != nil {
+				if _, err := store.db.Exec(`INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,created_at) VALUES('pending-native',?,'assistant','call','write','{}',?,1,'2026-04-21T16:01:00Z')`, activation.PlanningProviderInvocationID, strings.Repeat("a", 64)); err != nil {
 					t.Fatal(err)
 				}
 			case "command":

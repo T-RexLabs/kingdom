@@ -309,7 +309,7 @@ func TestNativeSchemaRejectsPartialReceiptAndTerminalReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, assignment := range []string{`outcome='completed'`, `native_started=1`, `completed_at='now'`} {
-		if _, err := db.Exec(`UPDATE provider_native_grants SET `+assignment+` WHERE grant_id=?`, grant.ID); err == nil {
+		if _, err := db.Exec(`UPDATE provider_tool_grants SET `+assignment+` WHERE grant_id=?`, grant.ID); err == nil {
 			t.Fatalf("partial receipt accepted: %s", assignment)
 		}
 	}

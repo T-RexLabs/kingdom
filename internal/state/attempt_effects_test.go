@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/retryengine"
 )
 
@@ -17,7 +18,11 @@ func TestAttemptChangedSomethingReadsKingdomsOwnGrants(t *testing.T) {
 		if outcome == "aborted" {
 			receipt = `'aborted',0,created_at`
 		}
-		return `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at) SELECT '` + id + `',binding_id,'message','` + id + `','` + tool + `','{}','` + strings.Repeat("c", 64) + `',` + receipt + `,created_at FROM provider_requests`
+		changes := "0"
+		if registered, _ := agenttools.Lookup(tool); registered.ChangesWorkspace {
+			changes = "1"
+		}
+		return `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,outcome,native_started,completed_at,created_at) SELECT '` + id + `',binding_id,'message','` + id + `','` + tool + `','{}','` + strings.Repeat("c", 64) + `',` + changes + `,` + receipt + `,created_at FROM provider_requests`
 	}
 	command := func(aborted bool) string {
 		abortedAt := "NULL"

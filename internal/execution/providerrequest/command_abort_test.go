@@ -107,7 +107,7 @@ func TestAbandonAcceptsAdmissionsThatAreAlreadyClosedByTheirReceipts(t *testing.
 	db, b, now, _ := admitted(t, OwnerRun)
 	ctx := context.Background()
 	var grantID, digest string
-	if err := db.QueryRow(`SELECT grant_id,identity_digest FROM provider_native_grants WHERE binding_id=?`, b.ID).Scan(&grantID, &digest); err != nil {
+	if err := db.QueryRow(`SELECT grant_id,identity_digest FROM provider_tool_grants WHERE binding_id=?`, b.ID).Scan(&grantID, &digest); err != nil {
 		t.Fatal(err)
 	}
 	started := true

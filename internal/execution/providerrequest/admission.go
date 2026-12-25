@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 )
 
@@ -67,9 +68,8 @@ func requireAdmission(ctx context.Context, tx *sql.Tx, b Binding, now time.Time)
 }
 func AdmitNativeTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.Time) (Grant, error) {
 	var grant Grant
-	switch call.Tool {
-	case "write", "edit", "patch", "read", "glob", "grep":
-	default:
+	tool, ok := agenttools.Lookup(call.Tool)
+	if !ok || tool.Runner != agenttools.OpenCode {
 		return grant, fmt.Errorf("unsupported native tool")
 	}
 	b, err := Get(ctx, tx, call.BindingID)
@@ -80,7 +80,7 @@ func AdmitNativeTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.Ti
 	if err != nil {
 		return grant, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT grant_id,identity_digest FROM provider_native_grants WHERE binding_id=? AND message_id=? AND call_id=?`, b.ID, call.MessageID, call.CallID).Scan(&grant.ID, &grant.Digest)
+	err = tx.QueryRowContext(ctx, `SELECT grant_id,identity_digest FROM provider_tool_grants WHERE binding_id=? AND message_id=? AND call_id=?`, b.ID, call.MessageID, call.CallID).Scan(&grant.ID, &grant.Digest)
 	if err == nil {
 		if grant.Digest != digest {
 			return Grant{}, fmt.Errorf("conflicting native call replay")
@@ -102,7 +102,7 @@ func AdmitNativeTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.Ti
 		return grant, err
 	}
 	grant = Grant{ID: "native_" + digest, Digest: digest, Execute: true}
-	_, err = tx.ExecContext(ctx, `INSERT INTO provider_native_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,created_at) VALUES(?,?,?,?,?,?,?,?)`, grant.ID, b.ID, call.MessageID, call.CallID, call.Tool, input, digest, now.UTC().Format(time.RFC3339Nano))
+	_, err = tx.ExecContext(ctx, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, grant.ID, b.ID, call.MessageID, call.CallID, call.Tool, input, digest, tool.ChangesWorkspace, now.UTC().Format(time.RFC3339Nano))
 	return grant, err
 }
 
@@ -118,7 +118,7 @@ func FinishNativeTx(ctx context.Context, tx *sql.Tx, receipt NativeReceipt, now 
 	var digest string
 	var outcome sql.NullString
 	var started sql.NullBool
-	if err := tx.QueryRowContext(ctx, `SELECT identity_digest,outcome,native_started FROM provider_native_grants WHERE grant_id=?`, receipt.GrantID).Scan(&digest, &outcome, &started); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT identity_digest,outcome,native_started FROM provider_tool_grants WHERE grant_id=?`, receipt.GrantID).Scan(&digest, &outcome, &started); err != nil {
 		return err
 	}
 	if digest != receipt.Digest {
@@ -130,6 +130,6 @@ func FinishNativeTx(ctx context.Context, tx *sql.Tx, receipt NativeReceipt, now 
 		}
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE provider_native_grants SET outcome=?,native_started=?,completed_at=? WHERE grant_id=? AND outcome IS NULL`, receipt.Outcome, *receipt.Started, now.UTC().Format(time.RFC3339Nano), receipt.GrantID)
+	_, err := tx.ExecContext(ctx, `UPDATE provider_tool_grants SET outcome=?,native_started=?,completed_at=? WHERE grant_id=? AND outcome IS NULL`, receipt.Outcome, *receipt.Started, now.UTC().Format(time.RFC3339Nano), receipt.GrantID)
 	return err
 }

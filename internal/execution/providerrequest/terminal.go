@@ -91,7 +91,7 @@ func matchAdmissions(ctx context.Context, q Reader, bindingID string, tools []pr
 		projected[tool.ID] = tool
 	}
 	admitted := make(map[string]bool, len(tools))
-	for _, table := range []string{"provider_native_grants", "provider_command_calls"} {
+	for _, table := range []string{"provider_tool_grants", "provider_command_calls"} {
 		calls, err := admittedCalls(ctx, q, table, bindingID)
 		if err != nil {
 			return err
