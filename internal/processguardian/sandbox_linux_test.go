@@ -78,10 +78,13 @@ func TestLinuxSandboxPlanSearchesTheGivenPathFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(tools, "bin")
+	bin, state := filepath.Join(tools, "bin"), filepath.Join(tools, "var")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	args, payload, files, err := linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ToolchainRoots: []string{tools}, Path: []string{bin, "/usr/bin"}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ToolchainRoots: []string{tools}, Path: []string{bin, "/usr/bin"}, HiddenPaths: []string{state}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +92,9 @@ func TestLinuxSandboxPlanSearchesTheGivenPathFirst(t *testing.T) {
 	defer closeFiles(files...)
 	if !strings.Contains(strings.Join(args, "\x00"), strings.Join([]string{"--ro-bind", tools, tools}, "\x00")) {
 		t.Error("the toolchain root is not mounted read-only")
+	}
+	if !strings.Contains(strings.Join(args, "\x00"), strings.Join([]string{"--ro-bind", tools, tools, "--tmpfs", state, "--remount-ro", state}, "\x00")) {
+		t.Error("the hidden folder is not masked after its root is mounted")
 	}
 	if want := "PATH=" + bin + ":/usr/bin:/usr/local/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"; !slices.Contains(payload.Env, want) {
 		t.Errorf("want %q in %q", want, payload.Env)

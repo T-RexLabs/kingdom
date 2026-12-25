@@ -66,8 +66,10 @@ type SandboxSpec struct {
 	ToolchainRoots []string
 	// Path lists the folders searched before the platform's SystemPath, in
 	// order. Each lies in a ToolchainRoot or a system folder.
-	Path       []string `json:",omitempty"`
-	ScratchDir string
+	Path []string `json:",omitempty"`
+	// HiddenPaths are folders inside ToolchainRoots the command cannot read.
+	HiddenPaths []string `json:",omitempty"`
+	ScratchDir  string
 	// TrackScratch records the application-owned scratch path before release.
 	TrackScratch bool `json:"-"`
 	ProxyURL     string

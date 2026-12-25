@@ -199,7 +199,8 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 	protected := filepath.Join(workspace, ".git")
 	toolchainBin := filepath.Join(toolchain, "bin")
 	beside := filepath.Join(root, "tools", "credentials.toml")
-	for _, directory := range []string{workspace, toolchainBin, sibling, protected} {
+	hidden := filepath.Join(toolchain, "var")
+	for _, directory := range []string{workspace, toolchainBin, hidden, sibling, protected} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -207,8 +208,10 @@ func TestSeatbeltRunsSystemTools(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(toolchainBin, "kd-hello"), []byte("#!/bin/sh\necho hello\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(beside, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, secret := range []string{beside, filepath.Join(hidden, "data")} {
+		if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(workspace, "main.c"), []byte("#include <stdio.h>\nint main(void) { return puts(\"built\") < 0; }\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -258,6 +261,7 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 		{name: "programs on the given PATH run by name", script: `test "$(kd-hello)" = hello`},
 		{name: "the given PATH comes before the system folders", script: `test "$PATH" = ` + strconv.Quote(toolchainBin+":/usr/bin:/bin:/usr/sbin:/sbin")},
 		{name: "files beside a granted folder stay hidden", script: "/bin/cat " + strconv.Quote(beside) + " 2>/dev/null", exit: 1},
+		{name: "hidden folders inside a granted folder stay hidden", script: "/bin/cat " + strconv.Quote(filepath.Join(hidden, "data")) + " 2>/dev/null", exit: 1},
 		{name: "workspace parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(workspace)) + " / >/dev/null"},
 		{name: "toolchain parents resolve", script: "/usr/bin/stat " + strconv.Quote(filepath.Dir(toolchain)) + " >/dev/null"},
 		{name: "the usr folder cannot be listed", script: "/bin/ls /usr 2>/dev/null", exit: 1},
@@ -276,7 +280,7 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
 				Sandbox: &SandboxSpec{
 					Workspace: workspace, ScratchDir: t.TempDir(),
-					ToolchainRoots: []string{toolchain}, Path: []string{toolchainBin}, ProtectedPaths: []string{protected},
+					ToolchainRoots: []string{toolchain}, Path: []string{toolchainBin}, HiddenPaths: []string{hidden}, ProtectedPaths: []string{protected},
 				},
 			}, func(context.Context, Ownership) error { return nil })
 			if err != nil {

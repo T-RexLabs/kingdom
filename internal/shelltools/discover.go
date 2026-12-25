@@ -3,8 +3,11 @@
 package shelltools
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -34,6 +37,8 @@ type Tools struct {
 	Path []string
 	// Roots are the read-only grants that make Path's programs run.
 	Roots []string
+	// Hidden are folders inside Roots that hold state, never tools.
+	Hidden []string
 	// Folders describes every distinct PATH entry, in order.
 	Folders []Folder
 }
@@ -44,12 +49,16 @@ type Options struct {
 	// System folders are provided by the sandbox; they keep their PATH place
 	// and are neither scanned nor granted.
 	System []string
-	// Home is the host home folder. Neither it nor any folder directly inside
-	// it is granted unless it is itself on PATH, because such folders mix
-	// tools with credentials and application data.
+	// Home is the host home folder. Inside it, only bin folders and the
+	// install folders above them are granted, never a folder directly inside
+	// home: such folders mix tools with credentials and application data.
 	Home string
 	// Protected paths, and anything overlapping them, are never granted.
+	// They need not exist yet.
 	Protected []string
+	// Check rejects a folder the platform sandbox cannot share. Discovery
+	// leaves such folders out instead of failing every command.
+	Check func(folder string) error
 }
 
 const (
@@ -59,18 +68,24 @@ const (
 	reasonProtected = "It overlaps the project or Kingdom's own files."
 	reasonShared    = "It holds your home folder or the whole system."
 	reasonReserved  = "Temporary and runtime system folders are never shared."
+	reasonSeparator = "Its path contains the PATH separator."
+	reasonSandbox   = "The sandbox can't share it."
 )
 
 // reserved folders belong to each sandbox or to the running system.
 var reserved = []string{"/proc", "/dev", "/run", "/tmp", "/private/tmp", "/var/tmp"}
 
-// Discover reads the PATH in opts. A folder is shared with its resolved path
-// on PATH; the folder, the folder each of its programs really lives in, and
-// for a bin or sbin folder its parent install folder are granted read-only.
+// stateFolder holds an install folder's databases and logs, never its tools.
+const stateFolder = "var"
+
+// Discover reads the PATH in opts. Each shared folder goes on PATH by its
+// resolved path and is granted read-only with the folders its programs
+// really live in. A bin or sbin folder also grants its install folder, whose
+// var folder stays hidden.
 func Discover(opts Options) Tools {
-	d := discovery{home: resolve(opts.Home), system: map[string]bool{}}
+	d := discovery{home: resolve(opts.Home), system: map[string]bool{}, check: opts.Check}
 	for _, path := range opts.Protected {
-		if path = resolve(path); path != "" {
+		if path = resolveExisting(path); path != "" {
 			d.protected = append(d.protected, path)
 		}
 	}
@@ -98,6 +113,7 @@ func Discover(opts Options) Tools {
 		}
 	}
 	tools.Roots = outermost(d.roots)
+	tools.Hidden = d.hidden
 	return tools
 }
 
@@ -105,7 +121,9 @@ type discovery struct {
 	home      string
 	system    map[string]bool
 	protected []string
+	check     func(string) error
 	roots     []string
+	hidden    []string
 }
 
 func (d *discovery) classify(entry string) (Status, string, string) {
@@ -125,6 +143,8 @@ func (d *discovery) classify(entry string) (Status, string, string) {
 	switch {
 	case d.system[resolved]:
 		return System, "", resolved
+	case strings.ContainsRune(resolved, filepath.ListSeparator):
+		return LeftOut, reasonSeparator, ""
 	case filepath.Base(resolved) == "shims":
 		return LeftOut, reasonShims, ""
 	case d.holdsHome(resolved):
@@ -133,13 +153,16 @@ func (d *discovery) classify(entry string) (Status, string, string) {
 		return LeftOut, reasonReserved, ""
 	case d.overlapsProtected(resolved):
 		return LeftOut, reasonProtected, ""
+	case d.check != nil && d.check(resolved) != nil:
+		return LeftOut, reasonSandbox, ""
 	}
 	return Available, "", resolved
 }
 
 // grantFolder grants a PATH folder and the real folders of its programs.
 func (d *discovery) grantFolder(folder string) {
-	d.grant(folder)
+	d.add(folder)
+	d.widen(folder)
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return
@@ -153,34 +176,57 @@ func (d *discovery) grantFolder(folder string) {
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 			continue
 		}
-		if location := filepath.Dir(program); location != folder && !d.shared(location) {
-			d.grant(location)
+		location := filepath.Dir(program)
+		// Inside home only bin folders are tool folders; anything else, such
+		// as an application's own folder, may hold its credentials.
+		if location == folder || d.shared(location) || (d.inHome(location) && !isBin(location)) {
+			continue
 		}
+		d.add(location)
+		d.widen(location)
 	}
 }
 
-// grant adds folder and, for a bin or sbin folder, its install folder.
-func (d *discovery) grant(folder string) {
-	d.add(folder)
-	if name := filepath.Base(folder); name == "bin" || name == "sbin" {
-		if install := filepath.Dir(folder); !d.shared(install) {
-			d.add(install)
-		}
-	}
-}
-
-func (d *discovery) add(folder string) {
-	if d.system[folder] || d.holdsHome(folder) || d.overlapsProtected(folder) || slices.Contains(d.roots, folder) {
+// widen grants a bin folder's install folder and hides its var folder, where
+// a prefix such as Homebrew's keeps databases and logs.
+func (d *discovery) widen(folder string) {
+	install := filepath.Dir(folder)
+	if !isBin(folder) || d.shared(install) || !d.add(install) {
 		return
 	}
-	d.roots = append(d.roots, folder)
+	state := filepath.Join(install, stateFolder)
+	if info, err := os.Stat(state); err == nil && info.IsDir() && !slices.Contains(d.hidden, state) {
+		d.hidden = append(d.hidden, state)
+	}
 }
 
-// shared folders mix tools with other data and are only granted when they
-// are themselves on PATH.
-func (d *discovery) shared(folder string) bool {
-	return d.holdsHome(folder) || folder == "/usr" || (d.home != "" && filepath.Dir(folder) == d.home)
+func isBin(folder string) bool {
+	name := filepath.Base(folder)
+	return name == "bin" || name == "sbin"
 }
+
+// add grants folder and reports whether it is granted.
+func (d *discovery) add(folder string) bool {
+	if slices.Contains(d.roots, folder) {
+		return true
+	}
+	if d.system[folder] || d.holdsHome(folder) || d.overlapsProtected(folder) ||
+		strings.ContainsRune(folder, filepath.ListSeparator) || (d.check != nil && d.check(folder) != nil) {
+		return false
+	}
+	d.roots = append(d.roots, folder)
+	return true
+}
+
+// shared folders mix tools with other data and are granted only when they are
+// themselves on PATH: the filesystem root and its direct children, home and
+// its ancestors, and folders directly inside home.
+func (d *discovery) shared(folder string) bool {
+	parent := filepath.Dir(folder)
+	return d.holdsHome(folder) || filepath.Dir(parent) == parent || (d.home != "" && samePath(parent, d.home))
+}
+
+func (d *discovery) inHome(folder string) bool { return d.home != "" && within(d.home, folder) }
 
 func (d *discovery) holdsHome(folder string) bool {
 	return filepath.Dir(folder) == folder || (d.home != "" && within(folder, d.home))
@@ -190,8 +236,22 @@ func (d *discovery) overlapsProtected(folder string) bool {
 	return slices.ContainsFunc(d.protected, func(path string) bool { return within(path, folder) || within(folder, path) })
 }
 
+// caseInsensitive volumes are the default on macOS and Windows; comparing
+// without case can only leave more out.
+var caseInsensitive = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+func samePath(first, second string) bool {
+	if caseInsensitive {
+		return strings.EqualFold(first, second)
+	}
+	return first == second
+}
+
 // within reports whether path is root or inside it.
 func within(root, path string) bool {
+	if caseInsensitive {
+		root, path = strings.ToLower(root), strings.ToLower(path)
+	}
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
@@ -205,6 +265,26 @@ func resolve(path string) string {
 		return ""
 	}
 	return resolved
+}
+
+// resolveExisting resolves the existing part of path and keeps the rest, so
+// a path created later is still recognized.
+func resolveExisting(path string) string {
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved
+	}
+	parent := filepath.Dir(path)
+	if !errors.Is(err, fs.ErrNotExist) || parent == path {
+		return ""
+	}
+	if base := resolveExisting(parent); base != "" {
+		return filepath.Join(base, filepath.Base(path))
+	}
+	return ""
 }
 
 // outermost drops roots that lie inside another root.

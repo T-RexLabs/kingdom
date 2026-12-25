@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -74,32 +75,34 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 
 // shellAccess is what one command may read and search for programs: the
 // configured folders first, then the folders from Kingdom's PATH in order. A
-// discovered folder that overlaps this command's workspace is left out for
-// this command, with the PATH entries inside it.
-func (cfg commandSandboxConfig) shellAccess(workspace string) (roots, path []string, err error) {
+// discovered folder that overlaps this command's workspace, or was removed
+// since Kingdom started, is left out for this command with the PATH entries
+// inside it.
+func (cfg commandSandboxConfig) shellAccess(workspace string) (roots, path, hidden []string, err error) {
 	for _, toolchain := range cfg.toolchains {
 		overlaps, err := sandboxPathsOverlap(workspace, toolchain)
 		if err != nil {
-			return nil, nil, fmt.Errorf("check shell workspace and toolchain: %w", err)
+			return nil, nil, nil, fmt.Errorf("check shell workspace and toolchain: %w", err)
 		}
 		if overlaps {
-			return nil, nil, fmt.Errorf("shell toolchain overlaps the command workspace: %q", toolchain)
+			return nil, nil, nil, fmt.Errorf("shell toolchain overlaps the command workspace: %q", toolchain)
 		}
 		roots = append(roots, toolchain)
 		path = append(path, filepath.Join(toolchain, "bin"), toolchain)
 	}
-	var dropped []string
+	var dropped, kept []string
 	for _, root := range cfg.tools.Roots {
 		overlaps, err := sandboxPathsOverlap(workspace, root)
 		if err != nil {
-			return nil, nil, fmt.Errorf("check shell workspace and PATH folder: %w", err)
+			return nil, nil, nil, fmt.Errorf("check shell workspace and PATH folder: %w", err)
 		}
-		if overlaps {
+		if info, err := os.Stat(root); overlaps || err != nil || !info.IsDir() {
 			dropped = append(dropped, root)
 			continue
 		}
-		roots = append(roots, root)
+		kept = append(kept, root)
 	}
+	roots = append(roots, kept...)
 	for _, folder := range cfg.tools.Path {
 		if slices.Contains(path, folder) || pathWithin(workspace, folder) ||
 			slices.ContainsFunc(dropped, func(root string) bool { return pathWithin(root, folder) }) {
@@ -107,7 +110,12 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (roots, path []str
 		}
 		path = append(path, folder)
 	}
-	return roots, path, nil
+	for _, folder := range cfg.tools.Hidden {
+		if slices.ContainsFunc(kept, func(root string) bool { return pathWithin(root, folder) }) {
+			hidden = append(hidden, folder)
+		}
+	}
+	return roots, path, hidden, nil
 }
 
 type commandSandbox struct {
@@ -132,7 +140,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 			return nil, fmt.Errorf("shell workspace overlaps a trusted Kingdom or OpenCode path: %q", path)
 		}
 	}
-	roots, path, err := cfg.shellAccess(root)
+	roots, path, hidden, err := cfg.shellAccess(root)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +173,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	}
 	sandbox := &commandSandbox{runtimeRoot: cfg.runtimeRoot, spec: processguardian.SandboxSpec{
 		Workspace: root, ScratchDir: scratch, TrackScratch: true,
-		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: roots, Path: path,
+		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: roots, Path: path, HiddenPaths: hidden,
 	}}
 	if runtime.GOOS == "linux" {
 		sandbox.spec.ReservedNames = shellReservedNames
@@ -350,7 +358,8 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 	return slices.Compact(protected), nil
 }
 
-// discoverShellTools reads the PATH Kingdom started with. Windows uses only
+// discoverShellTools reads the PATH Kingdom started with and logs the
+// folders it leaves out. Windows uses only
 // the configured toolchain folders: its installs have no bin layout to follow.
 func discoverShellTools(inherited, protected []string) shelltools.Tools {
 	if runtime.GOOS == "windows" {
@@ -361,10 +370,17 @@ func discoverShellTools(inherited, protected []string) shelltools.Tools {
 	if account, err := user.Current(); home == "" && err == nil {
 		home = account.HomeDir
 	}
-	return shelltools.Discover(shelltools.Options{
+	tools := shelltools.Discover(shelltools.Options{
 		PathList:  serviceEnvValue(inherited, "PATH"),
 		System:    processguardian.SystemPath(),
 		Home:      home,
 		Protected: protected,
+		Check:     processguardian.CheckToolchainRoot,
 	})
+	for _, folder := range tools.Folders {
+		if folder.Status == shelltools.LeftOut {
+			slog.Info("shell PATH folder left out", "folder", folder.Entry, "reason", folder.Reason)
+		}
+	}
+	return tools
 }

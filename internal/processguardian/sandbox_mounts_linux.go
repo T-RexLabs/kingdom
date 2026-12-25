@@ -154,6 +154,16 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		}
 		args = append(args, "--ro-bind", canonical, canonical)
 	}
+	for _, hidden := range spec.HiddenPaths {
+		if _, err := os.Stat(hidden); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		canonical, err := canonicalLinuxDirectory(hidden)
+		if err != nil {
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("resolve hidden Bubblewrap path %q: %w", hidden, err)
+		}
+		args = append(args, "--tmpfs", canonical, "--remount-ro", canonical)
+	}
 	payload := linuxSandboxPayload{
 		Path: command.Path, Args: command.Args, Dir: directory,
 		Env: []string{

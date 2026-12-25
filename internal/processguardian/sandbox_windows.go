@@ -294,6 +294,7 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 		}
 		policy.readOnly = append(policy.readOnly, canonical)
 	}
+	policy.denied = append(policy.denied, spec.HiddenPaths...)
 	// ProcessContainer can grant access independently through application-package
 	// ACLs. Explicitly deny accessible drive roots, then grant specific children.
 	drives, err := windows.GetLogicalDrives()

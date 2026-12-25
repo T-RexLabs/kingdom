@@ -108,6 +108,9 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	for _, root := range spec.ToolchainRoots {
 		addPathRule("allow file-read* file-map-executable process-exec", "subpath", root)
 	}
+	for _, hidden := range spec.HiddenPaths {
+		addPathRule("deny file-read* file-map-executable process-exec", "subpath", hidden)
+	}
 	// Path resolution stats every parent of an allowed root. This grants the
 	// parents' metadata without exposing their entries.
 	for _, root := range slices.Concat([]string{workspace, scratch}, spec.ToolchainRoots) {

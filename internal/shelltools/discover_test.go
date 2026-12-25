@@ -51,6 +51,7 @@ func TestDiscoverSharesPathFoldersAndTheirInstallFolders(t *testing.T) {
 	// A prefix whose bin links into kegs that link to each other (Homebrew).
 	program(at("brew", "Cellar", "go", "1", "libexec", "bin", "go"))
 	link("../Cellar/go/1/libexec/bin/go", at("brew", "bin", "go"))
+	file(at("brew", "var", "postgres", "data"))
 	// Bin folders directly in home sit beside credentials.
 	program(at("home", ".cargo", "bin", "cargo-tool"))
 	file(at("home", ".cargo", "credentials.toml"))
@@ -62,6 +63,10 @@ func TestDiscoverSharesPathFoldersAndTheirInstallFolders(t *testing.T) {
 	program(at("apps", "Docker.app", "Contents", "Resources", "bin", "docker"))
 	link(at("apps", "Docker.app", "Contents", "Resources", "bin", "docker"), at("home", ".docker", "bin", "docker"))
 	file(at("home", ".docker", "config.json"))
+	// A program linked into an application's folder in home, beside its token.
+	program(at("home", ".config", "app", "run"))
+	file(at("home", ".config", "app", "token"))
+	link(at("home", ".config", "app", "run"), at("home", ".local", "bin", "app"))
 	// A PATH folder reached through a link (sdkman's current).
 	program(at("home", ".sdkman", "candidates", "java", "25", "bin", "java"))
 	link("25", at("home", ".sdkman", "candidates", "java", "current"))
@@ -106,15 +111,23 @@ func TestDiscoverSharesPathFoldersAndTheirInstallFolders(t *testing.T) {
 		t.Errorf("Path =\n%s\nwant\n%s", strings.Join(tools.Path, "\n"), strings.Join(wantPath, "\n"))
 	}
 	wantRoots := []string{
-		node, at("brew"), at("home", ".cargo", "bin"), at("home", ".local", "bin"),
+		node, at("brew"),
+		at("home", ".cargo", "bin"), at("home", ".local", "bin"),
 		at("home", ".local", "pipx", "venvs", "poetry"), at("home", ".docker", "bin"),
 		at("apps", "Docker.app", "Contents", "Resources"), at("home", ".sdkman", "candidates", "java", "25"), at("tools"),
+	}
+	if want := []string{at("brew", "var")}; !slices.Equal(tools.Hidden, want) {
+		t.Errorf("Hidden = %v, want %v", tools.Hidden, want)
 	}
 	if got, want := sorted(tools.Roots), sorted(wantRoots); !slices.Equal(got, want) {
 		t.Errorf("Roots =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	for _, secret := range []string{at("home", ".cargo", "credentials.toml"), at("home", ".local", "share", "app", "auth.json"), at("home", ".docker", "config.json"), at("project", "bin", "tool")} {
-		if slices.ContainsFunc(tools.Roots, func(root string) bool { return within(root, secret) }) {
+	for _, secret := range []string{
+		at("home", ".cargo", "credentials.toml"), at("home", ".local", "share", "app", "auth.json"), at("home", ".docker", "config.json"),
+		at("project", "bin", "tool"), at("brew", "var", "postgres", "data"), at("home", ".config", "app", "token"),
+	} {
+		if slices.ContainsFunc(tools.Roots, func(root string) bool { return within(root, secret) }) &&
+			!slices.ContainsFunc(tools.Hidden, func(hidden string) bool { return within(hidden, secret) }) {
 			t.Errorf("%s is readable through %v", secret, tools.Roots)
 		}
 	}
@@ -153,6 +166,64 @@ func TestDiscoverWithoutHomeStillRefusesTheWholeSystem(t *testing.T) {
 	tools := Discover(Options{PathList: "/"})
 	if len(tools.Path) != 0 || len(tools.Roots) != 0 || tools.Folders[0].Reason != reasonShared {
 		t.Fatalf("the filesystem root must never be shared: %+v", tools)
+	}
+}
+
+func TestDiscoverNeverWidensToTheFilesystemRootsChildren(t *testing.T) {
+	d := discovery{home: "/home/user"}
+	for folder, shared := range map[string]bool{
+		"/": true, "/snap": true, "/opt": true, "/usr": true, "/opt/homebrew": false, "/usr/local": false,
+		"/home": true, "/home/user": true, "/home/user/.cargo": true, "/home/user/.nvm/versions/node/v1": false,
+	} {
+		if d.shared(folder) != shared {
+			t.Errorf("shared(%s) = %t, want %t", folder, !shared, shared)
+		}
+	}
+}
+
+func TestDiscoverGuardsProtectedPathsCreatedLater(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "tool", "bin")
+	if err := os.MkdirAll(filepath.Join(root, "tool", "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tools := Discover(Options{PathList: bin, Protected: []string{filepath.Join(root, "tool", "data", "state", "later.db")}})
+	if !slices.Equal(tools.Roots, []string{bin}) {
+		t.Fatalf("roots = %v, want only %s: the install folder holds a protected path that doesn't exist yet", tools.Roots, bin)
+	}
+}
+
+func TestDiscoverLeavesOutFoldersTheSandboxCannotShare(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, accepted := filepath.Join(root, "mounted", "bin"), filepath.Join(root, "tools", "bin")
+	for _, folder := range []string{refused, accepted} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tools := Discover(Options{
+		PathList: refused + string(os.PathListSeparator) + accepted,
+		Check: func(folder string) error {
+			if within(filepath.Join(root, "mounted"), folder) {
+				return os.ErrPermission
+			}
+			return nil
+		},
+	})
+	if tools.Folders[0].Status != LeftOut || tools.Folders[0].Reason != reasonSandbox {
+		t.Errorf("refused folder = %+v", tools.Folders[0])
+	}
+	if !slices.Equal(tools.Path, []string{accepted}) || !slices.Equal(tools.Roots, []string{filepath.Dir(accepted)}) {
+		t.Errorf("Path %v, Roots %v, want only %s and its install folder", tools.Path, tools.Roots, accepted)
 	}
 }
 

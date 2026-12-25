@@ -147,7 +147,7 @@ func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
 	if err := os.Mkdir(workspace, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	roots, path, err := service.requests.commands.sandbox.shellAccess(workspace)
+	roots, path, _, err := service.requests.commands.sandbox.shellAccess(workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
 	}
 }
 
-func TestOpenCodeShellAccessLeavesOutPathFoldersOverlappingTheWorkspace(t *testing.T) {
+func TestOpenCodeShellAccessLeavesOutOverlappingAndRemovedPathFolders(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -172,23 +172,28 @@ func TestOpenCodeShellAccessLeavesOutPathFoldersOverlappingTheWorkspace(t *testi
 			t.Fatal(err)
 		}
 	}
+	removed := filepath.Join(root, "uninstalled", "bin")
 	cfg := commandSandboxConfig{tools: shelltools.Tools{
-		Path:  []string{inside, outside, "/usr/bin"},
-		Roots: []string{root, filepath.Dir(outside)},
+		Path:   []string{inside, removed, outside, "/usr/bin"},
+		Roots:  []string{filepath.Dir(inside), removed, outside},
+		Hidden: []string{filepath.Join(filepath.Dir(inside), "var"), filepath.Join(outside, "var")},
 	}}
-	roots, path, err := cfg.shellAccess(workspace)
+	roots, path, hidden, err := cfg.shellAccess(workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{filepath.Dir(outside)}; !slices.Equal(roots, want) {
+	if want := []string{outside}; !slices.Equal(roots, want) {
 		t.Errorf("roots = %v, want %v", roots, want)
 	}
-	if want := []string{"/usr/bin"}; !slices.Equal(path, want) {
-		t.Errorf("PATH = %v, want only folders outside the dropped root and workspace: %v", path, want)
+	if want := []string{outside, "/usr/bin"}; !slices.Equal(path, want) {
+		t.Errorf("PATH = %v, want no folder inside the workspace, an overlapping root or a removed one: %v", path, want)
+	}
+	if want := []string{filepath.Join(outside, "var")}; !slices.Equal(hidden, want) {
+		t.Errorf("hidden = %v, want only folders inside kept roots %v", hidden, want)
 	}
 
 	cfg = commandSandboxConfig{toolchains: []string{root}}
-	if _, _, err := cfg.shellAccess(workspace); err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps the command workspace") {
+	if _, _, _, err := cfg.shellAccess(workspace); err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps the command workspace") {
 		t.Fatalf("a configured folder overlapping the workspace must fail, got %v", err)
 	}
 }
