@@ -18,23 +18,33 @@ globalThis[CONFIGURATION] ??= (() => {
 })()
 const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATION]
 
+// The tools Kingdom runs that this plugin forwards to it; each has its own
+// implementation below.
+const KINGDOM_RUN_TOOLS = new Set(["shell"])
+
 // Kingdom's tool registry names every tool; this plugin keeps no list of its
-// own. OpenCode runs a native tool only after Kingdom grants the exact call.
-// A missing list leaves no tool, and setup refuses to start without one.
-const TOOLS = (() => {
+// own. OpenCode runs a native tool only after Kingdom grants the exact call. A
+// list the plugin cannot honour is refused whole, and setup does not start, so
+// a misread list can never leave a stock tool running without a grant.
+function readTools(text) {
+  let tools
   try {
-    return JSON.parse(toolList)
+    tools = JSON.parse(text)
   } catch {
-    return []
+    return undefined
   }
-})()
-const NATIVE_TOOLS = TOOLS.filter((tool) => tool.runner === "opencode").map((tool) => tool.name)
+  if (!Array.isArray(tools) || tools.length === 0) return undefined
+  const honoured = (tool) => typeof tool?.name === "string" && tool.name !== "" && (tool.runner === "opencode" || (tool.runner === "kingdom" && KINGDOM_RUN_TOOLS.has(tool.name)))
+  return tools.every(honoured) ? tools : undefined
+}
+const TOOLS = readTools(toolList)
+const NATIVE_TOOLS = (TOOLS ?? []).filter((tool) => tool.runner === "opencode").map((tool) => tool.name)
 // The only tools a managed server keeps: each one runs only through Kingdom.
 // OpenCode files its own tools under broad permissions (its worktree removal
 // counts as an edit), so a role's permissions alone would offer tools that
 // Kingdom never sees. The server loads no other plugin or MCP server, so every
 // tool exists before this plugin's transform removes it.
-const MANAGED_TOOLS = new Set(TOOLS.map((tool) => tool.name))
+const MANAGED_TOOLS = new Set((TOOLS ?? []).map((tool) => tool.name))
 const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
 const SEARCH_LIMIT = 100
 const WIDEST_SEARCH = 10_000
@@ -179,7 +189,7 @@ const profileSchema = objectSchema({ profileID: { type: "string" } }, ["profileI
 export default {
   id: "kingdom.runtime",
   async setup(ctx) {
-    if (!authority || !token || !instanceID || !outbox || !MANAGED_TOOLS.size) throw new Error("Kingdom runtime configuration is missing")
+    if (!authority || !token || !instanceID || !outbox || !TOOLS) throw new Error("Kingdom runtime configuration is missing or invalid")
     const location = ctx.location.directory
     const generation = crypto.randomUUID()
     // Profiles are never redefined: the server resolves an agent by ID at every
