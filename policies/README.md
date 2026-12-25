@@ -63,6 +63,8 @@ Role defaults and the current node class override are combined. Global denials t
 
 Replace the old `build` and `dependency_install` keys with the canonical class for the intended step, such as `delegated_execution` for Build or `validation_gates` for validators. Kingdom reports an error for an unknown class at startup, including in an existing operator-edited policy.
 
+The `platform_node_class_overrides` key is gone: the shipped registry grants now apply on every platform. Move any of its entries into `node_class_overrides` and delete the key, or rewrite the policy with `kd init --force`. Kingdom refuses to start while a policy still has it.
+
 The public Go module proxy can redirect archives to a shared Cloud Storage hostname. For cold-cache Go builds, configure an HTTPS module mirror that serves the required archives, add the mirror hostname to the appropriate builder or validator grants, and set `GOPROXY` to the mirror URL in the build command. Verify a download with an empty module cache before relying on the mirror for managed steps.
 
 ### Adjust Retry Behavior
