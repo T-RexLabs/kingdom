@@ -75,11 +75,22 @@ func releaseFor(server *httptest.Server, version string, archive []byte) release
 	}
 }
 
+// installFor installs the release and closes the installation with the test.
+func installFor(t *testing.T, root string, rel release, client *http.Client) (string, error) {
+	t.Helper()
+	installation, err := install(t.Context(), root, rel, client)
+	if err != nil {
+		return "", err
+	}
+	t.Cleanup(func() { _ = installation.Close() })
+	return installation.Executable, nil
+}
+
 func TestInstallUnpacksTheVerifiedArchive(t *testing.T) {
 	archive := testArchive(t)
 	server, _ := serve(t, archive)
 	root := t.TempDir()
-	executable, err := install(t.Context(), root, releaseFor(server, "1.0.0", archive), server.Client())
+	executable, err := installFor(t, root, releaseFor(server, "1.0.0", archive), server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +113,12 @@ func TestInstallReusesAnExistingInstallWithoutTheNetwork(t *testing.T) {
 	server, requests := serve(t, archive)
 	root := t.TempDir()
 	rel := releaseFor(server, "1.0.0", archive)
-	first, err := install(t.Context(), root, rel, server.Client())
+	first, err := installFor(t, root, rel, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
 	server.Close()
-	second, err := install(t.Context(), root, rel, server.Client())
+	second, err := installFor(t, root, rel, server.Client())
 	if err != nil || second != first {
 		t.Fatalf("second install = %q, %v; want %q", second, err, first)
 	}
@@ -128,7 +139,7 @@ func TestInstallRefusesAnArchiveThatIsNotThePinnedOne(t *testing.T) {
 			root := t.TempDir()
 			rel := releaseFor(server, "1.0.0", archive)
 			change(&rel)
-			if _, err := install(t.Context(), root, rel, server.Client()); !errors.Is(err, ErrIntegrity) {
+			if _, err := installFor(t, root, rel, server.Client()); !errors.Is(err, ErrIntegrity) {
 				t.Fatalf("install error = %v, want ErrIntegrity", err)
 			}
 			assertOnlyEntries(t, root)
@@ -151,7 +162,7 @@ func TestInstallRefusesUnsafeArchiveEntries(t *testing.T) {
 			server, _ := serve(t, archive)
 			parent := t.TempDir()
 			root := filepath.Join(parent, "browser")
-			if _, err := install(t.Context(), root, releaseFor(server, "1.0.0", archive), server.Client()); err == nil {
+			if _, err := installFor(t, root, releaseFor(server, "1.0.0", archive), server.Client()); err == nil {
 				t.Fatal("an unsafe archive entry was installed")
 			}
 			assertOnlyEntries(t, root)
@@ -164,7 +175,7 @@ func TestInstallRefusesAnArchiveWithoutTheBrowser(t *testing.T) {
 	archive := testArchive(t, zipEntry{name: "README", mode: 0o644, body: "no browser"})
 	server, _ := serve(t, archive)
 	root := t.TempDir()
-	if _, err := install(t.Context(), root, releaseFor(server, "1.0.0", archive), server.Client()); err == nil {
+	if _, err := installFor(t, root, releaseFor(server, "1.0.0", archive), server.Client()); err == nil {
 		t.Fatal("an archive without the browser was installed")
 	}
 	assertOnlyEntries(t, root)
@@ -179,7 +190,7 @@ func TestConcurrentInstallsDownloadOnce(t *testing.T) {
 	executables := make([]string, 4)
 	errs := make([]error, 4)
 	for i := range executables {
-		wait.Go(func() { executables[i], errs[i] = install(t.Context(), root, rel, server.Client()) })
+		wait.Go(func() { executables[i], errs[i] = installFor(t, root, rel, server.Client()) })
 	}
 	wait.Wait()
 	for i := range executables {
@@ -198,7 +209,7 @@ func TestInstallOfflineReportsErrOffline(t *testing.T) {
 	rel := releaseFor(server, "1.0.0", archive)
 	server.Close()
 	root := t.TempDir()
-	if _, err := install(t.Context(), root, rel, server.Client()); !errors.Is(err, ErrOffline) {
+	if _, err := installFor(t, root, rel, server.Client()); !errors.Is(err, ErrOffline) {
 		t.Fatalf("install error = %v, want ErrOffline", err)
 	}
 	assertOnlyEntries(t, root)
@@ -209,18 +220,19 @@ func TestInstallReportsAFailedResponse(t *testing.T) {
 	t.Cleanup(server.Close)
 	archive := testArchive(t)
 	root := t.TempDir()
-	_, err := install(t.Context(), root, releaseFor(server, "1.0.0", archive), server.Client())
+	_, err := installFor(t, root, releaseFor(server, "1.0.0", archive), server.Client())
 	if err == nil || errors.Is(err, ErrOffline) || errors.Is(err, ErrIntegrity) {
 		t.Fatalf("install error = %v, want a failed download", err)
 	}
 	assertOnlyEntries(t, root)
 }
 
-func TestInstallRemovesOtherVersions(t *testing.T) {
+func TestInstallRemovesOtherVersionsNothingUses(t *testing.T) {
 	archive := testArchive(t)
 	server, _ := serve(t, archive)
 	root := t.TempDir()
-	if _, err := install(t.Context(), root, releaseFor(server, "0.9.0", archive), server.Client()); err != nil {
+	old, err := install(t.Context(), root, releaseFor(server, "0.9.0", archive), server.Client())
+	if err != nil {
 		t.Fatal(err)
 	}
 	// What an interrupted install leaves behind.
@@ -230,10 +242,26 @@ func TestInstallRemovesOtherVersions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".download-123"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := install(t.Context(), root, releaseFor(server, "1.0.0", archive), server.Client()); err != nil {
+	// A Kingdom that still runs the old version keeps it.
+	if _, err := installFor(t, root, releaseFor(server, "1.0.0", archive), server.Client()); err != nil {
+		t.Fatal(err)
+	}
+	assertOnlyEntries(t, root, "0.9.0-"+testPlatform, "1.0.0-"+testPlatform)
+	if !fileExists(old.Executable) {
+		t.Fatal("the version in use lost its browser")
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installFor(t, root, releaseFor(server, "1.0.0", archive), server.Client()); err != nil {
 		t.Fatal(err)
 	}
 	assertOnlyEntries(t, root, "1.0.0-"+testPlatform)
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func TestInstallWaitsForTheLockOnlyWhileItsContextLives(t *testing.T) {

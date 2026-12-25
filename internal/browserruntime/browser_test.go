@@ -207,3 +207,32 @@ func TestDoneReportsABrowserThatExited(t *testing.T) {
 		t.Fatalf("NewTab after an exit = %v", err)
 	}
 }
+
+// Close ends an action that would otherwise never finish, such as loading a
+// page whose server never answers.
+func TestCloseEndsARunningAction(t *testing.T) {
+	launcher := testLauncher(t)
+	release := make(chan struct{})
+	defer close(release)
+	site := grantedSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	tab := newTab(t, launch(t, launcher, site))
+	navigated := make(chan error, 1)
+	go func() { navigated <- tab.Navigate(context.Background(), site.url("/")) }()
+	time.Sleep(300 * time.Millisecond)
+	if err := tab.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-navigated:
+		if err == nil {
+			t.Fatal("the navigation succeeded")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not end the navigation")
+	}
+}

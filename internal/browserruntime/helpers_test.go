@@ -100,13 +100,15 @@ func testLauncher(t *testing.T) Launcher {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
-	executable, err := browserinstall.Install(ctx, cache)
+	installation, err := browserinstall.Install(ctx, cache)
 	if errors.Is(err, browserinstall.ErrUnsupported) {
 		t.Skip(err)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = installation.Close() })
+	executable := installation.Executable
 	if err := browserinstall.CheckLibraries(ctx, executable); err != nil {
 		t.Fatal(err)
 	}
