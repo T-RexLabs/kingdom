@@ -19,5 +19,11 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value='style']",
+        message: "Kingdom's Content-Security-Policy refuses style attributes written as text. Set element.style instead.",
+      }],
+    },
   },
 ])

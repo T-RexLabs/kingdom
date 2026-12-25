@@ -146,3 +146,16 @@ it("changes pose at once when motion is reduced", () => {
   expect(root.querySelector(".sea-rexie")!.innerHTML).not.toBe(resting);
   expect(animated).toHaveLength(0);
 });
+
+it("weights Rexie's lines to the ship's pen and places the gulls, all through the CSS object model", () => {
+  const written = vi.spyOn(Element.prototype, "setAttribute");
+  sea = startSeaStrip(root);
+  sea.setTime("day");
+  const lines = [...root.querySelectorAll<SVGElement>(".sea-rexie [stroke-width]")];
+  expect(lines.length).toBeGreaterThan(0);
+  for (const line of lines) expect(line.style.strokeWidth).toBe(`calc(${line.getAttribute("stroke-width")}px * var(--rx-weight))`);
+  const gulls = [...root.querySelectorAll<SVGElement>(".sea-gull")];
+  expect(gulls.map((gull) => [gull.style.left, gull.style.getPropertyValue("--beat")])).toEqual([["12%", "0.9s"], ["42%", "1.02s"], ["70%", "1.14s"], ["90%", "0.9s"]]);
+  // Kingdom's content policy refuses style attributes written as text.
+  expect(written.mock.calls.filter(([name]) => name === "style")).toEqual([]);
+});

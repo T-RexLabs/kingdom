@@ -33,7 +33,7 @@ function mainAction(target: EventTarget | null): HTMLElement | undefined {
 const picture = (src: string, cls: string, style: string) => {
   const img = document.createElement("img");
   Object.assign(img, { src, alt: "", className: cls, decoding: "async" });
-  img.setAttribute("style", style);
+  img.style.cssText = style;
   return img;
 };
 
@@ -65,7 +65,7 @@ function splash(action: HTMLElement) {
   const layer = document.createElement("div");
   layer.className = "ui-splash";
   layer.setAttribute("aria-hidden", "true");
-  layer.setAttribute("style", `left:${origin.x}px;top:${origin.y}px;width:${box.w}px;height:${box.h}px;mask-image:url("data:image/svg+xml,${encodeURIComponent(mask)}")`);
+  layer.style.cssText = `left:${origin.x}px;top:${origin.y}px;width:${box.w}px;height:${box.h}px;mask-image:url("data:image/svg+xml,${encodeURIComponent(mask)}")`;
   layer.append(
     picture(crownURL, "ui-splash-crown", `left:${side + (W - crownW) / 2}px;width:${crownW}px;top:${above + crownTop}px`),
     picture(ringURL, "ui-splash-ring", `left:${side + (W - ringW) / 2}px;width:${ringW}px;top:${above + ringTop}px`),
