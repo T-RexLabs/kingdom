@@ -2,6 +2,7 @@ package browserruntime
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -100,6 +101,9 @@ func testLauncher(t *testing.T) Launcher {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	executable, err := browserinstall.Install(ctx, cache)
+	if errors.Is(err, browserinstall.ErrUnsupported) {
+		t.Skip(err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
