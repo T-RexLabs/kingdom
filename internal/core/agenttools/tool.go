@@ -1,6 +1,9 @@
-// Package agenttools is the one list of the tools Kingdom admits for agents.
-// Admission, settlement, receipt debt, the retry rule and the OpenCode plugin
-// all read it, so a tool is added in exactly one place: the file of its family.
+// Package agenttools is the one list of the tools Kingdom admits for agents:
+// which tools exist, who runs each one and whether it can change the
+// workspace. Admission, settlement, receipt debt, the retry rule and the
+// OpenCode plugin read it instead of keeping their own lists. Each family of
+// tools has its own file. A new tool still needs its own implementation and
+// the roles that may use it.
 package agenttools
 
 // Runner says who runs a tool once Kingdom has admitted it.

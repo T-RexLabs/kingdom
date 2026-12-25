@@ -4,9 +4,9 @@ import "context"
 
 // RequireResourcesClosedTx is intentionally independent of terminal response
 // validity. Native receipts and command ownership remain debts on cancellation.
-// Only a tool that can change the workspace leaves an unknown effect behind, so
-// an unreceipted grant whose tool cannot owes nothing, and every other grant is
-// owed until its receipt arrives or its server is proven stopped. A stopped server's
+// Only a tool that can change the workspace leaves an unknown effect behind. A
+// grant for any other tool owes nothing without its receipt; every other grant
+// is owed until its receipt arrives or its server is proven stopped. A stopped server's
 // unfinished change can no longer happen, and the workspace it may have touched
 // is restored or discarded when the attempt settles as anything but a promoted
 // success.
