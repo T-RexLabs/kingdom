@@ -1,6 +1,7 @@
 package browserinstall
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ func TestInstallThePinnedBrowser(t *testing.T) {
 	}
 	started := time.Now()
 	executable, err := Install(t.Context(), root)
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip(err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
