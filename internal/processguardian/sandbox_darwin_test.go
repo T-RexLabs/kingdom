@@ -3,6 +3,7 @@ package processguardian
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -813,6 +814,29 @@ func TestSeatbeltLoopbackPortRules(t *testing.T) {
 	}
 	if profile := args[2]; strings.Count(profile, "(allow system-socket") != 1 || strings.Count(profile, `(remote tcp4 "localhost:`) != 3 {
 		t.Fatalf("broker and ports must share one socket grant:\n%s", profile)
+	}
+}
+
+// Chromium registers a rendezvous service named after its own process, the
+// gate's, which it keeps through the exec chain. The profile allows exactly
+// that name, so the browser never reaches another Chromium's service.
+func TestSeatbeltChromiumRendezvousRule(t *testing.T) {
+	spec := SandboxSpec{Workspace: seatbeltTestDirectory(t), ScratchDir: t.TempDir()}
+	args, err := seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec, "launch", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(args[2], "MachPortRendezvousServer") {
+		t.Fatalf("a command that is not Chromium may use the rendezvous service:\n%s", args[2])
+	}
+	spec.Chromium = true
+	args, err = seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec, "launch", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := fmt.Sprintf(`(allow mach-register mach-lookup (global-name "org.chromium.Chromium.MachPortRendezvousServer.%d"))`, os.Getpid())
+	if !strings.Contains(args[2], rule) || strings.Contains(args[2], "global-name-prefix") {
+		t.Fatalf("profile lacks exactly %s:\n%s", rule, args[2])
 	}
 }
 

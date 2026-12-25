@@ -90,6 +90,10 @@ type SandboxSpec struct {
 	// LoopbackPorts are host ports on IPv4 loopback that the command may
 	// connect to. Every other address stays unreachable. macOS and Linux only.
 	LoopbackPorts []LoopbackPort `json:",omitempty"`
+	// Chromium marks a Chromium browser, which on macOS registers a Mach
+	// rendezvous service under its own process ID for its helpers. Linux
+	// needs nothing for it; Windows refuses it.
+	Chromium bool `json:",omitempty"`
 }
 
 // LoopbackPort grants TCP connections to 127.0.0.1:Port.

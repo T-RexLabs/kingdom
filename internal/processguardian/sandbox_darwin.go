@@ -160,6 +160,12 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 			fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"localhost:%d\"))\n", port)
 		}
 	}
+	if spec.Chromium {
+		// The browser registers this service and its helpers look it up. The
+		// gate execs sandbox-exec, the helper and the browser in turn, so the
+		// browser runs with this process's ID and no other service matches.
+		fmt.Fprintf(&profile, "(allow mach-register mach-lookup (global-name \"org.chromium.Chromium.MachPortRendezvousServer.%d\"))\n", os.Getpid())
+	}
 	if spec.ProxyURL != "" {
 		// Programs that use the system's certificate verification, such as
 		// Go, ask the user's trust agent. Apple's base profile grants it to
