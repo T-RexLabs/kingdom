@@ -114,6 +114,14 @@ func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
 		t.Skip("Windows shells use only the configured toolchain folders")
 	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
+	if runtime.GOOS == "linux" {
+		// Discovery leaves out /tmp, where t.TempDir lives on Linux.
+		root, err = os.MkdirTemp(".", ".shell-tools-")
+		t.Cleanup(func() { _ = os.RemoveAll(root) })
+		if err == nil {
+			root, err = filepath.Abs(root)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

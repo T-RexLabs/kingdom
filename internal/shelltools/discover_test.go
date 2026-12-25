@@ -9,7 +9,7 @@ import (
 )
 
 func TestDiscoverSharesPathFoldersAndTheirInstallFolders(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	root, err := filepath.EvalSymlinks(hostDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestDiscoverNeverWidensToTheFilesystemRootsChildren(t *testing.T) {
 }
 
 func TestDiscoverGuardsProtectedPathsCreatedLater(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	root, err := filepath.EvalSymlinks(hostDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestDiscoverGuardsProtectedPathsCreatedLater(t *testing.T) {
 }
 
 func TestDiscoverLeavesOutFoldersTheSandboxCannotShare(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	root, err := filepath.EvalSymlinks(hostDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,4 +231,20 @@ func sorted(values []string) []string {
 	values = slices.Clone(values)
 	slices.Sort(values)
 	return values
+}
+
+// hostDir is a test folder outside the temporary folders discovery leaves
+// out; on Linux t.TempDir is under /tmp.
+func hostDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(".", ".discover-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
 }
