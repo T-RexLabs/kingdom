@@ -58,6 +58,8 @@ type Config struct {
 	// Provider runs provider-backed work. It is shared with planning and model
 	// discovery and is closed by the process that created it.
 	Provider                                provider.Provider
+	RexyAdvisor                             provider.Provider
+	RexyAdvisorModel                        string
 	ProviderEngine                          string
 	GovernanceMode                          string
 	AutonomousApprovals                     *bool
@@ -247,6 +249,8 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 
 	orchestrator := newOrchestrationLoop(cfg.DB, cfg.Provider, sessionManager, fsStore, outputValidator, schemaSet, nodeTimeouts, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, cfg.YoloOutputRoot, roleCommPolicy, providerCfg, retryPlanEngine, cfg.GovernanceMode, autonomousApprovals, cfg.PublishMode, cfg.WorktreeRetention, closeMode)
 	orchestrator.guardianRuntimeRoot = strings.TrimSpace(cfg.GuardianRuntimeRoot)
+	orchestrator.rexyAdvisor = cfg.RexyAdvisor
+	orchestrator.rexyAdvisorModel = cfg.RexyAdvisorModel
 	orchestrator.firstEventTimeout = firstEventTimeout
 	runtimeInstance := &Runtime{
 		db:              cfg.DB,

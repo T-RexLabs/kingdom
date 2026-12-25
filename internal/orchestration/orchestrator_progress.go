@@ -34,7 +34,11 @@ type bufferedExecutionProgressWriter struct {
 
 func (o *orchestrationLoop) executeWithDurableProgress(ctx context.Context, result asyncExecutionResult, req provider.ExecuteRequest) (provider.ExecuteResponse, error) {
 	req, writer := o.attachDurableProgressWriter(ctx, result, req)
-	response, err := o.provider.Execute(ctx, req)
+	executor := o.provider
+	if usesRexyAdvisor(result.run, result.node) {
+		executor = o.rexyAdvisor
+	}
+	response, err := executor.Execute(ctx, req)
 	return response, closeDurableProgressWriter(writer, err)
 }
 

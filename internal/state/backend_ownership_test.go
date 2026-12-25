@@ -64,9 +64,9 @@ func TestBackendOwnershipMigration(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "backend is immutable") {
 		t.Fatalf("changing Rexy session backend: %v", err)
 	}
-	var runBackend string
-	if err := db.QueryRow(`SELECT backend_engine FROM workflow_runs LIMIT 1`).Scan(&runBackend); err != nil || runBackend != "opencode" {
-		t.Fatalf("legacy workflow backend = %q, err = %v", runBackend, err)
+	var runBackend, advisorModel string
+	if err := db.QueryRow(`SELECT backend_engine, rexy_advisor_model FROM workflow_runs LIMIT 1`).Scan(&runBackend, &advisorModel); err != nil || runBackend != "opencode" || advisorModel != "" {
+		t.Fatalf("legacy workflow backend = %q, Rexy advisor model = %q, err = %v", runBackend, advisorModel, err)
 	}
 	if _, err := db.Exec(`UPDATE workflow_runs SET backend_engine = 'rexy'`); err == nil {
 		t.Fatal("existing workflow accepted a different backend")

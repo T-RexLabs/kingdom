@@ -868,6 +868,9 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 	case nodeStatus == terminalState && !runTerminalized:
 		projectionAllowed = true
 		o.emitCompletionLifecycleObservation(ctx, result, "complete_execution_projection_retry", o.now().UTC().Format(time.RFC3339Nano), map[string]any{"terminal_state": terminalState})
+	case nodeStatus == "starting" && terminalState == "succeeded" && hasCanonicalSettlement && actualAttemptState == "committed_success":
+		// Use the durable projection below: a canonical result can arrive
+		// without a running observation, but the ordinary transition cannot.
 	case runStatus != "running" || !isTerminalProjectionSourceNodeStatus(nodeStatus):
 		if !runTerminalized && decision.LatestAttempt && isDurableExecutionTerminalState(actualAttemptState) && nodeStatus != projectedNodeTerminalState(currentOutcome) {
 			o.emitCompletionLifecycleObservation(ctx, result, "complete_execution_deferred_to_durable_projection", o.now().UTC().Format(time.RFC3339Nano), map[string]any{"run_status": fence.runStatus, "node_status": fence.nodeStatus})

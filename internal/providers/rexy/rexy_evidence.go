@@ -1,4 +1,4 @@
-package planning
+package rexy
 
 import (
 	"encoding/json"

@@ -71,6 +71,7 @@ type ServerConfig struct {
 	IDGenerator             func(prefix string) string
 	PlannerAgent            planning.Agent
 	FixedPlanningModel      string
+	RexyAdvisorModel        string
 	RetryEngine             *retryengine.Engine
 	ExternalAdapter         external.Adapter
 	GitHubKeyStore          *githubexternal.KeyStore
@@ -108,6 +109,7 @@ type Server struct {
 	planningStore           *state.PlanningStore
 	planningService         *planning.Service
 	fixedPlanningModel      string
+	rexyAdvisorModel        string
 	externalStore           *state.ExternalStore
 	externalRegistry        *external.Registry
 	githubKeys              *githubexternal.KeyStore
@@ -378,6 +380,7 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		providerEngine:             providerEngine,
 		providerModelCatalog:       cfg.ProviderModelCatalog,
 		fixedPlanningModel:         cfg.FixedPlanningModel,
+		rexyAdvisorModel:           cfg.RexyAdvisorModel,
 		projectRoot:                projectRoot,
 		defaultPublishMode:         defaultPublishMode,
 		lifecycleCtx:               lifecycleCtx,

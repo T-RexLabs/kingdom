@@ -10,6 +10,8 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/planning"
+	"kingdom/internal/providers/provider"
+	"kingdom/internal/providers/rexy"
 )
 
 type rexyPlannerConfig struct {
@@ -18,13 +20,17 @@ type rexyPlannerConfig struct {
 }
 
 func (c rexyPlannerConfig) normalized() (rexyPlannerConfig, error) {
+	return c.normalizedFor("rexy_planner")
+}
+
+func (c rexyPlannerConfig) normalizedFor(section string) (rexyPlannerConfig, error) {
 	c.BinaryPath = strings.TrimSpace(c.BinaryPath)
 	if !filepath.IsAbs(c.BinaryPath) {
-		return rexyPlannerConfig{}, fmt.Errorf("config rexy_planner.binary_path must be absolute")
+		return rexyPlannerConfig{}, fmt.Errorf("config %s.binary_path must be absolute", section)
 	}
 	c.Model = strings.TrimSpace(c.Model)
 	if c.Model == "" {
-		return rexyPlannerConfig{}, fmt.Errorf("config rexy_planner.model is required")
+		return rexyPlannerConfig{}, fmt.Errorf("config %s.model is required", section)
 	}
 	return c, nil
 }
@@ -42,4 +48,19 @@ func configureRexyPlanner(cfg *rexyPlannerConfig, db *sql.DB) (planning.Agent, s
 	}
 	agent := planning.NewRexyAgent(binary, cfg.Model, providerrequest.NewAuthority(db, nil))
 	return agent, cfg.Model, nil
+}
+
+func configureRexyAdvisor(cfg *rexyPlannerConfig, db *sql.DB) (provider.Provider, string, error) {
+	if cfg == nil {
+		return nil, "", nil
+	}
+	binary, err := exec.LookPath(cfg.BinaryPath)
+	if err != nil {
+		return nil, "", fmt.Errorf("config rexy_architecture_advisor.binary_path: %w", err)
+	}
+	if strings.TrimSpace(os.Getenv("HARNESS_OPENAI_API_KEY")) == "" {
+		return nil, "", fmt.Errorf("Rexy architecture advisor requires HARNESS_OPENAI_API_KEY")
+	}
+	authority := providerrequest.NewAuthority(db, nil)
+	return rexy.NewArchitectureAdvisor(binary, cfg.Model, authority), cfg.Model, nil
 }

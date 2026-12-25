@@ -283,7 +283,19 @@ func (o *orchestrationLoop) cancelTimedOutAttempt(ctx context.Context, attemptID
 
 	graceCtx, cancelGrace := context.WithTimeout(ctx, o.cancelGrace)
 	defer cancelGrace()
-	err := o.provider.Cancel(graceCtx, attemptID)
+	rexyOwned, err := o.attemptUsesRexyAdvisor(ctx, attemptID)
+	if err != nil {
+		return diagnostics, err
+	}
+	executor := o.provider
+	if rexyOwned {
+		executor = o.rexyAdvisor
+	}
+	if executor == nil {
+		diagnostics["result"] = "no_live_request"
+		return diagnostics, nil
+	}
+	err = executor.Cancel(graceCtx, attemptID)
 	if err == nil {
 		diagnostics["result"] = "grace_success"
 		return diagnostics, nil
@@ -304,7 +316,7 @@ func (o *orchestrationLoop) cancelTimedOutAttempt(ctx context.Context, attemptID
 		}
 		forceCtx, cancelForce := context.WithTimeout(context.WithoutCancel(ctx), o.cancelForce)
 		defer cancelForce()
-		if forceErr := o.provider.Cancel(forceCtx, attemptID); forceErr == nil {
+		if forceErr := executor.Cancel(forceCtx, attemptID); forceErr == nil {
 			diagnostics["result"] = "force_success"
 			return diagnostics, nil
 		} else {

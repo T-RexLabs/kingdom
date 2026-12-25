@@ -1,6 +1,6 @@
 # Rexy Planning Pilot
 
-Rexy is an opt-in alternative for interactive planning. OpenCode remains the default and is still used for model discovery and workflow execution.
+Rexy is an opt-in alternative for interactive planning. OpenCode remains the default and is still required for model discovery and workflow execution outside the architecture consultation pilot below.
 
 1. Build the sidecar from the Kingdom source tree with a current stable Rust toolchain:
 
@@ -25,3 +25,19 @@ Each turn starts a fresh process and sends the pinned planning instructions, can
 Changing `rexy_planner` and restarting `kd summon` changes the backend for **new** planning sessions. Existing sessions remain readable, but new turns require the backend that owns the session. To return to OpenCode, remove `rexy_planner`, restart `kd summon`, and start a new session or resume an OpenCode-owned one.
 
 For sessions created before backend ownership was recorded, Kingdom uses saved provider bindings to identify Rexy sessions. Sessions with no Rexy bindings are assigned to OpenCode. Sessions with evidence of both backends remain readable but cannot run another turn; start a new session to continue planning.
+
+## Architecture consultation pilot
+
+To opt new workflow runs into Rexy for the response-only `architecture_consultation` node in the bundled work-order workflow, add this independent section to `.kingdom/config.yaml` and restart `kd summon`:
+
+```yaml
+rexy_architecture_advisor:
+  binary: /absolute/path/to/kingdom-rexy-planner
+  model: your-openai-responses-model
+```
+
+Use the same sidecar build and `HARNESS_OPENAI_API_KEY` as above. Kingdom sends the assembled consultation prompt and instructions to the OpenAI Responses API, not a workspace path or a tool list. The model cannot read files or run commands. As with planning, only configure a trusted executable; it is not OS-sandboxed.
+
+Only `architecture-advisor` nodes resolved as `advisor_consultation` are eligible. Other nodes and model discovery still require OpenCode. Each eligible invocation starts fresh. Kingdom can stop and reap the local process, but does not attest to remote cancellation or support exact session resume for Rexy.
+
+Kingdom pins the advisor model on new runs. Removing or changing the configuration affects new runs; a previously pinned consultation fails rather than falling back to OpenCode when its model is no longer configured. To roll back, remove `rexy_architecture_advisor`, restart, and create a new run. Restore the original setting if an existing pinned run still needs to dispatch its consultation.

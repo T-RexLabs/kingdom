@@ -135,6 +135,7 @@ type installConfig struct {
 		} `yaml:"sandbox,omitempty"`
 	} `yaml:"provider"`
 	RexyPlanner *rexyPlannerConfig `yaml:"rexy_planner,omitempty"`
+	RexyAdvisor *rexyPlannerConfig `yaml:"rexy_architecture_advisor,omitempty"`
 	GitHub      struct {
 		SharedApp struct {
 			Slug     string `yaml:"slug"`
@@ -616,6 +617,10 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		}
 	}()
 
+	advisor, advisorModel, err := configureRexyAdvisor(cfg.RexyAdvisor, db)
+	if err != nil {
+		return err
+	}
 	runtimeInstance, err := kingdom.NewRuntime(kingdom.Config{
 		DB:                  db,
 		StartupContext:      startupCtx,
@@ -630,6 +635,8 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		YoloOutputRoot:      publishOutputRootFromConfig(cfg),
 		WorktreeRetention:   worktreeRetention,
 		Provider:            providerService,
+		RexyAdvisor:         advisor,
+		RexyAdvisorModel:    advisorModel,
 	})
 	if err != nil {
 		if startupStopWasRequested() {
@@ -668,6 +675,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	apiHandler, err := api.NewHandler(api.ServerConfig{
 		PlannerAgent:               plannerAgent,
 		FixedPlanningModel:         fixedPlanningModel,
+		RexyAdvisorModel:           advisorModel,
 		ThemeStore:                 themeStore,
 		DB:                         db,
 		StartupContext:             startupCtx,
@@ -2221,6 +2229,13 @@ func readInstallConfigFromStruct(cfg installConfig) (installConfig, error) {
 			return installConfig{}, err
 		}
 		cfg.RexyPlanner = &planner
+	}
+	if cfg.RexyAdvisor != nil {
+		advisor, err := cfg.RexyAdvisor.normalizedFor("rexy_architecture_advisor")
+		if err != nil {
+			return installConfig{}, err
+		}
+		cfg.RexyAdvisor = &advisor
 	}
 	if strings.TrimSpace(cfg.Provider.Engine) == "" {
 		cfg.Provider.Engine = "opencode"

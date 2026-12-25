@@ -53,6 +53,8 @@ type orchestrationLoop struct {
 	sessions                           *state.SessionManager
 	events                             *state.AttemptEventIngestor
 	provider                           provider.Provider
+	rexyAdvisor                        provider.Provider
+	rexyAdvisorModel                   string
 	fsStore                            *runtimefs.Store
 	schemas                            *schemas.Set
 	validator                          *state.WorkerOutputValidator
@@ -235,6 +237,7 @@ func (o *orchestrationLoop) hasInflightRunExecutionExcept(runID, attemptID strin
 
 type runSnapshot struct {
 	RunID                 string
+	RexyAdvisorModel      string
 	RunStatus             string
 	PlanState             string
 	AutonomousApprovals   bool
@@ -721,7 +724,7 @@ func delegatorRoleForNode(nodeID, roleID string) string {
 
 func (o *orchestrationLoop) loadActiveRuns(ctx context.Context) ([]runSnapshot, error) {
 	rows, err := o.db.QueryContext(ctx,
-		`SELECT run_id, run_status, plan_state, COALESCE(autonomous_approvals, 1), COALESCE(publish_mode, 'direct'), COALESCE(model_selection_json, '{}'), workflow_definition_id
+		`SELECT run_id, run_status, plan_state, COALESCE(autonomous_approvals, 1), COALESCE(publish_mode, 'direct'), COALESCE(model_selection_json, '{}'), workflow_definition_id, rexy_advisor_model
 		 FROM workflow_runs
 		 WHERE run_status IN ('pending', 'running')
 		 ORDER BY created_at ASC, run_id ASC`,
@@ -737,7 +740,7 @@ func (o *orchestrationLoop) loadActiveRuns(ctx context.Context) ([]runSnapshot, 
 		var autonomousApprovalsInt int
 		var publishMode string
 		var modelSelectionRaw string
-		if err := rows.Scan(&run.RunID, &run.RunStatus, &run.PlanState, &autonomousApprovalsInt, &publishMode, &modelSelectionRaw, &run.WorkflowDefinitionID); err != nil {
+		if err := rows.Scan(&run.RunID, &run.RunStatus, &run.PlanState, &autonomousApprovalsInt, &publishMode, &modelSelectionRaw, &run.WorkflowDefinitionID, &run.RexyAdvisorModel); err != nil {
 			return nil, err
 		}
 		run.AutonomousApprovals = autonomousApprovalsInt != 0

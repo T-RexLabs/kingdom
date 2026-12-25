@@ -10,6 +10,7 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/providers/provider"
+	"kingdom/internal/providers/rexy"
 	"kingdom/internal/state"
 )
 
@@ -44,6 +45,8 @@ func (o *orchestrationLoop) captureResumeCheckpoint(ctx context.Context, result 
 	switch checkpointer, supported := o.provider.(provider.SessionCheckpointer); {
 	case !found:
 		request.UnavailableReason = "No provider conversation was saved for this attempt."
+	case binding.Identity.InstanceID == rexy.AdvisorInstanceID:
+		request.UnavailableReason = "The Rexy advisor cannot capture a resumable conversation."
 	case !supported:
 		request.UnavailableReason = "The provider cannot capture a resumable conversation."
 	default:
