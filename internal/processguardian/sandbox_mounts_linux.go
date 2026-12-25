@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -181,10 +182,17 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		if err != nil || port < 1 || port > 65535 {
 			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap proxy URL has an invalid port")
 		}
-		payload.ProxyPort = port
+		payload.Relays = append(payload.Relays, port)
+		payload.targets = append(payload.targets, linuxRelayTarget{network: "unix", address: spec.ProxySocket})
 		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 			payload.Env = append(payload.Env, name+"="+spec.ProxyURL)
 		}
+	}
+	// The namespace has its own loopback. Each granted host port is served
+	// there by a relay to exactly that port on the host's IPv4 loopback.
+	for _, grant := range spec.LoopbackPorts {
+		payload.Relays = append(payload.Relays, grant.Port)
+		payload.targets = append(payload.targets, linuxRelayTarget{network: "tcp4", address: net.JoinHostPort("127.0.0.1", strconv.Itoa(grant.Port))})
 	}
 	mountArgs, binds, files, err := linuxSandboxWorkspaceBinds(workspaceFile, workspace, pins)
 	if err != nil {

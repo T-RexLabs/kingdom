@@ -139,17 +139,28 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	addPathRule("deny file-write*", "literal", executable)
 	protectAncestors(executable)
 	profile.WriteString("(deny file-link)\n")
+	var ports []int
 	if spec.ProxyURL != "" {
 		address, err := seatbeltBrokerAddress(spec.ProxyURL)
 		if err != nil {
 			return nil, err
 		}
+		ports = append(ports, address.Port)
+	}
+	for _, grant := range spec.LoopbackPorts {
+		ports = append(ports, grant.Port)
+	}
+	if len(ports) > 0 {
 		// Seatbelt grants a port only on "localhost", which is every address
-		// of this Mac. The broker listens on loopback and holds its port on
-		// every IPv4 and IPv6 address, which the guardian keeps until the
-		// command is proven stopped.
+		// of this Mac. The guardian keeps each port held on every IPv4 and
+		// IPv6 address until the command is proven stopped, and the port's
+		// owner listens on loopback.
 		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET) (socket-type SOCK_STREAM)))\n")
-		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"localhost:%d\"))\n", address.Port)
+		for _, port := range ports {
+			fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"localhost:%d\"))\n", port)
+		}
+	}
+	if spec.ProxyURL != "" {
 		// Programs that use the system's certificate verification, such as
 		// Go, ask the user's trust agent. Apple's base profile grants it to
 		// every sandboxed process.
@@ -220,7 +231,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		}
 		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
 	}
-	if err := prepareSeatbeltExecDescriptors(execStatus.Fd()); err != nil {
+	if err := prepareSeatbeltExecDescriptors(execStatus.Fd(), spec.ExtraFiles); err != nil {
 		return err
 	}
 	argv = append(argv, "launch", commandName, spec.Command.Path)
@@ -271,10 +282,11 @@ func runSeatbeltHelper(args []string) error {
 		if len(args) < 3 {
 			return fmt.Errorf("missing command name or shell executable")
 		}
-		status := os.NewFile(4, "seatbelt-exec-status")
+		status := os.NewFile(commandExecStatusFD, "seatbelt-exec-status")
 		defer status.Close()
 		// The helper needs the pipe to verify Seatbelt and report readiness.
-		// Only stdio belongs in the managed shell's descriptor table.
+		// Only stdio and the command's extra files belong in the managed
+		// shell's descriptor table.
 		if _, err := unix.FcntlInt(status.Fd(), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
 			return fmt.Errorf("close Seatbelt readiness pipe on shell exec: %w", err)
 		}

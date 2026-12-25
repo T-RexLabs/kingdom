@@ -30,6 +30,14 @@ const (
 	HiddenSandboxMode  = "--kingdom-process-sandbox"
 
 	maxWireBytes = 4 << 20
+
+	// maxCommandExtraFiles bounds Command.ExtraFiles, so each launcher keeps
+	// its own descriptors at fixed numbers above them.
+	maxCommandExtraFiles = 4
+
+	// maxLoopbackPorts bounds SandboxSpec.LoopbackPorts. A command needs a
+	// few; each adds a held descriptor and a relay.
+	maxLoopbackPorts = 8
 )
 
 // Failure codes that callers tell apart.
@@ -50,6 +58,11 @@ type Command struct {
 	Dir     string
 	Env     []string
 	Sandbox *SandboxSpec `json:",omitempty"`
+	// ExtraFiles become the command's descriptors 3, 4, and so on, as with
+	// exec.Cmd, at most maxCommandExtraFiles. They reach the command through
+	// every launcher and no other process keeps them. The caller owns its
+	// copies. macOS and Linux only.
+	ExtraFiles []*os.File `json:"-"`
 }
 
 // SandboxSpec comes from the trusted command bridge. All filesystem paths
@@ -74,6 +87,20 @@ type SandboxSpec struct {
 	// BrokerPortHold holds the broker's port on every IPv4 and IPv6 address
 	// on macOS, where Seatbelt grants the port on every local address.
 	BrokerPortHold *os.File `json:"-"`
+	// LoopbackPorts are host ports on IPv4 loopback that the command may
+	// connect to. Every other address stays unreachable. macOS and Linux only.
+	LoopbackPorts []LoopbackPort `json:",omitempty"`
+}
+
+// LoopbackPort grants TCP connections to 127.0.0.1:Port.
+type LoopbackPort struct {
+	Port int
+	// Hold owns Port on every IPv4 and IPv6 address of this Mac, as
+	// commandsandbox.ReserveLoopbackPort makes it. macOS requires it, because
+	// Seatbelt grants a port on every local address; the guardian keeps it
+	// until the command is proven stopped. Linux relays exactly 127.0.0.1:Port
+	// and refuses a hold. The caller owns its copy.
+	Hold *os.File `json:"-"`
 }
 
 // Ownership identifies the process group acknowledged before the caller lets

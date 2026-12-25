@@ -196,22 +196,36 @@ func TestLinuxSandboxCompletionMarkers(t *testing.T) {
 	}
 }
 
-func TestLinuxSandboxProxyRelay(t *testing.T) {
+// One relay serves the broker and every granted port: each namespace
+// listener tags its connections with the index of its host target.
+func TestLinuxSandboxRelayTargets(t *testing.T) {
+	echo := func(listener net.Listener, name string) {
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				buf := make([]byte, 4)
+				if _, err := io.ReadFull(conn, buf); err == nil {
+					_, _ = conn.Write(append([]byte(name+" "), buf...))
+				}
+				_ = conn.Close()
+			}
+		}()
+	}
 	broker, err := net.Listen("unix", filepath.Join(t.TempDir(), "broker"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer broker.Close()
-	go func() {
-		conn, err := broker.Accept()
-		if err == nil {
-			defer conn.Close()
-			buf := make([]byte, 4)
-			if _, err := io.ReadFull(conn, buf); err == nil {
-				_, _ = conn.Write(append([]byte("echo "), buf...))
-			}
-		}
-	}()
+	echo(broker, "broker")
+	port, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer port.Close()
+	echo(port, "port")
 	host, child, err := linuxSandboxSocketPair()
 	if err != nil {
 		t.Fatal(err)
@@ -222,25 +236,30 @@ func TestLinuxSandboxProxyRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer relay.Close()
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go sendLinuxProxyConnections(listener, relay)
-	go forwardLinuxSandboxProxy(host, broker.Addr().String())
-	conn, err := net.DialTimeout("tcp4", listener.Addr().String(), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(time.Second))
-	if _, err := io.WriteString(conn, "ping"); err != nil {
-		t.Fatal(err)
-	}
-	response, err := io.ReadAll(conn)
-	if err != nil || string(response) != "echo ping" {
-		t.Fatalf("relay response %q, error %v", response, err)
+	go forwardLinuxSandboxRelay(host, []linuxRelayTarget{
+		{network: "unix", address: broker.Addr().String()},
+		{network: "tcp4", address: port.Addr().String()},
+	})
+	for index, want := range []string{"broker ping", "port ping"} {
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		go sendLinuxRelayConnections(listener, relay, byte(index))
+		conn, err := net.DialTimeout("tcp4", listener.Addr().String(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		if _, err := io.WriteString(conn, "ping"); err != nil {
+			t.Fatal(err)
+		}
+		response, err := io.ReadAll(conn)
+		_ = conn.Close()
+		if err != nil || string(response) != want {
+			t.Fatalf("relay %d response %q, error %v, want %q", index, response, err, want)
+		}
 	}
 }
 
@@ -634,4 +653,18 @@ func evaluateLinuxSandboxFilter(t *testing.T, program []unix.SockFilter, words m
 	}
 	t.Fatal("socket filter ended without a decision")
 	return 0
+}
+
+// Linux relays exactly 127.0.0.1:P into the namespace, so a port hold would
+// be a descriptor no launcher uses.
+func TestLinuxSandboxRefusesLoopbackPortHold(t *testing.T) {
+	hold, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	err = attachGuardianReservation(&exec.Cmd{}, &SandboxSpec{LoopbackPorts: []LoopbackPort{{Port: 41001, Hold: hold}}})
+	if err == nil || !strings.Contains(err.Error(), "hold") {
+		t.Fatalf("expected a refusal of the port hold, got %v", err)
+	}
 }

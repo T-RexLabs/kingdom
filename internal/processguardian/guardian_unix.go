@@ -35,8 +35,15 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	if err := validateWireSpec(spec); err != nil {
 		return err
 	}
+	extraFiles, err := guardianExtraFiles(spec)
+	if err != nil {
+		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
+	}
+	// Only the command keeps its extra files. The guardian's copies close as
+	// soon as a launcher holds them.
+	defer closeFiles(extraFiles...)
 	if spec.Command.Sandbox != nil {
-		if handled, err := runNativeUnixGuardian(spec, control, status, stdout, stderr, childStdin); handled {
+		if handled, err := runNativeUnixGuardian(spec, control, status, stdout, stderr, childStdin, extraFiles); handled {
 			return err
 		}
 	}
@@ -59,7 +66,7 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	gate.Stdin = newWireSpecReader(spec)
 	gate.Stdout = stdout
 	gate.Stderr = stderr
-	gate.ExtraFiles = []*os.File{releaseRead, execStatusWrite, childStdin}
+	gate.ExtraFiles = append([]*os.File{releaseRead, execStatusWrite, childStdin}, extraFiles...)
 	gate.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := gate.Start(); err != nil {
 		closeFiles(releaseRead, releaseWrite, execStatusRead, execStatusWrite)
@@ -68,6 +75,7 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	_ = releaseRead.Close()
 	_ = execStatusWrite.Close()
 	_ = childStdin.Close()
+	closeFiles(extraFiles...)
 	guardianIdentity, err := processIdentityToken(os.Getpid())
 	if err != nil {
 		_ = releaseWrite.Close()
@@ -86,9 +94,9 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	}
 	ownership := Ownership{GuardID: spec.GuardID, GuardianPID: os.Getpid(), GuardianIdentityToken: guardianIdentity, ChildPID: gate.Process.Pid, ChildIdentityToken: childIdentity, TreeID: gate.Process.Pid, TreeIdentityToken: treeIdentity, Platform: "unix_process_group", QuiescenceCapability: spec.Capability}
 	if len(reservation) > 0 {
-		// The caller can revoke all proxy traffic immediately. Keep the broker
-		// port reserved until the native command group is proven absent, so its
-		// Seatbelt port exception cannot transfer to another listener.
+		// The port owners may stop at any time. Keep every granted port
+		// reserved until the native command group is proven absent, so no
+		// Seatbelt port grant can pass to another listener.
 		defer func() {
 			closeFiles(stdout, stderr, childStdin)
 			for {
@@ -266,23 +274,31 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	if err := unix.Dup2(int(childStdin.Fd()), int(os.Stdin.Fd())); err != nil {
 		return fmt.Errorf("connect provider stdin: %w", err)
 	}
+	// Close the inherited copy through its File now: the loop below frees
+	// raw descriptor numbers that the command's extra files then reuse.
+	if err := childStdin.Close(); err != nil {
+		return fmt.Errorf("close provider stdin descriptor: %w", err)
+	}
 	if err := syscall.SetNonblock(int(os.Stdin.Fd()), false); err != nil {
 		return fmt.Errorf("configure provider stdin: %w", err)
 	}
 	if err := release.Close(); err != nil {
 		return fmt.Errorf("close provider launch gate descriptor: %w", err)
 	}
-	execStatus := os.NewFile(4, "provider-exec-status")
-	if execStatus == nil {
-		return fmt.Errorf("provider exec status descriptor is unavailable")
+	// Close every nonstandard descriptor before exec except the command's
+	// extra files. Inherited guardian control or status descriptors would keep
+	// EOF from reaching the parent when the guardian crashes, leaving the
+	// provider tree unowned.
+	for fd := gateExtraFilesFD; fd < 32; fd++ {
+		if fd < gateExtraFilesFD || fd >= gateExtraFilesFD+spec.ExtraFiles {
+			_ = syscall.Close(fd)
+		}
 	}
+	if err := arrangeCommandDescriptors(gateExecStatusFD, gateExtraFilesFD, spec.ExtraFiles); err != nil {
+		return fmt.Errorf("arrange provider descriptors: %w", err)
+	}
+	execStatus := os.NewFile(commandExecStatusFD, "provider-exec-status")
 	defer execStatus.Close()
-	// Close every nonstandard descriptor before exec. Inherited guardian control
-	// or status descriptors would keep EOF from reaching the parent when the
-	// guardian crashes, leaving the provider tree unowned.
-	for fd := 5; fd < 32; fd++ {
-		_ = syscall.Close(fd)
-	}
 	if spec.Command.Sandbox != nil {
 		if err := execSandboxedUnixGate(spec, execStatus); err != nil {
 			detail := err.Error()
@@ -296,10 +312,73 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 		_, _ = execStatus.Write([]byte{'F'})
 		return err
 	}
-	syscall.CloseOnExec(4)
+	if err := keepCommandDescriptors(spec.ExtraFiles); err != nil {
+		_, _ = execStatus.Write([]byte{'F'})
+		return err
+	}
 	if err := syscall.Exec(spec.Command.Path, argv, spec.Command.Env); err != nil {
 		_, _ = execStatus.Write([]byte{'F'})
 		return err
+	}
+	return nil
+}
+
+// The gate inherits its release pipe (3), exec status pipe, the provider's
+// stdin (5), and then the command's extra files.
+const (
+	gateExecStatusFD = 4
+	gateExtraFilesFD = 6
+)
+
+// commandExecStatusFD holds the exec status pipe above the command's extra
+// files, which take descriptors 3, 4, and so on.
+const commandExecStatusFD = 3 + maxCommandExtraFiles
+
+// arrangeCommandDescriptors moves the exec status pipe to commandExecStatusFD
+// and count extra files from first onto 3, 4, and so on. Every descriptor is
+// copied above the final layout first, so no move overwrites a source. All
+// placed descriptors stay close-on-exec, so no helper process the gate starts
+// gets a copy; keepCommandDescriptors opens the extra files to the command.
+func arrangeCommandDescriptors(status, first, count int) error {
+	sources := []int{status}
+	for index := range count {
+		sources = append(sources, first+index)
+	}
+	copies := make([]int, 0, len(sources))
+	defer func() {
+		for _, fd := range copies {
+			_ = unix.Close(fd)
+		}
+	}()
+	for _, fd := range sources {
+		copied, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, commandExecStatusFD+1)
+		if err != nil {
+			return err
+		}
+		copies = append(copies, copied)
+		_ = unix.Close(fd)
+	}
+	for index, copied := range copies {
+		target := commandExecStatusFD
+		if index > 0 {
+			target = 2 + index
+		}
+		if err := unix.Dup2(copied, target); err != nil {
+			return err
+		}
+		if _, err := unix.FcntlInt(uintptr(target), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keepCommandDescriptors lets the command's extra files survive exec.
+func keepCommandDescriptors(count int) error {
+	for fd := 3; fd < 3+count; fd++ {
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, 0); err != nil {
+			return fmt.Errorf("keep command descriptor %d: %w", fd, err)
+		}
 	}
 	return nil
 }

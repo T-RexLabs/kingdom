@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,12 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	if strings.TrimSpace(command.Path) == "" {
 		return nil, fmt.Errorf("guardian command path is required")
 	}
+	if len(command.ExtraFiles) > maxCommandExtraFiles {
+		return nil, fmt.Errorf("guardian command has %d extra files, at most %d are supported", len(command.ExtraFiles), maxCommandExtraFiles)
+	}
+	if index := slices.Index(command.ExtraFiles, nil); index >= 0 {
+		return nil, fmt.Errorf("guardian command extra file %d is missing", index)
+	}
 	if command.Sandbox != nil {
 		if persist == nil {
 			return nil, fmt.Errorf("sandboxed commands require a durable guardian launch gate")
@@ -148,8 +155,12 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 
 	cmd := exec.Command(r.executable, HiddenGuardianMode)
 	configureGuardianIO(cmd, specReader, controlReader, statusWriter, stdoutWriter, stderrWriter, childStdinReader)
-	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || runtime.GOOS == "windows")
+	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || holdsLoopbackPort(command.Sandbox) || runtime.GOOS == "windows")
 	if err := attachGuardianReservation(cmd, command.Sandbox); err != nil {
+		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
+		return nil, err
+	}
+	if err := attachGuardianExtraFiles(cmd, command.ExtraFiles); err != nil {
 		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
 		return nil, err
 	}
@@ -175,7 +186,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 		abortUnacknowledged()
 		return nil, err
 	}
-	spec := wireSpec{Version: "v1", GuardID: guardID, Capability: capability, RuntimeRoot: r.runtimeRoot, CancelGraceMS: r.cancelGrace.Milliseconds(), CancelForceMS: r.cancelForce.Milliseconds(), Command: command, BrokerReservation: reservation}
+	spec := wireSpec{Version: "v1", GuardID: guardID, Capability: capability, RuntimeRoot: r.runtimeRoot, CancelGraceMS: r.cancelGrace.Milliseconds(), CancelForceMS: r.cancelForce.Milliseconds(), Command: command, BrokerReservation: reservation, ExtraFiles: len(command.ExtraFiles)}
 	if err := writeFrameContext(ctx, specWriter, spec); err != nil {
 		abortUnacknowledged()
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -457,7 +468,7 @@ func (r *Runner) abortAcknowledgedLaunch(control *os.File, statuses *statusReade
 			haveGuardian = true
 		case <-deadline.C:
 			if retainGuardian && !haveGuardian {
-				// The guardian may still hold the broker endpoint or protected
+				// The guardian may still hold a port reservation or protected
 				// directory handles. Its Wait goroutine can reap it later.
 				return r.localQuiescenceResult(ownership, durable, fmt.Errorf("sandbox guardian has not proved quiescence before the cancellation deadline"))
 			}
@@ -662,4 +673,9 @@ func closeFiles(files ...*os.File) {
 			_ = file.Close()
 		}
 	}
+}
+
+// holdsLoopbackPort reports whether the guardian will keep a port hold.
+func holdsLoopbackPort(sandbox *SandboxSpec) bool {
+	return slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Hold != nil })
 }

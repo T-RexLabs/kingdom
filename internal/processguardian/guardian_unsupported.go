@@ -30,6 +30,9 @@ func processIdentityToken(int) (string, error) {
 
 func processIdentityNotFound(error) bool                                                        { return false }
 func configureGuardianIO(*exec.Cmd, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File) {}
+func attachGuardianExtraFiles(*exec.Cmd, []*os.File) error {
+	return fmt.Errorf("process guardian is unsupported on this platform")
+}
 func guardianFiles() (*os.File, *os.File, *os.File, *os.File, *os.File, *os.File, error) {
 	return nil, nil, nil, nil, nil, nil, fmt.Errorf("process guardian is unsupported on this platform")
 }

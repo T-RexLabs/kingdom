@@ -19,7 +19,7 @@ const (
 	WindowsExclusiveAddressUse = ^windows.SO_REUSEADDR
 )
 
-// ListenLoopbackTCP starts an IPv4 loopback listener for sandbox HTTPS.
+// ListenLoopbackTCP starts an IPv4 loopback listener on a free port.
 func ListenLoopbackTCP(ctx context.Context) (net.Listener, error) {
 	// Match the authorized range in InstallSandboxFirewall.ps1 regardless of
 	// how the host configures its dynamic TCP ports.

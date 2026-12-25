@@ -23,11 +23,17 @@ import (
 
 func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
 	const childFlag = "KINGDOM_TEST_SEATBELT_DESCRIPTOR_CHILD"
-	const readinessFD, inheritedFD = 4, 64
+	const extraFiles, readinessFD, inheritedFD = 2, commandExecStatusFD, 64
+	// The command's extra files and the readiness pipe survive exec. The
+	// descriptor right after the extra files and any other inherited one do not.
+	kept := []int{3, 4, readinessFD}
+	closed := []int{3 + extraFiles, inheritedFD}
 	if os.Getenv(childFlag) == "1" {
-		flags, err := unix.FcntlInt(inheritedFD, unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC != 0 {
-			t.Fatalf("fixture did not inherit its test descriptor: flags %d, error %v", flags, err)
+		for _, fd := range slices.Concat(kept, closed) {
+			flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+			if err != nil || flags&unix.FD_CLOEXEC != 0 {
+				t.Fatalf("fixture did not inherit test descriptor %d: flags %d, error %v", fd, flags, err)
+			}
 		}
 		var limit unix.Rlimit
 		if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
@@ -37,19 +43,25 @@ func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
 		if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := unix.FcntlInt(readinessFD, unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+		for _, fd := range kept {
+			if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := prepareSeatbeltExecDescriptors(readinessFD, extraFiles); err != nil {
 			t.Fatal(err)
 		}
-		if err := prepareSeatbeltExecDescriptors(readinessFD); err != nil {
-			t.Fatal(err)
+		for _, fd := range closed {
+			flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+			if err != nil || flags&unix.FD_CLOEXEC == 0 {
+				t.Fatalf("descriptor %d was not marked close-on-exec: flags %d, error %v", fd, flags, err)
+			}
 		}
-		flags, err = unix.FcntlInt(inheritedFD, unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC == 0 {
-			t.Fatalf("inherited descriptor was not marked close-on-exec: flags %d, error %v", flags, err)
-		}
-		flags, err = unix.FcntlInt(readinessFD, unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC != 0 {
-			t.Fatalf("trusted readiness descriptor was not preserved: flags %d, error %v", flags, err)
+		for _, fd := range kept {
+			flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+			if err != nil || flags&unix.FD_CLOEXEC != 0 {
+				t.Fatalf("descriptor %d was not preserved: flags %d, error %v", fd, flags, err)
+			}
 		}
 		return
 	}
@@ -66,8 +78,9 @@ func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
 	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestSeatbeltExecDescriptorAllowlist$")
 	command.Env = append(os.Environ(), childFlag+"=1")
 	command.ExtraFiles = make([]*os.File, inheritedFD-2)
-	command.ExtraFiles[readinessFD-3] = fixture
-	command.ExtraFiles[inheritedFD-3] = fixture
+	for _, fd := range slices.Concat(kept, closed) {
+		command.ExtraFiles[fd-3] = fixture
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("descriptor allowlist check: %v\n%s", err, output)
 	}
@@ -420,13 +433,25 @@ func testBrokerReservation(t *testing.T, ctx context.Context) (*commandsandbox.B
 
 func TestSeatbeltBrokerReservationPinsPort(t *testing.T) {
 	broker, listener, portHold := testBrokerReservation(t, t.Context())
-	command := &exec.Cmd{ExtraFiles: make([]*os.File, guardianBrokerReservationFD-3)}
-	sandbox := &SandboxSpec{ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold}
+	granted, grantedHold, err := commandsandbox.ReserveLoopbackPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFiles(grantedHold)
+	defer granted.Close()
+	command := &exec.Cmd{ExtraFiles: make([]*os.File, guardianFirstReservationFD-3)}
+	sandbox := &SandboxSpec{
+		ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold,
+		LoopbackPorts: []LoopbackPort{{Port: granted.Addr().(*net.TCPAddr).Port, Hold: grantedHold}},
+	}
 	if err := attachGuardianReservation(command, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	if command.ExtraFiles[guardianBrokerReservationFD-3] != listener || command.ExtraFiles[guardianBrokerPortHoldFD-3] != portHold {
+	if want := []*os.File{listener, portHold, grantedHold}; !slices.Equal(command.ExtraFiles[guardianFirstReservationFD-3:], want) {
 		t.Fatal("reservation is missing from guardian descriptor list")
+	}
+	if count := guardianReservationDescriptors(wireSpec{Command: Command{Sandbox: sandbox}}); count != 3 {
+		t.Fatalf("guardian expects %d reservation descriptors, want 3", count)
 	}
 	endpoint, err := seatbeltBrokerAddress(broker.ProxyURL)
 	if err != nil {
@@ -565,11 +590,11 @@ func TestSeatbeltBrokerReservationRefusesIncompleteHold(t *testing.T) {
 		listener, portHold *os.File
 		proxy, want        string
 	}{
-		{"hold on another port", listener, otherHold, broker.ProxyURL, "does not own the proxy port on every address"},
-		{"listener as hold", listener, listener, broker.ProxyURL, "does not own the proxy port on every address"},
-		{"IPv4 wildcard hold", ipv4Listener, ipv4Wildcard, proxyFor(ipv4Port), "does not own the proxy port on every address"},
+		{"hold on another port", listener, otherHold, broker.ProxyURL, "on every address"},
+		{"listener as hold", listener, listener, broker.ProxyURL, "on every address"},
+		{"IPv4 wildcard hold", ipv4Listener, ipv4Wildcard, proxyFor(ipv4Port), "on every address"},
 		{"IPv6-only hold", ipv6OnlyListener, ipv6Only, proxyFor(ipv6OnlyPort), "does not cover IPv4"},
-		{"listening hold", listeningHoldListener, listeningHold, proxyFor(listeningPort), "port hold accepts connections"},
+		{"listening hold", listeningHoldListener, listeningHold, proxyFor(listeningPort), "accepts connections"},
 		{"idle listener", idleListener, idle, proxyFor(idlePort), "not a listening socket"},
 		{"listener on another endpoint", idleListener, portHold, broker.ProxyURL, "does not own the proxy endpoint"},
 	} {
@@ -761,4 +786,111 @@ func seatbeltTestDirectory(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return directory
+}
+
+// Loopback ports share the broker's Seatbelt rule: one socket grant, one
+// "localhost:P" rule per port, and the trust agent only for HTTPS access.
+func TestSeatbeltLoopbackPortRules(t *testing.T) {
+	workspace := seatbeltTestDirectory(t)
+	spec := SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), LoopbackPorts: []LoopbackPort{{Port: 41001}, {Port: 41002}}}
+	args, err := seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec, "launch", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := args[2]
+	for _, rule := range []string{`(remote tcp4 "localhost:41001")`, `(remote tcp4 "localhost:41002")`} {
+		if !strings.Contains(profile, rule) {
+			t.Fatalf("missing port rule %q", rule)
+		}
+	}
+	if strings.Count(profile, "(allow system-socket") != 1 || strings.Contains(profile, "trustd") || strings.Contains(profile, "*:") {
+		t.Fatalf("unexpected network rules in profile:\n%s", profile)
+	}
+	spec.ProxyURL = "http://user:secret@127.0.0.1:42371"
+	args, err = seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec, "launch", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile := args[2]; strings.Count(profile, "(allow system-socket") != 1 || strings.Count(profile, `(remote tcp4 "localhost:`) != 3 {
+		t.Fatalf("broker and ports must share one socket grant:\n%s", profile)
+	}
+}
+
+func TestSeatbeltGuardianHoldsLoopbackPortUntilCommandStops(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, hold, err := commandsandbox.ReserveLoopbackPort(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	workspace := seatbeltTestDirectory(t)
+	command := Command{
+		Path: "/bin/cat", Dir: workspace, Env: []string{"PATH=/usr/bin:/bin"},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), LoopbackPorts: []LoopbackPort{{Port: port, Hold: hold}}},
+	}
+	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The port's owner stops while the command still runs.
+	_ = listener.Close()
+	_ = hold.Close()
+	for _, address := range []string{"0.0.0.0:" + strconv.Itoa(port), ":" + strconv.Itoa(port)} {
+		if competing, err := net.Listen("tcp", address); err == nil {
+			_ = competing.Close()
+			t.Fatalf("granted port became available on %s while the command ran", address)
+		}
+	}
+	_ = handle.Stdin().Close()
+	if result, err := handle.Wait(ctx); err != nil || !result.Quiescent {
+		t.Fatalf("command result %+v, wait error %v", result, err)
+	}
+	competing, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatalf("granted port remained held after the command stopped: %v", err)
+	}
+	_ = competing.Close()
+}
+
+func TestSeatbeltLoopbackPortRequiresItsHold(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, hold, err := commandsandbox.ReserveLoopbackPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFiles(hold)
+	defer listener.Close()
+	other, otherHold, err := commandsandbox.ReserveLoopbackPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFiles(otherHold)
+	defer other.Close()
+	port := listener.Addr().(*net.TCPAddr).Port
+	workspace := seatbeltTestDirectory(t)
+	for _, tc := range []struct {
+		name string
+		hold *os.File
+		want string
+	}{
+		{"missing hold", nil, "missing"},
+		{"another port's hold", otherHold, "on every address"},
+	} {
+		persisted := false
+		_, err := runner.Start(t.Context(), Command{
+			Path: "/bin/sh", Dir: workspace,
+			Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), LoopbackPorts: []LoopbackPort{{Port: port, Hold: tc.hold}}},
+		}, func(context.Context, Ownership) error { persisted = true; return nil })
+		if err == nil || !strings.Contains(err.Error(), tc.want) || persisted {
+			t.Errorf("%s: got %v (ownership persisted %v), want a refusal naming %q", tc.name, err, persisted, tc.want)
+		}
+	}
 }

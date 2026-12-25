@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -24,6 +25,8 @@ type wireSpec struct {
 	CancelForceMS     int64   `json:"cancel_force_ms"`
 	Command           Command `json:"command"`
 	BrokerReservation []byte  `json:"broker_reservation,omitempty"`
+	// ExtraFiles counts the Command.ExtraFiles the guardian inherited.
+	ExtraFiles int `json:"extra_files,omitempty"`
 }
 
 type wireStatus struct {
@@ -101,6 +104,9 @@ func validateWireSpec(spec wireSpec) error {
 	if spec.CancelGraceMS <= 0 || spec.CancelForceMS <= 0 {
 		return fmt.Errorf("guardian cancellation periods must be positive")
 	}
+	if spec.ExtraFiles < 0 || spec.ExtraFiles > maxCommandExtraFiles {
+		return fmt.Errorf("guardian command has %d extra files, at most %d are supported", spec.ExtraFiles, maxCommandExtraFiles)
+	}
 	if spec.Command.Sandbox != nil {
 		return validateSandboxSpec(spec.Command)
 	}
@@ -131,6 +137,7 @@ func validateSandboxSpec(command Command) error {
 	if sandbox.ProxySocket != "" && (!filepath.IsAbs(sandbox.ProxySocket) || sandbox.ProxyURL == "") {
 		return fmt.Errorf("sandbox proxy socket requires an absolute path and a proxy URL")
 	}
+	brokerPort := 0
 	if sandbox.ProxyURL != "" {
 		endpoint, err := url.Parse(sandbox.ProxyURL)
 		if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.User == nil ||
@@ -138,8 +145,21 @@ func validateSandboxSpec(command Command) error {
 			return fmt.Errorf("invalid sandbox proxy endpoint")
 		}
 		password, present := endpoint.User.Password()
-		if port, err := strconv.ParseUint(endpoint.Port(), 10, 16); err != nil || port == 0 || endpoint.User.Username() == "" || !present || password == "" {
+		port, err := strconv.ParseUint(endpoint.Port(), 10, 16)
+		if err != nil || port == 0 || endpoint.User.Username() == "" || !present || password == "" {
 			return fmt.Errorf("invalid sandbox proxy port or credentials")
+		}
+		brokerPort = int(port)
+	}
+	if len(sandbox.LoopbackPorts) > maxLoopbackPorts {
+		return fmt.Errorf("sandbox has %d loopback ports, at most %d are supported", len(sandbox.LoopbackPorts), maxLoopbackPorts)
+	}
+	// Ports come from ReserveLoopbackPort. Privileged ports would need a
+	// capability the Linux namespace init does not have.
+	for index, grant := range sandbox.LoopbackPorts {
+		if grant.Port < 1024 || grant.Port > 65535 || grant.Port == brokerPort ||
+			slices.ContainsFunc(sandbox.LoopbackPorts[:index], func(other LoopbackPort) bool { return other.Port == grant.Port }) {
+			return fmt.Errorf("sandbox loopback port %d must be a distinct unprivileged TCP port other than the broker's", grant.Port)
 		}
 	}
 	return nil
