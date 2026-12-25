@@ -25,9 +25,12 @@ type Tab struct {
 	mu sync.Mutex
 	// refs are the elements the last snapshot named. mu guards them.
 	refs map[cdp.BackendNodeID]bool
+
+	console consoleLog
 }
 
-// NewTab opens an isolated tab. Downloads are denied in it.
+// NewTab opens an isolated tab. Downloads are denied in it, and its
+// JavaScript dialogs are dismissed.
 func (b *Browser) NewTab(ctx context.Context) (*Tab, error) {
 	if b.stopped() {
 		return nil, ErrStopped
@@ -55,6 +58,7 @@ func (b *Browser) NewTab(ctx context.Context) (*Tab, error) {
 		}
 		return nil, fmt.Errorf("open a tab: %w", err)
 	}
+	t.watch()
 	return t, nil
 }
 
