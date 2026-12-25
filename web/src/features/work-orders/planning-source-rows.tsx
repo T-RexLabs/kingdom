@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronRight, ExternalLink, Github, Loader2, RefreshCw, Trash2 } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -10,6 +11,7 @@ import { safeGitHubIssueURL } from "@/features/connections/github-url";
 import { cn } from "@/lib/utils";
 import { ThemeIcon } from "@/theme";
 import { openItemHeadline } from "./open-item-headline";
+import { revealInSourceList } from "./source-list-scroll";
 import { attentionFor, type SourceAttention } from "./planning-source-attention";
 import {
   sourceLabel,
@@ -59,14 +61,20 @@ function SourceRow({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const bodyID = useId();
+  const sectionRef = useRef<HTMLElement>(null);
+  const toggle = () => {
+    // Opening a row near the bottom of the list scrolls it into view, or it would look as if nothing happened.
+    flushSync(() => setOpen(!open));
+    if (!open) revealInSourceList(sectionRef.current);
+  };
   return (
-    <section aria-label={label}>
+    <section ref={sectionRef} aria-label={label}>
       <div className="flex min-w-0 items-center gap-2 px-3 py-1">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={bodyID}
-          onClick={() => setOpen((value) => !value)}
+          onClick={toggle}
           className="flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left"
         >
           <ChevronRight

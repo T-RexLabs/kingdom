@@ -190,13 +190,18 @@ describe("PlanningSources", () => {
     expect(within(last).getByRole("button", { name: "Confirm removing owner/repo#5" })).toBeVisible();
   });
 
-  it("shows four rows, then the rest on request", async () => {
+  it("shows four rows, then the rest on request inside a list that scrolls instead of growing", async () => {
     const user = userEvent.setup();
     mount([quiet(1), quiet(2), quiet(3), quiet(4)], undefined, { origin });
     await user.click(band());
     expect(screen.getAllByRole("region", { name: /Linked GitHub source|Open Item/ })).toHaveLength(4);
     await user.click(screen.getByRole("button", { name: "Show 1 More" }));
-    expect(screen.getAllByRole("region", { name: /Linked GitHub source|Open Item/ })).toHaveLength(5);
+    const rows = screen.getAllByRole("region", { name: /Linked GitHub source|Open Item/ });
+    expect(rows).toHaveLength(5);
+    // The rows share one scroll container with a capped height, so the band stops growing.
+    const list = rows[4].parentElement!.parentElement!;
+    expect(rows.every((row) => row.parentElement!.parentElement === list)).toBe(true);
+    expect(list).toHaveClass("max-h-44", "overflow-y-auto");
     expect(screen.getByRole("button", { name: "Show Fewer" })).toBeInTheDocument();
   });
 });
