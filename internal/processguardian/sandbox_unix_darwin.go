@@ -11,12 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The broker's listener and its port hold follow the guardian IPC.
-const (
-	guardianBrokerReservationFD = guardianFirstReservationFD
-	guardianBrokerPortHoldFD    = guardianFirstReservationFD + 1
-)
-
 // prepareSeatbeltExecDescriptors keeps stdio, the command's extra files on 3,
 // 4, and so on, and the trusted helper's status pipe. Seatbelt does not revoke
 // access to already-open files or sockets.
@@ -80,42 +74,79 @@ func seatbeltDescriptorTable(descriptors []seatbeltDescriptor) (int, error) {
 	return int(bytesRead / recordSize), nil
 }
 
+// attachGuardianReservation passes the guardian what keeps the command's
+// Seatbelt port grants safe: the broker's listener and port hold, then one
+// hold per loopback port. Seatbelt grants a port on every address of this
+// Mac, so each granted port is held on every address for the command's life.
 func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
-	if sandbox == nil || sandbox.ProxyURL == "" {
+	if sandbox == nil {
 		return nil
 	}
-	if sandbox.BrokerReservation == nil || sandbox.BrokerPortHold == nil || len(cmd.ExtraFiles)+3 != guardianBrokerReservationFD {
-		return fmt.Errorf("Seatbelt proxy requires a guardian-owned broker reservation")
+	if len(cmd.ExtraFiles)+3 != guardianFirstReservationFD {
+		return fmt.Errorf("guardian reservation must follow the guardian IPC descriptors")
 	}
-	if err := validateSeatbeltReservation(sandbox.BrokerReservation, sandbox.BrokerPortHold, sandbox.ProxyURL); err != nil {
-		return err
+	if sandbox.ProxyURL != "" {
+		if sandbox.BrokerReservation == nil || sandbox.BrokerPortHold == nil {
+			return fmt.Errorf("Seatbelt proxy requires a guardian-owned broker reservation")
+		}
+		if err := validateSeatbeltReservation(sandbox.BrokerReservation, sandbox.BrokerPortHold, sandbox.ProxyURL); err != nil {
+			return err
+		}
+		cmd.ExtraFiles = append(cmd.ExtraFiles, sandbox.BrokerReservation, sandbox.BrokerPortHold)
 	}
-	cmd.ExtraFiles = append(cmd.ExtraFiles, sandbox.BrokerReservation, sandbox.BrokerPortHold)
+	for _, grant := range sandbox.LoopbackPorts {
+		if err := validatePortHold(grant.Hold, grant.Port); err != nil {
+			return fmt.Errorf("Seatbelt loopback %w", err)
+		}
+		cmd.ExtraFiles = append(cmd.ExtraFiles, grant.Hold)
+	}
 	return nil
 }
 
 // guardianReservationDescriptors counts the descriptors attachGuardianReservation
-// adds: the broker's listener and its port hold.
+// adds.
 func guardianReservationDescriptors(spec wireSpec) int {
-	if spec.Command.Sandbox == nil || spec.Command.Sandbox.ProxyURL == "" {
+	sandbox := spec.Command.Sandbox
+	if sandbox == nil {
 		return 0
 	}
-	return 2
+	count := len(sandbox.LoopbackPorts)
+	if sandbox.ProxyURL != "" {
+		count += 2
+	}
+	return count
 }
 
+// guardianReservation opens and checks the inherited reservation. The
+// guardian keeps it, away from the command, until the command is proven
+// stopped, so no grant can pass to another listener on its port.
 func guardianReservation(spec wireSpec) ([]*os.File, error) {
-	if spec.Command.Sandbox == nil || spec.Command.Sandbox.ProxyURL == "" {
+	sandbox := spec.Command.Sandbox
+	if sandbox == nil {
 		return nil, nil
 	}
-	listener := os.NewFile(guardianBrokerReservationFD, "guardian-broker-reservation")
-	portHold := os.NewFile(guardianBrokerPortHoldFD, "guardian-broker-port-hold")
-	if err := validateSeatbeltReservation(listener, portHold, spec.Command.Sandbox.ProxyURL); err != nil {
-		closeFiles(listener, portHold)
-		return nil, err
+	var files []*os.File
+	open := func(name string) *os.File {
+		fd := guardianFirstReservationFD + len(files)
+		unix.CloseOnExec(fd)
+		file := os.NewFile(uintptr(fd), name)
+		files = append(files, file)
+		return file
 	}
-	unix.CloseOnExec(guardianBrokerReservationFD)
-	unix.CloseOnExec(guardianBrokerPortHoldFD)
-	return []*os.File{listener, portHold}, nil
+	if sandbox.ProxyURL != "" {
+		listener, portHold := open("guardian-broker-reservation"), open("guardian-broker-port-hold")
+		if err := validateSeatbeltReservation(listener, portHold, sandbox.ProxyURL); err != nil {
+			closeFiles(files...)
+			return nil, err
+		}
+	}
+	for _, grant := range sandbox.LoopbackPorts {
+		if err := validatePortHold(open("guardian-loopback-port-hold"), grant.Port); err != nil {
+			closeFiles(files...)
+			return nil, fmt.Errorf("Seatbelt loopback %w", err)
+		}
+	}
+	return files, nil
 }
 
 // validateSeatbeltReservation checks that the reservation owns the broker port
