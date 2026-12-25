@@ -274,6 +274,11 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	if err := unix.Dup2(int(childStdin.Fd()), int(os.Stdin.Fd())); err != nil {
 		return fmt.Errorf("connect provider stdin: %w", err)
 	}
+	// Close the inherited copy through its File now: the loop below frees
+	// raw descriptor numbers that the command's extra files then reuse.
+	if err := childStdin.Close(); err != nil {
+		return fmt.Errorf("close provider stdin descriptor: %w", err)
+	}
 	if err := syscall.SetNonblock(int(os.Stdin.Fd()), false); err != nil {
 		return fmt.Errorf("configure provider stdin: %w", err)
 	}
@@ -284,7 +289,7 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	// extra files. Inherited guardian control or status descriptors would keep
 	// EOF from reaching the parent when the guardian crashes, leaving the
 	// provider tree unowned.
-	for fd := gateStdinFD; fd < 32; fd++ {
+	for fd := gateExtraFilesFD; fd < 32; fd++ {
 		if fd < gateExtraFilesFD || fd >= gateExtraFilesFD+spec.ExtraFiles {
 			_ = syscall.Close(fd)
 		}
@@ -318,11 +323,10 @@ func runGate(specReader io.Reader, release, childStdin *os.File) error {
 	return nil
 }
 
-// The gate inherits its release pipe, exec status pipe, the provider's stdin,
-// and then the command's extra files.
+// The gate inherits its release pipe (3), exec status pipe, the provider's
+// stdin (5), and then the command's extra files.
 const (
 	gateExecStatusFD = 4
-	gateStdinFD      = 5
 	gateExtraFilesFD = 6
 )
 
