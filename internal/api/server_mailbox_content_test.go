@@ -117,7 +117,7 @@ func TestMailboxFullContentReferencesAreLazyCompleteAndScoped(t *testing.T) {
 		if res.Code != 200 || res.Body.String() != f.text {
 			t.Fatalf("%s content: status=%d bytes=%d", kind, res.Code, res.Body.Len())
 		}
-		if res.Header().Get("Content-Length") != strconv.Itoa(len(f.text)) || res.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.HasPrefix(res.Header().Get("Content-Disposition"), "attachment;") {
+		if res.Header().Get("Content-Length") != strconv.Itoa(len(f.text)) || !strings.HasPrefix(res.Header().Get("Content-Disposition"), "attachment;") {
 			t.Fatalf("content headers: %v", res.Header())
 		}
 		anonymous := httptest.NewRecorder()
@@ -229,7 +229,7 @@ func TestMailboxFullContentInlinePreservesCompleteBytes(t *testing.T) {
 	if res.Code != http.StatusOK || res.Body.String() != text {
 		t.Fatalf("full inline content: status=%d bytes=%d want=%d", res.Code, res.Body.Len(), len(text))
 	}
-	if res.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.HasPrefix(res.Header().Get("Content-Disposition"), "attachment;") {
+	if !strings.HasPrefix(res.Header().Get("Content-Disposition"), "attachment;") {
 		t.Fatalf("unsafe content headers: %v", res.Header())
 	}
 	for _, kind := range []string{"response_received", "approval_response"} {

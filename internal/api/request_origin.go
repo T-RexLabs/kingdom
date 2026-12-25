@@ -92,20 +92,17 @@ func canonicalOrigin(scheme, authority string) (requestOrigin, bool, error) {
 		return requestOrigin{}, false, fmt.Errorf("origin hostname is invalid")
 	}
 
-	local := false
-	normalizedHost := ""
-	if strings.EqualFold(hostname, "localhost") {
-		normalizedHost = "localhost"
-		local = true
-	} else {
-		addr, parseErr := netip.ParseAddr(hostname)
-		if parseErr != nil || addr.Zone() != "" {
-			return requestOrigin{}, false, fmt.Errorf("origin hostname must be an IP literal or localhost")
-		}
-		addr = addr.Unmap()
-		normalizedHost = addr.String()
-		local = addr.IsLoopback()
+	// Kingdom's own origin is always a loopback IP literal. The localhost
+	// host belongs to agent content (showcases and previews): browsers share
+	// cookies across ports but not across hosts, so nothing served there can
+	// read or plant Kingdom's session cookie.
+	addr, err := netip.ParseAddr(hostname)
+	if err != nil || addr.Zone() != "" {
+		return requestOrigin{}, false, fmt.Errorf("origin hostname must be an IP literal")
 	}
+	addr = addr.Unmap()
+	normalizedHost := addr.String()
+	local := addr.IsLoopback()
 
 	port := parsed.Port()
 	if port == "" {

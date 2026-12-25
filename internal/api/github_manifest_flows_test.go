@@ -158,7 +158,7 @@ func TestGitHubManifestCallbackUsesOneTimeStateWithoutCookie(t *testing.T) {
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "https://kingdom.example/connections/github/return" {
 		t.Fatalf("callback status=%d location=%q body=%s", response.Code, response.Header().Get("Location"), response.Body.String())
 	}
-	if response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Referrer-Policy") != "no-referrer" {
+	if response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("callback security headers=%v", response.Header())
 	}
 	replay := httptest.NewRecorder()

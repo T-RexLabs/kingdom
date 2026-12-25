@@ -262,7 +262,6 @@ func (s *Server) handleGetThemeAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", asset.MediaType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	_, _ = w.Write(resolved.Assets[asset.Path])
 }
@@ -275,6 +274,5 @@ func (s *Server) handleExportTheme(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+r.PathValue("id")+`.zip"`)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(archive)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,7 +57,7 @@ func TestAuthenticationMiddlewareDoesNotFallBackFromInvalidBearerToCookie(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := requestOrigin{Scheme: "http", Hostname: "localhost", Port: "80", Serialized: "http://localhost"}
+	origin := requestOrigin{Scheme: "http", Hostname: "127.0.0.1", Port: "80", Serialized: "http://127.0.0.1"}
 	lease, _, err := auth.createOrReuseSession("", origin)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func TestAuthenticationMiddlewareDoesNotFallBackFromInvalidBearerToCookie(t *tes
 		called = true
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	req := httptest.NewRequest(http.MethodGet, "http://localhost/roles", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/roles", nil)
 	req.RemoteAddr = "127.0.0.1:49152"
 	req.Header.Set("Authorization", "Bearer wrong-secret")
 	req.AddCookie(&http.Cookie{Name: browserSessionCookieName(origin, s.basePath), Value: lease.CookieToken})
@@ -108,7 +109,7 @@ func TestAuthenticationMiddlewareRequiresOriginAndCSRFForCookieMutation(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := requestOrigin{Scheme: "http", Hostname: "localhost", Port: "80", Serialized: "http://localhost"}
+	origin := requestOrigin{Scheme: "http", Hostname: "127.0.0.1", Port: "80", Serialized: "http://127.0.0.1"}
 	lease, _, err := auth.createOrReuseSession("", origin)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +118,7 @@ func TestAuthenticationMiddlewareRequiresOriginAndCSRFForCookieMutation(t *testi
 	handler := s.authenticationMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 
 	request := func(requestOriginValue, csrf string) int {
-		req := httptest.NewRequest(http.MethodPost, "http://localhost/runs", nil)
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/runs", nil)
 		req.RemoteAddr = "127.0.0.1:49152"
 		req.AddCookie(&http.Cookie{Name: browserSessionCookieName(origin, s.basePath), Value: lease.CookieToken})
 		if requestOriginValue != "" {
@@ -133,7 +134,7 @@ func TestAuthenticationMiddlewareRequiresOriginAndCSRFForCookieMutation(t *testi
 	if got := request("", lease.Session.CSRFToken); got != http.StatusForbidden {
 		t.Fatalf("missing origin: got %d", got)
 	}
-	if got := request("http://127.0.0.1", lease.Session.CSRFToken); got != http.StatusForbidden {
+	if got := request("http://127.0.0.1:8081", lease.Session.CSRFToken); got != http.StatusForbidden {
 		t.Fatalf("cross origin: got %d", got)
 	}
 	if got := request(origin.Serialized, ""); got != http.StatusForbidden {
@@ -151,8 +152,8 @@ func TestBrowserSessionStoreReusesAndBoundsLiveSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	auth.sessionLimit = 1
-	one := requestOrigin{Scheme: "http", Hostname: "localhost", Port: "8080", Serialized: "http://localhost:8080"}
-	two := requestOrigin{Scheme: "http", Hostname: "localhost", Port: "8081", Serialized: "http://localhost:8081"}
+	one := requestOrigin{Scheme: "http", Hostname: "127.0.0.1", Port: "8080", Serialized: "http://127.0.0.1:8080"}
+	two := requestOrigin{Scheme: "http", Hostname: "127.0.0.1", Port: "8081", Serialized: "http://127.0.0.1:8081"}
 	created, _, err := auth.createOrReuseSession("", one)
 	if err != nil || !created.Created {
 		t.Fatalf("create session: created=%t err=%v", created.Created, err)
@@ -183,9 +184,9 @@ func TestBrowserSessionCookieMaxAgeUsesRemainingAbsoluteLifetime(t *testing.T) {
 func TestBrowserSessionBootstrapAndRestart(t *testing.T) {
 	handler, _ := newAPIServerForTest(t)
 	bootstrap := func(cookie *http.Cookie) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/auth/session", nil)
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/v1/auth/session", nil)
 		req.RemoteAddr = "127.0.0.1:49152"
-		req.Header.Set("Origin", "http://localhost:8080")
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
 		req.Header.Set(browserBootstrapHeader, "1")
 		if cookie != nil {
 			req.AddCookie(cookie)
@@ -207,6 +208,11 @@ func TestBrowserSessionBootstrapAndRestart(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode || cookies[0].Name == "kingdom_session" {
 		t.Fatalf("unexpected browser session cookie: %#v", cookies)
 	}
+	// Host-only: a Domain would share the cookie with other hosts, such as the
+	// localhost host where agent content is served.
+	if strings.Contains(created.Header().Get("Set-Cookie"), "Domain=") {
+		t.Fatalf("browser session cookie names a domain: %q", created.Header().Get("Set-Cookie"))
+	}
 	reused := bootstrap(cookies[0])
 	if reused.Code != http.StatusOK {
 		t.Fatalf("reuse bootstrap: status=%d body=%s", reused.Code, reused.Body.String())
@@ -219,7 +225,7 @@ func TestBrowserSessionBootstrapAndRestart(t *testing.T) {
 		t.Fatal("bootstrap rotated a valid session")
 	}
 
-	rolesReq := httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/v1/roles", nil)
+	rolesReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/v1/roles", nil)
 	rolesReq.RemoteAddr = "127.0.0.1:49152"
 	rolesReq.AddCookie(cookies[0])
 	rolesRes := httptest.NewRecorder()
@@ -232,7 +238,7 @@ func TestBrowserSessionBootstrapAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := requestOrigin{Scheme: "http", Hostname: "localhost", Port: "8080", Serialized: "http://localhost:8080"}
+	origin := requestOrigin{Scheme: "http", Hostname: "127.0.0.1", Port: "8080", Serialized: "http://127.0.0.1:8080"}
 	if _, _, ok := restarted.session(cookies[0].Value, origin); ok {
 		t.Fatal("browser session survived auth manager restart")
 	}
@@ -240,9 +246,9 @@ func TestBrowserSessionBootstrapAndRestart(t *testing.T) {
 
 func TestBrowserSessionBootstrapRejectsRemotePeer(t *testing.T) {
 	handler, _ := newAPIServerForTest(t)
-	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/auth/session", nil)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/v1/auth/session", nil)
 	req.RemoteAddr = "192.168.1.20:49152"
-	req.Header.Set("Origin", "http://localhost:8080")
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
 	req.Header.Set(browserBootstrapHeader, "1")
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, req)

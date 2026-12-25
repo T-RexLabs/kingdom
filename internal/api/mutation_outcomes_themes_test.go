@@ -22,7 +22,7 @@ func TestThemeMutationOutcomesAcrossBrowserBindings(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	handler, db := newAPIServerForTestWithConfig(t, ServerConfig{ThemeStore: store})
-	const origin = "http://localhost:61511"
+	const origin = "http://127.0.0.1:61511"
 	type browser struct {
 		cookie  *http.Cookie
 		session authSessionResponse
