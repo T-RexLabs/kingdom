@@ -55,7 +55,7 @@ github:
 
 ### Local web address
 
-`server.listen` defaults to `127.0.0.1:8080`. Installed Kingdom listens on loopback only. Keep it on a loopback address for local use. The `--listen`, `--host`, and `--port` options to `kd summon` can override the address for that process without changing this file.
+`server.listen` defaults to `127.0.0.1:8080`. Installed Kingdom listens on loopback only. Use a loopback IP address such as `127.0.0.1` or `::1`; Kingdom refuses `localhost`, which it keeps for agent content, and redirects a browser that opens it on `localhost` to its loopback address. The `--listen`, `--host`, and `--port` options to `kd summon` can override the address for that process without changing this file.
 
 `server.base_path` defaults to `/api/v1` and must be a valid path prefix. Kingdom adds a leading slash to values such as `v1`, but rejects the root path, malformed paths, and paths that conflict with Kingdom's web routes or static assets. Kingdom uses this path for API and browser requests. Keep the default unless you have a specific reason to serve the API under another path.
 

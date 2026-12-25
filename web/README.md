@@ -19,7 +19,7 @@ From the repository root, start the frontend development server:
 make dev-web
 ```
 
-Open `http://127.0.0.1:5173` for isolated frontend iteration. The Vite proxy sends `/api` and `/healthz` requests to `localhost:8080`, as configured in `web/vite.config.ts`. Do not use this proxy for runtime evaluation.
+Open `http://127.0.0.1:5173` for isolated frontend iteration. The Vite proxy sends `/api` and `/healthz` requests to `127.0.0.1:8080`, as configured in `web/vite.config.ts`. Do not use this proxy for runtime evaluation.
 
 First install `kd` with `make install` from the repository root. Add the Go bin folder to your `PATH` if the command is not found. Then evaluate the embedded app in a fresh workspace and on a port other than 8080:
 
