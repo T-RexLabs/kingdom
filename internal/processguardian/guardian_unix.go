@@ -44,7 +44,7 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
 	}
-	defer closeFiles(reservation)
+	defer closeFiles(reservation...)
 
 	releaseRead, releaseWrite, err := os.Pipe()
 	if err != nil {
@@ -85,9 +85,9 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 		treeIdentity = macOSSandboxToken + spec.GuardID
 	}
 	ownership := Ownership{GuardID: spec.GuardID, GuardianPID: os.Getpid(), GuardianIdentityToken: guardianIdentity, ChildPID: gate.Process.Pid, ChildIdentityToken: childIdentity, TreeID: gate.Process.Pid, TreeIdentityToken: treeIdentity, Platform: "unix_process_group", QuiescenceCapability: spec.Capability}
-	if reservation != nil {
-		// The caller can revoke all proxy traffic immediately. Keep the listening
-		// socket owned until the native command group is proven absent, so its
+	if len(reservation) > 0 {
+		// The caller can revoke all proxy traffic immediately. Keep the broker
+		// port reserved until the native command group is proven absent, so its
 		// Seatbelt port exception cannot transfer to another listener.
 		defer func() {
 			closeFiles(stdout, stderr, childStdin)

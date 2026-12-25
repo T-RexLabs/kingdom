@@ -45,8 +45,7 @@ func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *te
 	for _, tc := range []struct{ platform, cause, want string }{
 		{"darwin", "process tracking was not verified: private_path", "find and stop every process"},
 		{"darwin", "process tracking was not verified: processes kept exiting: private_path", "too busy"},
-		{"darwin", "host must be * or localhost: private_path", "Clear the shell HTTPS grants that apply to this step"},
-		{"darwin", "cannot verify exact Seatbelt proxy scoping without a reachable non-loopback IPv4 interface: private_path", "reachable non-loopback IPv4 interface"},
+		{"darwin", "verify Seatbelt command broker: broker connection: private_path", "could not reach the local HTTPS broker"},
 		{"linux", "bwrap: setting up uid map: Permission denied: private_path", "permits unprivileged user namespaces"},
 		{"windows", "Windows ProcessContainer could not reach the packaged Kingdom HTTPS broker. Check the installed package and run InstallSandboxFirewall.ps1: private_path", "Run InstallSandboxFirewall.ps1"},
 	} {

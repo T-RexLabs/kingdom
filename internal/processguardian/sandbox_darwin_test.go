@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"kingdom/internal/commandsandbox"
 )
 
 func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
@@ -101,7 +103,7 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	}
 	for _, rule := range []string{
 		"(deny default)", "(syscall-number SYS_ptrace)", `(deny process-exec (literal "/sbin/launchd"))`,
-		`(allow file-read-data (literal "/"))`, "(deny file-link)", `(remote tcp4 "127.0.0.1:42371")`,
+		`(allow file-read-data (literal "/"))`, "(deny file-link)", `(remote tcp4 "localhost:42371")`,
 	} {
 		if !strings.Contains(profile, rule) {
 			t.Fatalf("missing profile restriction %q", rule)
@@ -399,116 +401,211 @@ func TestSeatbeltRejectsReplacedWorkingDirectory(t *testing.T) {
 	}
 }
 
-func TestSeatbeltBrokerReservationPinsListener(t *testing.T) {
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+func testBrokerReservation(t *testing.T, ctx context.Context) (*commandsandbox.Broker, *os.File, *os.File) {
+	t.Helper()
+	broker, err := commandsandbox.NewBroker(ctx, commandsandbox.Options{AllowedHosts: []string{"registry.npmjs.org"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	address := listener.Addr().(*net.TCPAddr)
-	reservation, err := listener.File()
+	t.Cleanup(func() { _ = broker.Close() })
+	listener, portHold, err := broker.DuplicateReservation()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reservation.Close()
+	t.Cleanup(func() { closeFiles(listener, portHold) })
+	return broker, listener, portHold
+}
+
+func TestSeatbeltBrokerReservationPinsPort(t *testing.T) {
+	broker, listener, portHold := testBrokerReservation(t, t.Context())
 	command := &exec.Cmd{ExtraFiles: make([]*os.File, guardianBrokerReservationFD-3)}
-	sandbox := &SandboxSpec{ProxyURL: "http://probe:probe@" + address.String(), BrokerReservation: reservation}
+	sandbox := &SandboxSpec{ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold}
 	if err := attachGuardianReservation(command, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	if command.ExtraFiles[guardianBrokerReservationFD-3] != reservation {
+	if command.ExtraFiles[guardianBrokerReservationFD-3] != listener || command.ExtraFiles[guardianBrokerPortHoldFD-3] != portHold {
 		t.Fatal("reservation is missing from guardian descriptor list")
 	}
-	if err := listener.Close(); err != nil {
+	endpoint, err := seatbeltBrokerAddress(broker.ProxyURL)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if competing, err := net.ListenTCP("tcp4", address); err == nil {
-		_ = competing.Close()
-		t.Fatal("broker port became available while its reservation was open")
-	}
-	if err := reservation.Close(); err != nil {
+	if err := broker.Close(); err != nil {
 		t.Fatal(err)
 	}
-	competing, err := net.ListenTCP("tcp4", address)
+	port := strconv.Itoa(endpoint.Port)
+	// ":port" is the dual-stack wildcard that Node's and Go's listen(port) use.
+	for _, address := range []string{"127.0.0.1:" + port, "0.0.0.0:" + port, ":" + port} {
+		if competing, err := net.Listen("tcp", address); err == nil {
+			_ = competing.Close()
+			t.Fatalf("broker port became available on %s while its reservation was open", address)
+		}
+	}
+	closeFiles(listener, portHold)
+	competing, err := net.ListenTCP("tcp4", endpoint)
 	if err != nil {
 		t.Fatalf("broker port remained unavailable after release: %v", err)
 	}
 	defer competing.Close()
 }
 
-func TestSeatbeltBrokerReservationRefusesBoundNonlistener(t *testing.T) {
-	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_TCP)
-	if err != nil {
+func TestSeatbeltBrokerReservationRefusesIncompleteHold(t *testing.T) {
+	broker, listener, portHold := testBrokerReservation(t, t.Context())
+	if err := validateSeatbeltReservation(listener, portHold, broker.ProxyURL); err != nil {
 		t.Fatal(err)
 	}
-	unix.CloseOnExec(fd)
-	reservation := os.NewFile(uintptr(fd), "bound-nonlistener")
-	defer reservation.Close()
-	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
-		t.Fatal(err)
+	socket := func(family int, address unix.Sockaddr, v6only, listen bool) (*os.File, int) {
+		t.Helper()
+		fd, err := unix.Socket(family, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unix.CloseOnExec(fd)
+		file := os.NewFile(uintptr(fd), "reservation test socket")
+		t.Cleanup(func() { _ = file.Close() })
+		// Like Go's listeners, so a loopback listener can share a hold's port.
+		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
+			t.Fatal(err)
+		}
+		if family == unix.AF_INET6 {
+			value := 0
+			if v6only {
+				value = 1
+			}
+			if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_V6ONLY, value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := unix.Bind(fd, address); err != nil {
+			t.Fatal(err)
+		}
+		if listen {
+			if err := unix.Listen(fd, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		bound, err := unix.Getsockname(fd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch bound := bound.(type) {
+		case *unix.SockaddrInet4:
+			return file, bound.Port
+		case *unix.SockaddrInet6:
+			return file, bound.Port
+		}
+		t.Fatalf("unexpected socket address %#v", bound)
+		return nil, 0
 	}
-	address, err := unix.Getsockname(fd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy := "http://probe:probe@127.0.0.1:" + strconv.Itoa(address.(*unix.SockaddrInet4).Port)
-	if err := validateSeatbeltReservation(reservation, proxy); err == nil || !strings.Contains(err.Error(), "not a listening socket") {
-		t.Fatalf("expected the bound nonlistener to be rejected, got %v", err)
+	loopback := func(port int) unix.Sockaddr { return &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}, Port: port} }
+	proxyFor := func(port int) string { return "http://probe:probe@127.0.0.1:" + strconv.Itoa(port) }
+
+	ipv6Only, ipv6OnlyPort := socket(unix.AF_INET6, &unix.SockaddrInet6{}, true, false)
+	ipv6OnlyListener, _ := socket(unix.AF_INET, loopback(ipv6OnlyPort), false, true)
+	ipv4Wildcard, ipv4Port := socket(unix.AF_INET, &unix.SockaddrInet4{}, false, false)
+	ipv4Listener, _ := socket(unix.AF_INET, loopback(ipv4Port), false, true)
+	listeningHold, listeningPort := socket(unix.AF_INET6, &unix.SockaddrInet6{}, false, true)
+	listeningHoldListener, _ := socket(unix.AF_INET, loopback(listeningPort), false, true)
+	idle, idlePort := socket(unix.AF_INET6, &unix.SockaddrInet6{}, false, false)
+	idleListener, _ := socket(unix.AF_INET, loopback(idlePort), false, false)
+	otherHold, _ := socket(unix.AF_INET6, &unix.SockaddrInet6{}, false, false)
+	for _, tc := range []struct {
+		name               string
+		listener, portHold *os.File
+		proxy, want        string
+	}{
+		{"hold on another port", listener, otherHold, broker.ProxyURL, "does not own the proxy port on every address"},
+		{"listener as hold", listener, listener, broker.ProxyURL, "does not own the proxy port on every address"},
+		{"IPv4 wildcard hold", ipv4Listener, ipv4Wildcard, proxyFor(ipv4Port), "does not own the proxy port on every address"},
+		{"IPv6-only hold", ipv6OnlyListener, ipv6Only, proxyFor(ipv6OnlyPort), "does not cover IPv4"},
+		{"listening hold", listeningHoldListener, listeningHold, proxyFor(listeningPort), "port hold accepts connections"},
+		{"idle listener", idleListener, idle, proxyFor(idlePort), "not a listening socket"},
+		{"listener on another endpoint", idleListener, portHold, broker.ProxyURL, "does not own the proxy endpoint"},
+	} {
+		if err := validateSeatbeltReservation(tc.listener, tc.portHold, tc.proxy); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
 	}
 }
 
-func TestSeatbeltProxyLaunchRequiresNativeExactAddressProbe(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+// The command reaches its own broker, which refuses hosts outside its grant,
+// and no other port on this Mac's loopback or network addresses.
+func TestSeatbeltProxyLaunchReachesOnlyItsBroker(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	probeErr := probeSeatbelt(ctx, runner.executable, true)
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err := probeSeatbelt(ctx, runner.executable, true); err != nil {
+		t.Fatal(err)
+	}
+	broker, listener, portHold := testBrokerReservation(t, ctx)
+	other, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	reservation, err := listener.File()
-	if err != nil {
-		t.Fatal(err)
+	defer other.Close()
+	targets := []string{other.Addr().String()}
+	if local := seatbeltNonloopbackAddress(t); local != nil {
+		network, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: local})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer network.Close()
+		targets = append(targets, network.Addr().String())
 	}
-	defer reservation.Close()
+	script := `status=$(/usr/bin/curl -sS -o /dev/null -w '%{http_connect}' https://denied.example/ 2>/dev/null)
+[ "$status" = 403 ] || { echo "denied host: CONNECT status $status"; exit 2; }
+for target in "$@"; do
+  /usr/bin/nc -z -G 1 "${target%:*}" "${target##*:}" 2>/dev/null && { echo "reached $target"; exit 3; }
+done
+if [ -n "$LIVE" ]; then
+  /usr/bin/curl -fsS -o /dev/null https://registry.npmjs.org/vite || exit 4
+fi
+printf ok > marker`
 	workspace := seatbeltTestDirectory(t)
+	env := []string{"PATH=/usr/bin:/bin"}
+	if os.Getenv("KINGDOM_TEST_LIVE_REGISTRY") == "1" {
+		env = append(env, "LIVE=1")
+	}
 	command := Command{
-		Path: "/bin/sh", Args: []string{"-c", "printf run > marker"}, Dir: workspace,
+		Path: "/bin/sh", Args: append([]string{"-c", script, "probe"}, targets...), Dir: workspace, Env: env,
 		Sandbox: &SandboxSpec{
 			Workspace: workspace, ScratchDir: t.TempDir(),
-			ProxyURL: "http://probe:probe@" + listener.Addr().String(), BrokerReservation: reservation,
+			ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold,
 		},
 	}
 	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
-	marker := filepath.Join(workspace, "marker")
-	if probeErr != nil {
-		var launch *LaunchError
-		if !errors.As(err, &launch) || !launch.OwnershipPersisted || !launch.Result.Quiescent || launch.Result.FailureCode != "sandbox_setup_failed" {
-			t.Fatalf("exact endpoint probe failed (%v), expected sandbox setup failure, got %#v", probeErr, err)
-		}
-		if !strings.Contains(launch.Result.FailureText, "exact loopback HTTPS broker is unavailable") {
-			t.Fatalf("missing exact-broker diagnostic: %s", launch.Result.FailureText)
-		}
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
-			t.Fatalf("shell ran without exact broker enforcement: %v", err)
-		}
-		return
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = handle.Stdin().Close()
-	result, err := handle.Wait(ctx)
-	if err != nil || !result.Quiescent || result.ExitCode != 0 {
-		t.Fatalf("approved proxy command result %+v, wait error %v", result, err)
-	}
-	if _, err := os.Stat(marker); err != nil {
+	output, err := io.ReadAll(handle.Stdout())
+	if err != nil {
 		t.Fatal(err)
 	}
+	result, err := handle.Wait(ctx)
+	if err != nil || !result.Quiescent || result.ExitCode != 0 {
+		t.Fatalf("proxy command result %+v, output %q, wait error %v", result, output, err)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "marker")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seatbeltNonloopbackAddress(t *testing.T) net.IP {
+	t.Helper()
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range addresses {
+		if network, ok := address.(*net.IPNet); ok && network.IP.To4() != nil && !network.IP.IsLoopback() {
+			return network.IP.To4()
+		}
+	}
+	return nil
 }
 
 func seatbeltTestDirectory(t *testing.T) string {

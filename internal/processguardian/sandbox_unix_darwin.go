@@ -11,8 +11,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Descriptors 3 through 8 carry the ordinary Unix guardian IPC.
-const guardianBrokerReservationFD = 9
+// Descriptors 3 through 8 carry the ordinary Unix guardian IPC; 9 and 10 the
+// broker's listener and its port hold.
+const (
+	guardianBrokerReservationFD = 9
+	guardianBrokerPortHoldFD    = 10
+)
 
 // prepareSeatbeltExecDescriptors keeps stdio and the trusted helper's status
 // pipe. Seatbelt does not revoke access to already-open files or sockets.
@@ -77,51 +81,72 @@ func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 	if sandbox == nil || sandbox.ProxyURL == "" {
 		return nil
 	}
-	if sandbox.BrokerReservation == nil || len(cmd.ExtraFiles)+3 != guardianBrokerReservationFD {
+	if sandbox.BrokerReservation == nil || sandbox.BrokerPortHold == nil || len(cmd.ExtraFiles)+3 != guardianBrokerReservationFD {
 		return fmt.Errorf("Seatbelt proxy requires a guardian-owned broker reservation")
 	}
-	if err := validateSeatbeltReservation(sandbox.BrokerReservation, sandbox.ProxyURL); err != nil {
+	if err := validateSeatbeltReservation(sandbox.BrokerReservation, sandbox.BrokerPortHold, sandbox.ProxyURL); err != nil {
 		return err
 	}
-	cmd.ExtraFiles = append(cmd.ExtraFiles, sandbox.BrokerReservation)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, sandbox.BrokerReservation, sandbox.BrokerPortHold)
 	return nil
 }
 
-func guardianReservation(spec wireSpec) (*os.File, error) {
+func guardianReservation(spec wireSpec) ([]*os.File, error) {
 	if spec.Command.Sandbox == nil || spec.Command.Sandbox.ProxyURL == "" {
 		return nil, nil
 	}
-	reservation := os.NewFile(guardianBrokerReservationFD, "guardian-broker-reservation")
-	if err := validateSeatbeltReservation(reservation, spec.Command.Sandbox.ProxyURL); err != nil {
-		_ = reservation.Close()
+	listener := os.NewFile(guardianBrokerReservationFD, "guardian-broker-reservation")
+	portHold := os.NewFile(guardianBrokerPortHoldFD, "guardian-broker-port-hold")
+	if err := validateSeatbeltReservation(listener, portHold, spec.Command.Sandbox.ProxyURL); err != nil {
+		closeFiles(listener, portHold)
 		return nil, err
 	}
 	unix.CloseOnExec(guardianBrokerReservationFD)
-	return reservation, nil
+	unix.CloseOnExec(guardianBrokerPortHoldFD)
+	return []*os.File{listener, portHold}, nil
 }
 
-func validateSeatbeltReservation(reservation *os.File, proxyURL string) error {
+// validateSeatbeltReservation checks that the reservation owns the broker port
+// on every local address: the broker's listener on IPv4 loopback and a hold,
+// bound but not listening, on the dual-stack wildcard address.
+func validateSeatbeltReservation(listener, portHold *os.File, proxyURL string) error {
 	endpoint, err := seatbeltBrokerAddress(proxyURL)
 	if err != nil {
 		return err
 	}
-	address, err := unix.Getsockname(int(reservation.Fd()))
+	address, err := unix.Getsockname(int(listener.Fd()))
 	if err != nil {
 		return fmt.Errorf("identify Seatbelt broker reservation: %w", err)
 	}
-	bound, ok := address.(*unix.SockaddrInet4)
-	if !ok || bound.Addr != [4]byte(endpoint.IP.To4()) || bound.Port != endpoint.Port {
-		return fmt.Errorf("Seatbelt broker reservation does not own the exact proxy endpoint")
+	if bound, ok := address.(*unix.SockaddrInet4); !ok || bound.Addr != [4]byte(endpoint.IP.To4()) || bound.Port != endpoint.Port {
+		return fmt.Errorf("Seatbelt broker reservation does not own the proxy endpoint")
 	}
-	info, err := unix.GetsockoptTCPConnectionInfo(int(reservation.Fd()), unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
+	if listening, err := seatbeltSocketListening(listener); err != nil || !listening {
+		return errors.Join(fmt.Errorf("Seatbelt broker reservation is not a listening socket"), err)
+	}
+	address, err = unix.Getsockname(int(portHold.Fd()))
 	if err != nil {
-		return fmt.Errorf("inspect Seatbelt broker listener: %w", err)
+		return fmt.Errorf("identify Seatbelt broker port hold: %w", err)
 	}
-	const tcpListen = 1 // XNU TCPS_LISTEN.
-	if info.State != tcpListen {
-		return fmt.Errorf("Seatbelt broker reservation is not a listening socket")
+	if bound, ok := address.(*unix.SockaddrInet6); !ok || bound.Addr != [16]byte{} || bound.Port != endpoint.Port {
+		return fmt.Errorf("Seatbelt broker port hold does not own the proxy port on every address")
+	}
+	if v6only, err := unix.GetsockoptInt(int(portHold.Fd()), unix.IPPROTO_IPV6, unix.IPV6_V6ONLY); err != nil || v6only != 0 {
+		return errors.Join(fmt.Errorf("Seatbelt broker port hold does not cover IPv4"), err)
+	}
+	if listening, err := seatbeltSocketListening(portHold); err != nil || listening {
+		return errors.Join(fmt.Errorf("Seatbelt broker port hold accepts connections"), err)
 	}
 	return nil
+}
+
+func seatbeltSocketListening(socket *os.File) (bool, error) {
+	info, err := unix.GetsockoptTCPConnectionInfo(int(socket.Fd()), unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
+	if err != nil {
+		return false, fmt.Errorf("inspect Seatbelt broker socket: %w", err)
+	}
+	const tcpListen = 1 // XNU TCPS_LISTEN.
+	return info.State == tcpListen, nil
 }
 
 // The Darwin backend uses the shared, gated launch.

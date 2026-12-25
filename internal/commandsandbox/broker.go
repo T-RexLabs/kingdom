@@ -55,6 +55,7 @@ type Broker struct {
 	cancel         context.CancelFunc
 	server         *http.Server
 	listener       net.Listener
+	portHold       *os.File
 	socketDir      string
 	hosts          map[string]struct{}
 	denied         []netip.Prefix
@@ -100,6 +101,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 
 	var socketDir, socketPath string
 	var listener net.Listener
+	var portHold *os.File
 	var err error
 	if opts.SocketDir != "" {
 		socketDir, err = os.MkdirTemp(opts.SocketDir, "sp-")
@@ -109,7 +111,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 		socketPath = filepath.Join(socketDir, "proxy.sock")
 		listener, err = net.Listen("unix", socketPath)
 	} else {
-		listener, err = ListenLoopbackTCP(parent)
+		listener, portHold, err = listenBrokerTCP(parent)
 	}
 	if err != nil {
 		if socketDir != "" {
@@ -138,7 +140,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	proxy := url.URL{Scheme: "http", Host: proxyAddress, User: url.UserPassword(proxyUser, password)}
 	b := &Broker{
 		ProxyURL: proxy.String(), SocketPath: socketPath,
-		ctx: ctx, cancel: cancel, listener: listener, socketDir: socketDir,
+		ctx: ctx, cancel: cancel, listener: listener, portHold: portHold, socketDir: socketDir,
 		hosts: hosts, denied: slices.Clone(opts.DeniedCIDRs), credential: []byte(proxyUser + ":" + password),
 		lookup: opts.lookup, interfaceAddrs: opts.interfaceAddrs, dial: opts.dial,
 		connections: map[net.Conn]struct{}{},
@@ -156,23 +158,31 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	return b, nil
 }
 
-// DuplicateTCPListener gives the guardian a caller-owned descriptor that keeps
-// this broker's port reserved even after the broker stops accepting requests.
-func (b *Broker) DuplicateTCPListener() (*os.File, error) {
-	listener, ok := b.listener.(*net.TCPListener)
+// DuplicateReservation gives the guardian caller-owned descriptors that keep
+// this broker's port reserved even after the broker stops accepting requests:
+// the listener, and on macOS the port hold on every other local address.
+func (b *Broker) DuplicateReservation() (listener, portHold *os.File, err error) {
+	tcp, ok := b.listener.(*net.TCPListener)
 	if !ok {
-		return nil, fmt.Errorf("sandbox HTTPS proxy does not listen on TCP")
+		return nil, nil, fmt.Errorf("sandbox HTTPS proxy does not listen on TCP")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
-		return nil, net.ErrClosed
+		return nil, nil, net.ErrClosed
 	}
-	file, err := duplicateTCPListener(listener)
+	listener, err = duplicateTCPListener(tcp)
 	if err != nil {
-		return nil, fmt.Errorf("reserve sandbox HTTPS proxy address: %w", err)
+		return nil, nil, fmt.Errorf("reserve sandbox HTTPS proxy address: %w", err)
 	}
-	return file, nil
+	if b.portHold != nil {
+		portHold, err = duplicatePortHold(b.portHold)
+		if err != nil {
+			_ = listener.Close()
+			return nil, nil, fmt.Errorf("reserve sandbox HTTPS proxy port: %w", err)
+		}
+	}
+	return listener, portHold, nil
 }
 
 // Close revokes access and terminates both ends of all active tunnels.
@@ -189,6 +199,9 @@ func (b *Broker) Close() error {
 		// Server.Close cannot close a listener that Serve has yet to register.
 		if err := b.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			b.closeErr = errors.Join(b.closeErr, err)
+		}
+		if b.portHold != nil {
+			b.closeErr = errors.Join(b.closeErr, b.portHold.Close())
 		}
 		if b.socketDir != "" {
 			b.closeErr = errors.Join(b.closeErr, os.RemoveAll(b.socketDir))
