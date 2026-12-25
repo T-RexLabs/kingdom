@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -450,6 +451,55 @@ func TestSeatbeltBrokerReservationPinsPort(t *testing.T) {
 	defer competing.Close()
 }
 
+// The guardian's own copies keep the broker port held while the command
+// runs, after the caller has dropped its copies, until it proves the command
+// stopped.
+func TestSeatbeltGuardianHoldsBrokerPortUntilCommandStops(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, listener, portHold := testBrokerReservation(t, ctx)
+	endpoint, err := seatbeltBrokerAddress(broker.ProxyURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := seatbeltTestDirectory(t)
+	command := Command{
+		Path: "/bin/cat", Dir: workspace, Env: []string{"PATH=/usr/bin:/bin"},
+		Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(),
+			ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold,
+		},
+	}
+	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closeFiles(listener, portHold)
+	port := strconv.Itoa(endpoint.Port)
+	for _, address := range []string{"127.0.0.1:" + port, "0.0.0.0:" + port, ":" + port} {
+		if competing, err := net.Listen("tcp", address); err == nil {
+			_ = competing.Close()
+			t.Fatalf("broker port became available on %s while the command ran", address)
+		}
+	}
+	_ = handle.Stdin().Close()
+	if result, err := handle.Wait(ctx); err != nil || !result.Quiescent {
+		t.Fatalf("command result %+v, wait error %v", result, err)
+	}
+	competing, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		t.Fatalf("broker port remained held after the command stopped: %v", err)
+	}
+	_ = competing.Close()
+}
+
 func TestSeatbeltBrokerReservationRefusesIncompleteHold(t *testing.T) {
 	broker, listener, portHold := testBrokerReservation(t, t.Context())
 	if err := validateSeatbeltReservation(listener, portHold, broker.ProxyURL); err != nil {
@@ -592,6 +642,101 @@ printf ok > marker`
 	}
 	if _, err := os.Stat(filepath.Join(workspace, "marker")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// seatbeltCertificateCheck verifies the chain in its argument against the
+// system roots, as Go's TLS client does, at a time when the chain was valid.
+const seatbeltCertificateCheck = `package main
+
+import (
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"os"
+	"time"
+)
+
+func main() {
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	var chain []*x509.Certificate
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			panic(err)
+		}
+		chain = append(chain, certificate)
+	}
+	intermediates := x509.NewCertPool()
+	for _, certificate := range chain[1:] {
+		intermediates.AddCert(certificate)
+	}
+	_, err = chain[0].Verify(x509.VerifyOptions{Intermediates: intermediates, CurrentTime: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+}
+`
+
+// Go verifies certificates through the user's trust agent. A command with
+// HTTPS access may reach it; an offline command may not.
+func TestSeatbeltNetworkedCommandVerifiesCertificates(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := seatbeltTestDirectory(t)
+	source := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(source, []byte(seatbeltCertificateCheck), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checker := filepath.Join(workspace, "check-certificate")
+	build := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", checker, source)
+	build.Env = append(os.Environ(), "CGO_ENABLED=1")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build certificate check: %v\n%s", err, output)
+	}
+	chain, err := os.ReadFile(filepath.Join("testdata", "proxy-golang-org-chain.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "chain.pem"), chain, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(networked bool) (Result, string) {
+		t.Helper()
+		sandbox := &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()}
+		if networked {
+			broker, listener, portHold := testBrokerReservation(t, ctx)
+			sandbox.ProxyURL, sandbox.BrokerReservation, sandbox.BrokerPortHold = broker.ProxyURL, listener, portHold
+		}
+		command := Command{Path: checker, Args: []string{"chain.pem"}, Dir: workspace, Env: []string{"PATH=/usr/bin:/bin"}, Sandbox: sandbox}
+		handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = handle.Stdin().Close()
+		output, err := io.ReadAll(handle.Stdout())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := handle.Wait(ctx)
+		if err != nil || !result.Quiescent {
+			t.Fatalf("certificate check result %+v, wait error %v", result, err)
+		}
+		return result, string(output)
+	}
+	if result, output := check(true); result.ExitCode != 0 {
+		t.Fatalf("networked command could not verify a certificate: exit %d, %s", result.ExitCode, output)
+	}
+	if result, _ := check(false); result.ExitCode == 0 {
+		t.Fatal("offline command verified a certificate, so it reached the trust agent")
 	}
 }
 

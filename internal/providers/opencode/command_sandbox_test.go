@@ -3,6 +3,8 @@ package opencode
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -165,5 +167,47 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesTheRequestScratch(t *testi
 	}
 	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
 		t.Fatalf("request scratch stayed after its release: %v", err)
+	}
+}
+
+// A networked command's broker port stays reserved until the command is proven
+// stopped, and is released then.
+func TestShellSandboxReleasesBrokerPortWhenCommandStops(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("the broker port is reserved only where the shell reaches it over TCP")
+	}
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := commandSandboxConfig{runtimeRoot: t.TempDir()}
+	scratch, err := processguardian.CreateShellScratch(cfg.runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := providerrequest.CommandClaim{Network: policyguard.NetworkScope{AllowedDomains: []string{"registry.npmjs.org"}}}
+	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := url.Parse(sandbox.spec.ProxyURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.broker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if competing, err := net.Listen("tcp4", proxy.Host); err == nil {
+		_ = competing.Close()
+		t.Fatal("broker port was free before the command stopped")
+	}
+	sandbox.close(processguardian.Result{Quiescent: true})
+	competing, err := net.Listen("tcp", ":"+proxy.Port())
+	if err != nil {
+		t.Fatalf("broker port remained reserved after the command stopped: %v", err)
+	}
+	_ = competing.Close()
+	if err := processguardian.ReleaseShellScratch(context.Background(), cfg.runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
 	}
 }
