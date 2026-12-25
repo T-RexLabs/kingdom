@@ -9,6 +9,7 @@ import {
 import { apiFetch } from "@/api/client";
 import { type IssueSelection } from "@/features/connections/issue-picker";
 import { PlanningSourcesPanel } from "./planning-sources-panel";
+import { PlanningOpenItemOrigin } from "./planning-open-item-origin";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { ChevronDown } from "lucide-react";
@@ -738,6 +739,12 @@ export function PlanningSessionPage() {
           </div>
         </div>
       </div>
+
+      {session.open_item_origin ? (
+        <div className="mx-4 mt-2">
+          <PlanningOpenItemOrigin origin={session.open_item_origin} />
+        </div>
+      ) : null}
 
       {/* Session-load errors are handled by the early-return shell above. */}
       {createOperation.error ? (

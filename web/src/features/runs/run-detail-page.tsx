@@ -1152,7 +1152,7 @@ export function RunDetailPage() {
                   <TabLoading />
                 ))}
               {activeTab === "open_items" &&
-                (run ? <RunOpenItems openItems={run.open_items} /> : <TabLoading />)}
+                (run ? <RunOpenItems runId={run.run_id} openItems={run.open_items} /> : <TabLoading />)}
               {activeTab === "execution" &&
                 (executionsQuery.isPending && !nodes.length ? (
                   <TabLoading />

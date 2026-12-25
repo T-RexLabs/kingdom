@@ -13,6 +13,7 @@ function normalizeCreatePlanningSessionRequest(body: CreatePlanningSessionReques
       model,
       ...(thinkingEffort !== "" ? { thinking_effort: thinkingEffort } : {}),
     }} : {}),
+    ...(body.open_item ? { open_item: body.open_item } : {}),
   };
 }
 

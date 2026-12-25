@@ -629,6 +629,20 @@ describe("PlanningSessionPage", () => {
     expect(screen.getByRole("button", { name: "Attach Source" })).toBeInTheDocument();
   });
 
+  it("shows the run Open Item a session follows up, with a way back to the run", () => {
+    const base = mockUsePlanningSession().data;
+    const plain = render(<PlanningSessionPage />);
+    expect(screen.queryByRole("region", { name: "Open Item this session follows up" })).not.toBeInTheDocument();
+    plain.unmount();
+
+    mockUsePlanningSession.mockReturnValue({ data: { ...base, open_item_origin: { run_id: "run-1", run_title: "Travel Expense Policy", text: "**Approve the lodging limit** of EUR 180 per night." } }, error: null, refetch: refetchPlanningSession });
+    render(<PlanningSessionPage />);
+    const strip = screen.getByRole("region", { name: "Open Item this session follows up" });
+    expect(strip).toHaveTextContent("From Run · Travel Expense Policy");
+    expect(within(strip).getByText("Approve the lodging limit")).toBeInTheDocument();
+    expect(within(strip).getByRole("link", { name: "Open Run" })).toHaveAttribute("href", "#?tab=open_items");
+  });
+
   it("opens linked sources in a named dialog instead of a selection dropdown", async () => {
     const base = mockUsePlanningSession().data;
     mockUsePlanningSession.mockReturnValue({ data: { ...base, external_sources: [
