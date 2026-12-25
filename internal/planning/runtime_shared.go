@@ -68,6 +68,10 @@ func (d runtimeDeps) agentContext(ctx context.Context, operation state.PlanningO
 	if err != nil {
 		return AgentContext{}, err
 	}
+	runOrigin, err := d.runOriginContext(ctx, session.PlanningSessionID)
+	if err != nil {
+		return AgentContext{}, err
+	}
 	var writeExternal func(context.Context, io.Writer) error
 	if len(snapshotIDs) > 0 {
 		writeExternal = func(ctx context.Context, out io.Writer) error {
@@ -88,6 +92,21 @@ func (d runtimeDeps) agentContext(ctx context.Context, operation state.PlanningO
 		VisitMessages:        messages,
 		ModelSelection:       decodeModelSelection(session.ModelSelectionJSON),
 		ForceNewSession:      forceNewSession,
+		RunOrigin:            runOrigin,
+	}, nil
+}
+
+func (d runtimeDeps) runOriginContext(ctx context.Context, planningSessionID string) (*RunOriginContext, error) {
+	origin, ok, err := d.store.GetSessionOrigin(ctx, planningSessionID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &RunOriginContext{
+		RunTitle: origin.RunTitle,
+		OpenItem: origin.OpenItemText,
+		WriteWorkOrder: func(ctx context.Context, out io.Writer) error {
+			return d.store.CopyWorkOrderText(ctx, origin.WorkOrderID, out)
+		},
 	}, nil
 }
 

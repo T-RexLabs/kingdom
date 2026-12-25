@@ -6,12 +6,18 @@ import (
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/openitems"
 	executionstore "kingdom/internal/execution/store"
+	"kingdom/internal/state"
 )
 
 // loadRunOpenItems builds each run's Open Items from its steps' settled
-// answers, in one query for all runs.
+// answers, with the latest planning session started from each, in one query
+// each for all runs.
 func loadRunOpenItems(ctx context.Context, q executionstore.Querier, runIDs []string) (map[string]gen.RunOpenItems, error) {
 	steps, err := executionstore.OpenItemSteps(ctx, q, runIDs)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := state.OpenItemPlanningSessions(ctx, q, runIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +34,11 @@ func loadRunOpenItems(ctx context.Context, q executionstore.Querier, runIDs []st
 			for _, nodeID := range item.RaisedBy {
 				sources = append(sources, gen.RunOpenItemSource{NodeId: nodeID, RequiredRole: roles[nodeID]})
 			}
-			open.Items = append(open.Items, gen.RunOpenItem{Text: item.Text, RaisedBy: sources})
+			presented := gen.RunOpenItem{Text: item.Text, RaisedBy: sources}
+			if sessionID, ok := sessions[runID][item.Text]; ok {
+				presented.PlanningSessionId = &sessionID
+			}
+			open.Items = append(open.Items, presented)
 		}
 		result[runID] = open
 	}

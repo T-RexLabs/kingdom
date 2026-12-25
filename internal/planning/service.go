@@ -353,14 +353,16 @@ func (s *Service) ObserveOperationEventReplay(afterEventID string) {
 }
 
 func (s *Service) CreateSession(ctx context.Context, title string, modelSelectionJSON string) (state.PlanningSession, error) {
-	return s.createSession(ctx, title, nil, modelSelectionJSON)
+	return s.createSession(ctx, title, nil, modelSelectionJSON, nil)
 }
 
-func (s *Service) CreateSessionWithText(ctx context.Context, title *state.PlanningTextSource, modelSelectionJSON string) (state.PlanningSession, error) {
-	return s.createSession(ctx, "", title, modelSelectionJSON)
+// CreateSessionWithText creates a session; origin, when set, is the run Open
+// Item it follows up, already checked against the run's current items.
+func (s *Service) CreateSessionWithText(ctx context.Context, title *state.PlanningTextSource, modelSelectionJSON string, origin *state.PlanningSessionOrigin) (state.PlanningSession, error) {
+	return s.createSession(ctx, "", title, modelSelectionJSON, origin)
 }
 
-func (s *Service) createSession(ctx context.Context, title string, source *state.PlanningTextSource, modelSelectionJSON string) (state.PlanningSession, error) {
+func (s *Service) createSession(ctx context.Context, title string, source *state.PlanningTextSource, modelSelectionJSON string, origin *state.PlanningSessionOrigin) (state.PlanningSession, error) {
 	if s == nil || s.sessions == nil {
 		return state.PlanningSession{}, fmt.Errorf("planning service session runtime is required")
 	}
@@ -368,7 +370,7 @@ func (s *Service) createSession(ctx context.Context, title string, source *state
 		return state.PlanningSession{}, err
 	}
 	defer s.releaseWrite()
-	return s.sessions.CreateSession(ctx, title, modelSelectionJSON, source)
+	return s.sessions.CreateSession(ctx, title, modelSelectionJSON, source, origin)
 }
 
 func (s *Service) CreateOperation(ctx context.Context, planningSessionID string, input CreateOperationInput) (CreateOperationResult, error) {

@@ -128,6 +128,11 @@ func (s *PlanningStore) CreateSessionBundle(ctx context.Context, req CreatePlann
 	if _, err := insertPlanningMessage(ctx, tx, req.OpeningMessage); err != nil {
 		return PlanningSession{}, rollbackPlanningTx(tx, "create planning session bundle", err)
 	}
+	if req.Origin != nil {
+		if err := insertPlanningSessionOrigin(ctx, tx, session.PlanningSessionID, *req.Origin); err != nil {
+			return PlanningSession{}, rollbackPlanningTx(tx, "create planning session bundle", err)
+		}
+	}
 	// The snapshot row references the session, and the session's adopted
 	// pointer references the snapshot, so the pointer is written last. Reusing
 	// publishContextSnapshot keeps the ordering fence in one implementation.

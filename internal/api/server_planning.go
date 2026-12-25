@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,7 +50,12 @@ func (s *Server) handleCreatePlanningSession(w http.ResponseWriter, r *http.Requ
 		modelSelectionJSON = string(raw)
 	}
 
-	session, err := s.planningService.CreateSessionWithText(r.Context(), titleSource, modelSelectionJSON)
+	origin, ok := s.openItemOrigin(w, r, req.OpenItem)
+	if !ok {
+		return
+	}
+
+	session, err := s.planningService.CreateSessionWithText(r.Context(), titleSource, modelSelectionJSON, origin)
 	if err != nil {
 		var commitErr *state.CommitOutcomeUnknownError
 		var projectionErr *state.PostCommitProjectionError
@@ -169,6 +175,10 @@ func (s *Server) readBackPlanningSessionCreation(ctx context.Context, planningSe
 	}
 	presentedSession := planningSessionDetailFromState(session, autoTitleEligible, presentedRuns)
 	presentedSession.ExternalSources = externalProvenanceListFromState(links, true)
+	presentedSession.OpenItemOrigin, err = s.presentPlanningSessionOrigin(readbackCtx, trimmedSessionID)
+	if err != nil {
+		return gen.CreatePlanningSessionResult{}, false, fmt.Errorf("read back planning session origin: %w", err)
+	}
 	presentedOpening, err := planningMessageFromState(openingMessage)
 	if err != nil {
 		return gen.CreatePlanningSessionResult{}, false, fmt.Errorf("present planning session opening message: %w", err)
@@ -629,7 +639,51 @@ func (s *Server) presentPlanningSessionDetail(ctx context.Context, session state
 		return gen.PlanningSessionDetail{}, linkErr
 	}
 	result.ExternalSources = externalProvenanceListFromState(links, true)
+	result.OpenItemOrigin, err = s.presentPlanningSessionOrigin(ctx, session.PlanningSessionID)
+	if err != nil {
+		return gen.PlanningSessionDetail{}, err
+	}
 	return result, nil
+}
+
+func (s *Server) presentPlanningSessionOrigin(ctx context.Context, planningSessionID string) (*gen.PlanningSessionOpenItemOrigin, error) {
+	origin, ok, err := s.planningStore.GetSessionOrigin(ctx, planningSessionID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &gen.PlanningSessionOpenItemOrigin{RunId: origin.RunID, RunTitle: origin.RunTitle, Text: origin.OpenItemText}, nil
+}
+
+// openItemOrigin checks that a new session's Open Item is one of the run's
+// current items, word for word, so the session holds what the person saw and
+// no other text can pose as an Open Item. It writes the error itself.
+func (s *Server) openItemOrigin(w http.ResponseWriter, r *http.Request, ref *gen.RunOpenItemReference) (*state.PlanningSessionOrigin, bool) {
+	if ref == nil {
+		return nil, true
+	}
+	runID := strings.TrimSpace(ref.RunId)
+	var exists int
+	err := s.db.QueryRowContext(r.Context(), `SELECT 1 FROM workflow_runs WHERE run_id = ?`, runID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.create_planning_session", map[string]any{"run_id": runID})
+		return nil, false
+	}
+	if err != nil {
+		s.writeInternalError(w, "fetch run failed")
+		return nil, false
+	}
+	openItems, err := loadRunOpenItems(r.Context(), s.db, []string{runID})
+	if err != nil {
+		s.writeInternalError(w, "fetch run Open Items failed")
+		return nil, false
+	}
+	for _, item := range openItems[runID].Items {
+		if item.Text == ref.Text {
+			return &state.PlanningSessionOrigin{RunID: runID, OpenItemText: item.Text}, true
+		}
+	}
+	writeCanonicalError(w, http.StatusBadRequest, errorcatalog.CodePolicyViolation, "the text is not one of the run's Open Items", "api.create_planning_session", map[string]any{"run_id": runID})
+	return nil, false
 }
 
 func (s *Server) presentPlanningSessionRuns(ctx context.Context, session state.PlanningSession) (planningSessionPresentedRuns, error) {

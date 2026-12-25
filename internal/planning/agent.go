@@ -52,10 +52,20 @@ type AgentContext struct {
 	Messages             []state.PlanningMessage
 	ModelSelection       PlannerModelSelection
 	ForceNewSession      bool
+	// RunOrigin is the run Open Item the session follows up, if any.
+	RunOrigin *RunOriginContext
 	// CurrentMessageID is the user message this request answers. A continued
 	// session already holds the earlier transcript, so only it is sent.
 	CurrentMessageID   string
 	ProviderInvocation *ProviderInvocationContext
+}
+
+// RunOriginContext is what the planner learns about the run whose Open Item
+// the session follows up.
+type RunOriginContext struct {
+	RunTitle       string
+	OpenItem       string
+	WriteWorkOrder func(context.Context, io.Writer) error
 }
 
 type ProviderExecutionMetadata struct {

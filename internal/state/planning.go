@@ -303,6 +303,9 @@ type CreatePlanningSessionBundleRequest struct {
 	// provider-backed planner operation binds the session's active context
 	// snapshot at enqueue, so a session that exists without one cannot chat.
 	ContextSnapshot CreatePlanningContextSnapshotRequest
+	// Origin is the run Open Item the session follows up, when it was started
+	// from one.
+	Origin *PlanningSessionOrigin
 }
 
 type CreatePlanningReplyBundleRequest struct {
