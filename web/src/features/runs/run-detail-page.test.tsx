@@ -233,6 +233,7 @@ vi.mock("./work-order-panel", () => ({
 }));
 
 vi.mock("@/api/hooks", () => ({
+  useCreatePlanningSession: () => ({ mutateAsync: vi.fn(), reset: vi.fn(), error: null, isPending: false }),
   useRun: () => ({
     data: mockRunError || mockRunPending ? undefined : mockRun,
     error: mockRunError,

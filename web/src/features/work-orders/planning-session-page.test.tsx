@@ -136,10 +136,14 @@ vi.mock("./global-formalize-context", () => ({
   }),
 }));
 
-/** Attachments start directly; existing sources have a dedicated review dialog. */
+/** Attachments start from the header; existing sources unfold in the band above the chat, one row each. */
 async function openPlanningSources(user: ReturnType<typeof userEvent.setup>) {
-  const sources = screen.queryByRole("button", { name: /^\d+ Sources?/ });
-  if (sources) await user.click(sources);
+  const band = screen.queryByRole("button", { name: /^Sources/ });
+  if (!band) return;
+  if (band.getAttribute("aria-expanded") === "false") await user.click(band);
+  for (const row of screen.queryAllByRole("button", { name: /^[\w-]+\/[\w-]+#\d+/ })) {
+    if (row.getAttribute("aria-expanded") === "false") await user.click(row);
+  }
 }
 
 function render(ui: Parameters<typeof renderView>[0]) {
@@ -151,6 +155,7 @@ function render(ui: Parameters<typeof renderView>[0]) {
 
 describe("PlanningSessionPage", () => {
   beforeEach(() => {
+    localStorage.clear();
     setCSRFToken("token", "planning-page-binding");
     sessionStorage.clear();
     selectedIssue = 23;
@@ -430,7 +435,7 @@ describe("PlanningSessionPage", () => {
     render(<PlanningSessionPage />);
 
     await openPlanningSources(user);
-    expect(screen.getByRole("button", { name: "Add Source" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach Source" })).toBeInTheDocument();
     expect(screen.getAllByRole("region", { name: /Linked GitHub source/ })).toHaveLength(2);
     // A current source has no update to review, and nothing to say about its
     // own freshness.
@@ -538,10 +543,10 @@ describe("PlanningSessionPage", () => {
 
     await openPlanningSources(user);
     expect(screen.getAllByText(/update available/i)).toHaveLength(2);
-    expect(screen.getByRole("link", { name: /open owner\/repo#17 on github/i })).toHaveAttribute("rel", "noopener noreferrer");
-    expect(screen.getByRole("link", { name: /open owner\/other#18 on github/i })).toBeInTheDocument();
     const firstSource = screen.getByRole("region", { name: "Linked GitHub source owner/repo#17" });
     const secondSource = screen.getByRole("region", { name: "Linked GitHub source owner/other#18" });
+    expect(within(firstSource).getByRole("link", { name: "Open on GitHub" })).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(secondSource).getByRole("link", { name: "Open on GitHub" })).toHaveAttribute("href", "https://github.com/owner/other/issues/18");
 
     // Each source reviews against its own baseline: the used snapshot until an
     // adoption exists, the adopted one after.
@@ -553,69 +558,10 @@ describe("PlanningSessionPage", () => {
     expect(within(await screen.findByRole("dialog", { name: "Review Source Update" })).getByLabelText("GitHub source comparison")).toHaveAttribute("data-baseline", "snapshot-other-active");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    await user.click(within(firstSource).getByRole("button", { name: /^refresh /i }));
+    await user.click(within(firstSource).getByRole("button", { name: "Check for Updates to owner/repo#17" }));
 
     expect(await within(firstSource).findByText("A newer GitHub issue version is available.")).toBeInTheDocument();
     expect(refetchPlanningSession).toHaveBeenCalledTimes(1);
-  });
-
-  it("lists every source as one row and expands one at a time", async () => {
-    const base = mockUsePlanningSession().data;
-    mockUsePlanningSession.mockReturnValue({
-      data: {
-        ...base,
-        external_sources: [
-          { link_id: "link-1", provider: "github", repository: "owner/one", issue_number: 1, canonical_url: "https://github.com/owner/one/issues/1", used_snapshot_id: "snapshot-1", active_snapshot_id: "snapshot-1", latest_snapshot_id: "snapshot-1", status: "never_checked" },
-          { link_id: "link-2", provider: "github", repository: "owner/two", issue_number: 2, canonical_url: "https://github.com/owner/two/issues/2", used_snapshot_id: "snapshot-2", active_snapshot_id: "snapshot-2", latest_snapshot_id: "snapshot-2", status: "never_checked" },
-        ],
-      },
-      error: null,
-      refetch: refetchPlanningSession,
-    });
-
-    const user = userEvent.setup();
-    render(<PlanningSessionPage />);
-
-    await openPlanningSources(user);
-    expect(screen.getByRole("button", { name: "Add Source" })).toBeInTheDocument();
-    expect(screen.getAllByRole("region", { name: /Linked GitHub source/ })).toHaveLength(2);
-    // A current source has nothing behind a disclosure, so it has no
-    // disclosure — and nothing to say about its own freshness.
-    expect(screen.queryByRole("button", { name: /^Details for / })).not.toBeInTheDocument();
-    expect(screen.queryByText("Not Checked")).not.toBeInTheDocument();
-    expect(screen.queryByText("Up to Date")).not.toBeInTheDocument();
-  });
-
-  it("offers an update review only for the source that has one", async () => {
-    const base = mockUsePlanningSession().data;
-    mockUsePlanningSession.mockReturnValue({
-      data: {
-        ...base,
-        external_sources: [
-          { link_id: "link-1", provider: "github", repository: "owner/one", issue_number: 1, canonical_url: "https://github.com/owner/one/issues/1", used_snapshot_id: "snapshot-1", active_snapshot_id: "snapshot-1", latest_snapshot_id: "snapshot-1-next", status: "changed" },
-          { link_id: "link-2", provider: "github", repository: "owner/two", issue_number: 2, canonical_url: "https://github.com/owner/two/issues/2", used_snapshot_id: "snapshot-2", active_snapshot_id: "snapshot-2", latest_snapshot_id: "snapshot-2", status: "never_checked" },
-        ],
-      },
-      error: null,
-      refetch: refetchPlanningSession,
-    });
-
-    const user = userEvent.setup();
-    render(<PlanningSessionPage />);
-
-    await openPlanningSources(user);
-    const changed = screen.getByRole("region", { name: "Linked GitHub source owner/one#1" });
-    const unchanged = screen.getByRole("region", { name: "Linked GitHub source owner/two#2" });
-    expect(within(changed).getByRole("button", { name: "Review Update" })).toBeInTheDocument();
-    expect(within(unchanged).queryByRole("button", { name: "Review Update" })).not.toBeInTheDocument();
-    expect(screen.getByText("Update Available")).toBeInTheDocument();
-
-    // A diff needs room a popover does not have, so reviewing opens where it
-    // can be read — and that is also where adopting happens.
-    await user.click(within(changed).getByRole("button", { name: "Review Update" }));
-    const review = await screen.findByRole("dialog", { name: "Review Source Update" });
-    expect(within(review).getByLabelText("GitHub source comparison")).toBeInTheDocument();
-    expect(within(review).getByRole("button", { name: "Adopt Update" })).toBeInTheDocument();
   });
 
   it("leaves direct attachment available after dismissing the import dialog", async () => {
@@ -629,19 +575,39 @@ describe("PlanningSessionPage", () => {
     expect(screen.getByRole("button", { name: "Attach Source" })).toBeInTheDocument();
   });
 
-  it("opens linked sources in a named dialog instead of a selection dropdown", async () => {
+  it("shows the run Open Item a session follows up as its first source, with a way back to the run", async () => {
+    const base = mockUsePlanningSession().data;
+    const plain = render(<PlanningSessionPage />);
+    expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+    plain.unmount();
+
+    mockUsePlanningSession.mockReturnValue({ data: { ...base, open_item_origin: { run_id: "run-1", run_title: "Travel Expense Policy", text: "**Approve the lodging limit** of EUR 180 per night." } }, error: null, refetch: refetchPlanningSession });
+    const user = userEvent.setup();
+    render(<PlanningSessionPage />);
+    // Folded, the band still names the item the session exists for.
+    expect(screen.getByRole("button", { name: /^Sources/ })).toHaveTextContent("Approve the lodging limit of EUR 180 per night.");
+    await openPlanningSources(user);
+    const strip = screen.getByRole("region", { name: "Open Item this session follows up" });
+    expect(strip).toHaveTextContent("From Run · Travel Expense Policy");
+    expect(within(strip).getByText("Approve the lodging limit")).toBeInTheDocument();
+    expect(within(strip).getByRole("link", { name: "Open Run" })).toHaveAttribute("href", "#?tab=open_items");
+  });
+
+  it("folds sources into one line above the chat while attaching stays in the header", async () => {
     const base = mockUsePlanningSession().data;
     mockUsePlanningSession.mockReturnValue({ data: { ...base, external_sources: [
-      { link_id: "link-1", provider: "github", repository: "owner/repo", issue_number: 1, canonical_url: "https://github.com/owner/repo/issues/1", used_snapshot_id: "snapshot-1", active_snapshot_id: "snapshot-1", latest_snapshot_id: "snapshot-1", status: "never_checked" },
+      { link_id: "link-1", provider: "github", repository: "owner/repo", issue_number: 1, title: "Plan the release", canonical_url: "https://github.com/owner/repo/issues/1", used_snapshot_id: "snapshot-1", active_snapshot_id: "snapshot-1", latest_snapshot_id: "snapshot-1", status: "never_checked" },
     ] }, error: null, refetch: refetchPlanningSession });
     const user = userEvent.setup();
     render(<PlanningSessionPage />);
-    expect(screen.getByRole("button", { name: "1 Source" })).toHaveAttribute("aria-haspopup", "dialog");
-    await openPlanningSources(user);
-    const panel = screen.getByRole("dialog", { name: "Linked Sources" });
-    expect(within(panel).getByRole("region", { name: "Linked GitHub source owner/repo#1" })).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const band = screen.getByRole("button", { name: /^Sources/ });
+    expect(band).toHaveAttribute("aria-expanded", "false");
+    expect(band).toHaveTextContent("repo#1");
+    await user.click(band);
+    expect(screen.getByRole("region", { name: "Linked GitHub source owner/repo#1" })).toHaveTextContent("Plan the release");
+    await user.click(band);
+    expect(band).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: "Attach Source" })).toBeVisible();
   });
 
@@ -715,7 +681,7 @@ describe("PlanningSessionPage", () => {
 
     // A source Kingdom can no longer read has to be visible before anything is
     // expanded, or the operator plans against context that is silently gone.
-    expect(screen.getByRole("button", { name: /^1 Source/ })).toHaveTextContent("1 Unreadable");
+    expect(screen.getByRole("button", { name: /^Sources/ })).toHaveTextContent("1 Unreadable");
 
     await openPlanningSources(user);
     expect(screen.getByText(/GitHub App access was revoked/i)).toBeInTheDocument();
@@ -2073,4 +2039,4 @@ describe("PlanningSessionPage", () => {
 
 });
 
-vi.mock("@/theme", () => ({ useThemeCopy: () => "Work Order" }));
+vi.mock("@/theme", () => ({ useThemeCopy: () => "Work Order", ThemeIcon: () => null }));

@@ -904,6 +904,8 @@ paths:
           $ref: "#/components/responses/BadRequestError"
         "401":
           $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
         "409":
           $ref: "#/components/responses/ConflictError"
         default:
@@ -4520,12 +4522,15 @@ components:
     ExternalProvenanceSummary:
       type: object
       additionalProperties: false
-      required: [link_id, provider, repository, issue_number, canonical_url, used_snapshot_id, latest_snapshot_id, status]
+      required: [link_id, provider, repository, issue_number, title, canonical_url, used_snapshot_id, latest_snapshot_id, status]
       properties:
         link_id: { type: string, minLength: 1 }
         provider: { type: string, enum: [github] }
         repository: { type: string }
         issue_number: { type: integer, minimum: 1 }
+        title:
+          type: string
+          description: The issue title in the snapshot the target uses.
         canonical_url: { type: string, format: uri }
         used_snapshot_id: { type: string, minLength: 1 }
         active_snapshot_id: { type: string, minLength: 1 }
@@ -4626,6 +4631,38 @@ components:
           minLength: 1
         model_selection:
           $ref: "#/components/schemas/PlanningAgentModelSelection"
+        open_item:
+          $ref: "#/components/schemas/RunOpenItemReference"
+
+    RunOpenItemReference:
+      type: object
+      additionalProperties: false
+      description: A run's Open Item for a new planning session to follow up. The text must match one of the run's current Open Items exactly.
+      required: [run_id, text]
+      properties:
+        run_id:
+          type: string
+          minLength: 1
+        text:
+          type: string
+          minLength: 1
+
+    PlanningSessionOpenItemOrigin:
+      type: object
+      additionalProperties: false
+      description: The run Open Item a planning session follows up. The planner sees the run's Work Order and the item.
+      required: [run_id, run_title, text]
+      properties:
+        run_id:
+          type: string
+          minLength: 1
+        run_title:
+          type: string
+          minLength: 1
+        text:
+          type: string
+          minLength: 1
+          description: The item in Markdown, as it read when the session started.
 
     CreatePlanningSessionResult:
       type: object
@@ -4730,6 +4767,8 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ExternalProvenanceSummary"
+            open_item_origin:
+              $ref: "#/components/schemas/PlanningSessionOpenItemOrigin"
 
     PlanningReplyOperationRequest:
       type: object
@@ -5516,6 +5555,10 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/RunOpenItemSource"
+        planning_session_id:
+          type: string
+          minLength: 1
+          description: The latest planning session started from this item.
     RunOpenItemSource:
       type: object
       additionalProperties: false

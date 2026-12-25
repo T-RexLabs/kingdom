@@ -2665,6 +2665,8 @@ export interface components {
             provider: "github";
             repository: string;
             issue_number: number;
+            /** @description The issue title in the snapshot the target uses. */
+            title: string;
             /** Format: uri */
             canonical_url: string;
             used_snapshot_id: string;
@@ -2723,6 +2725,19 @@ export interface components {
         CreatePlanningSessionRequest: {
             title?: string;
             model_selection?: components["schemas"]["PlanningAgentModelSelection"];
+            open_item?: components["schemas"]["RunOpenItemReference"];
+        };
+        /** @description A run's Open Item for a new planning session to follow up. The text must match one of the run's current Open Items exactly. */
+        RunOpenItemReference: {
+            run_id: string;
+            text: string;
+        };
+        /** @description The run Open Item a planning session follows up. The planner sees the run's Work Order and the item. */
+        PlanningSessionOpenItemOrigin: {
+            run_id: string;
+            run_title: string;
+            /** @description The item in Markdown, as it read when the session started. */
+            text: string;
         };
         CreatePlanningSessionResult: {
             session: components["schemas"]["PlanningSessionDetail"];
@@ -2784,6 +2799,7 @@ export interface components {
             auto_title_eligible: boolean;
             model_selection: components["schemas"]["PlanningAgentModelSelection"];
             external_sources: components["schemas"]["ExternalProvenanceSummary"][];
+            open_item_origin?: components["schemas"]["PlanningSessionOpenItemOrigin"];
         };
         PlanningReplyOperationRequest: {
             content_markdown: string;
@@ -3205,6 +3221,8 @@ export interface components {
             /** @description The item in Markdown. */
             text: string;
             raised_by: components["schemas"]["RunOpenItemSource"][];
+            /** @description The latest planning session started from this item. */
+            planning_session_id?: string;
         };
         RunOpenItemSource: {
             node_id: string;
@@ -5952,6 +5970,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
             409: components["responses"]["ConflictError"];
             default: components["responses"]["ErrorResponse"];
         };

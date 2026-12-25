@@ -254,7 +254,20 @@ func marshalQuestion(question *StructuredQuestion) (string, error) {
 	return string(raw), nil
 }
 
-func openingQuestion() *StructuredQuestion {
+// openingQuestion starts every session; one that follows up a run's Open Item
+// asks how to follow it up instead.
+func openingQuestion(followsUpOpenItem bool) *StructuredQuestion {
+	if followsUpOpenItem {
+		return &StructuredQuestion{
+			Prompt: "How would you like to follow up on this Open Item?",
+			Type:   "single_select",
+			Options: []StructuredQuestionOption{
+				{Label: "Record a decision", Value: "record_decision"},
+				{Label: "Change the delivered work", Value: "change_delivered_work"},
+				{Label: "Explore the options", Value: "explore"},
+			},
+		}
+	}
 	return &StructuredQuestion{
 		Prompt: openingQuestionPrompt,
 		Type:   "single_select",

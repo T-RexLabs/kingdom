@@ -7,8 +7,9 @@ import {
   useUpdatePlanningSessionTitle,
 } from "@/api/hooks";
 import { apiFetch } from "@/api/client";
-import { type IssueSelection } from "@/features/connections/issue-picker";
-import { PlanningSourcesPanel } from "./planning-sources-panel";
+import { IssuePicker, type IssueSelection } from "@/features/connections/issue-picker";
+import { PlanningSources } from "./planning-sources";
+import { usePlanningSourceWrites } from "./use-planning-source-writes";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { ChevronDown } from "lucide-react";
@@ -65,6 +66,7 @@ export function PlanningSessionPage() {
     sessionId,
     "planning-source-attach",
   );
+  const sourceWrites = usePlanningSourceWrites(session?.project_root ?? "__pending__", sessionId);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
   const recoverAttachment = async () => {
@@ -361,6 +363,7 @@ export function PlanningSessionPage() {
 
   const attachSource = async ({ intake }: IssueSelection) => {
     if (recoverableAttachSource.getPendingRequest()) throw new Error("Recover the previous source attachment before selecting another issue.");
+    if (sourceWrites.hasPendingRecovery) throw new Error("Resolve the retained source request before adding another source.");
     setAttachmentBusy(true);
     setAttachmentError("");
     try { await recoverableAttachSource.mutateAsync(intake); await sessionQuery.refetch(); }
@@ -721,15 +724,9 @@ export function PlanningSessionPage() {
             ))}
           </div>
           <div className="flex min-w-0 flex-wrap items-start gap-2 pb-3">
-            <PlanningSourcesPanel
-              key={`sources:${sessionId}`}
-              attachmentPending={recoverableAttachSource.hasPendingRecovery}
-              workspace={session.project_root}
-              sessionId={sessionId}
-              sources={externalSources}
-              onAttach={attachSource}
-              onChanged={() => sessionQuery.refetch()}
-            />
+            <fieldset disabled={recoverableAttachSource.hasPendingRecovery || sourceWrites.hasPendingRecovery}>
+              <IssuePicker onSelect={attachSource} actionLabel="Attach Source" triggerLabel="Attach Source" compact />
+            </fieldset>
             <PlanningContextPanel
               key={`context:${sessionId}`}
               session={session}
@@ -738,6 +735,20 @@ export function PlanningSessionPage() {
           </div>
         </div>
       </div>
+
+      {session.open_item_origin || externalSources.length > 0 || sourceWrites.hasPendingRecovery ? (
+        <div className="mx-4 mt-2">
+          <PlanningSources
+            key={`sources:${sessionId}`}
+            sessionId={sessionId}
+            origin={session.open_item_origin}
+            sources={externalSources}
+            writes={sourceWrites}
+            attachmentPending={recoverableAttachSource.hasPendingRecovery}
+            onChanged={() => sessionQuery.refetch()}
+          />
+        </div>
+      ) : null}
 
       {/* Session-load errors are handled by the early-return shell above. */}
       {createOperation.error ? (

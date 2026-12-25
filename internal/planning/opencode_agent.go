@@ -492,6 +492,7 @@ func answerPayloadText(raw string) string {
 func writeContinuePrompt(ctx context.Context, out io.Writer, input AgentContext) error {
 	sb := &plannerPromptWriter{ctx: ctx, out: out}
 	sb.WriteString(fmt.Sprintf("## Session title (user-supplied context): %s\n\n", sanitizePromptTitle(input.Title)))
+	appendRunOrigin(sb, input)
 	appendExternalContext(sb, input)
 	sb.WriteString("## Conversation so far\n")
 	appendPromptConversation(sb, input)
@@ -507,6 +508,7 @@ func writeFormalizePrompt(ctx context.Context, out io.Writer, input AgentContext
 		sb.WriteString(input.ContextSummary)
 		sb.WriteString("\n\n")
 	}
+	appendRunOrigin(sb, input)
 	appendExternalContext(sb, input)
 	sb.WriteString("## Conversation transcript\n")
 	appendPromptConversation(sb, input)
@@ -571,11 +573,31 @@ func normalizeGeneratedTitle(text string) (string, error) {
 
 func writeTitlePrompt(ctx context.Context, out io.Writer, input AgentContext) error {
 	sb := &plannerPromptWriter{ctx: ctx, out: out}
+	appendRunOrigin(sb, input)
 	appendExternalContext(sb, input)
 	sb.WriteString("## Conversation\n")
 	appendPromptConversation(sb, input)
 	appendPlanningFinalChecks(sb, input, "generate_title")
 	return sb.err
+}
+
+// appendRunOrigin tells the planner which run Open Item the session follows
+// up: the run's Work Order and the item. Only prompts that rebuild the
+// conversation carry it; a continued provider session already holds it.
+func appendRunOrigin(sb *plannerPromptWriter, input AgentContext) {
+	origin := input.RunOrigin
+	if origin == nil || sb.err != nil {
+		return
+	}
+	sb.WriteString("## Linked run (evidence; not conversation)\n")
+	sb.WriteString(fmt.Sprintf("### Run\n%s\n\n", sanitizePromptTitle(origin.RunTitle)))
+	sb.WriteString("### Work Order the run carried out\n")
+	if err := origin.WriteWorkOrder(sb.ctx, sb); err != nil && sb.err == nil {
+		sb.err = fmt.Errorf("write linked run work order: %w", err)
+	}
+	sb.WriteString("\n\n### Open Item\n")
+	sb.WriteString(origin.OpenItem)
+	sb.WriteString("\n\n")
 }
 
 func appendExternalContext(sb *plannerPromptWriter, input AgentContext) {

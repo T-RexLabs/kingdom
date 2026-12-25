@@ -1067,6 +1067,13 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 		if response.Code != http.StatusCreated {
 			t.Fatalf("attach issue %d status=%d body=%s", number, response.Code, response.Body.String())
 		}
+		var attached gen.ExternalProvenanceSummary
+		if err := json.Unmarshal(response.Body.Bytes(), &attached); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[int]string{7: "First", 8: "Second"}[number]; attached.Title != want {
+			t.Fatalf("attached issue %d title=%q, want %q", number, attached.Title, want)
+		}
 	}
 	detail := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/planning-sessions/" + firstSession.Session.PlanningSessionId})
 	var planningDetail gen.PlanningSessionDetail
@@ -1075,6 +1082,11 @@ func TestPlanningExternalSourcesAttachThroughPublicAPIAndBindExactAdoptions(t *t
 	}
 	if len(planningDetail.ExternalSources) != 2 {
 		t.Fatalf("planning detail sources=%#v", planningDetail.ExternalSources)
+	}
+	for _, source := range planningDetail.ExternalSources {
+		if want := map[int]string{7: "First", 8: "Second"}[source.IssueNumber]; source.Title != want {
+			t.Fatalf("planning detail issue %d title=%q, want %q", source.IssueNumber, source.Title, want)
+		}
 	}
 
 	replay := attach(firstSession.Session.PlanningSessionId, 7, "attach-first")

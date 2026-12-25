@@ -20,7 +20,7 @@ func newSessionService(deps runtimeDeps, runner *operationRunner) *sessionServic
 	return &sessionService{deps: deps, runner: runner}
 }
 
-func (s *sessionService) CreateSession(ctx context.Context, title string, modelSelectionJSON string, titleSource *state.PlanningTextSource) (state.PlanningSession, error) {
+func (s *sessionService) CreateSession(ctx context.Context, title string, modelSelectionJSON string, titleSource *state.PlanningTextSource, origin *state.PlanningSessionOrigin) (state.PlanningSession, error) {
 	if s == nil || s.deps.store == nil {
 		return state.PlanningSession{}, fmt.Errorf("planning service store is required")
 	}
@@ -38,7 +38,7 @@ func (s *sessionService) CreateSession(ctx context.Context, title string, modelS
 	if titleSource != nil {
 		titleState = planningSessionTitleStateCustom
 	}
-	openingQuestionJSON, err := marshalQuestion(openingQuestion())
+	openingQuestionJSON, err := marshalQuestion(openingQuestion(origin != nil))
 	if err != nil {
 		return state.PlanningSession{}, fmt.Errorf("marshal opening question: %w", err)
 	}
@@ -78,6 +78,7 @@ func (s *sessionService) CreateSession(ctx context.Context, title string, modelS
 			CreatedAt:           now,
 		},
 		ContextSnapshot: contextSnapshot,
+		Origin:          origin,
 	})
 	if err != nil {
 		return state.PlanningSession{}, err
