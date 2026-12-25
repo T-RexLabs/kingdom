@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/chromedp"
 )
 
@@ -22,6 +23,8 @@ type Tab struct {
 	cancel context.CancelFunc
 
 	mu sync.Mutex
+	// refs are the elements the last snapshot named. mu guards them.
+	refs map[cdp.BackendNodeID]bool
 }
 
 // NewTab opens an isolated tab. Downloads are denied in it.
@@ -70,7 +73,13 @@ func (t *Tab) Navigate(ctx context.Context, address string) error {
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return fmt.Errorf("the address %q is not an http or https address", address)
 	}
-	if err := t.do(ctx, chromedp.Navigate(parsed.String())); err != nil {
+	err = t.do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+		// The new page's elements need a new snapshot.
+		t.refs = nil
+		_, err := chromedp.Navigate(parsed.String())(ctx, target)
+		return err
+	}))
+	if err != nil {
 		return fmt.Errorf("open %s: %w", parsed.Redacted(), err)
 	}
 	return nil
