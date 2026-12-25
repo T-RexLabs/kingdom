@@ -682,7 +682,7 @@ func (s *Server) openItemOrigin(w http.ResponseWriter, r *http.Request, ref *gen
 			return &state.PlanningSessionOrigin{RunID: runID, OpenItemText: item.Text}, true
 		}
 	}
-	writeCanonicalError(w, http.StatusBadRequest, errorcatalog.CodePolicyViolation, "the text is not one of the run's Open Items", "api.create_planning_session", map[string]any{"run_id": runID})
+	writeCanonicalError(w, http.StatusBadRequest, errorcatalog.CodePolicyViolation, "This Open Item is no longer one of the run's items. Reload the run to see its current Open Items.", "api.create_planning_session", map[string]any{"run_id": runID})
 	return nil, false
 }
 

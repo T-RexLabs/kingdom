@@ -82,9 +82,8 @@ func OpenItemPlanningSessions(ctx context.Context, q rowsQuerier, runIDs []strin
 	rows, err := q.QueryContext(ctx,
 		`SELECT o.run_id, o.open_item_text, o.planning_session_id
 		 FROM planning_session_origins o
-		 JOIN planning_sessions s ON s.planning_session_id = o.planning_session_id
 		 WHERE o.run_id IN (?`+strings.Repeat(",?", len(runIDs)-1)+`)
-		 ORDER BY s.created_at, o.planning_session_id`,
+		 ORDER BY o.rowid`,
 		args...,
 	)
 	if err != nil {
@@ -99,7 +98,7 @@ func OpenItemPlanningSessions(ctx context.Context, q rowsQuerier, runIDs []strin
 		if result[runID] == nil {
 			result[runID] = map[string]string{}
 		}
-		// Rows come oldest first, so the latest session wins.
+		// Rows come in the order sessions were created, so the latest wins.
 		result[runID][text] = sessionID
 	}
 	if err := rows.Err(); err != nil {
