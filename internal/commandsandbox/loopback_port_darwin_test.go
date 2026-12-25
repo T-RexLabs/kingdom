@@ -115,7 +115,7 @@ func nonloopbackIPv4(t *testing.T) net.IP {
 // otherwise share it with the broker's loopback listener, and Seatbelt's
 // "localhost:P" grant would let the command reach that server. An IPv6-only
 // socket at that port only makes the broker try another one.
-func TestBrokerPortAvoidsPortsInUse(t *testing.T) {
+func TestReservedLoopbackPortAvoidsPortsInUse(t *testing.T) {
 	first, err := unix.SysctlUint32("net.inet.ip.portrange.first")
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +175,7 @@ func TestBrokerPortAvoidsPortsInUse(t *testing.T) {
 		}
 	}
 	for range 40 {
-		listener, hold, err := listenBrokerTCP(t.Context())
+		listener, hold, err := ReserveLoopbackPort(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +183,7 @@ func TestBrokerPortAvoidsPortsInUse(t *testing.T) {
 		_ = listener.Close()
 		_ = hold.Close()
 		if taken[port] {
-			t.Fatalf("broker took port %d, which another socket already listens on", port)
+			t.Fatalf("reservation took port %d, which another socket already listens on", port)
 		}
 	}
 }
