@@ -110,9 +110,11 @@ func nonloopbackIPv4(t *testing.T) net.IP {
 	return nil
 }
 
-// The kernel picks the hold's port among those IPv6 leaves free, so with many
-// IPv4 loopback sockets open the first pick is often taken on loopback.
-func TestBrokerPortHoldFindsPortFreeOnLoopback(t *testing.T) {
+// The broker's port must be free on every IPv4 address. A host server that
+// already listens on the wildcard or a network address at that port would
+// otherwise share it with the broker's loopback listener, and Seatbelt's
+// "localhost:P" grant would let the command reach that server.
+func TestBrokerPortAvoidsPortsInUseOnIPv4(t *testing.T) {
 	first, err := unix.SysctlUint32("net.inet.ip.portrange.first")
 	if err != nil {
 		t.Fatal(err)
@@ -121,21 +123,51 @@ func TestBrokerPortHoldFindsPortFreeOnLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Take every fourth dynamic port on IPv4 loopback.
-	for port := int(first); port <= int(last); port += 4 {
-		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+	addresses := []unix.Sockaddr{
+		&unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}},
+		&unix.SockaddrInet4{},
+		// The hold could not bind next to an IPv6 listener.
+		&unix.SockaddrInet6{},
+	}
+	if local := nonloopbackIPv4(t); local != nil {
+		addresses = append(addresses, &unix.SockaddrInet4{Addr: [4]byte(local)})
+	}
+	// Leave every fifth dynamic port free and listen on the others, cycling
+	// through loopback, the IPv4 and IPv6 wildcards and a network address.
+	taken := map[int]bool{}
+	for port := int(first); port <= int(last); port++ {
+		slot := (port - int(first)) % 5
+		if slot >= len(addresses) {
+			continue
+		}
+		var address unix.Sockaddr
+		family := unix.AF_INET
+		switch template := addresses[slot].(type) {
+		case *unix.SockaddrInet4:
+			address = &unix.SockaddrInet4{Addr: template.Addr, Port: port}
+		case *unix.SockaddrInet6:
+			family = unix.AF_INET6
+			address = &unix.SockaddrInet6{Addr: template.Addr, Port: port}
+		}
+		fd, err := unix.Socket(family, unix.SOCK_STREAM, unix.IPPROTO_TCP)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = unix.Close(fd) })
-		_ = unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}, Port: port})
+		if unix.Bind(fd, address) == nil && unix.Listen(fd, 1) == nil {
+			taken[port] = true
+		}
 	}
 	for range 40 {
 		listener, hold, err := listenBrokerTCP(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
+		port := listener.Addr().(*net.TCPAddr).Port
 		_ = listener.Close()
 		_ = hold.Close()
+		if taken[port] {
+			t.Fatalf("broker took port %d, which another socket already listens on", port)
+		}
 	}
 }
