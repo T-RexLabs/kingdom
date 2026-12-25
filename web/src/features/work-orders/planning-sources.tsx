@@ -51,7 +51,7 @@ export function PlanningSources({
   const recoveryPending = attachmentPending || writes.hasPendingRecovery;
   const recoveryNotice = writes.pendingRequest ? <SourceRequestRecovery writes={writes} onChanged={onChanged} onResolved={() => setReviewing(undefined)} /> : null;
   const count = (origin ? 1 : 0) + sources.length;
-  if (count === 0) return recoveryNotice;
+  if (count === 0 && !recoveryNotice) return null;
 
   const unreadable = sources.filter((source) => sourceAttention(source) === "unreadable").length;
   const updates = sources.filter((source) => sourceAttention(source) === "update").length;
@@ -63,55 +63,66 @@ export function PlanningSources({
       name: `${source.repository.split("/").pop()}#${source.issue_number}`,
     })),
   ];
-  const rows: ReactNode[] = [
-    ...(origin ? [<RunSourceRow key="run" origin={origin} />] : []),
-    ...sources.map((source) => (
-      <GitHubSourceRow
-        key={source.link_id}
-        source={source}
-        writes={writes}
-        recoveryPending={recoveryPending}
-        onReviewUpdate={() => setReviewing(source)}
-        onChanged={onChanged}
-      />
-    )),
+  const rows: { key: string; row: ReactNode }[] = [
+    ...(origin ? [{ key: "run", row: <RunSourceRow origin={origin} /> }] : []),
+    ...sources.map((source) => ({
+      key: source.link_id,
+      row: (
+        <GitHubSourceRow
+          source={source}
+          writes={writes}
+          recoveryPending={recoveryPending}
+          onReviewUpdate={() => setReviewing(source)}
+          onChanged={onChanged}
+        />
+      ),
+    })),
   ];
   const hiddenRows = showAll ? 0 : Math.max(0, rows.length - ROW_LIMIT);
 
+  // The recovery notice keeps one place in the tree whether or not sources remain, so a request that resolves by
+  // removing the last source doesn't remount it and drop focus or its progress.
   return (
-    <section aria-label="Sources" className="min-w-0 rounded-lg border border-accent/25 bg-accent/5 text-xs">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={listID}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left"
-      >
-        <ChevronRight aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0 text-foreground-muted transition-transform motion-reduce:transition-none", open && "rotate-90")} />
-        <span className="font-medium text-foreground">Sources</span>
-        <span className="rounded-full bg-accent/10 px-1.5 text-[10px] font-medium tabular-nums text-foreground-muted">{count}</span>
-        {/* The peek repeats what the open list shows, so it is only there while folded. */}
-        <span aria-hidden={open} className={cn("flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-foreground-muted", open && "invisible")}>
-          {peek.slice(0, PEEK_LIMIT).map((item, index) => (
-            <span key={item.key} className={cn("min-w-0 items-center gap-1", index === 0 ? "flex" : "hidden sm:flex")}>
-              {item.icon}
-              <span className="truncate">{item.name}</span>
-            </span>
-          ))}
-          {peek.length > PEEK_LIMIT ? <span className="hidden shrink-0 sm:inline">+{peek.length - PEEK_LIMIT}</span> : null}
-        </span>
-        {unreadable > 0 ? (
-          <AttentionPill kind="unreadable">{unreadable} Unreadable</AttentionPill>
-        ) : updates > 0 ? (
-          <AttentionPill kind="update">
-            {updates} {updates === 1 ? "Update" : "Updates"}
-          </AttentionPill>
-        ) : null}
-      </button>
+    <section aria-label="Sources" className={cn("min-w-0 text-xs", count > 0 && "rounded-lg border border-accent/25 bg-accent/5")}>
+      {count > 0 ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={listID}
+          onClick={() => setOpen(!open)}
+          className="flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left"
+        >
+          <ChevronRight aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0 text-foreground-muted transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+          <span className="font-medium text-foreground">Sources</span>
+          <span className="rounded-full bg-accent/10 px-1.5 text-[10px] font-medium tabular-nums text-foreground-muted">{count}</span>
+          {/* The peek repeats what the open list shows, so it is only there while folded. */}
+          <span aria-hidden={open} className={cn("flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-foreground-muted", open && "invisible")}>
+            {peek.slice(0, PEEK_LIMIT).map((item, index) => (
+              <span key={item.key} className={cn("min-w-0 items-center gap-1", index === 0 ? "flex" : "hidden sm:flex")}>
+                {item.icon}
+                <span className="truncate">{item.name}</span>
+              </span>
+            ))}
+            {peek.length > PEEK_LIMIT ? <span className="hidden shrink-0 sm:inline">+{peek.length - PEEK_LIMIT}</span> : null}
+          </span>
+          {unreadable > 0 ? (
+            <AttentionPill kind="unreadable">{unreadable} Unreadable</AttentionPill>
+          ) : updates > 0 ? (
+            <AttentionPill kind="update">
+              {updates} {updates === 1 ? "Update" : "Updates"}
+            </AttentionPill>
+          ) : null}
+        </button>
+      ) : null}
       {/* An unresolved request is never folded away: nothing else about sources can change until it is resolved. */}
-      {!reviewing && recoveryNotice ? <div className="px-3 pb-2">{recoveryNotice}</div> : null}
-      <div id={listID} hidden={!open} className="divide-y divide-accent/15 border-t border-accent/15">
-        {rows.slice(0, rows.length - hiddenRows)}
+      {!reviewing && recoveryNotice ? <div className={cn(count > 0 && "px-3 pb-2")}>{recoveryNotice}</div> : null}
+      <div id={listID} hidden={!open || count === 0} className="divide-y divide-accent/15 border-t border-accent/15">
+        {/* Rows past the limit are hidden rather than unmounted, so a row busy with a check or a removal keeps its state. */}
+        {rows.map(({ key, row }, index) => (
+          <div key={key} hidden={index >= rows.length - hiddenRows}>
+            {row}
+          </div>
+        ))}
         {rows.length > ROW_LIMIT ? (
           <div className="px-3 py-1">
             <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll(!showAll)}>

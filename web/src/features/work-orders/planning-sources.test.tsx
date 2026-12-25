@@ -51,16 +51,20 @@ function Band({ sources, origin: from, onChanged }: { sources: PlanningExternalS
   return <PlanningSources sessionId="session-1" origin={from} sources={sources} writes={writes} attachmentPending={false} onChanged={onChanged} />;
 }
 
-function mount(sources: PlanningExternalSource[] = [source], onChanged = vi.fn(async () => undefined), options: { origin?: typeof origin; container?: HTMLElement } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+function tree(client: QueryClient, sources: PlanningExternalSource[], onChanged: () => Promise<unknown>, from?: typeof origin) {
+  return (
     <QueryClientProvider client={client}>
       <TestThemeProvider>
-        <Band sources={sources} origin={options.origin} onChanged={onChanged} />
+        <Band sources={sources} origin={from} onChanged={onChanged} />
       </TestThemeProvider>
-    </QueryClientProvider>,
-    { container: options.container },
+    </QueryClientProvider>
   );
+}
+
+function mount(sources: PlanningExternalSource[] = [source], onChanged = vi.fn(async () => undefined), options: { origin?: typeof origin; container?: HTMLElement } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(tree(client, sources, onChanged, options.origin), { container: options.container });
+  return { ...view, update: (next: PlanningExternalSource[]) => view.rerender(tree(client, next, onChanged, options.origin)) };
 }
 
 const band = () => screen.getByRole("button", { name: /^Sources/ });
@@ -137,11 +141,53 @@ describe("PlanningSources", () => {
     expect(within(item).getByText("Lodging USD 250 per night.")).toBeVisible();
     const issue = screen.getByRole("region", { name: "Linked GitHub source owner/repo#1" });
     expect(item.compareDocumentPosition(issue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(issue).getByText("Plan the release")).toBeInTheDocument();
+    expect(within(issue).getAllByText("Plan the release")).toHaveLength(2);
     expect(within(issue).getByText("Update")).toBeInTheDocument();
     expect(within(issue).getByRole("button", { name: "Remove owner/repo#1", hidden: true })).not.toBeVisible();
     await user.click(within(issue).getByRole("button", { name: /owner\/repo#1/ }));
     expect(within(issue).getByRole("button", { name: "Remove owner/repo#1" })).toBeVisible();
+  });
+
+  it("offers Review Update only on the issue that has one, and asks before removing", async () => {
+    const user = userEvent.setup();
+    mount([source, quiet(2)]);
+    await user.click(band());
+    const changed = screen.getByRole("region", { name: "Linked GitHub source owner/repo#1" });
+    const current = screen.getByRole("region", { name: "Linked GitHub source owner/repo#2" });
+    await user.click(within(changed).getByRole("button", { name: /owner\/repo#1/ }));
+    await user.click(within(current).getByRole("button", { name: /owner\/repo#2/ }));
+    expect(within(changed).getByRole("button", { name: "Review Update" })).toBeVisible();
+    expect(within(current).queryByRole("button", { name: "Review Update" })).not.toBeInTheDocument();
+    // At phone width the header drops the title, so the opened row says it.
+    expect(within(current).getAllByText("Issue 2")).toHaveLength(2);
+    await user.click(within(current).getByRole("button", { name: "Remove owner/repo#2" }));
+    expect(within(current).getByRole("button", { name: "Keep owner/repo#2" })).toBeVisible();
+    expect(within(current).getByRole("button", { name: "Confirm removing owner/repo#2" })).toBeVisible();
+  });
+
+  it("says when a rate-limited check is worth retrying", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ outcome: "rate_limited", snapshot_created: false, message: "GitHub rate limited the refresh.", retry_at: "2026-12-25T12:00:00Z" }), { status: 200 })),
+    );
+    const user = userEvent.setup();
+    mount([quiet(1)]);
+    await startAction(user, "refresh");
+    expect(await screen.findByText("GitHub rate limited the refresh.")).toBeVisible();
+    expect(screen.getByText(/^Retry after /)).toBeVisible();
+  });
+
+  it("keeps a row's work when Show Fewer hides it", async () => {
+    const user = userEvent.setup();
+    mount([quiet(1), quiet(2), quiet(3), quiet(4), quiet(5)]);
+    await user.click(band());
+    await user.click(screen.getByRole("button", { name: "Show 1 More" }));
+    const last = screen.getByRole("region", { name: "Linked GitHub source owner/repo#5" });
+    await user.click(within(last).getByRole("button", { name: /owner\/repo#5/ }));
+    await user.click(within(last).getByRole("button", { name: "Remove owner/repo#5" }));
+    await user.click(screen.getByRole("button", { name: "Show Fewer" }));
+    await user.click(screen.getByRole("button", { name: "Show 1 More" }));
+    expect(within(last).getByRole("button", { name: "Confirm removing owner/repo#5" })).toBeVisible();
   });
 
   it("shows four rows, then the rest on request", async () => {
@@ -172,6 +218,17 @@ describe("PlanningSources recovery", () => {
     expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0]);
     expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("Idempotency-Key")).toBe(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Idempotency-Key"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Recover Source Request" })).not.toBeInTheDocument());
+  });
+
+  it("keeps the recovery notice in place when its removal turns out to have taken the last source", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError("Connection lost")));
+    const user = userEvent.setup();
+    const view = mount();
+    await startAction(user, "detach");
+    const recover = await screen.findByRole("button", { name: "Recover Source Request" });
+    view.update([]);
+    expect(screen.getByRole("button", { name: "Recover Source Request" })).toBe(recover);
+    expect(screen.queryByRole("button", { name: /^Sources/ })).not.toBeInTheDocument();
   });
 
   it("keeps exact adopt recovery reachable inside the review dialog", async () => {

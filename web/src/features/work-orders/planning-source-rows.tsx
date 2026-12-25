@@ -10,7 +10,7 @@ import { safeGitHubIssueURL } from "@/features/connections/github-url";
 import { cn } from "@/lib/utils";
 import { ThemeIcon } from "@/theme";
 import { openItemHeadline } from "./open-item-headline";
-import type { SourceAttention } from "./planning-source-attention";
+import { attentionFor, type SourceAttention } from "./planning-source-attention";
 import {
   sourceLabel,
   type ExternalRefreshResult,
@@ -138,7 +138,7 @@ export function GitHubSourceRow({
   const failureGuidance = externalSourceFailureGuidance(sourceStatus);
   const sourceURL = safeGitHubIssueURL(source.canonical_url, source.repository, source.issue_number);
   const label = sourceLabel(source);
-  const attention = failureGuidance ? "unreadable" : updateAvailable ? "update" : null;
+  const attention = attentionFor(sourceStatus, updateAvailable);
 
   // The status is a label from Kingdom's status vocabulary, so it is rendered as
   // one rather than folded into a sentence. A live refresh result speaks for
@@ -167,6 +167,8 @@ export function GitHubSourceRow({
       summary={source.title}
       trailing={attention ? <AttentionPill kind={attention}>{attention === "unreadable" ? "Unreadable" : "Update"}</AttentionPill> : null}
     >
+      {/* The header drops the title at phone width, so the opened row says it. */}
+      <p className="text-xs text-foreground sm:hidden">{source.title}</p>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         {sourceURL ? (
           <a href={sourceURL} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "ghost", size: "sm" })}>
