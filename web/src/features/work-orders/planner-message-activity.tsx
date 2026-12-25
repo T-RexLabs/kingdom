@@ -6,14 +6,16 @@ export function PlannerMessageActivity({
   scopeKey,
   activity,
   isLive,
+  hasEnded,
 }: {
   scopeKey: string;
   activity: PlannerMessageActivityState;
   isLive: boolean;
+  hasEnded: boolean;
 }) {
   return (
     <section aria-label="Planner activity">
-      <ActivityDisclosure scopeKey={scopeKey} {...activity} isLive={isLive} />
+      <ActivityDisclosure scopeKey={scopeKey} {...activity} isLive={isLive} hasEnded={hasEnded} />
     </section>
   );
 }

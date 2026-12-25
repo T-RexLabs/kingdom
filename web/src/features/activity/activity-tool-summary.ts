@@ -16,6 +16,24 @@ const actions: Record<string, string> = {
   task: "Delegate Task",
 };
 
+export type ActivityToolBadge = { label: string; tone: "active" | "muted" | "failed" };
+
+const failureBadges: Record<string, string> = { failed: "Failed", error: "Error", cancelled: "Cancelled" };
+
+/**
+ * The status badge for a tool call. A call that never reported an end belongs
+ * to work that is still going, unless its attempt or turn has ended: then it
+ * was cut off, and the provider will never report its end.
+ */
+export function activityToolBadge(status: string | undefined, hasEnded: boolean): ActivityToolBadge | undefined {
+  if (status === "running" || status === "pending") {
+    if (hasEnded) return { label: "Interrupted", tone: "muted" };
+    return status === "running" ? { label: "Running", tone: "active" } : undefined;
+  }
+  const failure = status ? failureBadges[status] : undefined;
+  return failure ? { label: failure, tone: "failed" } : undefined;
+}
+
 /** Display only a short action/filename. Full provider input remains in details. */
 export function activityToolSummary(item: ActivityItem): string {
   if (!item.toolName) return item.label.split(/\r?\n/)[0];

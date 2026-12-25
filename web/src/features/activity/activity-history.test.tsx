@@ -89,7 +89,7 @@ describe("full provider content", () => {
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 260, itemHeight: 52 }}
       >
-        <ActivityHistory
+        <ActivityHistory hasEnded={false}
           scopeKey="operation-a"
           items={[]}
           gaps={[
@@ -130,7 +130,7 @@ describe("full provider content", () => {
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 400, itemHeight: 100 }}
       >
-        <ActivityHistory
+        <ActivityHistory hasEnded={false}
           scopeKey="attempt-message"
           items={[
             {
@@ -201,7 +201,7 @@ describe("full provider content", () => {
     ] }));
     render(
       <VirtuosoMockContext.Provider value={{ viewportHeight: 400, itemHeight: 100 }}>
-        <ActivityHistory scopeKey="tasks" items={[{
+        <ActivityHistory hasEnded={false} scopeKey="tasks" items={[{
           id: "t", eventId: "e", sequence: 1, kind: "tool", toolName,
           label: "Tool Call", [toolName === "todowrite" ? "inputContent" : "outputContent"]: content,
         }]} gaps={[]} isLoadingMore={false} loadError={null} loadMore={vi.fn()} />
@@ -220,8 +220,8 @@ describe("full provider content", () => {
     expect(screen.getByText("awaiting_review")).toBeVisible();
   });
 
-  it("shows running tools quietly without inferring activity from an unspecified status", async () => {
-    const activity = (status?: string) => (
+  it("shows running tools quietly, and a tool cut off by the end of its attempt as Interrupted", async () => {
+    const activity = (status?: string, hasEnded = false) => (
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 400, itemHeight: 100 }}
       >
@@ -242,6 +242,7 @@ describe("full provider content", () => {
           isLoadingMore={false}
           loadError={null}
           loadMore={vi.fn()}
+          hasEnded={hasEnded}
         />
       </VirtuosoMockContext.Provider>
     );
@@ -251,6 +252,13 @@ describe("full provider content", () => {
     );
     view.rerender(activity());
     expect(screen.queryByLabelText("Tool running")).not.toBeInTheDocument();
+    view.rerender(activity("running", true));
+    expect(screen.getByText("Interrupted")).toBeVisible();
+    expect(screen.queryByLabelText("Tool running")).not.toBeInTheDocument();
+    view.rerender(activity("pending", true));
+    expect(screen.getByText("Interrupted")).toBeVisible();
+    view.rerender(activity("completed", true));
+    expect(screen.queryByText("Interrupted")).not.toBeInTheDocument();
   });
 
   it("keeps raw commands out of the conversation until direct tool inspection", async () => {
@@ -266,7 +274,7 @@ describe("full provider content", () => {
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 400, itemHeight: 100 }}
       >
-        <ActivityHistory
+        <ActivityHistory hasEnded={false}
           scopeKey="tools"
           items={[
             {
@@ -315,7 +323,7 @@ describe("full provider content", () => {
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 400, itemHeight: 100 }}
       >
-        <ActivityHistory
+        <ActivityHistory hasEnded={false}
           scopeKey="reasoning"
           items={[
             {
@@ -351,7 +359,7 @@ describe("full provider content", () => {
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 400, itemHeight: 100 }}
       >
-        <ActivityHistory
+        <ActivityHistory hasEnded={false}
           scopeKey="planner-message"
           items={[
             {

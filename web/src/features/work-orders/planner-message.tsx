@@ -131,6 +131,7 @@ export function PlannerMessageCard({
                     }
                     activity={messageActivity}
                     isLive={isAssistantStreaming && !hasFinalResponse}
+                    hasEnded={!isAssistantStreaming}
                   />
                 )}
                 {displayText.trim() ? (

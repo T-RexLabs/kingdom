@@ -47,7 +47,7 @@ describe("virtual provider activity", () => {
   afterEach(() => restoreGeometry());
   it("fits a short activity trail instead of reserving an empty transcript viewport", async () => {
     render(
-      <ActivityHistory
+      <ActivityHistory hasEnded={false}
         scopeKey="short-trail"
         items={[item(1)]}
         gaps={[]}
@@ -67,7 +67,7 @@ describe("virtual provider activity", () => {
   it("keeps rendered history bounded after the operator loads 50,000 events", async () => {
     const items = Array.from({ length: 50_000 }, (_, index) => item(index + 1));
     render(
-      <ActivityHistory
+      <ActivityHistory hasEnded={false}
         scopeKey="attempt-a"
         items={items}
         gaps={[]}
@@ -94,7 +94,7 @@ describe("virtual provider activity", () => {
       loadMore: vi.fn(),
     };
     const { rerender } = render(
-      <ActivityHistory
+      <ActivityHistory hasEnded={false}
         {...props}
         items={Array.from({ length: 100 }, (_, i) => item(i + 201))}
       />,
@@ -105,7 +105,7 @@ describe("virtual provider activity", () => {
     act(() => scroller.scrollTo({ top: 20 * 52 }));
     await waitFor(() => expect(screen.getByText("Event 221")).toBeVisible());
     rerender(
-      <ActivityHistory
+      <ActivityHistory hasEnded={false}
         {...props}
         items={Array.from({ length: 201 }, (_, i) => item(i + 101))}
       />,
@@ -126,7 +126,7 @@ describe("virtual provider activity", () => {
       loadMore: vi.fn(),
     };
     const { rerender } = render(
-      <ActivityHistory
+      <ActivityHistory hasEnded={false}
         {...props}
         items={Array.from({ length: 100 }, (_, i) => item(i + 1))}
       />,
@@ -139,7 +139,7 @@ describe("virtual provider activity", () => {
       await screen.findByRole("button", { name: "Jump to Latest" }),
     ).toBeInTheDocument();
     rerender(
-      <ActivityHistory
+      <ActivityHistory hasEnded={false}
         {...props}
         items={Array.from({ length: 101 }, (_, i) => item(i + 1))}
       />,
@@ -168,7 +168,7 @@ describe("virtual provider activity", () => {
       loadMore: vi.fn(),
     };
     const { rerender } = render(
-      <ActivityHistory {...props} scopeKey="attempt-a" />,
+      <ActivityHistory hasEnded={false} {...props} scopeKey="attempt-a" />,
       { wrapper: Wrapper },
     );
     await waitFor(() => expect(screen.getByText("Event 100")).toBeVisible());
@@ -184,7 +184,7 @@ describe("virtual provider activity", () => {
     act(() => scroller.scrollTo({ top: scroller.scrollHeight }));
     await waitFor(() => expect(screen.getByText("Exact result")).toBeVisible());
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    rerender(<ActivityHistory {...props} scopeKey="attempt-b" />);
+    rerender(<ActivityHistory hasEnded={false} {...props} scopeKey="attempt-b" />);
     await waitFor(() => expect(screen.getByText("Event 100")).toBeVisible());
     expect(screen.queryByText("Output")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
