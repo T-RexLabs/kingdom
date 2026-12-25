@@ -233,7 +233,12 @@ func forwardLinuxSandboxRelay(file *os.File, targets []linuxRelayTarget) {
 		return
 	}
 	defer relay.Close()
-	active := make(chan struct{}, 32)
+	// Each target has its own limit, so connections to one granted port
+	// cannot starve the broker or another port.
+	active := make([]chan struct{}, len(targets))
+	for index := range active {
+		active[index] = make(chan struct{}, 32)
+	}
 	packet := make([]byte, 1)
 	control := make([]byte, unix.CmsgSpace(4))
 	for {
@@ -257,11 +262,11 @@ func forwardLinuxSandboxRelay(file *os.File, targets []linuxRelayTarget) {
 					_ = client.Close()
 					continue
 				}
-				target := targets[packet[0]]
+				target, slots := targets[packet[0]], active[packet[0]]
 				select {
-				case active <- struct{}{}:
+				case slots <- struct{}{}:
 					go func() {
-						defer func() { <-active }()
+						defer func() { <-slots }()
 						forwardLinuxRelayStream(client, target)
 					}()
 				default:

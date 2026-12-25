@@ -34,6 +34,10 @@ const (
 	// maxCommandExtraFiles bounds Command.ExtraFiles, so each launcher keeps
 	// its own descriptors at fixed numbers above them.
 	maxCommandExtraFiles = 4
+
+	// maxLoopbackPorts bounds SandboxSpec.LoopbackPorts. A command needs a
+	// few; each adds a held descriptor and a relay.
+	maxLoopbackPorts = 8
 )
 
 // Failure codes that callers tell apart.

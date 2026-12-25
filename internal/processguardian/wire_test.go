@@ -40,6 +40,8 @@ func TestValidateSandboxSpecChecksLoopbackPorts(t *testing.T) {
 	}
 	for name, command := range map[string]Command{
 		"zero":         sandbox(0),
+		"privileged":   sandbox(80),
+		"too many":     sandbox(41001, 41002, 41003, 41004, 41005, 41006, 41007, 41008, 41009),
 		"out of range": sandbox(65536),
 		"duplicate":    sandbox(41001, 41001),
 		"broker port":  sandbox(42371),

@@ -5,22 +5,27 @@ package processguardian
 import (
 	"context"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"kingdom/internal/commandsandbox"
 )
 
-// Extra files reach the command as descriptors 3 and 4 through the gate and
-// each native sandbox launcher, and only the command keeps them: the reply
-// pipe ends as soon as the still running command closes descriptor 4, and no
-// other descriptor is open in it.
-func TestRunnerPassesExtraFilesAsDescriptorsThreeAndFour(t *testing.T) {
+// The most extra files a command may have reach it as descriptors 3 to 6
+// through the gate and each native sandbox launcher, also behind loopback
+// port holds, and only the command keeps them: the reply pipe ends as soon as
+// the still running command closes descriptor 4, and no other descriptor is
+// open in it.
+func TestRunnerPassesExtraFilesToTheCommandOnly(t *testing.T) {
 	const script = `read line <&3 && echo "got $line" >&4 || exit 8
 exec 4>&-
-fd=5
+for fd in 5 6; do [ -e "/dev/fd/$fd" ] || { echo "missing descriptor $fd" >&2; exit 7; }; done
+fd=7
 while [ "$fd" -lt 32 ]; do
 	if [ -e "/dev/fd/$fd" ]; then echo "unexpected descriptor $fd" >&2; exit 9; fi
 	fd=$((fd + 1))
@@ -51,6 +56,18 @@ read rest <&3 || true`
 					t.Fatal(err)
 				}
 				command.Sandbox = &SandboxSpec{Workspace: workspace, ScratchDir: scratch}
+				// Port holds come before the extra files in the guardian.
+				for range 2 {
+					listener, hold, err := commandsandbox.ReserveLoopbackPort(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer listener.Close()
+					if hold != nil {
+						defer hold.Close()
+					}
+					command.Sandbox.LoopbackPorts = append(command.Sandbox.LoopbackPorts, LoopbackPort{Port: listener.Addr().(*net.TCPAddr).Port, Hold: hold})
+				}
 			}
 			commandRead, requests, err := os.Pipe()
 			if err != nil {
@@ -61,7 +78,12 @@ read rest <&3 || true`
 				t.Fatal(err)
 			}
 			defer closeFiles(requests, replies)
-			command.ExtraFiles = []*os.File{commandRead, commandWrite}
+			filler, err := os.Open(os.DevNull)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer filler.Close()
+			command.ExtraFiles = []*os.File{commandRead, commandWrite, filler, filler}
 			handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
 			closeFiles(commandRead, commandWrite)
 			if err != nil {
@@ -92,26 +114,34 @@ read rest <&3 || true`
 	}
 }
 
-func TestRunnerRefusesTooManyExtraFiles(t *testing.T) {
+func TestRunnerRefusesInvalidExtraFiles(t *testing.T) {
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := make([]*os.File, maxCommandExtraFiles+1)
-	for index := range files {
-		file, err := os.Open(os.DevNull)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		files[index] = file
+	file, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
 	}
-	persisted := false
-	_, err = runner.Start(t.Context(), Command{Path: "/bin/sh", Dir: t.TempDir(), ExtraFiles: files}, func(context.Context, Ownership) error {
-		persisted = true
-		return nil
-	})
-	if err == nil || !strings.Contains(err.Error(), "at most 4") || persisted {
-		t.Fatalf("expected a refusal before launch, got %v (ownership persisted %v)", err, persisted)
+	defer file.Close()
+	tooMany := make([]*os.File, maxCommandExtraFiles+1)
+	for index := range tooMany {
+		tooMany[index] = file
+	}
+	for name, tc := range map[string]struct {
+		files []*os.File
+		want  string
+	}{
+		"too many": {tooMany, "at most 4"},
+		"nil file": {[]*os.File{file, nil}, "extra file 1 is missing"},
+	} {
+		persisted := false
+		_, err = runner.Start(t.Context(), Command{Path: "/bin/sh", Dir: t.TempDir(), ExtraFiles: tc.files}, func(context.Context, Ownership) error {
+			persisted = true
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), tc.want) || persisted {
+			t.Errorf("%s: expected a refusal before launch naming %q, got %v (ownership persisted %v)", name, tc.want, err, persisted)
+		}
 	}
 }

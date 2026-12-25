@@ -29,10 +29,10 @@ const (
 )
 
 type linuxSandboxPayload struct {
-	Path      string
-	Args      []string
-	Dir       string
-	Env       []string
+	Path string
+	Args []string
+	Dir  string
+	Env  []string
 	// Relays are the namespace loopback ports the init serves. The guardian
 	// connects each to the host endpoint in targets with the same index.
 	Relays []int

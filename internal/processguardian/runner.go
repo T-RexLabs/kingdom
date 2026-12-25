@@ -85,6 +85,9 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	if len(command.ExtraFiles) > maxCommandExtraFiles {
 		return nil, fmt.Errorf("guardian command has %d extra files, at most %d are supported", len(command.ExtraFiles), maxCommandExtraFiles)
 	}
+	if index := slices.Index(command.ExtraFiles, nil); index >= 0 {
+		return nil, fmt.Errorf("guardian command extra file %d is missing", index)
+	}
 	if command.Sandbox != nil {
 		if persist == nil {
 			return nil, fmt.Errorf("sandboxed commands require a durable guardian launch gate")
