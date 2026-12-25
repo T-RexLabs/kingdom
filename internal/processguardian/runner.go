@@ -81,6 +81,9 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	if strings.TrimSpace(command.Path) == "" {
 		return nil, fmt.Errorf("guardian command path is required")
 	}
+	if len(command.ExtraFiles) > maxCommandExtraFiles {
+		return nil, fmt.Errorf("guardian command has %d extra files, at most %d are supported", len(command.ExtraFiles), maxCommandExtraFiles)
+	}
 	if command.Sandbox != nil {
 		if persist == nil {
 			return nil, fmt.Errorf("sandboxed commands require a durable guardian launch gate")
@@ -153,6 +156,10 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
 		return nil, err
 	}
+	if err := attachGuardianExtraFiles(cmd, command.ExtraFiles); err != nil {
+		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
+		return nil, err
+	}
 	if err := configureGuardianProcess(cmd); err != nil {
 		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
 		return nil, err
@@ -175,7 +182,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 		abortUnacknowledged()
 		return nil, err
 	}
-	spec := wireSpec{Version: "v1", GuardID: guardID, Capability: capability, RuntimeRoot: r.runtimeRoot, CancelGraceMS: r.cancelGrace.Milliseconds(), CancelForceMS: r.cancelForce.Milliseconds(), Command: command, BrokerReservation: reservation}
+	spec := wireSpec{Version: "v1", GuardID: guardID, Capability: capability, RuntimeRoot: r.runtimeRoot, CancelGraceMS: r.cancelGrace.Milliseconds(), CancelForceMS: r.cancelForce.Milliseconds(), Command: command, BrokerReservation: reservation, ExtraFiles: len(command.ExtraFiles)}
 	if err := writeFrameContext(ctx, specWriter, spec); err != nil {
 		abortUnacknowledged()
 		if ctxErr := ctx.Err(); ctxErr != nil {

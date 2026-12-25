@@ -11,16 +11,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Descriptors 3 through 8 carry the ordinary Unix guardian IPC; 9 and 10 the
-// broker's listener and its port hold.
+// The broker's listener and its port hold follow the guardian IPC.
 const (
-	guardianBrokerReservationFD = 9
-	guardianBrokerPortHoldFD    = 10
+	guardianBrokerReservationFD = guardianFirstReservationFD
+	guardianBrokerPortHoldFD    = guardianFirstReservationFD + 1
 )
 
-// prepareSeatbeltExecDescriptors keeps stdio and the trusted helper's status
-// pipe. Seatbelt does not revoke access to already-open files or sockets.
-func prepareSeatbeltExecDescriptors(statusFD uintptr) error {
+// prepareSeatbeltExecDescriptors keeps stdio, the command's extra files on 3,
+// 4, and so on, and the trusted helper's status pipe. Seatbelt does not revoke
+// access to already-open files or sockets.
+func prepareSeatbeltExecDescriptors(statusFD uintptr, extraFiles int) error {
 	capacity, err := seatbeltDescriptorTable(nil)
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func prepareSeatbeltExecDescriptors(statusFD uintptr) error {
 	}
 	for _, descriptor := range descriptors[:count] {
 		fd := uintptr(descriptor.number)
-		if fd <= 2 || fd == statusFD {
+		if fd < uintptr(3+extraFiles) || fd == statusFD {
 			continue
 		}
 		// Trusted runtime descriptors may close between enumeration and fcntl.
@@ -46,6 +46,9 @@ func prepareSeatbeltExecDescriptors(statusFD uintptr) error {
 		if _, err := unix.FcntlInt(fd, unix.F_SETFD, unix.FD_CLOEXEC); err != nil && !errors.Is(err, unix.EBADF) {
 			return fmt.Errorf("close Seatbelt descriptor %d on exec: %w", fd, err)
 		}
+	}
+	if err := keepCommandDescriptors(extraFiles); err != nil {
+		return err
 	}
 	if _, err := unix.FcntlInt(statusFD, unix.F_SETFD, 0); err != nil {
 		return fmt.Errorf("preserve Seatbelt readiness pipe: %w", err)
@@ -89,6 +92,15 @@ func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 	}
 	cmd.ExtraFiles = append(cmd.ExtraFiles, sandbox.BrokerReservation, sandbox.BrokerPortHold)
 	return nil
+}
+
+// guardianReservationDescriptors counts the descriptors attachGuardianReservation
+// adds: the broker's listener and its port hold.
+func guardianReservationDescriptors(spec wireSpec) int {
+	if spec.Command.Sandbox == nil || spec.Command.Sandbox.ProxyURL == "" {
+		return 0
+	}
+	return 2
 }
 
 func guardianReservation(spec wireSpec) ([]*os.File, error) {
@@ -164,6 +176,6 @@ func seatbeltSocketListening(socket *os.File) (bool, error) {
 }
 
 // The Darwin backend uses the shared, gated launch.
-func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File) (bool, error) {
+func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File, []*os.File) (bool, error) {
 	return false, nil
 }
