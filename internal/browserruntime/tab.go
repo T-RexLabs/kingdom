@@ -62,11 +62,12 @@ func (b *Browser) NewTab(ctx context.Context) (*Tab, error) {
 	return t, nil
 }
 
-// Close closes the tab and disposes of its browser context.
+// Close closes the tab and disposes of its browser context. It ends an
+// action that is still running.
 func (t *Tab) Close() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.cancel()
+	if err := chromedp.Cancel(t.ctx); err != nil && !t.browser.stopped() {
+		return fmt.Errorf("close the tab: %w", err)
+	}
 	return nil
 }
 

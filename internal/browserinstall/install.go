@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -20,43 +21,57 @@ const (
 	installPrefix  = ".install-"
 )
 
-// Install makes the pinned browser available under root and returns its
-// executable. An existing install is used as it is, without the network.
-// Concurrent installs, in this process or another, download once.
-func Install(ctx context.Context, root string) (string, error) {
+// Installation is an installed browser in use. Its version stays installed
+// while the installation is open, even when another Kingdom installs a newer
+// pin into the same folder.
+type Installation struct {
+	Executable string
+	// inUse holds a shared lock on the version's folder.
+	inUse *os.File
+}
+
+// Close lets a later install remove this version once nothing else uses it.
+func (i *Installation) Close() error { return i.inUse.Close() }
+
+// Install makes the pinned browser available under root and keeps it while
+// the returned installation is open. An existing install is used as it is,
+// without the network. Concurrent installs, in this process or another,
+// download once. Versions no open installation uses are removed.
+func Install(ctx context.Context, root string) (*Installation, error) {
 	rel, err := currentRelease()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	return install(ctx, root, rel, http.DefaultClient)
 }
 
-func install(ctx context.Context, root string, rel release, client *http.Client) (string, error) {
-	dir := rel.installDir(root)
-	executable := rel.executable(dir)
-	if installed(executable) {
-		return executable, nil
-	}
+func install(ctx context.Context, root string, rel release, client *http.Client) (*Installation, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		return "", fmt.Errorf("prepare browser folder: %w", err)
+		return nil, fmt.Errorf("prepare browser folder: %w", err)
 	}
 	unlock, err := lockRoot(ctx, root)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer unlock()
-	// Another install may have finished while this one waited.
+	dir := rel.installDir(root)
+	executable := rel.executable(dir)
 	if !installed(executable) {
 		if err := installLocked(ctx, root, rel, client); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
-	// Only the pinned version is kept: an earlier pin and whatever an
-	// interrupted install left are removed.
-	if err := removeAllBut(root, filepath.Base(dir)); err != nil {
-		return "", err
+	// No pruning runs while this install holds the root lock, so the
+	// version is still there when its use begins.
+	inUse, err := lockInUse(dir, false)
+	if err != nil {
+		return nil, fmt.Errorf("use browser %s: %w", filepath.Base(dir), err)
 	}
-	return executable, nil
+	if err := prune(root, filepath.Base(dir)); err != nil {
+		_ = inUse.Close()
+		return nil, err
+	}
+	return &Installation{Executable: executable, inUse: inUse}, nil
 }
 
 func installed(executable string) bool {
@@ -83,8 +98,16 @@ func installLocked(ctx context.Context, root string, rel release, client *http.C
 	if !installed(rel.executable(staging)) {
 		return fmt.Errorf("the browser archive has no %s", filepath.Base(rel.executable(staging)))
 	}
+	// The files reach the disk before the rename commits them, so a power
+	// loss cannot leave a committed install with empty files.
+	if err := syncTree(staging); err != nil {
+		return fmt.Errorf("save browser install: %w", err)
+	}
 	if err := os.Rename(staging, rel.installDir(root)); err != nil {
 		return fmt.Errorf("install browser: %w", err)
+	}
+	if err := syncDir(root); err != nil {
+		return fmt.Errorf("save browser install: %w", err)
 	}
 	return nil
 }
@@ -116,8 +139,12 @@ func download(ctx context.Context, root string, rel release, client *http.Client
 		}
 	}()
 	digest := sha256.New()
+	saved := &recordingWriter{w: file}
 	// One byte more than the pin shows a body that is too long.
-	size, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(response.Body, rel.pin.size+1))
+	size, err := io.Copy(io.MultiWriter(saved, digest), io.LimitReader(response.Body, rel.pin.size+1))
+	if saved.err != nil {
+		return "", fmt.Errorf("save browser download: %w", saved.err)
+	}
 	if err != nil {
 		return "", networkError(ctx, err)
 	}
@@ -189,21 +216,81 @@ func unpackEntry(entry *zip.File, dir string) error {
 		_ = file.Close()
 		return err
 	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
 	return file.Close()
 }
 
-// removeAllBut removes every entry of root except keep and the lock.
-func removeAllBut(root, keep string) error {
+// prune removes what interrupted installs left and every other version that
+// no open installation uses. The caller holds the root lock.
+func prune(root, keep string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return fmt.Errorf("read browser folder: %w", err)
 	}
 	for _, entry := range entries {
-		if name := entry.Name(); name != keep && name != lockName {
-			if err := os.RemoveAll(filepath.Join(root, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		name := entry.Name()
+		path := filepath.Join(root, name)
+		switch {
+		case name == keep || name == lockName:
+		case strings.HasPrefix(name, downloadPrefix) || strings.HasPrefix(name, installPrefix):
+			if err := os.RemoveAll(path); err != nil {
+				return fmt.Errorf("remove an interrupted browser install: %w", err)
+			}
+		case entry.IsDir():
+			if err := removeUnused(path); err != nil {
 				return fmt.Errorf("remove old browser %s: %w", name, err)
 			}
 		}
 	}
 	return nil
+}
+
+// removeUnused removes an old version unless an open installation uses it.
+func removeUnused(dir string) error {
+	unused, err := lockInUse(dir, true)
+	if errors.Is(err, errInUse) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unused.Close()
+	return os.RemoveAll(dir)
+}
+
+// syncTree flushes every folder of a tree to the disk; unpack syncs the files.
+func syncTree(dir string) error {
+	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		return syncDir(path)
+	})
+}
+
+func syncDir(dir string) error {
+	file, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return file.Sync()
+}
+
+// recordingWriter keeps the first write error, so a full disk is not
+// mistaken for a failed download.
+type recordingWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (r *recordingWriter) Write(p []byte) (int, error) {
+	n, err := r.w.Write(p)
+	if err != nil && r.err == nil {
+		r.err = err
+	}
+	return n, err
 }
