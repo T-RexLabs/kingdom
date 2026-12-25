@@ -163,8 +163,10 @@ func (s *commandSandbox) close(result processguardian.Result) {
 		_ = s.broker.Close()
 	}
 	if s.spec.BrokerReservation != nil {
-		// Only macOS has a port hold; closing a nil file only returns an error.
-		reservation := []*os.File{s.spec.BrokerReservation, s.spec.BrokerPortHold}
+		reservation := []*os.File{s.spec.BrokerReservation}
+		if s.spec.BrokerPortHold != nil {
+			reservation = append(reservation, s.spec.BrokerPortHold)
+		}
 		if result.Quiescent || result.ChildPID == 0 {
 			closeReservation(reservation)
 		} else {

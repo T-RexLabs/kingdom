@@ -2,6 +2,7 @@ package commandsandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -20,6 +21,25 @@ import (
 // other than 127.0.0.1 with address reuse. The broker's own listener shares
 // the port because Go's listeners set SO_REUSEADDR.
 func listenBrokerTCP(ctx context.Context) (net.Listener, *os.File, error) {
+	var err error
+	for range brokerPortAttempts {
+		var listener net.Listener
+		var hold *os.File
+		listener, hold, err = listenOnFreePort(ctx)
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			return listener, hold, err
+		}
+	}
+	return nil, nil, err
+}
+
+// brokerPortAttempts bounds the search for a port. The IPv4 probe cannot see
+// IPv6-only sockets, such as outgoing IPv6 connections, so the hold's bind
+// can find its port taken; a loopback listener bound in the meantime refuses
+// the broker's own. Both fail closed, and the next port is tried.
+const brokerPortAttempts = 16
+
+func listenOnFreePort(ctx context.Context) (net.Listener, *os.File, error) {
 	// The kernel picks an IPv6 port without regard to IPv4 sockets, and an
 	// address-reusing loopback listener would share a port with an IPv4
 	// server on the wildcard or a network address. An IPv4 wildcard bind

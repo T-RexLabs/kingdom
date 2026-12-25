@@ -113,8 +113,9 @@ func nonloopbackIPv4(t *testing.T) net.IP {
 // The broker's port must be free on every IPv4 address. A host server that
 // already listens on the wildcard or a network address at that port would
 // otherwise share it with the broker's loopback listener, and Seatbelt's
-// "localhost:P" grant would let the command reach that server.
-func TestBrokerPortAvoidsPortsInUseOnIPv4(t *testing.T) {
+// "localhost:P" grant would let the command reach that server. An IPv6-only
+// socket at that port only makes the broker try another one.
+func TestBrokerPortAvoidsPortsInUse(t *testing.T) {
 	first, err := unix.SysctlUint32("net.inet.ip.portrange.first")
 	if err != nil {
 		t.Fatal(err)
@@ -123,37 +124,52 @@ func TestBrokerPortAvoidsPortsInUseOnIPv4(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addresses := []unix.Sockaddr{
-		&unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}},
-		&unix.SockaddrInet4{},
-		// The hold could not bind next to an IPv6 listener.
-		&unix.SockaddrInet6{},
+	type socket struct {
+		family  int
+		address unix.Sockaddr
+		v6only  bool
+	}
+	slots := []socket{
+		{unix.AF_INET, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}, false},
+		{unix.AF_INET, &unix.SockaddrInet4{}, false},
+		{unix.AF_INET6, &unix.SockaddrInet6{}, false},
+		{unix.AF_INET6, &unix.SockaddrInet6{}, true},
+		{unix.AF_INET6, &unix.SockaddrInet6{Addr: [16]byte{15: 1}}, true},
 	}
 	if local := nonloopbackIPv4(t); local != nil {
-		addresses = append(addresses, &unix.SockaddrInet4{Addr: [4]byte(local)})
+		slots = append(slots, socket{unix.AF_INET, &unix.SockaddrInet4{Addr: [4]byte(local)}, false})
 	}
-	// Leave every fifth dynamic port free and listen on the others, cycling
-	// through loopback, the IPv4 and IPv6 wildcards and a network address.
+	// The kernel hands out dynamic ports in sequence, so occupy the ports
+	// after the next one it would pick, leaving one in each cycle free.
+	next := nextDynamicPort(t)
 	taken := map[int]bool{}
-	for port := int(first); port <= int(last); port++ {
-		slot := (port - int(first)) % 5
-		if slot >= len(addresses) {
+	for offset := range 100 * (len(slots) + 1) {
+		port := int(first) + (next-int(first)+offset)%(int(last)-int(first)+1)
+		if offset%(len(slots)+1) == len(slots) {
 			continue
 		}
+		slot := slots[offset%(len(slots)+1)]
 		var address unix.Sockaddr
-		family := unix.AF_INET
-		switch template := addresses[slot].(type) {
+		switch template := slot.address.(type) {
 		case *unix.SockaddrInet4:
 			address = &unix.SockaddrInet4{Addr: template.Addr, Port: port}
 		case *unix.SockaddrInet6:
-			family = unix.AF_INET6
 			address = &unix.SockaddrInet6{Addr: template.Addr, Port: port}
 		}
-		fd, err := unix.Socket(family, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+		fd, err := unix.Socket(slot.family, unix.SOCK_STREAM, unix.IPPROTO_TCP)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = unix.Close(fd) })
+		if slot.family == unix.AF_INET6 {
+			v6only := 0
+			if slot.v6only {
+				v6only = 1
+			}
+			if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_V6ONLY, v6only); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if unix.Bind(fd, address) == nil && unix.Listen(fd, 1) == nil {
 			taken[port] = true
 		}
@@ -170,4 +186,21 @@ func TestBrokerPortAvoidsPortsInUseOnIPv4(t *testing.T) {
 			t.Fatalf("broker took port %d, which another socket already listens on", port)
 		}
 	}
+}
+
+func nextDynamicPort(t *testing.T) int {
+	t.Helper()
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Bind(fd, &unix.SockaddrInet4{}); err != nil {
+		t.Fatal(err)
+	}
+	address, err := unix.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return address.(*unix.SockaddrInet4).Port + 1
 }
