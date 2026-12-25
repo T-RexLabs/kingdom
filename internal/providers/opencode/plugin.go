@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 )
@@ -43,6 +45,24 @@ func installPlugin(directory string) error {
 		}
 	}
 	return nil
+}
+
+// pluginTool is how the plugin is told about one tool in KINGDOM_TOOLS.
+type pluginTool struct {
+	Name   string `json:"name"`
+	Runner string `json:"runner"`
+}
+
+// pluginTools lists every registered tool for the plugin, which keeps exactly
+// these and refuses to run an OpenCode tool without Kingdom's grant.
+func pluginTools() string {
+	tools := agenttools.All()
+	list := make([]pluginTool, len(tools))
+	for i, tool := range tools {
+		list[i] = pluginTool{Name: tool.Name, Runner: string(tool.Runner)}
+	}
+	raw, _ := json.Marshal(list) // Plain strings always encode.
+	return string(raw)
 }
 
 // recoverReceipts delivers native receipts that the plugin persisted but could

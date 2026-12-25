@@ -10,21 +10,31 @@ import path from "node:path"
 // inherit the server environment, so the credential is read once, removed from
 // the environment, and kept for the later locations.
 const CONFIGURATION = Symbol.for("kingdom.runtime.configuration")
-const NAMES = ["KINGDOM_AUTHORITY_URL", "KINGDOM_AUTHORITY_TOKEN", "KINGDOM_INSTANCE_ID", "KINGDOM_OUTBOX_DIR"]
+const NAMES = ["KINGDOM_AUTHORITY_URL", "KINGDOM_AUTHORITY_TOKEN", "KINGDOM_INSTANCE_ID", "KINGDOM_OUTBOX_DIR", "KINGDOM_TOOLS"]
 globalThis[CONFIGURATION] ??= (() => {
   const values = NAMES.map((name) => process.env[name])
   for (const name of NAMES) delete process.env[name]
   return values
 })()
-const [authority, token, instanceID, outbox] = globalThis[CONFIGURATION]
+const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATION]
 
-const NATIVE_TOOLS = ["write", "edit", "patch", "read", "glob", "grep"]
+// Kingdom's tool registry names every tool; this plugin keeps no list of its
+// own. OpenCode runs a native tool only after Kingdom grants the exact call.
+// A missing list leaves no tool, and setup refuses to start without one.
+const TOOLS = (() => {
+  try {
+    return JSON.parse(toolList)
+  } catch {
+    return []
+  }
+})()
+const NATIVE_TOOLS = TOOLS.filter((tool) => tool.runner === "opencode").map((tool) => tool.name)
 // The only tools a managed server keeps: each one runs only through Kingdom.
 // OpenCode files its own tools under broad permissions (its worktree removal
 // counts as an edit), so a role's permissions alone would offer tools that
 // Kingdom never sees. The server loads no other plugin or MCP server, so every
 // tool exists before this plugin's transform removes it.
-const MANAGED_TOOLS = new Set([...NATIVE_TOOLS, "shell"])
+const MANAGED_TOOLS = new Set(TOOLS.map((tool) => tool.name))
 const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
 const SEARCH_LIMIT = 100
 const WIDEST_SEARCH = 10_000
@@ -169,7 +179,7 @@ const profileSchema = objectSchema({ profileID: { type: "string" } }, ["profileI
 export default {
   id: "kingdom.runtime",
   async setup(ctx) {
-    if (!authority || !token || !instanceID || !outbox) throw new Error("Kingdom runtime configuration is missing")
+    if (!authority || !token || !instanceID || !outbox || !MANAGED_TOOLS.size) throw new Error("Kingdom runtime configuration is missing")
     const location = ctx.location.directory
     const generation = crypto.randomUUID()
     // Profiles are never redefined: the server resolves an agent by ID at every
