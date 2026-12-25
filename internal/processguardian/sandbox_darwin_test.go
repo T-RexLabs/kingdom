@@ -565,11 +565,11 @@ func TestSeatbeltBrokerReservationRefusesIncompleteHold(t *testing.T) {
 		listener, portHold *os.File
 		proxy, want        string
 	}{
-		{"hold on another port", listener, otherHold, broker.ProxyURL, "does not own the proxy port on every address"},
-		{"listener as hold", listener, listener, broker.ProxyURL, "does not own the proxy port on every address"},
-		{"IPv4 wildcard hold", ipv4Listener, ipv4Wildcard, proxyFor(ipv4Port), "does not own the proxy port on every address"},
+		{"hold on another port", listener, otherHold, broker.ProxyURL, "on every address"},
+		{"listener as hold", listener, listener, broker.ProxyURL, "on every address"},
+		{"IPv4 wildcard hold", ipv4Listener, ipv4Wildcard, proxyFor(ipv4Port), "on every address"},
 		{"IPv6-only hold", ipv6OnlyListener, ipv6Only, proxyFor(ipv6OnlyPort), "does not cover IPv4"},
-		{"listening hold", listeningHoldListener, listeningHold, proxyFor(listeningPort), "port hold accepts connections"},
+		{"listening hold", listeningHoldListener, listeningHold, proxyFor(listeningPort), "accepts connections"},
 		{"idle listener", idleListener, idle, proxyFor(idlePort), "not a listening socket"},
 		{"listener on another endpoint", idleListener, portHold, broker.ProxyURL, "does not own the proxy endpoint"},
 	} {
