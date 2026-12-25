@@ -59,7 +59,7 @@ roles:
         - registry.npmjs.org
 ```
 
-Role defaults, the current node class override, and its `platform_node_class_overrides` entry are combined. Global denials take precedence. The shipped registry grants apply on Linux and Windows. Restart Kingdom to load changes.
+Role defaults and the current node class override are combined. Global denials take precedence. Restart Kingdom to load changes.
 
 Replace the old `build` and `dependency_install` keys with the canonical class for the intended step, such as `delegated_execution` for Build or `validation_gates` for validators. Kingdom reports an error for an unknown class at startup, including in an existing operator-edited policy.
 

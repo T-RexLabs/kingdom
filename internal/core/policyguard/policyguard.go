@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 
@@ -67,7 +66,6 @@ type Guard struct {
 	rolePolicy          RolePolicy
 	networkPolicy       NetworkPolicy
 	deniedNetworkRanges []netip.Prefix
-	networkPlatform     string
 	logger              DecisionLogger
 }
 
@@ -103,7 +101,7 @@ func NewGuard(rolePolicy RolePolicy, networkPolicy NetworkPolicy, logger Decisio
 	}
 	return &Guard{
 		rolePolicy: rolePolicy, networkPolicy: networkPolicy, deniedNetworkRanges: ranges,
-		networkPlatform: runtime.GOOS, logger: logger,
+		logger: logger,
 	}, nil
 }
 

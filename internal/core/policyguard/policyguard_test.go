@@ -307,7 +307,6 @@ func newTestGuard(t *testing.T, logger DecisionLogger) *Guard {
 	if err != nil {
 		t.Fatalf("load policy guard: %v", err)
 	}
-	guard.networkPlatform = "linux"
 	return guard
 }
 

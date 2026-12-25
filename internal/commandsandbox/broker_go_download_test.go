@@ -24,9 +24,6 @@ func TestLiveBrokerColdGoModuleDownload(t *testing.T) {
 	if os.Getenv("KINGDOM_TEST_LIVE_GO_DOWNLOAD") != "1" {
 		t.Skip("set KINGDOM_TEST_LIVE_GO_DOWNLOAD=1 to download the project modules through the HTTPS broker")
 	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("the shipped Go registry grants apply on Linux and Windows")
-	}
 	repository := filepath.Join("..", "..")
 	policies := filepath.Join(repository, "policies")
 	guard, err := policyguard.LoadFromFiles(filepath.Join(policies, "role_policy.yaml"), filepath.Join(policies, "network_policy.yaml"), nil)
@@ -112,6 +109,8 @@ func liveGoModuleDownload(t *testing.T, repository, moduleProxy string, options 
 		"HOME=" + root, "USERPROFILE=" + root, "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local",
 		"GOPROXY=" + moduleProxy, "GOPATH=" + filepath.Join(root, "gopath"), "GOMODCACHE=" + filepath.Join(root, "modules"),
 		"GOCACHE=" + filepath.Join(root, "gocache"), "HTTPS_PROXY=" + broker.ProxyURL,
+		// A writable module cache lets the test's temporary folder be removed.
+		"GOFLAGS=-modcacherw",
 	}
 	if runtime.GOOS == "windows" {
 		command.Env = append(command.Env, "SystemRoot="+os.Getenv("SystemRoot"))
