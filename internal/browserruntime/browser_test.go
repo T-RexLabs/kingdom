@@ -41,6 +41,20 @@ func TestLaunchNeedsARunnerAnExecutableAndOwnership(t *testing.T) {
 	}
 }
 
+// A browser starts with no page: each agent request opens its own tab.
+func TestLaunchOpensNoPage(t *testing.T) {
+	browser := launch(t, testLauncher(t))
+	targets, err := chromedp.Targets(browser.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range targets {
+		if target.Type == "page" {
+			t.Fatalf("the browser started with a page: %+v", target)
+		}
+	}
+}
+
 // The browser reaches the port it was granted. The OS refuses every other
 // port, so that listener never sees a connection.
 func TestBrowserReachesOnlyItsGrantedPort(t *testing.T) {
