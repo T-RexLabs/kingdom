@@ -13,13 +13,16 @@ import (
 
 const pluginRPCName = "kingdom"
 
-// profileActions are the stock permissions a managed role may use. Every other
+// profileActions are the permissions a managed role may use: OpenCode's own
+// actions, and showcase, which offers Kingdom's showcase_publish. Every other
 // action, including background work and subagents, stays denied.
 func profileActions(agent string) []string {
 	actions := []string{"read", "glob", "grep"}
 	switch agent {
 	case "builder":
-		return append(actions, "edit", "shell")
+		return append(actions, "edit", "shell", "showcase")
+	case "plan-author", "planning-assistant":
+		return append(actions, "showcase")
 	case "qa-validator", "security-validator", "resilience-validator":
 		return append(actions, "shell")
 	default:

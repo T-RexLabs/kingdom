@@ -20,7 +20,7 @@ const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATIO
 
 // The tools Kingdom runs that this plugin forwards to it; each has its own
 // implementation below.
-const KINGDOM_RUN_TOOLS = new Set(["shell"])
+const KINGDOM_RUN_TOOLS = new Set(["shell", "showcase_publish"])
 
 // The shell tool as Kingdom runs it. The default and the maximum timeout are
 // Kingdom's (commands.go), which applies them.
@@ -67,6 +67,23 @@ const OPENCODE_TOOLS = (TOOLS ?? []).filter((tool) => tool.runner === "opencode"
 // Kingdom never sees. The server loads no other plugin or MCP server, so every
 // tool exists before this plugin's transform removes it.
 const MANAGED_TOOLS = new Set((TOOLS ?? []).map((tool) => tool.name))
+// The tool that publishes a page for people to view in Kingdom. OpenCode names
+// it after its namespace and name, showcase_publish, and offers it only to a
+// profile granted the showcase action.
+const SHOWCASE_TOOL = {
+  name: "publish",
+  description:
+    "Publish a page for people to view in Kingdom. The page is one self-contained HTML document: inline its CSS and JavaScript and embed images as data: URLs, because it cannot load anything from the network. Publishing again with the same title adds a new version of that page.",
+  input: {
+    type: "object",
+    properties: {
+      title: { type: "string", description: "A short title that names the page." },
+      html: { type: "string", description: "The complete HTML document." },
+    },
+    required: ["title", "html"],
+    additionalProperties: false,
+  },
+}
 const PATCH_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
 const SEARCH_LIMIT = 100
 const WIDEST_SEARCH = 10_000
@@ -377,6 +394,23 @@ export default {
             context.signal.removeEventListener("abort", cancel)
           }
         }
+      })
+      editor.add({
+        ...SHOWCASE_TOOL,
+        options: { namespace: "showcase", permission: "showcase", codemode: false },
+        execute: async (input, context) => {
+          const identity = identityFor(context)
+          await ctx.permission.assert({
+            sessionID: context.sessionID,
+            agent: context.agent,
+            source: { type: "tool", messageID: context.messageID, id: context.id },
+            action: "showcase",
+            resources: [input.title],
+            save: [],
+          })
+          const result = await call("/v1/showcase/publish", { identity, messageID: context.messageID, callID: context.id, input }, context.signal)
+          return { content: [{ type: "text", text: result.text }], metadata: {} }
+        },
       })
     })
 

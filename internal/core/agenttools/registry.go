@@ -3,7 +3,7 @@ package agenttools
 import "slices"
 
 // registry holds every family, in the order the plugin is told about them.
-var registry = slices.Concat(fileTools, shellTools)
+var registry = slices.Concat(fileTools, shellTools, showcaseTools)
 
 // All returns every tool Kingdom knows.
 func All() []Tool {

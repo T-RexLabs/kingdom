@@ -26,6 +26,7 @@ func target(toolName, input string) string {
 		Pattern   string `json:"pattern"`
 		Command   string `json:"command"`
 		PatchText string `json:"patchText"`
+		Title     string `json:"title"`
 	}
 	if json.Unmarshal([]byte(input), &fields) != nil {
 		return ""
@@ -53,6 +54,9 @@ func target(toolName, input string) string {
 		}
 	case "shell":
 		return strings.TrimSpace(fields.Command)
+	case "showcase_publish":
+		// The page itself is no target; its title names it.
+		return strings.TrimSpace(fields.Title)
 	default:
 		return ""
 	}
