@@ -1,17 +1,60 @@
 package acp
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// Every tool Kingdom offers names what it acts on, read from its full input.
+func TestToolTargetNamesWhatEachToolActsOn(t *testing.T) {
+	patch := "*** Begin Patch\n*** Update File: web/app.ts\n@@\n-a\n *** Add File: not-a-header.ts\n+b\n*** Add File: web/new.ts\n+c\n*** Delete File: web/old.ts\n*** End Patch"
+	for _, tc := range []struct{ tool, input, want string }{
+		{"read", `{"path":"src/main.go","offset":10}`, "src/main.go"},
+		{"write", `{"content":"` + strings.Repeat("x", 6000) + `","path":"src/app.ts"}`, "src/app.ts"},
+		{"edit", `{"path":"src/app.ts","oldString":"a","newString":"b"}`, "src/app.ts"},
+		{"glob", `{"pattern":"**/*.ts","path":"web"}`, "**/*.ts in web"},
+		{"glob", `{"pattern":"**/*","path":"/Users/someone/project/app"}`, "**/* in app"},
+		{"glob", `{"pattern":"**/*","path":"."}`, "**/*"},
+		{"glob", `{"pattern":"**/*.ts"}`, "**/*.ts"},
+		{"grep", `{"pattern":"TODO","path":"internal/"}`, "TODO in internal"},
+		{"patch", mustJSON(t, map[string]string{"patchText": patch}), "web/app.ts and 2 more"},
+		{"patch", mustJSON(t, map[string]string{"patchText": "*** Begin Patch\n*** Update File: a.go\n*** Move to: b.go\n*** End Patch"}), "a.go and 1 more"},
+		{"shell", `{"command":"go test ./...","timeout":1000}`, "go test ./..."},
+		{"shell", mustJSON(t, map[string]string{"command": "cat > notes.md <<'EOF'\n" + strings.Repeat("line\n", 8000) + "EOF"}), "cat > notes.md <<'EOF'…"},
+		{"shell", mustJSON(t, map[string]string{"command": strings.Repeat("a", 300)}), strings.Repeat("a", 119) + "…"},
+		{"read", `{"offset":10}`, ""},
+		{"read", `not json`, ""},
+		{"unknown", `{"path":"src/main.go"}`, ""},
+	} {
+		if got := ToolTarget(tc.tool, tc.input); got != tc.want {
+			t.Errorf("ToolTarget(%s, %.60s) = %q, want %q", tc.tool, tc.input, got, tc.want)
+		}
+	}
+}
 
 func TestToolActivityLabelUsesFriendlyVerbsAndTargets(t *testing.T) {
-	label := ToolActivityLabel("webfetch", "completed", "", `{"url":"https://example.com"}`)
-	if label != "Fetched https://example.com" {
-		t.Fatalf("expected fetched label, got %q", label)
+	for _, tc := range []struct{ tool, status, target, want string }{
+		{"shell", "running", "go test ./...", "Running go test ./..."},
+		{"shell", "completed", "go test ./...", "Ran go test ./..."},
+		{"patch", "completed", "web/app.ts and 2 more", "Edited web/app.ts and 2 more"},
+		{"glob", "completed", "**/*", "Listed **/*"},
+		{"read", "error", "src/main.go", "read failed for src/main.go"},
+		{"read", "completed", "", "Completed read"},
+	} {
+		if got := ToolActivityLabel(tc.tool, tc.status, tc.target, ""); got != tc.want {
+			t.Errorf("ToolActivityLabel(%s, %s, %q) = %q, want %q", tc.tool, tc.status, tc.target, got, tc.want)
+		}
 	}
+}
 
-	label = ToolActivityLabel("bash", "running", "", `{"command":"go test ./..."}`)
-	if label != "Running go test ./..." {
-		t.Fatalf("expected running command label, got %q", label)
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return string(raw)
 }
 
 func TestPhaseActivityLabelIncludesProviderLaunchLifecycle(t *testing.T) {

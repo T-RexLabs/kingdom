@@ -36,30 +36,33 @@ func NormalizeProgressActivityLabel(label string) (string, bool) {
 	return trimmed, true
 }
 
-func ToolActivityLabel(toolName string, status string, toolTitle string, toolInput string) string {
-	trimmedToolName := strings.TrimSpace(toolName)
+// ToolActivityLabel names a tool call by what it does to its target. The
+// target is ToolTarget's, read from the call's full input; the task list's
+// progress comes from the input itself.
+func ToolActivityLabel(toolName string, status string, target string, toolInput string) string {
+	toolName = strings.TrimSpace(toolName)
 	// todowrite carries the agent's full checklist; surface progress instead of
 	// dumping the JSON blob. The structured list is rendered separately in the UI.
-	if trimmedToolName == "todowrite" {
+	if toolName == "todowrite" {
 		return todoChecklistLabel(toolInput)
 	}
-	target := toolActivityTarget(trimmedToolName, toolTitle, toolInput)
+	target = strings.TrimSpace(target)
 	switch strings.TrimSpace(status) {
 	case "completed":
-		if target != "" {
-			return completedToolActivityLabel(trimmedToolName, target)
+		if target == "" {
+			return "Completed " + toolName
 		}
-		return "Completed " + trimmedToolName
+		return completedToolActivityLabel(toolName, target)
 	case "failed", "error":
-		if target != "" {
-			return trimmedToolName + " failed for " + target
+		if target == "" {
+			return toolName + " failed"
 		}
-		return trimmedToolName + " failed"
+		return toolName + " failed for " + target
 	default:
-		if target != "" {
-			return activeToolActivityLabel(trimmedToolName, target)
+		if target == "" {
+			return "Calling " + toolName
 		}
-		return "Calling " + trimmedToolName
+		return activeToolActivityLabel(toolName, target)
 	}
 }
 
@@ -104,146 +107,40 @@ func ToolActivityDetail(status string) string {
 	}
 }
 
-func toolActivityTarget(toolName string, toolTitle string, toolInput string) string {
-	if title := sanitizeToolTitle(toolTitle); title != "" {
-		return title
-	}
-	return toolTargetFromInput(toolName, toolInput)
-}
-
-func sanitizeToolTitle(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" || strings.Contains(trimmed, "[redacted:") {
-		return ""
-	}
-	if idx := strings.Index(trimmed, " ("); idx > 0 {
-		return strings.TrimSpace(trimmed[:idx])
-	}
-	return trimmed
-}
-
-func toolTargetFromInput(toolName string, toolInput string) string {
-	trimmedInput := strings.TrimSpace(toolInput)
-	if trimmedInput == "" || strings.Contains(trimmedInput, `"redacted"`) {
-		return ""
-	}
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(trimmedInput), &payload); err != nil {
-		return ""
-	}
-	switch strings.TrimSpace(toolName) {
-	case "webfetch":
-		if value := previewField(payload, "url"); value != "" {
-			return value
-		}
-	case "grep":
-		pattern := previewField(payload, "pattern")
-		path := previewField(payload, "path")
-		if pattern != "" && path != "" {
-			return pattern + " in " + path
-		}
-		if pattern != "" {
-			return pattern
-		}
-		return path
-	case "glob":
-		pattern := previewField(payload, "pattern")
-		path := previewField(payload, "path")
-		if pattern != "" && path != "" {
-			return pattern + " in " + path
-		}
-		if pattern != "" {
-			return pattern
-		}
-		return path
-	case "bash":
-		if value := previewField(payload, "command"); value != "" {
-			return value
-		}
-	}
-	if value := previewField(payload, "description", "prompt", "question", "filePath", "path", "url", "pattern", "command", "query", "name", "value"); value != "" {
-		return value
-	}
-	return compactToolPayloadPreview(payload)
-}
-
-func previewField(payload map[string]any, keys ...string) string {
-	for _, key := range keys {
-		value := strings.TrimSpace(stringValue(payload[key]))
-		if value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func compactToolPayloadPreview(payload map[string]any) string {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return ""
-	}
-	trimmed := strings.TrimSpace(string(raw))
-	if len(trimmed) <= 96 {
-		return trimmed
-	}
-	return trimmed[:93] + "..."
-}
-
 func activeToolActivityLabel(toolName string, target string) string {
-	switch strings.TrimSpace(toolName) {
-	case "webfetch":
-		return "Fetching " + target
-	case "grep":
-		return "Searching " + target
-	case "glob":
-		return "Listing " + target
-	case "bash":
-		return "Running " + target
+	switch toolName {
 	case "read":
 		return "Reading " + target
 	case "write":
 		return "Writing " + target
-	case "edit", "apply_patch":
+	case "edit", "patch":
 		return "Editing " + target
-	case "task":
-		return "Starting agent for " + target
-	case "question":
-		return "Asking for " + target
+	case "glob":
+		return "Listing " + target
+	case "grep":
+		return "Searching " + target
+	case "shell":
+		return "Running " + target
 	default:
 		return "Calling " + toolName + " for " + target
 	}
 }
 
 func completedToolActivityLabel(toolName string, target string) string {
-	switch strings.TrimSpace(toolName) {
-	case "webfetch":
-		return "Fetched " + target
-	case "grep":
-		return "Searched " + target
-	case "glob":
-		return "Listed " + target
-	case "bash":
-		return "Ran " + target
+	switch toolName {
 	case "read":
 		return "Read " + target
 	case "write":
 		return "Wrote " + target
-	case "edit", "apply_patch":
+	case "edit", "patch":
 		return "Edited " + target
-	case "task":
-		return "Started agent for " + target
-	case "question":
-		return "Asked for " + target
+	case "glob":
+		return "Listed " + target
+	case "grep":
+		return "Searched " + target
+	case "shell":
+		return "Ran " + target
 	default:
 		return "Completed " + toolName + " for " + target
-	}
-}
-
-func stringValue(value any) string {
-	switch typed := value.(type) {
-	case string:
-		return typed
-	default:
-		return ""
 	}
 }
