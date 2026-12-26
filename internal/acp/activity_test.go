@@ -31,6 +31,9 @@ func TestActivityPayloadToolCopiesBaseAndMapsFields(t *testing.T) {
 	if payload["occurred_at"] != "2026-06-14T10:00:00Z" {
 		t.Fatalf("occurred_at = %v", payload["occurred_at"])
 	}
+	if payload["label"] != "Read foo.go" || payload["tool_title"] != "foo.go" {
+		t.Fatalf("label %v, title %v", payload["label"], payload["tool_title"])
+	}
 }
 
 func TestActivityPayloadReasoningUsesSummaryAsDetail(t *testing.T) {
