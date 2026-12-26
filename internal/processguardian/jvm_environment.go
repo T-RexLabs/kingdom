@@ -18,9 +18,10 @@ func JavaAgentOptions(jar string) string {
 	return options
 }
 
-// MavenSettingsArguments is the MAVEN_ARGS value that gives Maven the global
-// settings file name in scratch, at the path the command sees. Maven reads
-// proxies only from settings files.
+// MavenSettingsArguments is the MAVEN_ARGS value that makes the settings file
+// name, in scratch, Maven's global settings, at the path the command sees.
+// Maven reads proxies only from settings files; global ones leave the
+// user settings a command may write in its home in force.
 func MavenSettingsArguments(scratch, name string) string {
 	_, temporary := SandboxTemporaryDirectory(scratch)
 	return "-gs " + filepath.Join(temporary, name)

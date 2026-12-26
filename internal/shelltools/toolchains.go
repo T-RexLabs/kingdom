@@ -114,9 +114,6 @@ func (d *discovery) java(path string) Toolchain {
 // AddJavaAgent shares the agent jar that Kingdom built for an available Java
 // toolchain, or says why its programs can't download.
 func (t *Toolchain) AddJavaAgent(jar string, err error) {
-	if t.Status != Available {
-		return
-	}
 	if err != nil {
 		t.Note = noteJavaNoAgent
 		return

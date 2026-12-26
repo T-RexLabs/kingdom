@@ -40,24 +40,28 @@ func Directory() (string, error) {
 	return filepath.Join(cache, "kingdom", "java-agent"), nil
 }
 
-// Build returns the agent jar in directory, compiling it with jdk's javac the
-// first time this source is used. Jars built from other sources are removed;
-// a command whose jar is gone runs its JVMs without the agent.
+// Build returns the agent jar in directory, by its real path, compiling it
+// with jdk's javac the first time this build of the agent is needed. Jars of
+// other builds are kept: another running Kingdom may still give them to its
+// commands, and a JVM whose agent jar is gone doesn't start.
 func Build(ctx context.Context, jdk, directory string) (string, error) {
-	// JAVA_TOOL_OPTIONS splits on spaces, and a JVM whose agent can't be
-	// loaded doesn't start.
-	if strings.ContainsFunc(directory, unicode.IsSpace) {
-		return "", fmt.Errorf("the Java agent folder %q contains a space, which JAVA_TOOL_OPTIONS can't carry", directory)
-	}
-	sum := sha256.Sum256(source)
-	jar := filepath.Join(directory, jarPrefix+hex.EncodeToString(sum[:6])+".jar")
-	if info, err := os.Stat(jar); err == nil && info.Mode().IsRegular() {
-		return jar, nil
-	}
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return "", fmt.Errorf("create the Java agent folder: %w", err)
 	}
-	work, err := os.MkdirTemp(directory, ".build-")
+	// Sandboxes grant folders by their real path.
+	directory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return "", fmt.Errorf("resolve the Java agent folder: %w", err)
+	}
+	// JAVA_TOOL_OPTIONS splits on spaces.
+	if strings.ContainsFunc(directory, unicode.IsSpace) {
+		return "", fmt.Errorf("the Java agent folder %q contains a space, which JAVA_TOOL_OPTIONS can't carry", directory)
+	}
+	jar := filepath.Join(directory, jarPrefix+buildID()+".jar")
+	if info, err := os.Stat(jar); err == nil && info.Mode().IsRegular() {
+		return jar, nil
+	}
+	work, err := os.MkdirTemp("", "kingdom-java-agent-")
 	if err != nil {
 		return "", fmt.Errorf("create the Java agent build folder: %w", err)
 	}
@@ -69,15 +73,32 @@ func Build(ctx context.Context, jdk, directory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	staged := filepath.Join(work, "agent.jar")
-	if err := os.WriteFile(staged, archive, 0o644); err != nil {
+	staged, err := os.CreateTemp(directory, ".agent-*.jar")
+	if err != nil {
 		return "", fmt.Errorf("write the Java agent: %w", err)
 	}
-	if err := os.Rename(staged, jar); err != nil {
+	defer os.Remove(staged.Name())
+	_, err = staged.Write(archive)
+	if closeErr := staged.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(staged.Name(), 0o644)
+	}
+	if err != nil {
+		return "", fmt.Errorf("write the Java agent: %w", err)
+	}
+	if err := os.Rename(staged.Name(), jar); err != nil {
 		return "", fmt.Errorf("install the Java agent: %w", err)
 	}
-	removeOthers(directory, jar)
 	return jar, nil
+}
+
+// buildID names one build of the agent: its source and how it is compiled
+// and packaged.
+func buildID() string {
+	sum := sha256.Sum256(fmt.Appendf(source, "\x00%s\x00%s", compileFor, className))
+	return hex.EncodeToString(sum[:6])
 }
 
 func compile(ctx context.Context, jdk, work string) error {
@@ -133,17 +154,4 @@ func packageClasses(classes string) ([]byte, error) {
 		return nil, fmt.Errorf("package the Java agent: %w", err)
 	}
 	return archive.Bytes(), nil
-}
-
-func removeOthers(directory, keep string) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		path := filepath.Join(directory, entry.Name())
-		if path != keep && strings.HasPrefix(entry.Name(), jarPrefix) && strings.HasSuffix(entry.Name(), ".jar") {
-			_ = os.Remove(path)
-		}
-	}
 }

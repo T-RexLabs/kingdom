@@ -221,15 +221,18 @@ func fixedValue(want string) func(*SandboxSpec, string) bool {
 // form JavaAgentOptions writes.
 func javaAgentOptions(sandbox *SandboxSpec, value string) bool {
 	jar, _, _ := strings.Cut(strings.TrimPrefix(value, "-javaagent:"), " ")
-	return sandbox.ProxyURL != "" && value == JavaAgentOptions(jar) && inToolchainRoot(sandbox, jar)
+	return sandbox.ProxyURL != "" && value == JavaAgentOptions(jar) && strings.HasSuffix(jar, ".jar") && inToolchainRoot(sandbox, jar)
 }
 
 // mavenProxySettings names a Maven settings file directly in the command's
-// temporary folder, in the form MavenSettingsArguments writes.
+// temporary folder, in the form MavenSettingsArguments writes. The name is
+// os.CreateTemp's maven-proxy-<digits>.xml, so Maven, which splits the
+// variable on spaces, gets no other argument.
 func mavenProxySettings(sandbox *SandboxSpec, value string) bool {
 	name := filepath.Base(strings.TrimPrefix(value, "-gs "))
+	digits, found := strings.CutSuffix(strings.TrimPrefix(name, "maven-proxy-"), ".xml")
 	return sandbox.ProxyURL != "" && value == MavenSettingsArguments(sandbox.ScratchDir, name) &&
-		strings.HasPrefix(name, "maven-proxy-") && strings.HasSuffix(name, ".xml")
+		found && digits != "" && strings.Trim(digits, "0123456789") == ""
 }
 
 // proxyCredential repeats a part of the command's proxy credential for tools

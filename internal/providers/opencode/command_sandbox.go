@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -287,7 +288,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
 	endpoint, err := url.Parse(s.spec.ProxyURL)
 	if err != nil || endpoint.User == nil {
-		return fmt.Errorf("read the shell HTTPS broker endpoint")
+		return errors.New("read the shell HTTPS broker endpoint")
 	}
 	password, _ := endpoint.User.Password()
 	settings, err := os.CreateTemp(scratch, "maven-proxy-*.xml")
@@ -489,12 +490,22 @@ func buildJavaAgent(jdk string, protected []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	jar, err := javaagent.Build(context.Background(), jdk, directory)
+	if err != nil {
+		return "", err
+	}
+	// The jar is named by its real folder, which commands are granted like
+	// any toolchain folder.
+	directory = filepath.Dir(jar)
 	for _, path := range protected {
 		if pathWithin(path, directory) || pathWithin(directory, path) {
 			return "", fmt.Errorf("the Java agent folder %q overlaps protected path %q", directory, path)
 		}
 	}
-	return javaagent.Build(context.Background(), jdk, directory)
+	if err := processguardian.CheckToolchainRoot(directory); err != nil {
+		return "", fmt.Errorf("the Java agent folder %q can't be shared: %w", directory, err)
+	}
+	return jar, nil
 }
 
 // discoverShellTools reads the PATH Kingdom started with and the toolchains

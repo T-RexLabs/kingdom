@@ -26,28 +26,37 @@ func testJDK(t *testing.T) string {
 	return jdk
 }
 
-func TestBuildCachesTheJarAndRemovesOlderOnes(t *testing.T) {
+// The jar is cached by its real path; another build's jar, which another
+// running Kingdom may still use, is kept.
+func TestBuildCachesTheJarByItsRealPath(t *testing.T) {
 	jdk := testJDK(t)
-	directory := t.TempDir()
-	older := filepath.Join(directory, jarPrefix+"000000000000.jar")
-	if err := os.WriteFile(older, []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	jar, err := Build(t.Context(), jdk, directory)
+	real, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(older); !os.IsNotExist(err) {
-		t.Errorf("a jar from another source was kept: %v", err)
+	linked := filepath.Join(t.TempDir(), "cache")
+	if err := os.Symlink(real, linked); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(real, jarPrefix+"000000000000.jar")
+	if err := os.WriteFile(other, []byte("other build"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	jar, err := Build(t.Context(), jdk, linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(jar) != real {
+		t.Errorf("jar %q is not named by its real folder %q", jar, real)
 	}
 	// The cached jar is used without compiling again, even with no JDK.
-	again, err := Build(t.Context(), filepath.Join(t.TempDir(), "no-jdk"), directory)
+	again, err := Build(t.Context(), filepath.Join(t.TempDir(), "no-jdk"), linked)
 	if err != nil || again != jar {
 		t.Fatalf("cached build = %q, %v; want %q", again, err, jar)
 	}
-	entries, err := os.ReadDir(directory)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("agent folder holds %v (%v), want only the jar", entries, err)
+	entries, err := os.ReadDir(real)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("agent folder holds %v (%v), want the two builds' jars only", entries, err)
 	}
 }
 

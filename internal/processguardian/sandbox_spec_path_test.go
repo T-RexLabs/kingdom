@@ -57,6 +57,9 @@ func TestSandboxSpecValidatesJVMProxyVariables(t *testing.T) {
 	}{
 		{name: "agent", proxy: proxy, variable: func(string) string { return "JAVA_TOOL_OPTIONS=-javaagent:" + agent + ipv4 }},
 		{name: "agent without a proxy", variable: func(string) string { return "JAVA_TOOL_OPTIONS=-javaagent:" + agent + ipv4 }, reject: true},
+		{name: "agent that isn't a jar", proxy: proxy, variable: func(string) string {
+			return "JAVA_TOOL_OPTIONS=-javaagent:" + filepath.Join(tools, "java-agent", "agent.so") + ipv4
+		}, reject: true},
 		{name: "agent outside the toolchains", proxy: proxy, variable: func(string) string { return "JAVA_TOOL_OPTIONS=-javaagent:/tmp/agent.jar" + ipv4 }, reject: true},
 		{name: "agent with more options", proxy: proxy, variable: func(string) string {
 			return "JAVA_TOOL_OPTIONS=-javaagent:" + agent + ipv4 + " -Dhttps.proxyPassword=secret"
@@ -72,6 +75,9 @@ func TestSandboxSpecValidatesJVMProxyVariables(t *testing.T) {
 		{name: "Maven settings elsewhere", proxy: proxy, variable: func(string) string { return "MAVEN_ARGS=-gs " + filepath.Join(tools, "maven-proxy-123.xml") }, reject: true},
 		{name: "Maven settings in a subfolder", proxy: proxy, variable: func(temporary string) string {
 			return "MAVEN_ARGS=-gs " + filepath.Join(temporary, "x", "maven-proxy-1.xml")
+		}, reject: true},
+		{name: "Maven arguments in the file name", proxy: proxy, variable: func(temporary string) string {
+			return "MAVEN_ARGS=-gs " + filepath.Join(temporary, "maven-proxy- -o -Dx=y .xml")
 		}, reject: true},
 		{name: "more Maven arguments", proxy: proxy, variable: func(temporary string) string {
 			return "MAVEN_ARGS=-gs " + filepath.Join(temporary, "maven-proxy-1.xml") + " -X"

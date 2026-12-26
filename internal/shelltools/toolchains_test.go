@@ -169,9 +169,4 @@ func TestJavaAgentIsSharedOrExplained(t *testing.T) {
 	if failed.Agent != "" || len(failed.Roots) != 1 || failed.Note != noteJavaNoAgent {
 		t.Errorf("java without an agent = %+v", failed)
 	}
-	leftOut := Toolchain{Name: "Java", Status: LeftOut, Reason: reasonNoJava}
-	leftOut.AddJavaAgent(jar, nil)
-	if leftOut.Agent != "" || len(leftOut.Roots) != 0 || leftOut.Note != "" {
-		t.Errorf("a left-out Java got an agent: %+v", leftOut)
-	}
 }
