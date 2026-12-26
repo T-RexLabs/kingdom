@@ -37,7 +37,7 @@ func commandNetworkScope(row *sql.Row, guard *policyguard.Guard) (policyguard.Ne
 	return guard.NetworkScope(role, workflow.ResolveNodeClass(node, class)), nil
 }
 
-func ClaimCommandTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.Time) (CommandClaim, error) {
+func ClaimCommandTx(ctx context.Context, tx *sql.Tx, call ToolCall, now time.Time) (CommandClaim, error) {
 	var claim CommandClaim
 	if call.Tool != agenttools.Shell {
 		return claim, fmt.Errorf("unsupported managed command tool")
@@ -68,7 +68,7 @@ func ClaimCommandTx(ctx context.Context, tx *sql.Tx, call NativeCall, now time.T
 		return claim, err
 	}
 	if other != 0 {
-		return claim, fmt.Errorf("tool call already belongs to native execution")
+		return claim, fmt.Errorf("tool call already belongs to a tool grant")
 	}
 	if err := requireAdmission(ctx, tx, b, now); err != nil {
 		return claim, err

@@ -14,8 +14,8 @@ import (
 	"kingdom/internal/processguardian"
 )
 
-func fileCall(bound *boundRun, callID string) providerrequest.NativeCall {
-	return providerrequest.NativeCall{Identity: bound.identity, MessageID: "msg_assistant", CallID: callID, Tool: "read", Input: []byte(`{"path":"target/a.txt"}`)}
+func fileCall(bound *boundRun, callID string) providerrequest.ToolCall {
+	return providerrequest.ToolCall{Identity: bound.identity, MessageID: "msg_assistant", CallID: callID, Tool: "read", Input: []byte(`{"path":"target/a.txt"}`)}
 }
 
 // awaitFile waits until a command under test has created its marker.
@@ -80,7 +80,7 @@ func TestCommandWaitsForAdmittedFileTools(t *testing.T) {
 	finish := func(grant providerrequest.Grant) {
 		t.Helper()
 		started := true
-		raw := mustJSON(t, nativeReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: grant.Digest, Outcome: "completed", NativeStarted: &started})
+		raw := mustJSON(t, toolReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: grant.Digest, Outcome: "completed", Started: &started})
 		if _, err := g.finish(context.Background(), raw); err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func TestFileToolGivesUpItsTurnWhenItsReceiptCannotBeRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := true
-	if _, err := g.finish(context.Background(), mustJSON(t, nativeReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: "wrong", Outcome: "completed", NativeStarted: &started})); err == nil {
+	if _, err := g.finish(context.Background(), mustJSON(t, toolReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: "wrong", Outcome: "completed", Started: &started})); err == nil {
 		t.Fatal("a wrong receipt was recorded")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -233,7 +233,7 @@ func TestGatewayRefusesAFileToolOutsideTheWorkspace(t *testing.T) {
 	for name, paths := range map[string]any{"outside": []string{"a.txt", "../b.txt"}, "unreported": nil} {
 		call := admission(bound, "call-1")
 		call["paths"] = paths
-		if status, result := g.post(t, "/v1/native/admit", g.token, call); status != http.StatusConflict {
+		if status, result := g.post(t, "/v1/tool/admit", g.token, call); status != http.StatusConflict {
 			t.Fatalf("%s paths were admitted: %d %v", name, status, result)
 		}
 	}

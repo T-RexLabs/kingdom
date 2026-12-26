@@ -288,7 +288,7 @@ func (s *Store) MarkProviderCommandGuardianEvidenceCleaned(ctx context.Context, 
 }
 
 // AttemptCommandGuardiansQuiescent requires every request bound to the attempt to
-// be disposed, including its native and command receipts.
+// be disposed, including its tool and command receipts.
 func (s *Store) AttemptCommandGuardiansQuiescent(ctx context.Context, attemptID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("store database is required")
