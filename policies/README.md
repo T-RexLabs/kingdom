@@ -47,7 +47,7 @@ Do not add the same capability to advisory or governance roles unless the accept
 
 ### Allow Network Access for One Node Class
 
-The shipped policy grants the package registries of the supported toolchains (Go, npm, PyPI, crates.io and Rust toolchains, Maven Central, Gradle plugins) to Build, review and validation steps. They share one list, anchored at the `builder` role's `delegated_execution` override. If a command needs another registry, add its exact hostname there.
+The shipped policy grants the package registries of the supported toolchains (Go, npm, PyPI, crates.io and Rust toolchains, Maven Central, Gradle plugins) to Build, review and validation steps. They share one list, anchored at the `builder` role's `delegated_execution` override. If a command needs another registry, add its exact hostname there. `storage.googleapis.com` serves every public Cloud Storage bucket, not only Go's archives; drop it for a tighter policy, and large Go modules then fail. GitHub stays blocked, so `uv python install`, a cold `./gradlew` and SDKMAN installs fail; agents use the versions already installed.
 
 ```yaml
 roles:
@@ -68,7 +68,7 @@ Replace the old `build` and `dependency_install` keys with the canonical class f
 
 The `platform_node_class_overrides` key is gone: the shipped registry grants now apply on every platform. Move any of its entries into `node_class_overrides` and delete the key, or rewrite the policy with `kd init --force`. Kingdom refuses to start while a policy still has it.
 
-A project created before the language registries were added keeps its old list, in which large Go modules, PyPI, crates.io and Maven Central are blocked. Copy the shipped list into `.kingdom/policies/network_policy.yaml`, or rewrite the policy with `kd init --force`.
+A project created before these registries were added keeps its old list, in which large Go modules, PyPI, crates.io and Maven Central are blocked. Copy the shipped list into `.kingdom/policies/network_policy.yaml`, or rewrite the policy with `kd init --force`.
 
 ### Adjust Retry Behavior
 

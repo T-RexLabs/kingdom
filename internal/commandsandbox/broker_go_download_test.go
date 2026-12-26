@@ -41,9 +41,8 @@ func TestLiveBrokerColdGoModuleDownload(t *testing.T) {
 }
 
 type goModuleDownload struct {
-	Path  string
-	Zip   string
-	Error string
+	Path string
+	Zip  string
 }
 
 // liveGoModuleDownload downloads the repository's modules with an empty
