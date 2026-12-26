@@ -22,7 +22,7 @@ import (
 )
 
 func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
-	workspace, scratch := t.TempDir(), t.TempDir()
+	workspace, scratch, home := t.TempDir(), t.TempDir(), t.TempDir()
 	state := filepath.Join(workspace, ".kingdom")
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 	}
 	args, payload, files, err := linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace, Env: []string{"TERM=dumb", "GOFLAGS=-buildvcs=true", "OPENAI_API_KEY=provider-key", "KINGDOM_PROCESS_INSTANCE=host-token"},
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(), ProtectedPaths: []string{state}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home, ProtectedPaths: []string{state}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 		{"--tmpfs", state, "--remount-ro", state},
 		{"--unshare-pid"},
 		{"--perms", "01777", "--tmpfs", "/tmp"},
-		{"--bind", filepath.Join(scratch, "home"), linuxSandboxHome, "--bind", filepath.Join(scratch, "tmp"), linuxSandboxTemporary},
+		{"--bind", home, linuxSandboxHome, "--bind", scratch, linuxSandboxTemporary},
 		{"--unshare-net"},
 		{"--ro-bind-try", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/tls/certs/ca-bundle.crt"},
 		{"--ro-bind-try", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"},
@@ -55,7 +55,8 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 			t.Errorf("missing Bubblewrap settings %v", expected)
 		}
 	}
-	if payload.Dir != workspace || !slices.Contains(payload.Env, "TERM=dumb") || !slices.Contains(payload.Env, "GOFLAGS=-buildvcs=false") {
+	if payload.Dir != workspace || !slices.Contains(payload.Env, "TERM=dumb") || !slices.Contains(payload.Env, "GOFLAGS=-buildvcs=false") ||
+		!slices.Contains(payload.Env, "HOME="+linuxSandboxHome) || !slices.Contains(payload.Env, "XDG_RUNTIME_DIR="+linuxSandboxHome+"/.runtime") {
 		t.Fatalf("unexpected shell payload: %+v", payload)
 	}
 	for _, entry := range payload.Env {
