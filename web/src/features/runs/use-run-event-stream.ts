@@ -11,6 +11,7 @@ import { subscribeSSE, type ParsedSSEEvent, type SSEConnectionState } from "@/li
 import { appendLiveTimelineEvent } from "./run-live-timeline";
 import { appendLiveRunActivity } from "./run-live-activity";
 import { parseActivityEvent } from "@/features/activity/activity-view";
+import { isShowcasePublished } from "@/features/preview/preview-model";
 import { liveExecutionLabel, patchLiveExecutionProjection } from "./run-live-execution-projection";
 import {
 	applyRunStreamHighWaterMark,
@@ -312,6 +313,10 @@ function routeLiveRunActivity(
 		return;
 	}
 	appendLiveRunActivity(queryClient, runId, attemptId, item);
+	// The version is committed before the tool reports it done.
+	if (isShowcasePublished(item)) {
+		invalidateRunQuerySurfaces(queryClient, runId, ["showcases"]);
+	}
 	// Keep the run's "last activity" fresh so the live status headline reads as
 	// cooking, but do not invalidate any surfaces.
 	patchRunLastActivityTimestamp(queryClient, runId, event.createdAt);

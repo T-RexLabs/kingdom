@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { API_BASE, buildAuthHeaders } from "@/api/client";
 import type { AcpRun, AcpRunEvent, PlanningMessage, PlanningSessionDetail } from "@/api/hooks";
 import { subscribeSSE } from "@/lib/sse-stream";
+import { parseActivityEvent } from "@/features/activity/activity-view";
+import { isShowcasePublished } from "@/features/preview/preview-model";
 import {
   buildPlannerOperationState,
   reducePlannerOperationEvent,
@@ -312,6 +314,7 @@ function handleEventPayload(
     created_at: new Date().toISOString(),
   } satisfies AcpRunEvent;
   patchPlanningCaches(queryClient, operation, event);
+  refreshPublishedShowcases(queryClient, operation, event);
   patchPlannerTerminalCaches(queryClient, operation, event);
   dispatch({ type: "event", event });
   return true;
@@ -337,6 +340,19 @@ function parseEventSeq(eventId: string | null): number | null {
   if (marker < 0) return null;
   const parsed = Number.parseInt(eventId.slice(marker + 1), 10);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** A showcase publish that completed has committed its version, so the session's list is refetched. */
+export function refreshPublishedShowcases(
+  queryClient: ReturnType<typeof useQueryClient>,
+  operation: AcpRun,
+  event: AcpRunEvent,
+) {
+  if (event.type !== "generic") return;
+  const item = parseActivityEvent({ payload: event.payload, eventId: event.event_id, createdAt: event.created_at });
+  if (item && isShowcasePublished(item)) {
+    void queryClient.invalidateQueries({ queryKey: plannerKeys.showcases(operation.planning_session_id), exact: true });
+  }
 }
 
 export function patchPlannerTerminalCaches(
@@ -378,6 +394,8 @@ export function patchPlannerTerminalCaches(
 	if (operationOwnsSessionPointer(queryClient, operation)) applyPlanningSessionFields(queryClient, operation.planning_session_id, fields);
   void queryClient.invalidateQueries({ queryKey: plannerKeys.detail(operation.planning_session_id), exact: true });
   void queryClient.invalidateQueries({ queryKey: plannerKeys.listPrefix() });
+  // A missed publish event still shows once the turn has ended.
+  void queryClient.invalidateQueries({ queryKey: plannerKeys.showcases(operation.planning_session_id), exact: true });
 }
 
 function sessionPatchFields(value: unknown): Partial<PlanningSessionDetail> | null {
