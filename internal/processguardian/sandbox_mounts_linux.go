@@ -95,10 +95,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 	// The request's commands share its scratch as their temporary directory,
 	// and the run's commands share its home. /tmp stays private to each
 	// command, because a workspace under /tmp gets its mount points there.
-	homeEnv, err := prepareSandboxHome(home, linuxSandboxHome)
-	if err != nil {
-		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("prepare Bubblewrap home: %w", err)
-	}
+
 	workspaceFile, err := pinLinuxSandboxWorkspace(workspace)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
@@ -177,7 +174,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 			"TMPDIR=" + linuxSandboxTemporary, "TMP=" + linuxSandboxTemporary, "TEMP=" + linuxSandboxTemporary,
 		},
 	}
-	payload.Env = append(payload.Env, homeEnv...)
+	payload.Env = append(payload.Env, sandboxHomeEnvironment(linuxSandboxHome)...)
 	payload.Env = append(payload.Env, ShellLocaleEnvironment(command.Env)...)
 	if spec.ProxyURL != "" || spec.ProxySocket != "" {
 		proxy, err := url.Parse(spec.ProxyURL)

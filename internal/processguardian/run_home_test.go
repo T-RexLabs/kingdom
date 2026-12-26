@@ -1,9 +1,13 @@
 package processguardian
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -16,6 +20,8 @@ func testHomes(t *testing.T) string {
 	}
 	return filepath.Join(root, "homes")
 }
+
+func runEnded(context.Context) (bool, error) { return true, nil }
 
 func TestRunHomeIsSharedByTheRunsRequestsOnly(t *testing.T) {
 	homes := testHomes(t)
@@ -74,7 +80,7 @@ func TestRunHomeLastsUntilTheRunAndEveryHolderRelease(t *testing.T) {
 	}
 	// The run keeps its home for its next request.
 	requireScratch(t, home, true)
-	if err := ReleaseRunHome(t.Context(), runtimeRoot, "run"); err != nil {
+	if err := ReleaseRunHome(t.Context(), runtimeRoot, "run", runEnded); err != nil {
 		t.Fatal(err)
 	}
 	// A command not yet proven stopped keeps it after the run ends.
@@ -153,11 +159,74 @@ func TestRunHomeWithReadOnlyCachesIsRemoved(t *testing.T) {
 	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReleaseRunHome(t.Context(), runtimeRoot, "run"); err != nil {
+	if err := ReleaseRunHome(t.Context(), runtimeRoot, "run", runEnded); err != nil {
 		t.Fatal(err)
 	}
 	requireScratch(t, home, false)
 	if _, err := os.Stat(filepath.Join(outside, "kept")); err != nil {
 		t.Fatalf("removal followed a link out of the home: %v", err)
+	}
+}
+
+func TestParallelRequestsOfOneRunShareOneHome(t *testing.T) {
+	homes := testHomes(t)
+	runtimeRoot := t.TempDir()
+	paths := make([]string, 8)
+	var wait sync.WaitGroup
+	for i := range paths {
+		wait.Go(func() {
+			path, err := HoldRunHome(runtimeRoot, homes, "run", fmt.Sprintf("request-%d", i))
+			if err != nil {
+				t.Error(err)
+			}
+			paths[i] = path
+		})
+	}
+	wait.Wait()
+	if len(slices.Compact(slices.Clone(paths))) != 1 {
+		t.Fatalf("parallel requests of one run got different homes: %v", paths)
+	}
+	entries, err := os.ReadDir(homes)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("homes folder holds %v (%v), want one home", entries, err)
+	}
+}
+
+func TestRunHomeOfARunThatIsLiveAgainIsKept(t *testing.T) {
+	homes := testHomes(t)
+	runtimeRoot := t.TempDir()
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	live := func(context.Context) (bool, error) { return false, nil }
+	if err := ReleaseRunHome(t.Context(), runtimeRoot, "run", live); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, home, true)
+	if again, err := HoldRunHome(runtimeRoot, homes, "run", "next"); err != nil || again != home {
+		t.Fatalf("the live run's next request got %s (%v), want %s", again, err, home)
+	}
+}
+
+func TestNewRunHomeProvidesItsFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows homes provide AppData")
+	}
+	homes := testHomes(t)
+	home, err := HoldRunHome(t.TempDir(), homes, "run", "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range sandboxHomeFolders {
+		if info, err := os.Stat(filepath.Join(home, filepath.FromSlash(folder.leaf))); err != nil || !info.IsDir() {
+			t.Errorf("%s is missing: %v", folder.leaf, err)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(home, ".runtime")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("the runtime folder must be private: %v %v", info, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
 )
 
@@ -203,5 +204,22 @@ func TestOpenCodeShellAccessLeavesOutOverlappingAndRemovedPathFolders(t *testing
 	cfg = commandSandboxConfig{toolchains: []string{root}}
 	if _, _, _, err := cfg.shellAccess(workspace); err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps the command workspace") {
 		t.Fatalf("a configured folder overlapping the workspace must fail, got %v", err)
+	}
+}
+
+func TestOpenCodeRejectsProtectedPathOverRunHomes(t *testing.T) {
+	homes, err := processguardian.RunHomesDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	_, err = NewService(ServiceConfig{
+		WorkDir:             root,
+		RuntimeRoot:         filepath.Join(root, "runtime"),
+		Requests:            providerrequest.NewAuthority(nil, nil),
+		ShellProtectedPaths: []string{filepath.Dir(homes)},
+	})
+	if err == nil || !strings.Contains(err.Error(), "shell homes") {
+		t.Fatalf("a protected path over the run homes must be refused, got %v", err)
 	}
 }

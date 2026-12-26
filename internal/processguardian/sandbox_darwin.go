@@ -246,11 +246,7 @@ func seatbeltEnvironment(inherited, path []string, scratch, home string) ([]stri
 	}
 	env := append(ShellLocaleEnvironment(inherited), "PATH="+strings.Join(sandboxPath(path), ":"),
 		"TMPDIR="+scratch, "TMP="+scratch, "TEMP="+scratch)
-	homeEnv, err := prepareSandboxHome(home, home)
-	if err != nil {
-		return nil, fmt.Errorf("prepare Seatbelt home: %w", err)
-	}
-	return append(env, homeEnv...), nil
+	return append(env, sandboxHomeEnvironment(home)...), nil
 }
 
 func dispatchSandboxHelper(args []string) int {

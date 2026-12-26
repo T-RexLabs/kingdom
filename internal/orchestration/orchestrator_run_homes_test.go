@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kingdom/internal/processguardian"
@@ -34,10 +35,13 @@ func TestTickSweepReleasesTheHomesOfEndedRunsOnly(t *testing.T) {
 		}
 		paths[run] = home
 	}
-	loop := &orchestrationLoop{db: db, guardianRuntimeRoot: runtimeRoot}
-	if err := loop.releaseEndedRunHomes(t.Context()); err != nil {
+	// A record a crash cut short must not stop the sweep.
+	corrupt := filepath.Join(runtimeRoot, "provider-process-guards", "shell-directories", "runs", strings.Repeat("ab", 32)+".json")
+	if err := os.WriteFile(corrupt, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	loop := &orchestrationLoop{db: db, guardianRuntimeRoot: runtimeRoot}
+	loop.releaseEndedRunHomes(t.Context())
 	loop.runHomeReleaseWork.Wait()
 	for run, home := range paths {
 		_, err := os.Stat(home)

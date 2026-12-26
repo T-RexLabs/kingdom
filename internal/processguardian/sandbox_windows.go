@@ -269,11 +269,6 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 			return command, policy, fmt.Errorf("Windows sandbox workspace, scratch and home must be separate")
 		}
 	}
-	for _, folder := range windowsHomeFolders {
-		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
-			return command, policy, fmt.Errorf("prepare Windows sandbox home: %w", err)
-		}
-	}
 	directory, err := windowsSandboxDirectory(command.Dir)
 	if err != nil || !windowsSandboxWithin(workspace, directory) {
 		return command, policy, fmt.Errorf("Windows sandbox working directory must be inside the workspace")
@@ -413,9 +408,6 @@ func windowsSandboxPackageFamily() (string, error) {
 	return name, nil
 }
 
-// windowsHomeFolders are the profile folders a run home provides.
-var windowsHomeFolders = []string{`AppData\Roaming`, `AppData\Local`}
-
 func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoot, system, scratch, home string) []string {
 	// Only language/locale hints from the host bridge survive. cmd.exe and the
 	// Windows loader need an authoritative SystemRoot and a constrained PATH.
@@ -425,7 +417,7 @@ func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoo
 		"COMSPEC=" + filepath.Join(system, "cmd.exe"), "PATHEXT=.COM;.EXE;.BAT;.CMD",
 		"PATH=" + strings.Join(path, ";"),
 		"HOME=" + home, "USERPROFILE=" + home,
-		"APPDATA=" + filepath.Join(home, windowsHomeFolders[0]), "LOCALAPPDATA=" + filepath.Join(home, windowsHomeFolders[1]),
+		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
 		"TEMP=" + scratch, "TMP=" + scratch, "GIT_TERMINAL_PROMPT=0",
 	}
 	env = append(env, ShellLocaleEnvironment(inherited)...)

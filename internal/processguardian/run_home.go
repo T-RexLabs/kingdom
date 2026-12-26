@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"kingdom/internal/securefs"
 )
@@ -100,6 +101,9 @@ func createRunHome(runtimeRoot, homes, hold, runID string) (string, error) {
 		err = securefs.ProtectCurrentUserOnlyPath(path)
 	}
 	if err == nil {
+		err = createHomeFolders(path)
+	}
+	if err == nil {
 		err = writeScratchRecord(runtimeRoot, hold, runID, path)
 	}
 	if err != nil {
@@ -109,19 +113,43 @@ func createRunHome(runtimeRoot, homes, hold, runID string) (string, error) {
 	return path, nil
 }
 
-// ReleaseRunHome ends the run's hold on its home. The directory goes once no
-// request or unproven command holds it.
-func ReleaseRunHome(ctx context.Context, runtimeRoot, runID string) error {
-	if runtimeRoot == "" || runID == "" {
-		return fmt.Errorf("runtime root and run are required")
+// createHomeFolders creates the folders a new home provides, before any
+// command can replace one with a link. Commands are never given a host path
+// to create later.
+func createHomeFolders(home string) error {
+	folders := []string{filepath.Join("AppData", "Roaming"), filepath.Join("AppData", "Local")}
+	if runtime.GOOS != "windows" {
+		folders = folders[:0]
+		for _, folder := range sandboxHomeFolders {
+			folders = append(folders, filepath.FromSlash(folder.leaf))
+		}
+	}
+	for _, folder := range folders {
+		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReleaseRunHome ends the run's hold on its home if ended, checked while no
+// request of the run can take a hold, still reports the run over. The
+// directory goes once no request or unproven command holds it.
+func ReleaseRunHome(ctx context.Context, runtimeRoot, runID string, ended func(context.Context) (bool, error)) error {
+	if runtimeRoot == "" || runID == "" || ended == nil {
+		return fmt.Errorf("runtime root, run and end check are required")
 	}
 	hold := runHomeHoldPath(runID)
 	unlock := runHomeLocks.lock(hold)
 	defer unlock()
+	if over, err := ended(ctx); err != nil || !over {
+		return err
+	}
 	return releaseScratchRecord(ctx, runtimeRoot, hold)
 }
 
-// RunHomeOwners lists the runs that hold a home.
+// RunHomeOwners lists the runs that hold a home. A record that cannot be read
+// is skipped; the others are still released.
 func RunHomeOwners(runtimeRoot string) ([]string, error) {
 	root, err := securefs.OpenRoot(runtimeRoot)
 	if err != nil {
@@ -141,11 +169,8 @@ func RunHomeOwners(runtimeRoot string) ([]string, error) {
 			continue
 		}
 		record, _, err := readScratchRecord(root, runHomeHolds+"/"+entry.Name())
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
 		if err != nil {
-			return nil, err
+			continue
 		}
 		if record.Run != "" && runHomeHoldPath(record.Run) == runHomeHolds+"/"+entry.Name() {
 			runs = append(runs, record.Run)

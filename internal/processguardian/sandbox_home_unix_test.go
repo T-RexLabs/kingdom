@@ -14,10 +14,14 @@ import (
 // requireRunHomeSharedAndTempPrivate runs two commands that share a home but
 // not a scratch, as two requests of one run do: the second finds what the
 // first left in $HOME and its runtime folder, never what it left in $TMPDIR.
+// The home's folders exist, as a run home's do.
 func requireRunHomeSharedAndTempPrivate(t *testing.T, runner *Runner, workspace string) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createHomeFolders(home); err != nil {
 		t.Fatal(err)
 	}
 	run := func(script string) string {
@@ -47,5 +51,13 @@ func requireRunHomeSharedAndTempPrivate(t *testing.T, runner *Runner, workspace 
 	}
 	if _, err := os.Stat(filepath.Join(home, ".cache", "kept")); err != nil {
 		t.Fatalf("the cache is not in the run home: %v", err)
+	}
+	// A command can replace a home folder with a link to a host folder; the
+	// next command's launch must not create anything there.
+	outside := t.TempDir()
+	run(`rm -rf "$HOME/.local" && ln -s "` + outside + `" "$HOME/.local"`)
+	run(`true`)
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("a launch created %v in the folder a planted link names (%v)", entries, err)
 	}
 }

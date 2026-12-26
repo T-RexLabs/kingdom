@@ -25,7 +25,7 @@ import (
 // command from before its release until it is proven stopped. A directory is
 // removed with its last record.
 const (
-	commandScratchRecords = "provider-process-guards/scratch"
+	commandScratchRecords = "provider-process-guards/shell-directories"
 	shellScratchHolds     = commandScratchRecords + "/holds"
 	runHomeHolds          = commandScratchRecords + "/runs"
 )
@@ -322,12 +322,11 @@ func scratchHeldElsewhere(root *securefs.Root, except string) (map[[2]uint64]boo
 			if !entry.Type().IsRegular() || !scratchRecordName(entry.Name()) || path == except {
 				continue
 			}
+			// A record that cannot be read names no directory Kingdom could
+			// recognize, so it holds none; it must not block every release.
 			other, _, err := readScratchRecord(root, path)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
 			if err != nil {
-				return nil, err
+				continue
 			}
 			for _, directory := range other.Directories {
 				held[directory.identity()] = true

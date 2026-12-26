@@ -1,8 +1,6 @@
 package processguardian
 
 import (
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -72,23 +70,23 @@ func sandboxPath(path []string) []string {
 	return result
 }
 
-// prepareSandboxHome creates the XDG folders in a run's host home directory
-// and returns the variables that name them as a command sees them, under
-// visible: the home's path inside the sandbox. Runtime folders must be
-// private to the user, and package managers such as pnpm keep their store
-// locks there, so a run's commands share those locks.
-func prepareSandboxHome(home, visible string) ([]string, error) {
-	folders := []struct{ name, leaf string }{
-		{"XDG_CACHE_HOME", ".cache"}, {"XDG_CONFIG_HOME", ".config"},
-		{"XDG_DATA_HOME", ".local/share"}, {"XDG_STATE_HOME", ".local/state"},
-		{"XDG_RUNTIME_DIR", ".runtime"},
-	}
+// sandboxHomeFolders are the XDG folders a run's home provides, relative to
+// it, with the variables that name them. Runtime folders must be private to
+// the user; package managers such as pnpm keep their store locks there, so a
+// run's commands share those locks.
+var sandboxHomeFolders = []struct{ name, leaf string }{
+	{"XDG_CACHE_HOME", ".cache"}, {"XDG_CONFIG_HOME", ".config"},
+	{"XDG_DATA_HOME", ".local/share"}, {"XDG_STATE_HOME", ".local/state"},
+	{"XDG_RUNTIME_DIR", ".runtime"},
+}
+
+// sandboxHomeEnvironment names a run's home and its XDG folders as a command
+// sees them, under visible: the home's path inside the sandbox. The folders
+// were created with the home, before any command could change it.
+func sandboxHomeEnvironment(visible string) []string {
 	env := []string{"HOME=" + visible}
-	for _, folder := range folders {
-		if err := os.MkdirAll(filepath.Join(home, filepath.FromSlash(folder.leaf)), 0o700); err != nil {
-			return nil, err
-		}
+	for _, folder := range sandboxHomeFolders {
 		env = append(env, folder.name+"="+visible+"/"+folder.leaf)
 	}
-	return env, nil
+	return env
 }

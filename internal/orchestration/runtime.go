@@ -426,6 +426,8 @@ func (r *Runtime) runDispatchLoop(ctx context.Context, interval time.Duration) e
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	// No removal of a run's home outlives the loop that started it.
+	defer r.orchestrator.runHomeReleaseWork.Wait()
 
 	for {
 		if err := r.orchestrator.Tick(ctx); err != nil {

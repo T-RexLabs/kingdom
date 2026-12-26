@@ -193,6 +193,12 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The sandbox denies protected paths after it grants a run's home.
+	for _, protected := range sandbox.protectedPaths {
+		if overlaps, err := sandboxPathsOverlap(runHomes, protected); err != nil || overlaps {
+			return nil, fmt.Errorf("configure required shell sandbox: the folder of runs' shell homes %q overlaps protected path %q", runHomes, protected)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, runHomes: runHomes, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {
