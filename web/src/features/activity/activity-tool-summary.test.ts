@@ -14,7 +14,7 @@ describe("quiet tool summaries", () => {
   it("shows the glob pattern without repeating its workspace path or failure status", () => {
     expect(activityToolSummary(tool({ toolName: "glob", label: "glob failed for **/* in /private/workspace", input: '{"pattern":"**/*","path":"/private/workspace"}' }))).toBe("Find Files **/*");
   });
-  it.each(["webfetch", "websearch", "glob", "grep"])("preserves the real target or query in %s activity", (toolName) => {
+  it.each(["webfetch", "websearch", "glob", "grep", "showcase_publish"])("preserves the real target or query in %s activity", (toolName) => {
     expect(activityToolSummary(tool({ toolName, label: "Searching the exact target" }))).toBe("Searching the exact target");
   });
   it("shows a filename without exposing a full path in the default summary", () => {

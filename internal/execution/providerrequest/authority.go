@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/sqlitex"
@@ -71,9 +72,14 @@ func (a *Authority) CloseAdmission(ctx context.Context, identity providerexecuti
 	})
 }
 
-// AdmitTool returns only after the grant is durable, so Execute=true is never
-// observable without the obligation it creates.
+// AdmitTool grants one of OpenCode's own tools, which reports its receipt when
+// it ends. It returns only after the grant is durable, so Execute=true is never
+// observable without the obligation it creates. A tool Kingdom runs goes
+// through RunTool or ClaimCommand instead.
 func (a *Authority) AdmitTool(ctx context.Context, call ToolCall) (Grant, error) {
+	if tool, ok := agenttools.Lookup(call.Tool); !ok || tool.Runner != agenttools.OpenCode {
+		return Grant{}, fmt.Errorf("%q is not one of OpenCode's tools", call.Tool)
+	}
 	var grant Grant
 	err := a.transact(ctx, call.Identity, func(b Binding, now time.Time, tx *sql.Tx) (err error) {
 		call.BindingID = b.ID

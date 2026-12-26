@@ -54,7 +54,8 @@ export function activityToolSummary(item: ActivityItem): string {
     const counts = reportedTaskCounts(name === "todowrite" ? item.inputContent?.preview : item.outputContent?.preview);
     return counts ? `${action} · ${counts.completed} of ${counts.total}` : action;
   }
-  if (["webfetch", "websearch", "glob", "grep"].includes(name)) return item.label.split(/\r?\n/)[0];
+  // These labels name the call's target; a showcase's input is mostly its page.
+  if (["webfetch", "websearch", "glob", "grep", "showcase_publish"].includes(name)) return item.label.split(/\r?\n/)[0];
   if (!["read", "write", "edit"].includes(name)) return action;
   const fileName = activityToolFileName(item);
   return fileName ? `${action} ${fileName}` : action;

@@ -160,6 +160,9 @@ func toolTargetFromInput(toolName string, toolInput string) string {
 		if value := previewField(payload, "command"); value != "" {
 			return value
 		}
+	case "showcase_publish":
+		// The page itself is no label; its title names it.
+		return previewField(payload, "title")
 	}
 	if value := previewField(payload, "description", "prompt", "question", "filePath", "path", "url", "pattern", "command", "query", "name", "value"); value != "" {
 		return value
@@ -209,6 +212,8 @@ func activeToolActivityLabel(toolName string, target string) string {
 		return "Starting agent for " + target
 	case "question":
 		return "Asking for " + target
+	case "showcase_publish":
+		return "Publishing " + target
 	default:
 		return "Calling " + toolName + " for " + target
 	}
@@ -234,6 +239,8 @@ func completedToolActivityLabel(toolName string, target string) string {
 		return "Started agent for " + target
 	case "question":
 		return "Asked for " + target
+	case "showcase_publish":
+		return "Published " + target
 	default:
 		return "Completed " + toolName + " for " + target
 	}

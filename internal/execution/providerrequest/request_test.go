@@ -210,10 +210,10 @@ func TestToolGrantIsOneShotAndLateReceiptClosesDebt(t *testing.T) {
 	}
 }
 
-// Admission grants exactly the registered tools OpenCode runs and records
-// whether each can change the workspace. A command must go through its own
-// claim and guardian, and an unknown tool is never granted.
-func TestToolAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
+// Admission grants every registered tool except the shell and records whether
+// each can change the workspace. A command must go through its own claim and
+// guardian, and an unknown tool is never granted.
+func TestToolAdmissionGrantsRegisteredToolsButNotCommands(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
@@ -225,9 +225,9 @@ func TestToolAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
 	}
 	for _, tool := range agenttools.All() {
 		err := admit(tool.Name)
-		if tool.Runner != agenttools.OpenCode {
+		if tool.Name == agenttools.Shell {
 			if err == nil {
-				t.Fatalf("%s, run by %s, was granted as an OpenCode tool", tool.Name, tool.Runner)
+				t.Fatal("a shell command was granted without its claim")
 			}
 			continue
 		}
@@ -246,12 +246,12 @@ func TestToolAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
 	}
 	var granted, want int
 	for _, tool := range agenttools.All() {
-		if tool.Runner == agenttools.OpenCode {
+		if tool.Name != agenttools.Shell {
 			want++
 		}
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&granted); err != nil || granted != want {
-		t.Fatalf("%d grants, want one per OpenCode tool (%d): %v", granted, want, err)
+		t.Fatalf("%d grants, want one per tool but the shell (%d): %v", granted, want, err)
 	}
 }
 

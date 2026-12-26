@@ -35,7 +35,7 @@ export default { id: "personal", setup(ctx) { fs.appendFileSync(`+"`"+filepath.J
 			t.Fatalf("the model was shown %q", personal)
 		}
 	}
-	if tools := slices.Sorted(slices.Values(call.Tools)); !slices.Equal(tools, []string{"glob", "grep", "read"}) {
+	if tools := slices.Sorted(slices.Values(call.Tools)); !slices.Equal(tools, []string{"glob", "grep", "read", "showcase_publish"}) {
 		t.Fatalf("planning tools %v", tools)
 	}
 	for _, marker := range []string{"mcp", "plugin"} {
