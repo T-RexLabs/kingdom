@@ -26,6 +26,9 @@ type Version struct {
 	// planning session's versions have neither.
 	Role      string
 	AttemptID string
+	// SourceRunID names the planning turn that published a planning session's
+	// version, as its reply names it; a run's versions have none.
+	SourceRunID string
 	// MessageID and CallID are the tool call that published the version.
 	MessageID string
 	CallID    string
@@ -98,23 +101,27 @@ func insertVersion(ctx context.Context, tx *sql.Tx, run providerrequest.ToolRun,
 		return Version{}, err
 	}
 	sum := sha256.Sum256([]byte(in.HTML))
-	version := Version{ShowcaseID: id, Title: in.Title, SHA256: hex.EncodeToString(sum[:]), SizeBytes: len(in.HTML), Role: role.String, AttemptID: attempt.String, MessageID: call.MessageID, CallID: call.CallID, CreatedAt: stamp}
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version),0)+1 FROM showcase_versions WHERE showcase_id=?`, id).Scan(&version.Number); err != nil {
+	_, err = tx.ExecContext(ctx, `INSERT INTO showcase_versions(showcase_id,version,grant_id,role_id,attempt_id,message_id,call_id,sha256,size_bytes,created_at,html) VALUES(?,(SELECT COALESCE(MAX(version),0)+1 FROM showcase_versions WHERE showcase_id=?),?,?,?,?,?,?,?,?,?)`,
+		id, id, run.Grant.ID, role, attempt, call.MessageID, call.CallID, hex.EncodeToString(sum[:]), len(in.HTML), stamp, in.HTML)
+	if err != nil {
 		return Version{}, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO showcase_versions(showcase_id,version,grant_id,role_id,attempt_id,message_id,call_id,sha256,size_bytes,created_at,html) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		id, version.Number, run.Grant.ID, role, attempt, version.MessageID, version.CallID, version.SHA256, version.SizeBytes, stamp, in.HTML)
-	return version, err
+	return versionOfGrant(ctx, tx, run.Grant.ID)
 }
 
 const (
-	versionColumns = `v.showcase_id,s.title,v.version,v.sha256,v.size_bytes,COALESCE(v.role_id,''),COALESCE(v.attempt_id,''),v.message_id,v.call_id,v.created_at`
-	versionsJoined = ` FROM showcase_versions v JOIN showcases s ON s.showcase_id=v.showcase_id`
+	versionColumns = `v.showcase_id,s.title,v.version,v.sha256,v.size_bytes,COALESCE(v.role_id,''),COALESCE(v.attempt_id,''),COALESCE(po.acp_run_id,''),v.message_id,v.call_id,v.created_at`
+	// A planning version's turn is the operation whose request made the call.
+	versionsJoined = ` FROM showcase_versions v JOIN showcases s ON s.showcase_id=v.showcase_id
+JOIN provider_tool_grants g ON g.grant_id=v.grant_id
+JOIN provider_requests pr ON pr.binding_id=g.binding_id
+LEFT JOIN planning_provider_invocations ppi ON ppi.planning_provider_invocation_id=pr.planning_invocation_id
+LEFT JOIN planning_operations po ON po.operation_id=ppi.planning_operation_id`
 )
 
 func scanVersion(scan func(...any) error) (Version, error) {
 	var v Version
-	err := scan(&v.ShowcaseID, &v.Title, &v.Number, &v.SHA256, &v.SizeBytes, &v.Role, &v.AttemptID, &v.MessageID, &v.CallID, &v.CreatedAt)
+	err := scan(&v.ShowcaseID, &v.Title, &v.Number, &v.SHA256, &v.SizeBytes, &v.Role, &v.AttemptID, &v.SourceRunID, &v.MessageID, &v.CallID, &v.CreatedAt)
 	return v, err
 }
 
