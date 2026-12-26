@@ -50,7 +50,7 @@ func HoldRunHome(runtimeRoot, homes, runID, owner string) (string, error) {
 			return "", err
 		}
 	}
-	if err := writeScratchRecord(runtimeRoot, requestHomeHoldPath(owner), path, ""); err != nil {
+	if err := writeScratchRecord(runtimeRoot, requestHomeHoldPath(owner), "", path); err != nil {
 		return "", fmt.Errorf("hold run home: %w", err)
 	}
 	return path, nil
@@ -71,12 +71,13 @@ func existingRunHome(runtimeRoot, hold string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parent, err := securefs.OpenRoot(filepath.Dir(record.Path))
+	home := record.Directories[0]
+	parent, err := securefs.OpenRoot(filepath.Dir(home.Path))
 	if err == nil {
-		entry, entryErr := parent.ReadEntry(filepath.Base(record.Path))
+		entry, entryErr := parent.ReadEntry(filepath.Base(home.Path))
 		parent.Close()
-		if entryErr == nil && entry.Type == securefs.EntryTypeDirectory && entry.Identity.Device == record.Device && entry.Identity.Inode == record.Inode {
-			return record.Path, nil
+		if entryErr == nil && entry.Type == securefs.EntryTypeDirectory && entry.Identity.Device == home.Device && entry.Identity.Inode == home.Inode {
+			return home.Path, nil
 		}
 		err = entryErr
 	}
@@ -99,7 +100,7 @@ func createRunHome(runtimeRoot, homes, hold, runID string) (string, error) {
 		err = securefs.ProtectCurrentUserOnlyPath(path)
 	}
 	if err == nil {
-		err = writeScratchRecord(runtimeRoot, hold, path, runID)
+		err = writeScratchRecord(runtimeRoot, hold, runID, path)
 	}
 	if err != nil {
 		_ = os.RemoveAll(created)
