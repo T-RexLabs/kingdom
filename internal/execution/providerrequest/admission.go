@@ -68,8 +68,9 @@ func requireAdmission(ctx context.Context, tx *sql.Tx, b Binding, now time.Time)
 }
 func AdmitToolTx(ctx context.Context, tx *sql.Tx, call ToolCall, now time.Time) (Grant, error) {
 	var grant Grant
+	// A command is claimed with ClaimCommandTx, so its guardian owns its end.
 	tool, ok := agenttools.Lookup(call.Tool)
-	if !ok || tool.Runner != agenttools.OpenCode {
+	if !ok || tool.Name == agenttools.Shell {
 		return grant, fmt.Errorf("unsupported tool")
 	}
 	b, err := Get(ctx, tx, call.BindingID)

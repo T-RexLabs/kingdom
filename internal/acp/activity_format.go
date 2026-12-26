@@ -121,6 +121,8 @@ func activeToolActivityLabel(toolName string, target string) string {
 		return "Searching " + target
 	case "shell":
 		return "Running " + target
+	case "showcase_publish":
+		return "Publishing " + target
 	default:
 		return "Calling " + toolName + " for " + target
 	}
@@ -140,6 +142,8 @@ func completedToolActivityLabel(toolName string, target string) string {
 		return "Searched " + target
 	case "shell":
 		return "Ran " + target
+	case "showcase_publish":
+		return "Published " + target
 	default:
 		return "Completed " + toolName + " for " + target
 	}

@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/showcase"
 )
 
 const gatewayBodyLimit = 8 << 20
@@ -43,6 +45,15 @@ type toolReceipt struct {
 
 func (r toolReceipt) providerReceipt() providerrequest.ToolReceipt {
 	return providerrequest.ToolReceipt{GrantID: r.GrantID, Digest: r.IdentityDigest, Outcome: r.Outcome, Started: r.Started}
+}
+
+// showcasePublication is the plugin's request to publish one showcase_publish
+// call's page.
+type showcasePublication struct {
+	Identity  providerexecution.RequestIdentity `json:"identity"`
+	MessageID string                            `json:"messageID"`
+	CallID    string                            `json:"callID"`
+	Input     json.RawMessage                   `json:"input"`
 }
 
 type commandCancellation struct {
@@ -75,6 +86,7 @@ func newGateway(authority *providerrequest.Authority, commands *commandBridge) (
 	mux.HandleFunc("/v1/tool/finish", g.handle(g.finish))
 	mux.HandleFunc("/v1/command/invoke", g.handle(g.invoke))
 	mux.HandleFunc("/v1/command/cancel", g.handle(g.cancel))
+	mux.HandleFunc("/v1/showcase/publish", g.handle(g.publishShowcase))
 	g.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = g.server.Serve(listener) }()
 	return g, nil
@@ -169,4 +181,16 @@ func (g *gateway) cancel(ctx context.Context, raw json.RawMessage) (any, error) 
 		return nil, err
 	}
 	return map[string]bool{"closed": true}, nil
+}
+
+func (g *gateway) publishShowcase(ctx context.Context, raw json.RawMessage) (any, error) {
+	var in showcasePublication
+	if err := decodeStrict(raw, &in); err != nil {
+		return nil, err
+	}
+	version, err := showcase.Publish(ctx, g.authority, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: agenttools.ShowcasePublish, Input: in.Input})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"text": fmt.Sprintf("Published %q as version %d.", version.Title, version.Number)}, nil
 }

@@ -8,6 +8,7 @@ const actions: Record<string, string> = {
   glob: "Find Files",
   grep: "Search",
   shell: "Run Command",
+  showcase_publish: "Publish",
   todowrite: "Update Tasks",
   todoread: "Read Tasks",
 };
@@ -46,7 +47,7 @@ export function activityToolSummary(item: ActivityItem): string {
     return counts ? `${action} · ${counts.completed} of ${counts.total}` : action;
   }
   // The status badge reports a failure, so the summary names only the work.
-  if (["glob", "grep", "patch"].includes(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
+  if (["glob", "grep", "patch", "showcase_publish"].includes(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
   if (!["read", "write", "edit"].includes(name)) return action;
   const fileName = activityToolFileName(item);
   return fileName ? `${action} ${fileName}` : action;

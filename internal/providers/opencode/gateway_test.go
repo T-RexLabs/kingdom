@@ -216,3 +216,54 @@ func TestRecoverReceiptsForOneRequestIgnoresAnotherRequestsReceipts(t *testing.T
 		t.Fatalf("an unrelated undeliverable receipt blocked this request: %v", err)
 	}
 }
+
+func showcasePublish(bound *boundRun, callID, title string) map[string]any {
+	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "input": map[string]any{"title": title, "html": "<p>Hi</p>"}}
+}
+
+// A showcase is published in the call that admits it, and the agent is told
+// which version it made. A refusal reaches the agent as the tool's failure.
+func TestGatewayPublishesShowcases(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	status, result := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-1", "Mockup"))
+	if status != http.StatusOK || result["text"] != `Published "Mockup" as version 1.` {
+		t.Fatalf("publish %d %v", status, result)
+	}
+	if status, replay := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-1", "Mockup")); status != http.StatusOK || replay["text"] != result["text"] {
+		t.Fatalf("replay %d %v", status, replay)
+	}
+	if status, second := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-2", "Mockup")); status != http.StatusOK || second["text"] != `Published "Mockup" as version 2.` {
+		t.Fatalf("second publish %d %v", status, second)
+	}
+	status, refused := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-3", " "))
+	if status != http.StatusConflict || refused["error"] != "the showcase title must be 1 to 120 characters" {
+		t.Fatalf("empty title %d %v", status, refused)
+	}
+	if status, _ := g.post(t, "/v1/showcase/publish", "", showcasePublish(bound, "call-4", "Mockup")); status != http.StatusForbidden {
+		t.Fatalf("unauthenticated publish %d", status)
+	}
+	extra := showcasePublish(bound, "call-5", "Mockup")
+	extra["tool"] = "showcase_publish"
+	if status, _ := g.post(t, "/v1/showcase/publish", g.token, extra); status != http.StatusConflict {
+		t.Fatalf("a publish with unknown fields was served: %d", status)
+	}
+	var versions int
+	if err := bound.db.QueryRow(`SELECT count(*) FROM showcase_versions`).Scan(&versions); err != nil || versions != 2 {
+		t.Fatalf("%d versions (%v), want 2", versions, err)
+	}
+}
+
+// A tool Kingdom runs is never granted as if OpenCode ran it.
+func TestGatewayGrantsOnlyOpenCodeToolsForOpenCodeToRun(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	call := admission(bound, "call-1")
+	call["tool"], call["input"] = "showcase_publish", map[string]any{"title": "Mockup", "html": "<p>Hi</p>"}
+	for _, paths := range [][]string{{"a.txt"}, {}} {
+		call["paths"] = paths
+		if status, result := g.post(t, "/v1/tool/admit", g.token, call); status != http.StatusConflict {
+			t.Fatalf("showcase_publish with paths %v was granted for OpenCode to run: %d %v", paths, status, result)
+		}
+	}
+}

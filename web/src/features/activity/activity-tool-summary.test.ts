@@ -15,6 +15,7 @@ describe("quiet tool summaries", () => {
     ["glob", "**/* in web", "Find Files **/* in web"],
     ["grep", "TODO in internal", "Search TODO in internal"],
     ["patch", "web/app.ts and 2 more", "Apply Changes web/app.ts and 2 more"],
+    ["showcase_publish", "Signup Mockup", "Publish Signup Mockup"],
   ])("names the work and the target Kingdom read in %s activity, never the failure", (toolName, toolTitle, summary) => {
     expect(activityToolSummary(tool({ toolName, toolStatus: "error", label: `${toolName} failed for ${toolTitle}`, toolTitle }))).toBe(summary);
     expect(activityToolSummary(tool({ toolName }))).not.toContain("failed");
