@@ -85,7 +85,7 @@ func TestRunShowcasesListEveryVersionWithItsContentAddress(t *testing.T) {
 	if v2.Url != apiTestShowcaseOrigin+"/showcases/shc_flow/"+second {
 		t.Fatalf("url = %q", v2.Url)
 	}
-	if v2.Role == nil || *v2.Role != "builder" || v2.AttemptId == nil || *v2.AttemptId != "attempt-show" || v2.MessageId != "msg_1" || v2.CallId != "grant_2" {
+	if v2.Role == nil || *v2.Role != "builder" || v2.AttemptId == nil || *v2.AttemptId != "attempt-show" || v2.MessageId != "msg_1" || v2.CallId != "grant_2" || v2.SourceRunId != nil {
 		t.Fatalf("version provenance = %+v", v2)
 	}
 
@@ -98,7 +98,7 @@ func TestPlanningSessionShowcasesHaveNoRunProvenance(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	execShowcaseSeed(t, db,
 		`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES('session-show','Plan','custom','active','processing','/project','{}','`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
-		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,lease_owner,lease_version,lease_expires_at,created_at) VALUES('operation-show','acp-show','session-show','reply','running','{}','worker',1,'`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
+		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,lease_owner,lease_version,lease_expires_at,created_at) VALUES('operation-show','0b6a2f3e-6c1d-4e8a-9f20-5d7c1e4b8a91','session-show','reply','running','{}','worker',1,'`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
 		`INSERT INTO planning_provider_invocations(planning_provider_invocation_id,planning_operation_id,planning_session_id,logical_session_id,provider_session_id,invocation_state,completion_mode,opened_at,created_at,updated_at) VALUES('pinv-show','operation-show','session-show','conversation','provider-session','open','server_response','`+showcaseTestStamp+`','`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
 		`INSERT INTO provider_requests(binding_id,planning_invocation_id,instance_id,generation,location,provider_session_id,profile_id,request_id,logical_session_id,lease_owner,lease_version,dispatch_issued_at,created_at) VALUES('binding-plan','pinv-show','instance','generation','/project','provider-session','profile','request','conversation','worker',1,'`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
 		`INSERT INTO showcases(showcase_id,planning_session_id,title,created_at) VALUES('shc_mock','session-show','Mockup','`+showcaseTestStamp+`')`,
@@ -109,7 +109,7 @@ func TestPlanningSessionShowcasesHaveNoRunProvenance(t *testing.T) {
 		t.Fatalf("list = %d %s", code, body)
 	}
 	version := list.Showcases[0].Versions[0]
-	if version.Url != apiTestShowcaseOrigin+"/showcases/shc_mock/"+digest || version.Role != nil || version.AttemptId != nil {
+	if version.Url != apiTestShowcaseOrigin+"/showcases/shc_mock/"+digest || version.Role != nil || version.AttemptId != nil || version.SourceRunId == nil || version.SourceRunId.String() != "0b6a2f3e-6c1d-4e8a-9f20-5d7c1e4b8a91" {
 		t.Fatalf("version = %+v", version)
 	}
 	if strings.Contains(body, `"role"`) || strings.Contains(body, `"attempt_id"`) {
