@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/shelltools"
 )
 
 func TestShellSandboxTrustOverlapUsesFilesystemIdentity(t *testing.T) {
@@ -105,5 +106,102 @@ func TestOpenCodeGlobalPathsUseWindowsDriveDirectories(t *testing.T) {
 	want := []string{`D:\current\config\opencode`, `C:\work\cache\opencode`, `C:\data\opencode`, `E:\state\opencode`}
 	if !slices.Equal(paths, want) {
 		t.Fatalf("global paths = %v, want %v", paths, want)
+	}
+}
+
+func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows shells use only the configured toolchain folders")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if runtime.GOOS == "linux" {
+		// Discovery leaves out /tmp, where t.TempDir lives on Linux.
+		root, err = os.MkdirTemp(".", ".shell-tools-")
+		t.Cleanup(func() { _ = os.RemoveAll(root) })
+		if err == nil {
+			root, err = filepath.Abs(root)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	tools := filepath.Join(root, "opt", "node", "bin")
+	configured := filepath.Join(root, "configured")
+	project := filepath.Join(root, "project")
+	for _, directory := range []string{home, tools, configured, filepath.Join(project, "bin")} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(ServiceConfig{
+		WorkDir:     project,
+		RuntimeRoot: filepath.Join(root, "runtime"),
+		Requests:    providerrequest.NewAuthority(nil, nil),
+		Env: []string{
+			"HOME=" + home,
+			"PATH=" + strings.Join([]string{tools, filepath.Join(home, ".pyenv", "shims"), filepath.Join(project, "bin"), "/usr/bin"}, string(os.PathListSeparator)),
+		},
+		ShellToolchainRoots: []string{configured},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	workspace := filepath.Join(root, "workspace")
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	roots, path, _, err := service.requests.commands.sandbox.shellAccess(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{configured, filepath.Dir(tools)}; !slices.Equal(roots, want) {
+		t.Errorf("roots = %v, want the configured folder, then the PATH folder's install folder %v", roots, want)
+	}
+	if want := []string{filepath.Join(configured, "bin"), configured, tools, "/usr/bin"}; !slices.Equal(path, want) {
+		t.Errorf("PATH = %v, want %v", path, want)
+	}
+}
+
+func TestOpenCodeShellAccessLeavesOutOverlappingAndRemovedPathFolders(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(root, "workspace")
+	inside := filepath.Join(workspace, "node_modules", ".bin")
+	outside := filepath.Join(root, "tools", "bin")
+	for _, directory := range []string{inside, outside} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed := filepath.Join(root, "uninstalled", "bin")
+	cfg := commandSandboxConfig{tools: shelltools.Tools{
+		Path:   []string{inside, removed, outside, "/usr/bin"},
+		Roots:  []string{filepath.Dir(inside), removed, outside},
+		Hidden: []string{filepath.Join(filepath.Dir(inside), "var"), filepath.Join(outside, "var")},
+	}}
+	roots, path, hidden, err := cfg.shellAccess(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{outside}; !slices.Equal(roots, want) {
+		t.Errorf("roots = %v, want %v", roots, want)
+	}
+	if want := []string{outside, "/usr/bin"}; !slices.Equal(path, want) {
+		t.Errorf("PATH = %v, want no folder inside the workspace, an overlapping root or a removed one: %v", path, want)
+	}
+	if want := []string{filepath.Join(outside, "var")}; !slices.Equal(hidden, want) {
+		t.Errorf("hidden = %v, want only folders inside kept roots %v", hidden, want)
+	}
+
+	cfg = commandSandboxConfig{toolchains: []string{root}}
+	if _, _, _, err := cfg.shellAccess(workspace); err == nil || !strings.Contains(err.Error(), "shell toolchain overlaps the command workspace") {
+		t.Fatalf("a configured folder overlapping the workspace must fail, got %v", err)
 	}
 }

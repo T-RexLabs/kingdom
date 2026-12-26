@@ -3,6 +3,7 @@ package processguardian
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -42,4 +43,30 @@ func ShellLocaleEnvironment(inherited []string) []string {
 		}
 	}
 	return environment
+}
+
+// SystemPath lists the folders every sandboxed command searches after the
+// folders in its SandboxSpec.Path. The sandbox provides them without a grant.
+// Windows adds its system directory itself.
+func SystemPath() []string {
+	switch runtime.GOOS {
+	case "linux":
+		return []string{"/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"}
+	case "darwin":
+		return []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+	default:
+		return nil
+	}
+}
+
+// sandboxPath is a command's search path: its own folders, then the system
+// folders not already among them.
+func sandboxPath(path []string) []string {
+	result := slices.Clone(path)
+	for _, folder := range SystemPath() {
+		if !slices.Contains(result, folder) {
+			result = append(result, folder)
+		}
+	}
+	return result
 }

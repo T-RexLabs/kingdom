@@ -287,15 +287,14 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 	if path := filepath.Join(windowsRoot, "SysWOW64"); isWindowsDirectory(path) {
 		policy.readOnly = append(policy.readOnly, path)
 	}
-	toolchains := make([]string, 0, len(spec.ToolchainRoots))
 	for _, root := range spec.ToolchainRoots {
 		canonical, err := windowsSandboxDirectory(root)
 		if err != nil {
 			return command, policy, fmt.Errorf("resolve Windows sandbox toolchain: %w", err)
 		}
 		policy.readOnly = append(policy.readOnly, canonical)
-		toolchains = append(toolchains, canonical)
 	}
+	policy.denied = append(policy.denied, spec.HiddenPaths...)
 	// ProcessContainer can grant access independently through application-package
 	// ACLs. Explicitly deny accessible drive roots, then grant specific children.
 	drives, err := windows.GetLogicalDrives()
@@ -334,7 +333,7 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 			return command, policy, err
 		}
 	}
-	command.Env = windowsSandboxEnvironment(command.Env, toolchains, spec.ProxyURL, windowsRoot, system, scratch)
+	command.Env = windowsSandboxEnvironment(command.Env, spec.Path, spec.ProxyURL, windowsRoot, system, scratch)
 	return command, policy, nil
 }
 
@@ -401,13 +400,10 @@ func windowsSandboxPackageFamily() (string, error) {
 	return name, nil
 }
 
-func windowsSandboxEnvironment(inherited, toolchains []string, proxyURL, windowsRoot, system, scratch string) []string {
+func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoot, system, scratch string) []string {
 	// Only language/locale hints from the host bridge survive. cmd.exe and the
 	// Windows loader need an authoritative SystemRoot and a constrained PATH.
-	path := []string{system}
-	for _, toolchain := range toolchains {
-		path = append(path, filepath.Join(toolchain, "bin"), toolchain)
-	}
+	path := append([]string{system}, folders...)
 	env := []string{
 		"SYSTEMROOT=" + windowsRoot, "WINDIR=" + windowsRoot, "SYSTEMDRIVE=" + filepath.VolumeName(windowsRoot),
 		"COMSPEC=" + filepath.Join(system, "cmd.exe"), "PATHEXT=.COM;.EXE;.BAT;.CMD",

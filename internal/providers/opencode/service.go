@@ -161,6 +161,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
 	sandbox.runtimeRoot = cfg.RuntimeRoot
+	sandbox.tools = discoverShellTools(inherited, append(protectedPaths, workDir))
 	trustedPaths = append(trustedPaths, servicePaths...)
 	for _, path := range trustedPaths {
 		absolute, err := filepath.Abs(path)

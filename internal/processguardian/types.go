@@ -62,8 +62,14 @@ type SandboxSpec struct {
 	// ConfiguredProtectedPaths identify host state whose absence must not
 	// cause its protection to be skipped inside a writable projection.
 	ConfiguredProtectedPaths []string `json:",omitempty"`
-	ToolchainRoots           []string
-	ScratchDir               string
+	// ToolchainRoots are host folders the command may read and run.
+	ToolchainRoots []string
+	// Path lists the folders searched before the platform's SystemPath, in
+	// order. Each lies in a ToolchainRoot or a system folder.
+	Path []string `json:",omitempty"`
+	// HiddenPaths are folders inside ToolchainRoots the command cannot read.
+	HiddenPaths []string `json:",omitempty"`
+	ScratchDir  string
 	// TrackScratch records the application-owned scratch path before release.
 	TrackScratch bool `json:"-"`
 	ProxyURL     string

@@ -3,7 +3,6 @@ package processguardian
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -14,7 +13,7 @@ func TestSeatbeltEnvironmentBuildsPrivatePathsAndFiltersHostValues(t *testing.T)
 	}
 	environment, err := seatbeltEnvironment([]string{
 		"PATH=/untrusted", "HOME=/host", "OPENAI_API_KEY=secret", "HTTPS_PROXY=http://host", "TERM=xterm", "LANGUAGE=en",
-	}, []string{"/toolchain"}, scratch)
+	}, []string{"/toolchain/bin", "/usr/bin", "/opt/tools/bin"}, scratch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,8 +22,8 @@ func TestSeatbeltEnvironmentBuildsPrivatePathsAndFiltersHostValues(t *testing.T)
 			t.Errorf("missing Seatbelt environment entry %q", want)
 		}
 	}
-	if !slices.ContainsFunc(environment, func(entry string) bool { return strings.HasPrefix(entry, "PATH=/toolchain/bin:/toolchain:") }) {
-		t.Error("Seatbelt PATH omitted the allowed toolchain")
+	if want := "PATH=/toolchain/bin:/usr/bin:/opt/tools/bin:/bin:/usr/sbin:/sbin"; !slices.Contains(environment, want) {
+		t.Errorf("Seatbelt PATH must keep the given order, then add the missing system folders: want %q in %q", want, environment)
 	}
 	for _, rejected := range []string{"PATH=/untrusted", "HOME=/host", "OPENAI_API_KEY=secret", "HTTPS_PROXY=http://host"} {
 		if slices.Contains(environment, rejected) {

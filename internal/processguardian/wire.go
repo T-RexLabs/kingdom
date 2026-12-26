@@ -116,11 +116,27 @@ func validateSandboxSpec(command Command) error {
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("sandbox working directory must be in the workspace")
 	}
-	for _, paths := range [][]string{sandbox.ProtectedPaths, sandbox.ConfiguredProtectedPaths, sandbox.ToolchainRoots} {
+	for _, paths := range [][]string{sandbox.ProtectedPaths, sandbox.ConfiguredProtectedPaths, sandbox.ToolchainRoots, sandbox.Path, sandbox.HiddenPaths} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 				return fmt.Errorf("sandbox path must be absolute and clean")
 			}
+		}
+	}
+	for _, path := range sandbox.Path {
+		if strings.ContainsRune(path, filepath.ListSeparator) {
+			return fmt.Errorf("sandbox PATH folder contains a list separator")
+		}
+	}
+	for _, hidden := range sandbox.HiddenPaths {
+		inside := false
+		for _, root := range sandbox.ToolchainRoots {
+			if relative, err := filepath.Rel(root, hidden); err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+				inside = true
+			}
+		}
+		if !inside {
+			return fmt.Errorf("sandbox hidden path must be inside a toolchain root")
 		}
 	}
 	for _, name := range sandbox.ReservedNames {

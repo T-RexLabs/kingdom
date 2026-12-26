@@ -108,6 +108,9 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	for _, root := range spec.ToolchainRoots {
 		addPathRule("allow file-read* file-map-executable process-exec", "subpath", root)
 	}
+	for _, hidden := range spec.HiddenPaths {
+		addPathRule("deny file-read* file-map-executable process-exec", "subpath", hidden)
+	}
 	// Path resolution stats every parent of an allowed root. This grants the
 	// parents' metadata without exposing their entries.
 	for _, root := range slices.Concat([]string{workspace, scratch}, spec.ToolchainRoots) {
@@ -191,7 +194,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if err != nil {
 		return err
 	}
-	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.ToolchainRoots, spec.Command.Sandbox.ScratchDir)
+	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.Path, spec.Command.Sandbox.ScratchDir)
 	if err != nil {
 		return err
 	}
@@ -228,7 +231,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	return syscall.Exec(seatbeltExecutable, argv, env)
 }
 
-func seatbeltEnvironment(inherited, toolchains []string, scratch string) ([]string, error) {
+func seatbeltEnvironment(inherited, path []string, scratch string) ([]string, error) {
 	scratch, err := filepath.EvalSymlinks(scratch)
 	if err != nil {
 		return nil, err
@@ -238,12 +241,7 @@ func seatbeltEnvironment(inherited, toolchains []string, scratch string) ([]stri
 		{"XDG_CACHE_HOME", "cache"}, {"XDG_CONFIG_HOME", "config"},
 		{"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"},
 	}
-	var path []string
-	for _, toolchain := range toolchains {
-		path = append(path, filepath.Join(toolchain, "bin"), toolchain)
-	}
-	path = append(path, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-	env := append(ShellLocaleEnvironment(inherited), "PATH="+strings.Join(path, ":"))
+	env := append(ShellLocaleEnvironment(inherited), "PATH="+strings.Join(sandboxPath(path), ":"))
 	for _, directory := range directories {
 		path := filepath.Join(scratch, directory.leaf)
 		if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
