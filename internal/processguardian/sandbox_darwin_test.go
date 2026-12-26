@@ -787,6 +787,17 @@ func TestSeatbeltCommandsShareTheRunHomeButNotTheirTemporaryFolder(t *testing.T)
 	requireRunHomeSharedAndTempPrivate(t, runner, seatbeltTestDirectory(t))
 }
 
+func TestSeatbeltJVMReachesItsBrokerThroughTheAgent(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, listener, portHold := testBrokerReservation(t, t.Context())
+	requireJVMReachesBroker(t, runner, seatbeltTestDirectory(t), func(spec *SandboxSpec) {
+		spec.ProxyURL, spec.BrokerReservation, spec.BrokerPortHold = broker.ProxyURL, listener, portHold
+	})
+}
+
 func TestSeatbeltRunsAProgramItsToolchainVariableNames(t *testing.T) {
 	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
 	if err != nil {

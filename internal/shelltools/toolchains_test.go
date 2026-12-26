@@ -1,6 +1,7 @@
 package shelltools
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,7 +50,7 @@ func TestDiscoverToolchainsFindsJavaRustAndUvPythons(t *testing.T) {
 	}
 	java, rust, python := toolchains[0], toolchains[1], toolchains[2]
 	jdk := at("home", ".sdkman", "candidates", "java", "25-tem")
-	if java.Status != Available || !slices.Equal(java.Roots, []string{jdk}) || !slices.Equal(java.Env, []string{"JAVA_HOME=" + jdk}) {
+	if java.Status != Available || !slices.Equal(java.Roots, []string{jdk}) || !slices.Equal(java.Env, []string{"JAVA_HOME=" + jdk, gradleNoDaemon}) {
 		t.Errorf("java = %+v", java)
 	}
 	stable := at("home", ".rustup", "toolchains", "stable-aarch64-apple-darwin")
@@ -153,5 +154,24 @@ func TestDiscoverToolchainsNamesOnlyAGrantedDefault(t *testing.T) {
 	toolchains := DiscoverToolchains(Options{Home: home}, func(string) string { return "" })
 	if len(toolchains) != 1 || toolchains[0].Status != Available || toolchains[0].Detail != "" || toolchains[0].Note == "" {
 		t.Fatalf("rust = %+v, want available with no default named: stable isn't installed", toolchains)
+	}
+}
+
+func TestJavaAgentIsSharedOrExplained(t *testing.T) {
+	jar := filepath.Join(t.TempDir(), "java-agent", "agent.jar")
+	java := Toolchain{Name: "Java", Status: Available, Roots: []string{"/jdk"}}
+	java.AddJavaAgent(jar, nil)
+	if java.Agent != jar || !slices.Equal(java.Roots, []string{"/jdk", filepath.Dir(jar)}) || java.Note != noteJava() {
+		t.Errorf("java with an agent = %+v", java)
+	}
+	failed := Toolchain{Name: "Java", Status: Available, Roots: []string{"/jdk"}}
+	failed.AddJavaAgent("", errors.New("no javac"))
+	if failed.Agent != "" || len(failed.Roots) != 1 || failed.Note != noteJavaNoAgent {
+		t.Errorf("java without an agent = %+v", failed)
+	}
+	leftOut := Toolchain{Name: "Java", Status: LeftOut, Reason: reasonNoJava}
+	leftOut.AddJavaAgent(jar, nil)
+	if leftOut.Agent != "" || len(leftOut.Roots) != 0 || leftOut.Note != "" {
+		t.Errorf("a left-out Java got an agent: %+v", leftOut)
 	}
 }
