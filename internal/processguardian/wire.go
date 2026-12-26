@@ -178,33 +178,68 @@ func pathInside(root, path string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-// toolchainVariables are the variables a command's toolchains may set: a
-// folder in a toolchain root, or one fixed value.
-var toolchainVariables = map[string][]string{
-	"JAVA_HOME":             nil,
-	"UV_PYTHON_INSTALL_DIR": nil,
-	"UV_PYTHON_DOWNLOADS":   {"never"},
+// toolchainVariables check the variables a command's toolchains may set:
+// where a toolchain is, fixed settings, and how its JVMs reach the
+// command's proxy.
+var toolchainVariables = map[string]func(sandbox *SandboxSpec, value string) bool{
+	"JAVA_HOME":              inToolchainRoot,
+	"UV_PYTHON_INSTALL_DIR":  inToolchainRoot,
+	"UV_PYTHON_DOWNLOADS":    fixedValue("never"),
+	"GRADLE_OPTS":            fixedValue("-Dorg.gradle.daemon=false"),
+	"JAVA_TOOL_OPTIONS":      javaAgentOptions,
+	"MAVEN_ARGS":             mavenProxySettings,
+	"KINGDOM_PROXY_USER":     proxyCredential(func(user *url.Userinfo) string { return user.Username() }),
+	"KINGDOM_PROXY_PASSWORD": proxyCredential(func(user *url.Userinfo) string { password, _ := user.Password(); return password }),
 }
 
 func validateToolchainEnvironment(sandbox *SandboxSpec) error {
 	seen := map[string]bool{}
 	for _, entry := range sandbox.Environment {
 		name, value, _ := strings.Cut(entry, "=")
-		values, known := toolchainVariables[name]
+		valid, known := toolchainVariables[name]
 		if !known || seen[name] {
 			return fmt.Errorf("sandbox toolchain variable %q is not allowed", name)
 		}
 		seen[name] = true
-		if values != nil {
-			if !slices.Contains(values, value) {
-				return fmt.Errorf("sandbox toolchain variable %s has an unsupported value", name)
-			}
-			continue
-		}
-		if !filepath.IsAbs(value) || filepath.Clean(value) != value ||
-			!slices.ContainsFunc(sandbox.ToolchainRoots, func(root string) bool { return pathInside(root, value) }) {
-			return fmt.Errorf("sandbox toolchain variable %s must name a folder in a toolchain root", name)
+		if !valid(sandbox, value) {
+			return fmt.Errorf("sandbox toolchain variable %s has an unsupported value", name)
 		}
 	}
 	return nil
+}
+
+func inToolchainRoot(sandbox *SandboxSpec, path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		slices.ContainsFunc(sandbox.ToolchainRoots, func(root string) bool { return pathInside(root, path) })
+}
+
+func fixedValue(want string) func(*SandboxSpec, string) bool {
+	return func(_ *SandboxSpec, value string) bool { return value == want }
+}
+
+// javaAgentOptions loads only an agent jar from a toolchain root, in the
+// form JavaAgentOptions writes.
+func javaAgentOptions(sandbox *SandboxSpec, value string) bool {
+	jar, _, _ := strings.Cut(strings.TrimPrefix(value, "-javaagent:"), " ")
+	return sandbox.ProxyURL != "" && value == JavaAgentOptions(jar) && strings.HasSuffix(jar, ".jar") && inToolchainRoot(sandbox, jar)
+}
+
+// mavenProxySettings names a Maven settings file directly in the command's
+// temporary folder, in the form MavenSettingsArguments writes. The name is
+// os.CreateTemp's maven-proxy-<digits>.xml, so Maven, which splits the
+// variable on spaces, gets no other argument.
+func mavenProxySettings(sandbox *SandboxSpec, value string) bool {
+	name := filepath.Base(strings.TrimPrefix(value, "-gs "))
+	digits, found := strings.CutSuffix(strings.TrimPrefix(name, "maven-proxy-"), ".xml")
+	return sandbox.ProxyURL != "" && value == MavenSettingsArguments(sandbox.ScratchDir, name) &&
+		found && digits != "" && strings.Trim(digits, "0123456789") == ""
+}
+
+// proxyCredential repeats a part of the command's proxy credential for tools
+// that can't read it from HTTPS_PROXY.
+func proxyCredential(part func(*url.Userinfo) string) func(*SandboxSpec, string) bool {
+	return func(sandbox *SandboxSpec, value string) bool {
+		endpoint, err := url.Parse(sandbox.ProxyURL)
+		return sandbox.ProxyURL != "" && err == nil && endpoint.User != nil && value != "" && value == part(endpoint.User)
+	}
 }

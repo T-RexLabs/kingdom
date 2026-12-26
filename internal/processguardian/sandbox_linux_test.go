@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"kingdom/internal/commandsandbox"
 	"kingdom/internal/testutil"
 )
 
@@ -677,6 +678,22 @@ func TestLinuxCommandsShareTheRunHomeButNotTheirTemporaryFolder(t *testing.T) {
 	}
 	requireLinuxSandbox(t, t.Context(), runner)
 	requireRunHomeSharedAndTempPrivate(t, runner, t.TempDir())
+}
+
+func TestLinuxJVMReachesItsBrokerThroughTheAgent(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, t.Context(), runner)
+	broker, err := commandsandbox.NewBroker(t.Context(), commandsandbox.Options{AllowedHosts: []string{"registry.npmjs.org"}, SocketDir: "/tmp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = broker.Close() })
+	requireJVMReachesBroker(t, runner, t.TempDir(), func(spec *SandboxSpec) {
+		spec.ProxyURL, spec.ProxySocket = broker.ProxyURL, broker.SocketPath
+	})
 }
 
 func TestLinuxRunsAProgramItsToolchainVariableNames(t *testing.T) {

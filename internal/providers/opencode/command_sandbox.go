@@ -2,9 +2,11 @@ package opencode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 
 	"kingdom/internal/commandsandbox"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/javaagent"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
 )
@@ -81,6 +84,8 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 // variables that name its toolchains.
 type shellAccess struct {
 	roots, path, hidden, env []string
+	// javaAgent points the command's JVMs at its proxy, if it has one.
+	javaAgent string
 }
 
 // shellAccess grants the configured folders first, then the folders from
@@ -148,6 +153,11 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, erro
 		}
 		access.roots = append(access.roots, language.Roots...)
 		access.env = append(access.env, language.Env...)
+		// A JVM whose agent jar is gone doesn't start, so a jar removed
+		// since Kingdom started is left out.
+		if info, err := os.Stat(language.Agent); language.Agent != "" && err == nil && info.Mode().IsRegular() {
+			access.javaAgent = language.Agent
+		}
 	}
 	return access, nil
 }
@@ -179,6 +189,8 @@ type commandSandbox struct {
 	spec        processguardian.SandboxSpec
 	broker      *commandsandbox.Broker
 	runtimeRoot string
+	// mavenSettings is this command's Maven proxy settings file.
+	mavenSettings string
 }
 
 // prepare sets up one command's sandbox in the request's scratch and the
@@ -260,10 +272,64 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 			return nil, fmt.Errorf("reserve shell HTTPS broker endpoint: %w", err)
 		}
 	}
+	if access.javaAgent != "" {
+		if err := sandbox.addJVMProxy(access.javaAgent, scratch); err != nil {
+			sandbox.close(processguardian.Result{Quiescent: true})
+			return nil, err
+		}
+	}
 	return sandbox, nil
 }
 
+// addJVMProxy points the command's JVMs at its proxy, which they can't read
+// from HTTPS_PROXY: the agent serves Java's own HTTP client and Gradle, and a
+// global settings file serves Maven, which reads proxies only from settings.
+// The file names the credential through variables, so it holds no secret.
+func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
+	endpoint, err := url.Parse(s.spec.ProxyURL)
+	if err != nil || endpoint.User == nil {
+		return errors.New("read the shell HTTPS broker endpoint")
+	}
+	password, _ := endpoint.User.Password()
+	settings, err := os.CreateTemp(scratch, "maven-proxy-*.xml")
+	if err != nil {
+		return fmt.Errorf("create Maven proxy settings: %w", err)
+	}
+	s.mavenSettings = settings.Name()
+	_, err = fmt.Fprintf(settings, mavenProxySettings, endpoint.Hostname(), endpoint.Port())
+	if closeErr := settings.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("write Maven proxy settings: %w", err)
+	}
+	s.spec.Environment = append(s.spec.Environment,
+		"JAVA_TOOL_OPTIONS="+processguardian.JavaAgentOptions(agent),
+		"MAVEN_ARGS="+processguardian.MavenSettingsArguments(scratch, filepath.Base(settings.Name())),
+		"KINGDOM_PROXY_USER="+endpoint.User.Username(), "KINGDOM_PROXY_PASSWORD="+password)
+	return nil
+}
+
+// mavenProxySettings takes the proxy's host and port. Maven reads <port> as
+// a number before it expands variables, so only the credential is one.
+const mavenProxySettings = `<settings>
+  <proxies>
+    <proxy>
+      <id>kingdom</id>
+      <protocol>https</protocol>
+      <host>%s</host>
+      <port>%s</port>
+      <username>${env.KINGDOM_PROXY_USER}</username>
+      <password>${env.KINGDOM_PROXY_PASSWORD}</password>
+    </proxy>
+  </proxies>
+</settings>
+`
+
 func (s *commandSandbox) close(result processguardian.Result) {
+	if s.mavenSettings != "" {
+		_ = os.Remove(s.mavenSettings)
+	}
 	if s.broker != nil {
 		_ = s.broker.Close()
 	}
@@ -417,6 +483,31 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 	return slices.Compact(protected), nil
 }
 
+// buildJavaAgent builds, once per agent source, the agent that points a
+// command's JVMs at its proxy, with the JDK that commands share.
+func buildJavaAgent(jdk string, protected []string) (string, error) {
+	directory, err := javaagent.Directory()
+	if err != nil {
+		return "", err
+	}
+	jar, err := javaagent.Build(context.Background(), jdk, directory)
+	if err != nil {
+		return "", err
+	}
+	// The jar is named by its real folder, which commands are granted like
+	// any toolchain folder.
+	directory = filepath.Dir(jar)
+	for _, path := range protected {
+		if pathWithin(path, directory) || pathWithin(directory, path) {
+			return "", fmt.Errorf("the Java agent folder %q overlaps protected path %q", directory, path)
+		}
+	}
+	if err := processguardian.CheckToolchainRoot(directory); err != nil {
+		return "", fmt.Errorf("the Java agent folder %q can't be shared: %w", directory, err)
+	}
+	return jar, nil
+}
+
 // discoverShellTools reads the PATH Kingdom started with and the toolchains
 // its programs find outside PATH, and logs what is left out. Windows shells
 // get only the configured folders.
@@ -443,6 +534,15 @@ func discoverShellTools(inherited, protected []string) (shelltools.Tools, []shel
 		}
 	}
 	languages := shelltools.DiscoverToolchains(opts, func(name string) string { return serviceEnvValue(inherited, name) })
+	for i := range languages {
+		if languages[i].Name == shelltools.Java && languages[i].Status == shelltools.Available {
+			jar, err := buildJavaAgent(languages[i].Roots[0], protected)
+			if err != nil {
+				slog.Warn("Java programs in shells can't download", "error", err)
+			}
+			languages[i].AddJavaAgent(jar, err)
+		}
+	}
 	for _, language := range languages {
 		if language.Status == shelltools.LeftOut {
 			slog.Info("shell toolchain left out", "toolchain", language.Name, "folder", language.Path, "reason", language.Reason)

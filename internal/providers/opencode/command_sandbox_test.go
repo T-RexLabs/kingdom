@@ -17,6 +17,7 @@ import (
 	"kingdom/internal/core/workflow"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/shelltools"
 )
 
 func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *testing.T) {
@@ -224,5 +225,100 @@ func TestShellRequestMustBelongToARun(t *testing.T) {
 	req.Agent = "reviewer"
 	if err := requirePrepareRequest(req); err != nil {
 		t.Fatalf("a request without the shell needs no run: %v", err)
+	}
+}
+
+// A networked command's JVMs get the agent and Maven its proxy settings,
+// which name the credential without holding it; an offline command, or one
+// whose agent jar is gone, gets neither.
+func TestShellSandboxPointsJVMsAtTheCommandProxy(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, jdk, agents := filepath.Join(root, "workspace"), filepath.Join(root, "jdk"), filepath.Join(root, "java-agent")
+	for _, directory := range []string{workspace, jdk, agents} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agent := filepath.Join(agents, "agent.jar")
+	if err := os.WriteFile(agent, []byte("jar"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := commandSandboxConfig{runtimeRoot: t.TempDir(), languages: []shelltools.Toolchain{
+		{Name: shelltools.Java, Status: shelltools.Available, Roots: []string{jdk, agents}, Env: []string{"JAVA_HOME=" + jdk}, Agent: agent},
+	}}
+	scratch, err := processguardian.CreateShellScratch(cfg.runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = processguardian.ReleaseShellScratch(context.Background(), cfg.runtimeRoot, "request") })
+	jvmVariables := func(sandbox *commandSandbox) []string {
+		var names []string
+		for _, entry := range sandbox.spec.Environment {
+			if name, _, _ := strings.Cut(entry, "="); name != "JAVA_HOME" {
+				names = append(names, entry)
+			}
+		}
+		return names
+	}
+	offline, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, scratch, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if extra := jvmVariables(offline); len(extra) != 0 || offline.mavenSettings != "" {
+		t.Errorf("an offline command got %v and settings %q", extra, offline.mavenSettings)
+	}
+	offline.close(processguardian.Result{Quiescent: true})
+
+	claim := providerrequest.CommandClaim{Network: policyguard.NetworkScope{AllowedDomains: []string{"repo.maven.apache.org"}}}
+	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := url.Parse(sandbox.spec.ProxyURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ := proxy.User.Password()
+	want := []string{
+		"JAVA_TOOL_OPTIONS=" + processguardian.JavaAgentOptions(agent),
+		"MAVEN_ARGS=" + processguardian.MavenSettingsArguments(scratch, filepath.Base(sandbox.mavenSettings)),
+		"KINGDOM_PROXY_USER=" + proxy.User.Username(), "KINGDOM_PROXY_PASSWORD=" + password,
+	}
+	if got := jvmVariables(sandbox); !slices.Equal(got, want) {
+		t.Errorf("JVM variables = %v, want %v", got, want)
+	}
+	if filepath.Dir(sandbox.mavenSettings) != scratch {
+		t.Errorf("Maven settings %q are not in the request's scratch", sandbox.mavenSettings)
+	}
+	settings, err := os.ReadFile(sandbox.mavenSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"<host>" + proxy.Hostname() + "</host>", "<port>" + proxy.Port() + "</port>", "${env.KINGDOM_PROXY_USER}", "${env.KINGDOM_PROXY_PASSWORD}"} {
+		if !strings.Contains(string(settings), part) {
+			t.Errorf("Maven settings lack %q:\n%s", part, settings)
+		}
+	}
+	if strings.Contains(string(settings), password) {
+		t.Error("Maven settings hold the proxy password")
+	}
+	sandbox.close(processguardian.Result{Quiescent: true})
+	if _, err := os.Stat(sandbox.mavenSettings); !os.IsNotExist(err) {
+		t.Errorf("Maven settings outlived the command: %v", err)
+	}
+
+	if err := os.Remove(agent); err != nil {
+		t.Fatal(err)
+	}
+	withoutAgent, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer withoutAgent.close(processguardian.Result{Quiescent: true})
+	if extra := jvmVariables(withoutAgent); len(extra) != 0 {
+		t.Errorf("a command whose agent jar is gone got %v", extra)
 	}
 }

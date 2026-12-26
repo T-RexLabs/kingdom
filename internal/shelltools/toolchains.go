@@ -3,6 +3,7 @@ package shelltools
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -25,6 +26,8 @@ type Toolchain struct {
 	Env   []string
 	// Seed lists what each run's home needs before its commands start.
 	Seed []SeedEntry
+	// Agent is the Java agent jar that points a command's JVMs at its proxy.
+	Agent string
 }
 
 // SeedEntry is one entry in a run's home, relative to it: a link to a host
@@ -39,9 +42,27 @@ const (
 	reasonNoJava      = "It has no bin/java."
 	reasonNoToolchain = "It has no installed toolchains."
 
-	noteRust   = "Toolchains a project pins that aren't installed are downloaded for each run; components can't be added to installed ones."
-	notePython = "Only installed Pythons are used."
+	noteRust        = "Toolchains a project pins that aren't installed are downloaded for each run; components can't be added to installed ones."
+	notePython      = "Only installed Pythons are used."
+	noteJavaNoAgent = "Java programs can't download: Kingdom couldn't build its proxy agent with this JDK."
+
+	// gradleNoDaemon keeps Gradle in the command: the guardian stops what a
+	// command leaves running, so a daemon would only be killed and restarted.
+	gradleNoDaemon = "GRADLE_OPTS=-Dorg.gradle.daemon=false"
 )
+
+// noteJava says which JVM build tools download through a command's proxy.
+// Gradle's client and daemon talk over loopback TCP, which Seatbelt refuses.
+func noteJava() string {
+	if runtime.GOOS == "darwin" {
+		return "Maven 3.9.13 or later downloads through Kingdom; Gradle can't run in the macOS sandbox."
+	}
+	return "Maven 3.9.13 or later and Gradle download through Kingdom."
+}
+
+// Java names the Java toolchain, whose JVMs need Kingdom's agent to reach a
+// command's proxy.
+const Java = "Java"
 
 // DiscoverToolchains finds the toolchains of uv, rustup and SDKMAN or any
 // JDK named by JAVA_HOME, from the environment Kingdom started with. Their
@@ -77,7 +98,7 @@ func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
 // java shares the JDK and names it in JAVA_HOME, which Java's launchers and
 // build tools such as Maven and Gradle read.
 func (d *discovery) java(path string) Toolchain {
-	toolchain := Toolchain{Name: "Java", Path: path}
+	toolchain := Toolchain{Name: Java, Path: path}
 	status, reason, resolved := d.classify(path)
 	if status == Available && !executable(filepath.Join(resolved, "bin", "java")) {
 		status, reason = LeftOut, reasonNoJava
@@ -85,9 +106,21 @@ func (d *discovery) java(path string) Toolchain {
 	toolchain.Status, toolchain.Reason = status, reason
 	if status == Available {
 		toolchain.Roots = []string{resolved}
-		toolchain.Env = []string{"JAVA_HOME=" + resolved}
+		toolchain.Env = []string{"JAVA_HOME=" + resolved, gradleNoDaemon}
 	}
 	return toolchain
+}
+
+// AddJavaAgent shares the agent jar that Kingdom built for an available Java
+// toolchain, or says why its programs can't download.
+func (t *Toolchain) AddJavaAgent(jar string, err error) {
+	if err != nil {
+		t.Note = noteJavaNoAgent
+		return
+	}
+	t.Roots = append(t.Roots, filepath.Dir(jar))
+	t.Agent = jar
+	t.Note = noteJava()
 }
 
 // rust shares rustup's installed toolchains. rustup's proxies look in
