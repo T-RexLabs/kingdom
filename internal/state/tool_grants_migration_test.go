@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"kingdom/internal/dbmigrations"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -21,16 +20,7 @@ func TestToolGrantsMigrationRecordsWhetherEachGrantCanChangeTheWorkspace(t *test
 	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	applyMigrationsBefore(t, ctx, db, "0018_provider_tool_grants.up.sql", at)
 	const now = "2026-12-25T12:00:00Z"
-	for _, statement := range []string{
-		`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES('session','Plan','custom','active','processing','/project','{}','` + now + `','` + now + `')`,
-		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,lease_owner,lease_version,lease_expires_at,created_at) VALUES('operation','acp','session','reply','running','{}','worker',1,'` + now + `','` + now + `')`,
-		`INSERT INTO planning_provider_invocations(planning_provider_invocation_id,planning_operation_id,planning_session_id,logical_session_id,provider_session_id,invocation_state,completion_mode,opened_at,created_at,updated_at) VALUES('invocation','operation','session','conversation','provider-session','open','server_response','` + now + `','` + now + `','` + now + `')`,
-		`INSERT INTO provider_requests(binding_id,planning_invocation_id,instance_id,generation,location,provider_session_id,profile_id,request_id,logical_session_id,lease_owner,lease_version,dispatch_issued_at,created_at) VALUES('binding','invocation','instance','generation','/project','provider-session','profile','request','conversation','worker',1,'` + now + `','` + now + `')`,
-	} {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatalf("%v\n%s", err, statement)
-		}
-	}
+	seedPlanningBinding(t, db, now)
 	// Every row differs in every column, and the receipts cover each shape.
 	receipts := []string{`NULL,NULL,NULL`, `'completed',1,'2026-12-25T12:10:00Z'`, `'aborted',0,'2026-12-25T12:20:00Z'`, `'failed',1,'2026-12-25T12:30:00Z'`}
 	for i, tool := range []string{"write", "edit", "patch", "read", "glob", "grep"} {
@@ -42,9 +32,7 @@ func TestToolGrantsMigrationRecordsWhetherEachGrantCanChangeTheWorkspace(t *test
 	}
 	const columns = `grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,outcome,native_started,completed_at,created_at`
 	before := grantRows(t, db, `SELECT `+columns+` FROM provider_native_grants ORDER BY grant_id`)
-	if err := dbmigrations.ApplyAll(ctx, db, at.Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
+	applyMigrationsBefore(t, ctx, db, "0019_tool_receipt_started.up.sql", at.Add(time.Second))
 	if after := grantRows(t, db, `SELECT `+columns+` FROM provider_tool_grants ORDER BY grant_id`); after != before {
 		t.Fatalf("grants changed in the migration:\nbefore %s\nafter  %s", before, after)
 	}
@@ -125,4 +113,20 @@ func grantRows(t *testing.T, db *sql.DB, query string) string {
 		t.Fatal(err)
 	}
 	return strings.Join(lines, " ")
+}
+
+// seedPlanningBinding adds one planning session's provider request, binding
+// "binding", for a migration test to hang grants on.
+func seedPlanningBinding(t *testing.T, db *sql.DB, now string) {
+	t.Helper()
+	for _, statement := range []string{
+		`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES('session','Plan','custom','active','processing','/project','{}','` + now + `','` + now + `')`,
+		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,lease_owner,lease_version,lease_expires_at,created_at) VALUES('operation','acp','session','reply','running','{}','worker',1,'` + now + `','` + now + `')`,
+		`INSERT INTO planning_provider_invocations(planning_provider_invocation_id,planning_operation_id,planning_session_id,logical_session_id,provider_session_id,invocation_state,completion_mode,opened_at,created_at,updated_at) VALUES('invocation','operation','session','conversation','provider-session','open','server_response','` + now + `','` + now + `','` + now + `')`,
+		`INSERT INTO provider_requests(binding_id,planning_invocation_id,instance_id,generation,location,provider_session_id,profile_id,request_id,logical_session_id,lease_owner,lease_version,dispatch_issued_at,created_at) VALUES('binding','invocation','instance','generation','/project','provider-session','profile','request','conversation','worker',1,'` + now + `','` + now + `')`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("%v\n%s", err, statement)
+		}
+	}
 }

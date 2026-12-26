@@ -59,7 +59,7 @@ func TestBoundRunGuardianRequiresIssuedPendingCommandAdmission(t *testing.T) {
 			}
 			if mode != "undispatched" && mode != "unclaimed" {
 				runGuardianTransaction(t, db, func(tx *sql.Tx) error {
-					_, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.NativeCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "shell", Tool: "shell", Input: []byte(`{"command":"pwd"}`)}, now)
+					_, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.ToolCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "shell", Tool: "shell", Input: []byte(`{"command":"pwd"}`)}, now)
 					return err
 				})
 			}
@@ -101,7 +101,7 @@ func TestBoundRunGuardianExactReplayAfterAdmissionCloses(t *testing.T) {
 		if err := providerrequest.IssueDispatchTx(ctx, tx, b.ID, b.Identity, b.Lease, now); err != nil {
 			return err
 		}
-		_, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.NativeCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "shell", Tool: "shell", Input: []byte(`{"command":"pwd"}`)}, now)
+		_, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.ToolCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "shell", Tool: "shell", Input: []byte(`{"command":"pwd"}`)}, now)
 		return err
 	})
 	if _, err := s.AcknowledgeProviderCommandGuardian(ctx, ack); err != nil {
@@ -145,7 +145,7 @@ func TestBoundRunNativeOnlyRequestClosureUsesReceipts(t *testing.T) {
 				if err := providerrequest.IssueDispatchTx(ctx, tx, b.ID, b.Identity, b.Lease, now); err != nil {
 					return err
 				}
-				call := providerrequest.NativeCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "call", Tool: "write", Input: []byte(`{"path":"README.md"}`)}
+				call := providerrequest.ToolCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "call", Tool: "write", Input: []byte(`{"path":"README.md"}`)}
 				if mode == "pending command" {
 					call.Tool = "shell"
 					_, err := providerrequest.ClaimCommandTx(ctx, tx, call, now)
@@ -153,13 +153,13 @@ func TestBoundRunNativeOnlyRequestClosureUsesReceipts(t *testing.T) {
 						return err
 					}
 				} else {
-					grant, err := providerrequest.AdmitNativeTx(ctx, tx, call, now)
+					grant, err := providerrequest.AdmitToolTx(ctx, tx, call, now)
 					if err != nil {
 						return err
 					}
 					if mode != "pending native" {
 						started := true
-						if err := providerrequest.FinishNativeTx(ctx, tx, providerrequest.NativeReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, now); err != nil {
+						if err := providerrequest.FinishToolTx(ctx, tx, providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, now); err != nil {
 							return err
 						}
 					}
@@ -200,9 +200,9 @@ func TestBoundRunQuiescenceCannotDiscardUnsettledRequestResources(t *testing.T) 
 						return err
 					}
 				}
-				call := providerrequest.NativeCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "call", Tool: "read", Input: []byte(`{"path":"README.md"}`)}
+				call := providerrequest.ToolCall{BindingID: b.ID, Identity: b.Identity, MessageID: "message", CallID: "call", Tool: "read", Input: []byte(`{"path":"README.md"}`)}
 				if mode == "pending native" {
-					if _, err := providerrequest.AdmitNativeTx(ctx, tx, call, now); err != nil {
+					if _, err := providerrequest.AdmitToolTx(ctx, tx, call, now); err != nil {
 						return err
 					}
 				}

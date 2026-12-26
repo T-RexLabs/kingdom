@@ -49,7 +49,7 @@ func TestDisposalRequiresExactHistoricalSettlementAndClosedEffects(t *testing.T)
 			}
 			execSQL(t, db, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,created_at) VALUES('pending',?,'assistant','late','write','{}',?,1,'now')`, b.ID, refDigest())
 			if err := RequireDisposedTx(ctx, db, b.Owner); err == nil {
-				t.Fatal("historical pending native debt ignored")
+				t.Fatal("historical pending tool debt ignored")
 			}
 		})
 	}

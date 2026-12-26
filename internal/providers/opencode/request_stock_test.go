@@ -184,7 +184,7 @@ func (h *stockHarness) builderRequest(invocation, attempt, prompt string) Execut
 	return req
 }
 
-func TestStockNativeWriteIsAdmittedReceiptedAndMatched(t *testing.T) {
+func TestStockWriteIsAdmittedReceiptedAndMatched(t *testing.T) {
 	h := newStockHarness(t)
 	h.runOwner("attempt-1", "inv-run")
 	req := h.builderRequest("inv-run", "attempt-1", "WRITE:created.txt")
@@ -200,7 +200,7 @@ func TestStockNativeWriteIsAdmittedReceiptedAndMatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(h.workspace, "created.txt")); err != nil || string(raw) != "hello\n" {
-		t.Fatalf("native write did not happen exactly once: %q %v", raw, err)
+		t.Fatalf("the write did not happen exactly once: %q %v", raw, err)
 	}
 	if err := providerexecution.ValidateServerResponseSuccess(response.StreamObservation); err != nil {
 		t.Fatal(err)

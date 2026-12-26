@@ -115,7 +115,7 @@ func (b *commandBridge) registration(identity providerexecution.RequestIdentity)
 
 // admitFileTool admits a file tool whose paths are inside the workspace. Its
 // turn lasts until finishFileTool, so no command can change what was checked.
-func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.NativeCall, paths []string) (providerrequest.Grant, error) {
+func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.ToolCall, paths []string) (providerrequest.Grant, error) {
 	registration := b.registration(call.Identity)
 	// A request without commands has nothing to wait for.
 	if registration != nil {
@@ -130,7 +130,7 @@ func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.
 	}
 	var grant providerrequest.Grant
 	if err == nil {
-		grant, err = b.authority.AdmitNative(ctx, call)
+		grant, err = b.authority.AdmitTool(ctx, call)
 	}
 	if registration == nil {
 		return grant, err
@@ -193,7 +193,7 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	}
 	// Claiming under the lock keeps a concurrent replay from observing a claim
 	// that has no running call yet.
-	claim, err := b.authority.ClaimCommand(ctx, providerrequest.NativeCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: "shell", Input: in.ToolInput})
+	claim, err := b.authority.ClaimCommand(ctx, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: "shell", Input: in.ToolInput})
 	if err != nil {
 		b.mu.Unlock()
 		return commandResult{}, err

@@ -82,8 +82,8 @@ func closeAdmission(t *testing.T, db *sql.DB, b Binding, now time.Time) {
 		t.Fatal(err)
 	}
 }
-func native(b Binding) NativeCall {
-	return NativeCall{BindingID: b.ID, Identity: b.Identity, MessageID: "assistant", CallID: "call", Tool: "write", Input: json.RawMessage(`{"value":9007199254740993}`)}
+func writeCall(b Binding) ToolCall {
+	return ToolCall{BindingID: b.ID, Identity: b.Identity, MessageID: "assistant", CallID: "call", Tool: "write", Input: json.RawMessage(`{"value":9007199254740993}`)}
 }
 
 func TestBindingRequiresCompleteCanonicalOwnership(t *testing.T) {
@@ -132,7 +132,7 @@ func TestDispatchAndCancellationFenceExactLease(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			db, b, now := fixture(t, kind)
 			bind(t, db, b, now)
-			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(context.Background(), tx, native(b), now); return err }); err == nil {
+			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(context.Background(), tx, writeCall(b), now); return err }); err == nil {
 				t.Fatal("admitted work before dispatch")
 			}
 			dispatch(t, db, b, now)
@@ -155,25 +155,25 @@ func TestDispatchAndCancellationFenceExactLease(t *testing.T) {
 			if got.AdmissionClosedAt != "" {
 				t.Fatal("stale cancellation closed admission")
 			}
-			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(context.Background(), tx, native(b), now); return err }); err == nil {
-				t.Fatal("stale native admission")
+			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(context.Background(), tx, writeCall(b), now); return err }); err == nil {
+				t.Fatal("stale tool admission")
 			}
 		})
 	}
 }
-func TestNativeGrantIsOneShotAndLateReceiptClosesDebt(t *testing.T) {
+func TestToolGrantIsOneShotAndLateReceiptClosesDebt(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	ctx := context.Background()
-	call := native(b)
+	call := writeCall(b)
 	var grant Grant
-	if err := transaction(t, db, func(tx *sql.Tx) error { var err error; grant, err = AdmitNativeTx(ctx, tx, call, now); return err }); err != nil || !grant.Execute {
+	if err := transaction(t, db, func(tx *sql.Tx) error { var err error; grant, err = AdmitToolTx(ctx, tx, call, now); return err }); err != nil || !grant.Execute {
 		t.Fatalf("grant=%#v error=%v", grant, err)
 	}
 	call.Input = json.RawMessage(`{ "value" : 9007199254740993 }`)
 	if err := transaction(t, db, func(tx *sql.Tx) error {
-		g, err := AdmitNativeTx(ctx, tx, call, now)
+		g, err := AdmitToolTx(ctx, tx, call, now)
 		if g.Execute {
 			return fmt.Errorf("reexecuted")
 		}
@@ -182,30 +182,30 @@ func TestNativeGrantIsOneShotAndLateReceiptClosesDebt(t *testing.T) {
 		t.Fatal(err)
 	}
 	call.Input = json.RawMessage(`{"value":9007199254740992}`)
-	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(ctx, tx, call, now); return err }); err == nil {
+	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(ctx, tx, call, now); return err }); err == nil {
 		t.Fatal("integer rounding hid changed input")
 	}
 	closeAdmission(t, db, b, now)
 	if err := RequireResourcesClosedTx(ctx, db, b.ID); err == nil {
-		t.Fatal("unresolved native grant released resources")
+		t.Fatal("unresolved tool grant released resources")
 	}
 	started := true
-	receipt := NativeReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}
-	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishNativeTx(ctx, tx, receipt, now) }); err != nil {
+	receipt := ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}
+	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishToolTx(ctx, tx, receipt, now) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishNativeTx(ctx, tx, receipt, now) }); err != nil {
+	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishToolTx(ctx, tx, receipt, now) }); err != nil {
 		t.Fatal("late replay", err)
 	}
 	receipt.Outcome = "failed"
-	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishNativeTx(ctx, tx, receipt, now) }); err == nil {
+	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishToolTx(ctx, tx, receipt, now) }); err == nil {
 		t.Fatal("conflicting receipt accepted")
 	}
 	if err := RequireResourcesClosedTx(ctx, db, b.ID); err != nil {
 		t.Fatal(err)
 	}
 	call.CallID = "new"
-	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(ctx, tx, call, now); return err }); err == nil {
+	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(ctx, tx, call, now); return err }); err == nil {
 		t.Fatal("late receipt reopened admission")
 	}
 }
@@ -213,21 +213,21 @@ func TestNativeGrantIsOneShotAndLateReceiptClosesDebt(t *testing.T) {
 // Admission grants exactly the registered tools OpenCode runs and records
 // whether each can change the workspace. A command must go through its own
 // claim and guardian, and an unknown tool is never granted.
-func TestNativeAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
+func TestToolAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	ctx := context.Background()
 	admit := func(tool string) error {
-		call := native(b)
+		call := writeCall(b)
 		call.Tool, call.CallID = tool, "call-"+tool
-		return transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(ctx, tx, call, now); return err })
+		return transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(ctx, tx, call, now); return err })
 	}
 	for _, tool := range agenttools.All() {
 		err := admit(tool.Name)
 		if tool.Runner != agenttools.OpenCode {
 			if err == nil {
-				t.Fatalf("%s, run by %s, was granted as a native tool", tool.Name, tool.Runner)
+				t.Fatalf("%s, run by %s, was granted as an OpenCode tool", tool.Name, tool.Runner)
 			}
 			continue
 		}
@@ -255,7 +255,7 @@ func TestNativeAdmissionGrantsOnlyRegisteredOpenCodeTools(t *testing.T) {
 	}
 }
 
-func TestNativeReceiptsRequireExplicitStartedState(t *testing.T) {
+func TestToolReceiptsRequireExplicitStartedState(t *testing.T) {
 	for _, outcome := range []string{"completed", "failed", "aborted"} {
 		t.Run(outcome, func(t *testing.T) {
 			db, b, now := fixture(t, OwnerPlanning)
@@ -264,18 +264,18 @@ func TestNativeReceiptsRequireExplicitStartedState(t *testing.T) {
 			var g Grant
 			if err := transaction(t, db, func(tx *sql.Tx) error {
 				var err error
-				g, err = AdmitNativeTx(context.Background(), tx, native(b), now)
+				g, err = AdmitToolTx(context.Background(), tx, writeCall(b), now)
 				return err
 			}); err != nil {
 				t.Fatal(err)
 			}
-			r := NativeReceipt{GrantID: g.ID, Digest: g.Digest, Outcome: outcome}
-			if err := transaction(t, db, func(tx *sql.Tx) error { return FinishNativeTx(context.Background(), tx, r, now) }); err == nil {
+			r := ToolReceipt{GrantID: g.ID, Digest: g.Digest, Outcome: outcome}
+			if err := transaction(t, db, func(tx *sql.Tx) error { return FinishToolTx(context.Background(), tx, r, now) }); err == nil {
 				t.Fatal("missing Started accepted")
 			}
 			value := outcome != "aborted"
 			r.Started = &value
-			if err := transaction(t, db, func(tx *sql.Tx) error { return FinishNativeTx(context.Background(), tx, r, now) }); err != nil {
+			if err := transaction(t, db, func(tx *sql.Tx) error { return FinishToolTx(context.Background(), tx, r, now) }); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -286,7 +286,7 @@ func TestCommandClaimRequiresExactGuardianClosure(t *testing.T) {
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	ctx := context.Background()
-	call := native(b)
+	call := writeCall(b)
 	call.Tool = "shell"
 	call.Input = json.RawMessage(`{"command":"echo proof"}`)
 	var claim CommandClaim
@@ -343,19 +343,19 @@ func TestBindingAdmissionRejectsIncompleteIdentityAndExpiredLease(t *testing.T) 
 		t.Fatal("canonical session disagreement accepted")
 	}
 }
-func TestNativeSchemaRejectsPartialReceiptAndTerminalReference(t *testing.T) {
+func TestToolGrantSchemaRejectsPartialReceiptAndTerminalReference(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	var grant Grant
 	if err := transaction(t, db, func(tx *sql.Tx) error {
 		var err error
-		grant, err = AdmitNativeTx(context.Background(), tx, native(b), now)
+		grant, err = AdmitToolTx(context.Background(), tx, writeCall(b), now)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, assignment := range []string{`outcome='completed'`, `native_started=1`, `completed_at='now'`} {
+	for _, assignment := range []string{`outcome='completed'`, `started=1`, `completed_at='now'`} {
 		if _, err := db.Exec(`UPDATE provider_tool_grants SET `+assignment+` WHERE grant_id=?`, grant.ID); err == nil {
 			t.Fatalf("partial receipt accepted: %s", assignment)
 		}
@@ -369,7 +369,7 @@ func TestCommandReplayAndGuardianLineage(t *testing.T) {
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	ctx := context.Background()
-	call := native(b)
+	call := writeCall(b)
 	call.Tool = "shell"
 	var claim CommandClaim
 	if err := transaction(t, db, func(tx *sql.Tx) error { var err error; claim, err = ClaimCommandTx(ctx, tx, call, now); return err }); err != nil {
@@ -413,7 +413,7 @@ func TestPlanningRequestsCannotClaimManagedCommands(t *testing.T) {
 	db, b, now := fixture(t, OwnerPlanning)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
-	call := native(b)
+	call := writeCall(b)
 	call.Tool = "shell"
 	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := ClaimCommandTx(context.Background(), tx, call, now); return err }); err == nil {
 		t.Fatal("planning request claimed a managed command")
@@ -540,7 +540,7 @@ func TestBindingRejectsAnotherUnboundCanonicalInvocationInSession(t *testing.T) 
 }
 
 func TestTerminalRunCannotGainProviderAdmission(t *testing.T) {
-	for _, stage := range []string{"bind", "dispatch", "native", "late receipt"} {
+	for _, stage := range []string{"bind", "dispatch", "tool grant", "late receipt"} {
 		t.Run(stage, func(t *testing.T) {
 			db, b, now := fixture(t, OwnerRun)
 			ctx := context.Background()
@@ -548,11 +548,15 @@ func TestTerminalRunCannotGainProviderAdmission(t *testing.T) {
 			if stage != "bind" {
 				bind(t, db, b, now)
 			}
-			if stage == "native" || stage == "late receipt" {
+			if stage == "tool grant" || stage == "late receipt" {
 				dispatch(t, db, b, now)
 			}
 			if stage == "late receipt" {
-				if err := transaction(t, db, func(tx *sql.Tx) error { var err error; grant, err = AdmitNativeTx(ctx, tx, native(b), now); return err }); err != nil {
+				if err := transaction(t, db, func(tx *sql.Tx) error {
+					var err error
+					grant, err = AdmitToolTx(ctx, tx, writeCall(b), now)
+					return err
+				}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -563,12 +567,12 @@ func TestTerminalRunCannotGainProviderAdmission(t *testing.T) {
 					return BindTx(ctx, tx, b, now)
 				case "dispatch":
 					return IssueDispatchTx(ctx, tx, b.ID, b.Identity, b.Lease, now)
-				case "native":
-					_, err := AdmitNativeTx(ctx, tx, native(b), now)
+				case "tool grant":
+					_, err := AdmitToolTx(ctx, tx, writeCall(b), now)
 					return err
 				default:
 					started := true
-					return FinishNativeTx(ctx, tx, NativeReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, now)
+					return FinishToolTx(ctx, tx, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, now)
 				}
 			})
 			if stage == "late receipt" {

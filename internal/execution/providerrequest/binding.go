@@ -53,8 +53,8 @@ const (
 	OpenUnproven OpenReason = "unproven"
 	// OpenAdmissionOpen means the request can still admit tools.
 	OpenAdmissionOpen OpenReason = "admission_open"
-	// OpenNativeReceipts means a write, edit or patch has no receipt.
-	OpenNativeReceipts OpenReason = "native_receipts_pending"
+	// OpenToolReceipts means a write, edit or patch has no receipt.
+	OpenToolReceipts OpenReason = "tool_receipts_pending"
 	// OpenCommands means a shell command or its guardian is unresolved.
 	OpenCommands OpenReason = "commands_unresolved"
 )

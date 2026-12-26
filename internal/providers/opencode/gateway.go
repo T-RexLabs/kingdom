@@ -20,8 +20,8 @@ import (
 
 const gatewayBodyLimit = 8 << 20
 
-// nativeAdmission is the plugin's request to run one stock native tool.
-type nativeAdmission struct {
+// toolAdmission is the plugin's request to run one of OpenCode's own tools.
+type toolAdmission struct {
 	Identity  providerexecution.RequestIdentity `json:"identity"`
 	MessageID string                            `json:"messageID"`
 	CallID    string                            `json:"callID"`
@@ -31,18 +31,18 @@ type nativeAdmission struct {
 	Paths []string `json:"paths"`
 }
 
-// nativeReceipt reports how an admitted native tool ended. It is also the
+// toolReceipt reports how an admitted tool ended. It is also the
 // durable outbox record, so recovery can deliver it after a failed attempt.
-type nativeReceipt struct {
+type toolReceipt struct {
 	Identity       providerexecution.RequestIdentity `json:"identity"`
 	GrantID        string                            `json:"grantID"`
 	IdentityDigest string                            `json:"identityDigest"`
 	Outcome        string                            `json:"outcome"`
-	NativeStarted  *bool                             `json:"nativeStarted"`
+	Started        *bool                             `json:"started"`
 }
 
-func (r nativeReceipt) providerReceipt() providerrequest.NativeReceipt {
-	return providerrequest.NativeReceipt{GrantID: r.GrantID, Digest: r.IdentityDigest, Outcome: r.Outcome, Started: r.NativeStarted}
+func (r toolReceipt) providerReceipt() providerrequest.ToolReceipt {
+	return providerrequest.ToolReceipt{GrantID: r.GrantID, Digest: r.IdentityDigest, Outcome: r.Outcome, Started: r.Started}
 }
 
 type commandCancellation struct {
@@ -71,8 +71,8 @@ func newGateway(authority *providerrequest.Authority, commands *commandBridge) (
 	}
 	g := &gateway{authority: authority, commands: commands, token: hex.EncodeToString(secret[:]), listener: listener}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/native/admit", g.handle(g.admit))
-	mux.HandleFunc("/v1/native/finish", g.handle(g.finish))
+	mux.HandleFunc("/v1/tool/admit", g.handle(g.admit))
+	mux.HandleFunc("/v1/tool/finish", g.handle(g.finish))
 	mux.HandleFunc("/v1/command/invoke", g.handle(g.invoke))
 	mux.HandleFunc("/v1/command/cancel", g.handle(g.cancel))
 	g.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -128,11 +128,11 @@ func decodeStrict(raw json.RawMessage, destination any) error {
 }
 
 func (g *gateway) admit(ctx context.Context, raw json.RawMessage) (any, error) {
-	var in nativeAdmission
+	var in toolAdmission
 	if err := decodeStrict(raw, &in); err != nil {
 		return nil, err
 	}
-	grant, err := g.commands.admitFileTool(ctx, providerrequest.NativeCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input}, in.Paths)
+	grant, err := g.commands.admitFileTool(ctx, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input}, in.Paths)
 	if err != nil {
 		return nil, err
 	}
@@ -140,13 +140,13 @@ func (g *gateway) admit(ctx context.Context, raw json.RawMessage) (any, error) {
 }
 
 func (g *gateway) finish(ctx context.Context, raw json.RawMessage) (any, error) {
-	var receipt nativeReceipt
+	var receipt toolReceipt
 	if err := decodeStrict(raw, &receipt); err != nil {
 		return nil, err
 	}
 	// The tool has ended even if its receipt cannot be recorded yet.
 	g.commands.finishFileTool(receipt.Identity, receipt.GrantID)
-	if err := g.authority.FinishNative(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
+	if err := g.authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"acknowledged": true}, nil

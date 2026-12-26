@@ -314,7 +314,7 @@ func (e *execution) finalize(ctx context.Context, invokedAt string) (ExecuteResp
 	}
 	commandErr := runtime.commands.cancel(ctx, identity)
 	if err := runtime.recoverFor(ctx, identity); err != nil {
-		return ExecuteResponse{}, fmt.Errorf("recover native receipts: %w", err)
+		return ExecuteResponse{}, fmt.Errorf("recover tool receipts: %w", err)
 	}
 	watermark, err := e.client().Log(ctx, e.request.directory, identity.SessionID, func(json.RawMessage) error { return nil })
 	if err != nil {
