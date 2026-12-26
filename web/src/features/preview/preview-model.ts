@@ -26,8 +26,8 @@ export type ShowcaseSource = {
   versions: ShowcaseVersionView[];
 };
 
-/** Where cards for a showcase belong: the run attempt or the planner turn that published it. */
-export type ShowcaseAnchor = { attemptId: string } | { sourceRunId: string };
+/** Where cards for a showcase belong: the run attempt, the planner turn or the role that published it. */
+export type ShowcaseAnchor = { attemptId: string } | { sourceRunId: string } | { role: string };
 
 export type FrameWidth = "desktop" | "tablet" | "mobile";
 
@@ -65,7 +65,11 @@ export function shownVersion(source: ShowcaseSource, picked: number | undefined)
 /** The newest version of the showcase published at the anchor, if any was. */
 export function versionPublishedAt(source: ShowcaseSource, anchor: ShowcaseAnchor): ShowcaseVersionView | undefined {
   const published = source.versions.filter((version) =>
-    "attemptId" in anchor ? version.attemptId === anchor.attemptId : version.sourceRunId === anchor.sourceRunId,
+    "attemptId" in anchor
+      ? version.attemptId === anchor.attemptId
+      : "sourceRunId" in anchor
+        ? version.sourceRunId === anchor.sourceRunId
+        : version.role === anchor.role,
   );
   return published[published.length - 1];
 }

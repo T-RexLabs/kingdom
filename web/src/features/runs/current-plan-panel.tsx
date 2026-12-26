@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useId, useState, type Ref } from "react";
 import { Badge } from "@/components/ui/badge";
 import { MarkdownBlock } from "@/components/ui/markdown-block";
 import { RelativeTime } from "@/components/ui/relative-time";
@@ -23,6 +23,12 @@ import {
 } from "./manual-governance-state";
 import { accentBannerClass, runStatusBannerClass } from "./run-detail-tones";
 import { useRecoverableMutation } from "@/lib/use-recoverable-mutation";
+import { useAnchoredShowcases } from "@/features/preview/preview-context";
+import type { ShowcaseAnchor } from "@/features/preview/preview-model";
+import { ShowcaseCards } from "@/features/preview/showcase-cards";
+
+/** The plan's own showcases: what the plan author published to show the plan. */
+const PLAN_AUTHOR: ShowcaseAnchor = { role: "plan-author" };
 
 export function CurrentPlanPanel({
   run,
@@ -32,6 +38,8 @@ export function CurrentPlanPanel({
   approvalSectionRef?: Ref<HTMLDivElement>;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const planShowcases = useAnchoredShowcases(PLAN_AUTHOR);
+  const showcasesHeadingId = useId();
   const planApproval = useCreatePlanApproval(run.run_id);
   const recoverableApproval = useRecoverableMutation(
     "plan-approval",
@@ -145,6 +153,14 @@ export function CurrentPlanPanel({
           />
         )}
       </section>
+      {planShowcases.length > 0 && (
+        <section className="space-y-3 border-t border-border/60 pt-5" aria-labelledby={showcasesHeadingId}>
+          <h3 id={showcasesHeadingId} className="text-sm font-medium text-foreground-muted">
+            Showcases
+          </h3>
+          <ShowcaseCards anchor={PLAN_AUTHOR} />
+        </section>
+      )}
       {latestDecision && (
         <section
           className="space-y-3 border-t border-border/60 pt-5"

@@ -37,7 +37,7 @@ import {
 import { RelativeTime } from "@/components/ui/relative-time";
 import { cn } from "@/lib/utils";
 import { useRecoverableMutation } from "@/lib/use-recoverable-mutation";
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { ArrowLeft, Shield, AlertTriangle, XCircle, FileText, FolderOpen, Settings2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { DAGVisualization } from "./dag-visualization";
@@ -75,6 +75,7 @@ import { PageContent, PageHeader } from "@/components/page-layout";
 import { PreviewProvider } from "@/features/preview/preview-provider";
 import { PreviewSplit } from "@/features/preview/preview-split";
 import { PreviewToggle } from "@/features/preview/preview-toggle";
+import { RunPlanView } from "./run-plan-view";
 import { TimelinePanel } from "./timeline-panel";
 import type {
   RunDetailTab,
@@ -348,6 +349,31 @@ function RunDetail({ runId }: { runId: string }) {
       search: { tab: activeTab },
     });
   }, [activeTab, navigate, runId]);
+  // The plan view opens at its top. Leaving it brings the overview back where
+  // it was and hands focus back to View Plan.
+  const viewPlanButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreViewPlanFocus = useRef(false);
+  const overviewScrollTop = useRef(0);
+  const openPlanView = useCallback(() => {
+    overviewScrollTop.current = scrollViewport?.scrollTop ?? 0;
+    openPanel("plan");
+  }, [openPanel, scrollViewport]);
+  const closePlanView = useCallback(() => {
+    restoreViewPlanFocus.current = true;
+    closePanel();
+  }, [closePanel]);
+  const planViewOpen = panel === "plan";
+  const shownPlanView = useRef(planViewOpen);
+  useLayoutEffect(() => {
+    if (shownPlanView.current === planViewOpen) return;
+    shownPlanView.current = planViewOpen;
+    scrollViewport?.scrollTo?.({ top: planViewOpen ? 0 : overviewScrollTop.current });
+    // Back in the view, or the browser's Back, which leaves focus nowhere.
+    const focusLost = !document.activeElement || document.activeElement === document.body;
+    if (planViewOpen || !(restoreViewPlanFocus.current || focusLost)) return;
+    restoreViewPlanFocus.current = false;
+    viewPlanButtonRef.current?.focus({ preventScroll: true });
+  });
 
   const canCancelRun =
     run?.status === "running" ||
@@ -789,9 +815,9 @@ function RunDetail({ runId }: { runId: string }) {
     if (panel === "plan") focusGovernanceAction();
     else {
       pendingGovernanceFocus.current = true;
-      openPanel("plan");
+      openPlanView();
     }
-  }, [panel, focusGovernanceAction, openPanel]);
+  }, [panel, focusGovernanceAction, openPlanView]);
 
   if (runQuery.isPending) {
     return (
@@ -905,7 +931,27 @@ function RunDetail({ runId }: { runId: string }) {
       </PageHeader>
       <PreviewSplit>
         <PageContent ref={setScrollViewport} className="py-7">
-          <div className="mx-auto w-full max-w-5xl space-y-5">
+          {panel === "plan" && (
+            <RunPlanView title={planPanelTitle} runTitle={run.work_order_title} onBack={closePlanView}>
+              <GovernanceFocus
+                pendingRef={pendingGovernanceFocus}
+                onFocus={focusGovernanceAction}
+              />
+              <CurrentPlanPanel
+                run={run}
+                approvalSectionRef={planApprovalTargetRef}
+              />
+              {governanceState.isAwaitingFinalApproval && (
+                <GovernanceActions
+                  run={run}
+                  showNodeActions={false}
+                  finalApprovalCardRef={finalApprovalTargetRef}
+                />
+              )}
+            </RunPlanView>
+          )}
+          {/* Kept while the plan shows, so the overview comes back as it was. */}
+          <div hidden={panel === "plan"} className="mx-auto w-full max-w-5xl space-y-5">
             <header className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 grow basis-72">
@@ -973,7 +1019,8 @@ function RunDetail({ runId }: { runId: string }) {
                   variant="outline"
                   size="sm"
                   className="min-h-9"
-                  onClick={() => openPanel("plan")}
+                  ref={viewPlanButtonRef}
+                  onClick={openPlanView}
                 >
                   <FileText aria-hidden="true" className="h-3.5 w-3.5" />
                   View Plan
@@ -1237,17 +1284,11 @@ function RunDetail({ runId }: { runId: string }) {
           </div>
         </PageContent>
       </PreviewSplit>
-      {panel && (
+      {(panel === "files" || panel === "details") && (
         <Modal
           open
           onClose={closePanel}
-          title={
-            panel === "files"
-              ? "Run Files"
-              : panel === "plan"
-                ? planPanelTitle
-                : "Run Details"
-          }
+          title={panel === "files" ? "Run Files" : "Run Details"}
           size="xl"
           height="workbench"
         >
@@ -1298,25 +1339,6 @@ function RunDetail({ runId }: { runId: string }) {
                 onRefresh={() => executionDetailQuery.refetch()}
               />
             </>
-          )}
-          {panel === "plan" && (
-            <div className="space-y-5">
-              <GovernanceFocus
-                pendingRef={pendingGovernanceFocus}
-                onFocus={focusGovernanceAction}
-              />
-              <CurrentPlanPanel
-                run={run}
-                approvalSectionRef={planApprovalTargetRef}
-              />
-              {governanceState.isAwaitingFinalApproval && (
-                <GovernanceActions
-                  run={run}
-                  showNodeActions={false}
-                  finalApprovalCardRef={finalApprovalTargetRef}
-                />
-              )}
-            </div>
           )}
           {contextVisible && (
             <WorkOrderPanel run={run} roles={roles?.items ?? []} />
