@@ -1,6 +1,6 @@
 // Kingdom's bridge into a managed OpenCode server. It owns no policy: Kingdom
 // decides every admission, and this plugin only forwards exact identities and
-// refuses to run a native operation Kingdom has not granted.
+// refuses to run a tool Kingdom has not granted.
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -45,7 +45,7 @@ const SHELL_INPUT = {
 }
 
 // Kingdom's tool registry names every tool; this plugin keeps no list of its
-// own. OpenCode runs a native tool only after Kingdom grants the exact call. A
+// own. OpenCode runs its own tools only after Kingdom grants the exact call. A
 // list the plugin cannot honour is refused whole, and setup does not start, so
 // a misread list can never leave a stock tool running without a grant.
 function readTools(text) {
@@ -60,7 +60,7 @@ function readTools(text) {
   return tools.every(honoured) ? tools : undefined
 }
 const TOOLS = readTools(toolList)
-const NATIVE_TOOLS = (TOOLS ?? []).filter((tool) => tool.runner === "opencode").map((tool) => tool.name)
+const OPENCODE_TOOLS = (TOOLS ?? []).filter((tool) => tool.runner === "opencode").map((tool) => tool.name)
 // The only tools a managed server keeps: each one runs only through Kingdom.
 // OpenCode files its own tools under broad permissions (its worktree removal
 // counts as an edit), so a role's permissions alone would offer tools that
@@ -120,7 +120,7 @@ async function persistReceipt(receipt) {
 async function deliverReceipt(receipt, target) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const result = await call("/v1/native/finish", receipt)
+      const result = await call("/v1/tool/finish", receipt)
       if (!result.acknowledged) throw new Error("Receipt was not acknowledged")
       if (target) {
         await fs.rm(target, { force: true })
@@ -306,27 +306,27 @@ export default {
 
     const tools = await ctx.tool.transform((editor) => {
       for (const tool of editor.list()) if (!MANAGED_TOOLS.has(tool.id)) editor.remove(tool.id)
-      for (const name of NATIVE_TOOLS) {
+      for (const name of OPENCODE_TOOLS) {
         editor.update(name, (tool) => {
           const stockExecute = tool.execute
-          const nativeExecute = name === "grep" || name === "glob" ? (input, context) => searchProject(name, location, stockExecute, input, context) : stockExecute
+          const runTool = name === "grep" || name === "glob" ? (input, context) => searchProject(name, location, stockExecute, input, context) : stockExecute
           tool.execute = async (input, context) => {
             const identity = identityFor(context)
             // Admission waits for a running command. It is never abandoned, because
             // a grant without a receipt would keep the request from settling.
             const grant = await call(
-              "/v1/native/admit",
+              "/v1/tool/admit",
               { identity, messageID: context.messageID, callID: context.id, tool: name, input, paths: toolPaths(name, input) },
               null,
             )
-            if (!grant.execute) throw new Error("Native operation was already admitted; refusing to run it again")
-            let nativeStarted = false
+            if (!grant.execute) throw new Error("Tool call was already admitted; refusing to run it again")
+            let started = false
             let outcome = "aborted"
             try {
               refuseRetired(context)
-              nativeStarted = true
+              started = true
               try {
-                const result = await nativeExecute(input, context)
+                const result = await runTool(input, context)
                 outcome = "completed"
                 return result
               } catch (error) {
@@ -334,7 +334,7 @@ export default {
                 throw error
               }
             } finally {
-              const receipt = { identity, grantID: grant.grantID, identityDigest: grant.identityDigest, outcome, nativeStarted }
+              const receipt = { identity, grantID: grant.grantID, identityDigest: grant.identityDigest, outcome, started }
               // A receipt that cannot be saved can still be delivered.
               await deliverReceipt(receipt, await persistReceipt(receipt).catch(() => undefined))
             }

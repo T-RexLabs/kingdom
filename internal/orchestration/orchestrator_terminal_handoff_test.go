@@ -1810,7 +1810,7 @@ func TestOrphanedRequestWithAnUnreceiptedWriteStaysBlockedWithoutStoppingOtherRe
 	h := newTerminalHandoffHarness(t)
 	blocked := h.addInvocation(t, 1)
 	binding := h.requests.issueDispatch(t, blocked.ProviderInvocationID)
-	if _, err := h.requests.authority.AdmitNative(context.Background(), providerrequest.NativeCall{
+	if _, err := h.requests.authority.AdmitTool(context.Background(), providerrequest.ToolCall{
 		Identity: binding.Identity, MessageID: "msg_fixture_write", CallID: "call_fixture_write", Tool: "write", Input: []byte(`{"path":"a.txt"}`),
 	}); err != nil {
 		t.Fatal(err)
@@ -1868,7 +1868,7 @@ func TestStoppedServerReleasesItsOrphanedAttemptAtStartup(t *testing.T) {
 			h := newTerminalHandoffHarness(t)
 			invocation := h.addInvocation(t, 1)
 			binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
-			if _, err := h.requests.authority.AdmitNative(context.Background(), providerrequest.NativeCall{
+			if _, err := h.requests.authority.AdmitTool(context.Background(), providerrequest.ToolCall{
 				Identity: binding.Identity, MessageID: "msg_fixture_write", CallID: "call_fixture_write", Tool: "write", Input: []byte(`{"path":"a.txt"}`),
 			}); err != nil {
 				t.Fatal(err)
@@ -1908,7 +1908,7 @@ func (h terminalHandoffHarness) serverEvidenceFixture(t *testing.T) (executionst
 	t.Helper()
 	invocation := h.addInvocation(t, 1)
 	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
-	if _, err := h.requests.authority.AdmitNative(context.Background(), providerrequest.NativeCall{
+	if _, err := h.requests.authority.AdmitTool(context.Background(), providerrequest.ToolCall{
 		Identity: binding.Identity, MessageID: "msg_fixture_write", CallID: "call_fixture_write", Tool: "write", Input: []byte(`{"path":"a.txt"}`),
 	}); err != nil {
 		t.Fatal(err)
@@ -2092,7 +2092,7 @@ func TestStartupLeavesAStoppedStepWithAnUnconfirmedWriteVisiblyBlocked(t *testin
 	invocation := h.addInvocation(t, 1)
 	h.runningHandoffJob(t, invocation, 1)
 	binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
-	if _, err := h.requests.authority.AdmitNative(ctx, providerrequest.NativeCall{
+	if _, err := h.requests.authority.AdmitTool(ctx, providerrequest.ToolCall{
 		Identity: binding.Identity, MessageID: "msg_fixture_write", CallID: "call_fixture_write", Tool: "write", Input: []byte(`{"path":"a.txt"}`),
 	}); err != nil {
 		t.Fatal(err)
