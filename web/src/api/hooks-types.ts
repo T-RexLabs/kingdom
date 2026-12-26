@@ -26,6 +26,7 @@ export type RunDetailSummary = components["schemas"]["RunDetailSummary"];
 export type WhenRoundsRunOut = components["schemas"]["WhenRoundsRunOut"];
 export type RunTabCounts = components["schemas"]["RunTabCounts"];
 export type RunPlanSnapshot = components["schemas"]["RunPlanSnapshot"];
+export type ShowcaseListResponse = components["schemas"]["ShowcaseListResponse"];
 export type RunPlanReview = components["schemas"]["RunPlanReview"];
 export type RunPlanReviewsResponse = components["schemas"]["RunPlanReviewsResponse"];
 export type GovernanceDecision = components["schemas"]["GovernanceDecision"];

@@ -1,0 +1,119 @@
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ShowcaseSource } from "./preview-model";
+import { readOpenChoice, rememberOpenChoice, REMEMBERED_SCOPES, usePreviewState } from "./preview-state";
+
+function showcase(id: string, versions = 1): ShowcaseSource {
+  return {
+    id,
+    title: id,
+    versions: Array.from({ length: versions }, (_, index) => ({
+      version: index + 1,
+      url: `http://localhost:49231/showcases/${id}/${index + 1}`,
+      createdAt: "2026-12-26T10:00:00Z",
+      role: "builder",
+    })),
+  };
+}
+
+type Props = { scopeKey: string; showcases: ShowcaseSource[]; loaded: boolean; splitWidth: number | null };
+const WIDE = 1200;
+const NARROW = 500;
+
+function render(initial: Partial<Props> = {}) {
+  return renderHook((props: Props) => usePreviewState(props), {
+    initialProps: { scopeKey: "run:a", showcases: [showcase("one")], loaded: true, splitWidth: WIDE, ...initial },
+  });
+}
+
+describe("usePreviewState", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("stays closed until the split is measured, then docks where there is room", () => {
+    const { result, rerender } = render({ splitWidth: null });
+    expect(result.current.layout).toBe("closed");
+    rerender({ scopeKey: "run:a", showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    expect(result.current).toMatchObject({ layout: "docked", docks: true });
+    expect(result.current.selected?.id).toBe("one");
+  });
+
+  it("opens itself once a scope has a showcase, and remembers a close for that scope only", () => {
+    const { result, rerender } = render({ showcases: [] });
+    expect(result.current.layout).toBe("closed");
+    rerender({ scopeKey: "run:a", showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    expect(result.current.layout).toBe("docked");
+
+    act(() => result.current.setOpen(false));
+    expect(result.current.layout).toBe("closed");
+    rerender({ scopeKey: "run:b", showcases: [showcase("two")], loaded: true, splitWidth: WIDE });
+    expect(result.current.layout).toBe("docked");
+    expect(render().result.current.layout).toBe("closed");
+  });
+
+  it("keeps the open choices of the most recent scopes only", () => {
+    for (let index = 0; index <= REMEMBERED_SCOPES; index += 1) rememberOpenChoice(`run:${index}`, "closed");
+    expect(readOpenChoice("run:0")).toBeNull();
+    expect(readOpenChoice("run:1")).toBe("closed");
+    rememberOpenChoice("run:1", "open");
+    rememberOpenChoice("run:new", "closed");
+    expect(readOpenChoice("run:1")).toBe("open");
+    expect(readOpenChoice("run:2")).toBeNull();
+  });
+
+  it("opens a phone sheet only when asked, and only for the visit", () => {
+    const { result } = render({ splitWidth: NARROW });
+    expect(result.current).toMatchObject({ layout: "closed", docks: false });
+    act(() => result.current.show("one"));
+    expect(result.current.layout).toBe("docked");
+    expect(result.current.frameWidth).toBe("desktop");
+    expect(render({ splitWidth: NARROW }).result.current.layout).toBe("closed");
+  });
+
+  it("keeps a sheet closed once the pane was closed while docked", () => {
+    const { result, rerender } = render({ splitWidth: NARROW });
+    act(() => result.current.show("one"));
+    rerender({ scopeKey: "run:a", showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    expect(result.current.docks).toBe(true);
+    act(() => result.current.setOpen(false));
+    rerender({ scopeKey: "run:a", showcases: [showcase("one")], loaded: true, splitWidth: NARROW });
+    expect(result.current.layout).toBe("closed");
+  });
+
+  it("never lets a newer showcase take over the one on screen", () => {
+    const { result, rerender } = render();
+    expect(result.current.selected?.id).toBe("one");
+    rerender({ scopeKey: "run:a", showcases: [showcase("one"), showcase("two")], loaded: true, splitWidth: WIDE });
+    expect(result.current.selected?.id).toBe("one");
+    act(() => result.current.select("two"));
+    expect(result.current.selected?.id).toBe("two");
+    rerender({ scopeKey: "run:a", showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    expect(result.current.selected?.id).toBe("one");
+  });
+
+  it("follows a showcase's newest version unless an older one was picked", () => {
+    const { result, rerender } = render({ showcases: [showcase("one", 2)] });
+    expect(result.current.version?.version).toBe(2);
+    act(() => result.current.pickVersion(1));
+    rerender({ scopeKey: "run:a", showcases: [showcase("one", 3)], loaded: true, splitWidth: WIDE });
+    expect(result.current.version?.version).toBe(1);
+    act(() => result.current.pickVersion(3));
+    rerender({ scopeKey: "run:a", showcases: [showcase("one", 4)], loaded: true, splitWidth: WIDE });
+    expect(result.current.version?.version).toBe(4);
+  });
+
+  it("marks versions published during the visit until the pane shows them", () => {
+    const { result, rerender } = render({ showcases: [showcase("one"), showcase("two")], splitWidth: NARROW });
+    expect(result.current.unseen.size).toBe(0);
+    rerender({ scopeKey: "run:a", showcases: [showcase("one"), showcase("two", 2)], loaded: true, splitWidth: NARROW });
+    expect([...result.current.unseen]).toEqual(["two"]);
+    act(() => result.current.show("two"));
+    expect(result.current.unseen.size).toBe(0);
+  });
+
+  it("clamps and remembers the pane's share of the split", () => {
+    const { result } = render();
+    act(() => result.current.setFraction(0.95));
+    expect(result.current.fraction).toBe(0.72);
+    expect(render({ scopeKey: "run:other" }).result.current.fraction).toBe(0.72);
+  });
+});

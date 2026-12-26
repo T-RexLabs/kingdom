@@ -1,0 +1,27 @@
+import { PanelRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { usePreview } from "./preview-context";
+import { UnseenDot } from "./preview-toolbar";
+
+/** Opens and closes the pane from the page header. Only there when the page has something to show. */
+export function PreviewToggle({ className }: { className?: string }) {
+  const preview = usePreview();
+  if (!preview.showcases.length) return null;
+  const open = preview.layout !== "closed";
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-expanded={open}
+      aria-controls={preview.paneId}
+      onClick={() => preview.setOpen(!open)}
+      className={cn("relative shrink-0", open && "bg-surface-raised text-foreground", className)}
+    >
+      <PanelRight aria-hidden="true" className="h-4 w-4" />
+      <span className="sr-only sm:not-sr-only">Preview</span>
+      {preview.unseen.size > 0 && <UnseenDot className="absolute right-1 top-1 sm:static" />}
+    </Button>
+  );
+}
