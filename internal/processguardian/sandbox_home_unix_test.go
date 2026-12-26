@@ -61,3 +61,37 @@ func requireRunHomeSharedAndTempPrivate(t *testing.T, runner *Runner, workspace 
 		t.Fatalf("a launch created %v in the folder a planted link names (%v)", entries, err)
 	}
 }
+
+// requireToolchainVariable runs a program that a toolchain variable names, as
+// Maven finds java through JAVA_HOME.
+func requireToolchainVariable(t *testing.T, runner *Runner, workspace string) {
+	t.Helper()
+	tools, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jdk := filepath.Join(tools, "jdk")
+	if err := os.MkdirAll(filepath.Join(jdk, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(jdk, "bin", "java"), []byte("#!/bin/sh\necho from-jdk\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	handle, err := runner.Start(ctx, Command{
+		Path: "/bin/sh", Args: []string{"-c", `"$JAVA_HOME/bin/java"`}, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), ToolchainRoots: []string{tools}, Environment: []string{"JAVA_HOME=" + jdk}},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	output, err := io.ReadAll(handle.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := handle.Wait(ctx); err != nil || result.ExitCode != 0 || string(output) != "from-jdk\n" {
+		t.Fatalf("result %+v, error %v, output %q", result, err, output)
+	}
+}

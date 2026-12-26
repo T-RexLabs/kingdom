@@ -786,3 +786,11 @@ func TestSeatbeltCommandsShareTheRunHomeButNotTheirTemporaryFolder(t *testing.T)
 	}
 	requireRunHomeSharedAndTempPrivate(t, runner, seatbeltTestDirectory(t))
 }
+
+func TestSeatbeltRunsAProgramItsToolchainVariableNames(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireToolchainVariable(t, runner, seatbeltTestDirectory(t))
+}

@@ -3,6 +3,7 @@ package shelltools
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -15,8 +16,10 @@ type Toolchain struct {
 	Path   string
 	Status Status
 	Reason string
-	// Detail names what is used, such as rustup's default toolchain.
+	// Detail names what is used, such as rustup's default toolchain; Note
+	// says what commands may not do with it.
 	Detail string
+	Note   string
 	// Roots are the read-only grants it adds; Env the variables it sets.
 	Roots []string
 	Env   []string
@@ -25,16 +28,19 @@ type Toolchain struct {
 }
 
 // SeedEntry is one entry in a run's home, relative to it: a link to a host
-// folder, or a copy of a host file.
+// folder, or a file with the content Kingdom read when it started.
 type SeedEntry struct {
-	Path string
-	Link string
-	Copy string
+	Path    string
+	Link    string
+	Content []byte
 }
 
 const (
 	reasonNoJava      = "It has no bin/java."
 	reasonNoToolchain = "It has no installed toolchains."
+
+	noteRust   = "Toolchains a project pins that aren't installed are downloaded for each run; components can't be added to installed ones."
+	notePython = "Only installed Pythons are used."
 )
 
 // DiscoverToolchains finds the toolchains of uv, rustup and SDKMAN or any
@@ -94,26 +100,34 @@ func (d *discovery) rust(rustup string) (Toolchain, bool) {
 		return Toolchain{}, false
 	}
 	toolchain := Toolchain{Name: "Rust", Path: rustup, Status: LeftOut, Reason: reasonNoToolchain}
+	refused := ""
+	var granted []string
 	for _, entry := range entries {
 		status, reason, resolved := d.classify(filepath.Join(rustup, "toolchains", entry.Name()))
 		if status != Available {
-			if toolchain.Roots == nil {
-				toolchain.Reason = reason
+			// A stray file or a broken link is no toolchain; a folder the
+			// sharing rules refuse is the reason to show.
+			if reason != reasonMissing && refused == "" {
+				refused = reason
 			}
 			continue
 		}
-		toolchain.Status, toolchain.Reason = Available, ""
+		granted = append(granted, entry.Name())
 		toolchain.Roots = append(toolchain.Roots, resolved)
 		toolchain.Seed = append(toolchain.Seed, SeedEntry{Path: filepath.Join(".rustup", "toolchains", entry.Name()), Link: resolved})
 	}
-	if toolchain.Status != Available {
-		toolchain.Seed = nil
-		return toolchain, true
+	if len(granted) == 0 {
+		if refused != "" {
+			toolchain.Reason = refused
+		}
+		return Toolchain{Name: toolchain.Name, Path: toolchain.Path, Status: LeftOut, Reason: toolchain.Reason}, true
 	}
-	settings := filepath.Join(rustup, "settings.toml")
-	if data, err := os.ReadFile(settings); err == nil {
-		toolchain.Seed = append(toolchain.Seed, SeedEntry{Path: filepath.Join(".rustup", "settings.toml"), Copy: settings})
-		toolchain.Detail = rustupDefault(string(data))
+	toolchain.Status, toolchain.Reason, toolchain.Note = Available, "", noteRust
+	if settings, err := os.ReadFile(filepath.Join(rustup, "settings.toml")); err == nil {
+		toolchain.Seed = append(toolchain.Seed, SeedEntry{Path: filepath.Join(".rustup", "settings.toml"), Content: settings})
+		if name := rustupDefault(string(settings)); slices.Contains(granted, name) {
+			toolchain.Detail = name
+		}
 	}
 	return toolchain, true
 }
@@ -129,6 +143,7 @@ func (d *discovery) uv(path string) (Toolchain, bool) {
 	if status == Available {
 		toolchain.Roots = []string{resolved}
 		toolchain.Env = []string{"UV_PYTHON_INSTALL_DIR=" + resolved, "UV_PYTHON_DOWNLOADS=never"}
+		toolchain.Note = notePython
 	}
 	return toolchain, true
 }

@@ -53,12 +53,6 @@ function FolderList({ label, items, home }: { label: string; items: Row[]; home?
   );
 }
 
-/** What agents may do with a shared toolchain beyond running it. */
-const toolchainNotes: Record<string, string> = {
-  Rust: "Toolchains a project pins that aren't installed are downloaded for each run.",
-  Python: "Only installed Pythons are used.",
-};
-
 function ToolchainList({ items, home }: { items: Toolchain[]; home?: string }) {
   return (
     <ul aria-label="Toolchains" className="ui-card ui-paper divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
@@ -70,9 +64,7 @@ function ToolchainList({ items, home }: { items: Toolchain[]; home?: string }) {
               {displayPath(toolchain.path, home)}
               {toolchain.detail && <span className="text-foreground-muted"> ({toolchain.detail})</span>}
             </p>
-            {toolchain.status === "left_out"
-              ? toolchain.reason && <p className="mt-1 text-sm text-foreground-muted">{toolchain.reason}</p>
-              : toolchainNotes[toolchain.name] && <p className="mt-1 text-sm text-foreground-muted">{toolchainNotes[toolchain.name]}</p>}
+            {(toolchain.reason ?? toolchain.note) && <p className="mt-1 text-sm text-foreground-muted">{toolchain.reason ?? toolchain.note}</p>}
           </div>
           <Status status={toolchain.status} />
         </li>

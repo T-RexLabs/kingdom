@@ -28,6 +28,10 @@ func (s *Server) handleGetAgentTools(w http.ResponseWriter, _ *http.Request) {
 			detail := toolchain.Detail
 			item.Detail = &detail
 		}
+		if toolchain.Note != "" {
+			note := toolchain.Note
+			item.Note = &note
+		}
 		response.Toolchains = append(response.Toolchains, item)
 	}
 	if tools.Home != "" {

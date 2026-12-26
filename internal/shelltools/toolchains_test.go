@@ -60,9 +60,11 @@ func TestDiscoverToolchainsFindsJavaRustAndUvPythons(t *testing.T) {
 	wantSeed := []SeedEntry{
 		{Path: filepath.Join(".rustup", "toolchains", "custom"), Link: at("custom-rust")},
 		{Path: filepath.Join(".rustup", "toolchains", "stable-aarch64-apple-darwin"), Link: stable},
-		{Path: filepath.Join(".rustup", "settings.toml"), Copy: at("home", ".rustup", "settings.toml")},
+		{Path: filepath.Join(".rustup", "settings.toml"), Content: []byte("version = \"12\"\ndefault_toolchain = \"stable-aarch64-apple-darwin\"\n")},
 	}
-	if !slices.Equal(rust.Seed, wantSeed) {
+	if !slices.EqualFunc(rust.Seed, wantSeed, func(got, want SeedEntry) bool {
+		return got.Path == want.Path && got.Link == want.Link && string(got.Content) == string(want.Content)
+	}) {
 		t.Errorf("rust seed = %+v, want %+v", rust.Seed, wantSeed)
 	}
 	if slices.ContainsFunc(rust.Roots, func(root string) bool { return root == at("home", ".rustup") }) {
@@ -124,7 +126,32 @@ func TestDiscoverToolchainsLeavesOutWhatCannotBeShared(t *testing.T) {
 			t.Errorf("%s = %+v, want left out: %s", toolchain.Name, toolchain, want[toolchain.Name])
 		}
 	}
+	// A stray file under toolchains is no toolchain, not a refused folder.
+	if err := os.WriteFile(filepath.Join(home, ".rustup", "toolchains", "notes.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rust := DiscoverToolchains(Options{Home: home}, func(string) string { return "" }); len(rust) != 1 || rust[0].Reason != reasonNoToolchain {
+		t.Errorf("rust with a stray file = %+v, want %q", rust, reasonNoToolchain)
+	}
 	if missing := DiscoverToolchains(Options{Home: filepath.Join(root, "nobody")}, func(string) string { return "" }); len(missing) != 0 {
 		t.Errorf("toolchains that aren't installed are listed: %+v", missing)
+	}
+}
+
+func TestDiscoverToolchainsNamesOnlyAGrantedDefault(t *testing.T) {
+	root, err := filepath.EvalSymlinks(hostDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(filepath.Join(home, ".rustup", "toolchains", "1.89.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".rustup", "settings.toml"), []byte("default_toolchain = \"stable\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	toolchains := DiscoverToolchains(Options{Home: home}, func(string) string { return "" })
+	if len(toolchains) != 1 || toolchains[0].Status != Available || toolchains[0].Detail != "" || toolchains[0].Note == "" {
+		t.Fatalf("rust = %+v, want available with no default named: stable isn't installed", toolchains)
 	}
 }

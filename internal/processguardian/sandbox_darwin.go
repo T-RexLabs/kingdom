@@ -199,10 +199,10 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		return err
 	}
 	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.Path, spec.Command.Sandbox.ScratchDir, spec.Command.Sandbox.HomeDir)
-	env = append(env, spec.Command.Sandbox.Environment...)
 	if err != nil {
 		return err
 	}
+	env = append(env, spec.Command.Sandbox.Environment...)
 	if err := os.Chdir(spec.Command.Dir); err != nil {
 		return fmt.Errorf("enter Seatbelt working directory: %w", err)
 	}

@@ -2992,6 +2992,8 @@ export interface components {
             reason?: string;
             /** @description What is used, such as rustup's default toolchain. */
             detail?: string;
+            /** @description What commands may not do with an available toolchain. */
+            note?: string;
         };
         PlanningSessionListResponse: {
             next_cursor?: string;

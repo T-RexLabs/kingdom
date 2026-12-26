@@ -235,16 +235,12 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	settings := filepath.Join(root, "rust", "settings.toml")
-	if err := os.WriteFile(settings, []byte("default_toolchain = \"stable\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	cfg := commandSandboxConfig{languages: []shelltools.Toolchain{
 		{Name: "Java", Status: shelltools.Available, Roots: []string{jdk}, Env: []string{"JAVA_HOME=" + jdk}},
 		{Name: "Python", Status: shelltools.Available, Roots: []string{removed}, Env: []string{"UV_PYTHON_INSTALL_DIR=" + removed}},
 		{Name: "Rust", Status: shelltools.Available, Roots: []string{rust}, Seed: []shelltools.SeedEntry{
 			{Path: filepath.Join(".rustup", "toolchains", "stable"), Link: rust},
-			{Path: filepath.Join(".rustup", "settings.toml"), Copy: settings},
+			{Path: filepath.Join(".rustup", "settings.toml"), Content: []byte("default_toolchain = \"stable\"\n")},
 		}},
 		{Name: "Inside", Status: shelltools.Available, Roots: []string{workspace}, Env: []string{"JAVA_HOME=" + workspace}},
 	}}

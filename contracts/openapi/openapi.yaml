@@ -5062,6 +5062,10 @@ components:
           type: string
           minLength: 1
           description: What is used, such as rustup's default toolchain.
+        note:
+          type: string
+          minLength: 1
+          description: What commands may not do with an available toolchain.
 
     PlanningSessionListResponse:
       type: object

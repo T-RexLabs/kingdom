@@ -167,11 +167,7 @@ func (cfg commandSandboxConfig) seedRunHome(home string) error {
 				}
 				continue
 			}
-			data, err := os.ReadFile(entry.Copy)
-			if err == nil {
-				err = os.WriteFile(path, data, 0o600)
-			}
-			if err != nil {
+			if err := os.WriteFile(path, entry.Content, 0o600); err != nil {
 				return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
 			}
 		}
@@ -422,7 +418,8 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 }
 
 // discoverShellTools reads the PATH Kingdom started with and the toolchains
-// its programs find outside PATH, and logs what is left out.
+// its programs find outside PATH, and logs what is left out. Windows shells
+// get only the configured folders.
 func discoverShellTools(inherited, protected []string) (shelltools.Tools, []shelltools.Toolchain, string) {
 	if runtime.GOOS == "windows" {
 		return shelltools.Tools{}, nil, ""

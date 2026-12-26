@@ -67,7 +67,7 @@ describe("tools page", () => {
         extra_folders: [],
         toolchains: [
           { name: "Java", path: "/Users/ada/.sdkman/candidates/java/current", status: "available" },
-          { name: "Rust", path: "/Users/ada/.rustup", status: "available", detail: "stable-aarch64-apple-darwin" },
+          { name: "Rust", path: "/Users/ada/.rustup", status: "available", detail: "stable-aarch64-apple-darwin", note: "Toolchains a project pins that aren't installed are downloaded for each run." },
           { name: "Python", path: "/Users/ada/work/pythons", status: "left_out", reason: "It overlaps the project or Kingdom's own files." },
         ],
       },
