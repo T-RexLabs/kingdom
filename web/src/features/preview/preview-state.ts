@@ -1,0 +1,235 @@
+import { useCallback, useState } from "react";
+import { readStored, writeStored } from "@/lib/stored";
+import { latestVersion, shownVersion, type FrameWidth, type ShowcaseSource, type ShowcaseVersionView } from "./preview-model";
+
+/**
+ * Where the pane is: closed, beside the content, or across all of it.
+ *
+ * Beside the content, the pane opens itself once a scope has something to
+ * show, and remembers per scope when the person closes it. As a full-screen
+ * sheet (narrow layouts) it opens only when asked, and only for the visit, so
+ * a page never opens covered.
+ */
+export type PaneLayout = "closed" | "docked" | "expanded";
+
+/** The narrowest content and pane that still read well side by side. */
+export const MIN_CONTENT_WIDTH = 360;
+export const MIN_PANE_WIDTH = 360;
+
+const MIN_FRACTION = 0.28;
+const MAX_FRACTION = 0.72;
+export const DEFAULT_FRACTION = 0.46;
+const FRACTION_KEY = "kingdom:preview:fraction";
+
+type OpenChoice = "open" | "closed";
+const CHOICES_KEY = "kingdom:preview:choices";
+/** Enough for the runs and sessions someone works between, without storage growing forever. */
+export const REMEMBERED_SCOPES = 100;
+
+function clampFraction(value: number): number {
+  return Math.min(MAX_FRACTION, Math.max(MIN_FRACTION, value));
+}
+
+function readFraction(): number {
+  const stored = Number(readStored(() => localStorage, FRACTION_KEY));
+  return Number.isFinite(stored) && stored > 0 ? clampFraction(stored) : DEFAULT_FRACTION;
+}
+
+/** Remembered choices, least recently made first. */
+function readChoices(): [string, OpenChoice][] {
+  try {
+    const parsed: unknown = JSON.parse(readStored(() => localStorage, CHOICES_KEY) ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (entry): entry is [string, OpenChoice] =>
+            Array.isArray(entry) && typeof entry[0] === "string" && (entry[1] === "open" || entry[1] === "closed"),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function readOpenChoice(scopeKey: string): OpenChoice | null {
+  return readChoices().find(([scope]) => scope === scopeKey)?.[1] ?? null;
+}
+
+/** Remembers the choice as the newest, forgetting the oldest beyond the limit. */
+export function rememberOpenChoice(scopeKey: string, choice: OpenChoice) {
+  const choices = readChoices().filter(([scope]) => scope !== scopeKey);
+  choices.push([scopeKey, choice]);
+  writeStored(() => localStorage, CHOICES_KEY, JSON.stringify(choices.slice(-REMEMBERED_SCOPES)));
+}
+
+type PerScope<T> = Record<string, T>;
+const versionKey = (scopeKey: string, showcaseId: string) => `${scopeKey}\u0000${showcaseId}`;
+const newestById = (showcases: ShowcaseSource[]) =>
+  Object.fromEntries(showcases.map((showcase) => [showcase.id, latestVersion(showcase).version]));
+
+export type PreviewState = {
+  layout: PaneLayout;
+  /** Whether the pane sits beside the content; otherwise it is a full-screen sheet. */
+  docks: boolean;
+  selected: ShowcaseSource | undefined;
+  version: ShowcaseVersionView | undefined;
+  frameWidth: FrameWidth;
+  fraction: number;
+  /** Showcases with a version published during this visit that the pane hasn't shown yet. */
+  unseen: ReadonlySet<string>;
+  setOpen(open: boolean): void;
+  select(showcaseId: string): void;
+  /** Opens the pane on one showcase, at a version if given: what an inline card does. */
+  show(showcaseId: string, version?: number): void;
+  pickVersion(version: number): void;
+  setFrameWidth(width: FrameWidth): void;
+  setExpanded(expanded: boolean): void;
+  /** Sets the pane's share; pass save false while a drag is still moving. */
+  setFraction(fraction: number, save?: boolean): void;
+};
+
+export function usePreviewState({
+  scopeKey,
+  showcases,
+  loaded,
+  splitWidth,
+}: {
+  /** What the showcases belong to, such as `run:<id>`. */
+  scopeKey: string;
+  showcases: ShowcaseSource[];
+  /** Whether the list has loaded, so what it holds now counts as already seen. */
+  loaded: boolean;
+  /** The width the split has to share, or null before it is first measured. */
+  splitWidth: number | null;
+}): PreviewState {
+  // Keyed by scope, so moving between runs in one page instance starts from that run's own state.
+  const [choices, setChoices] = useState<PerScope<OpenChoice>>({});
+  const [sheetScope, setSheetScope] = useState<string | null>(null);
+  const [expandedScope, setExpandedScope] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<PerScope<string>>({});
+  const [pickedVersions, setPickedVersions] = useState<Record<string, number>>({});
+  const [frameWidths, setFrameWidths] = useState<PerScope<FrameWidth>>({});
+  const [seen, setSeen] = useState<PerScope<Record<string, number>>>({});
+  const [fraction, setFractionState] = useState(readFraction);
+
+  // Until the split is measured it is unknown whether the pane would dock or
+  // cover the page, so it stays closed rather than flash open in the wrong place.
+  const docks = splitWidth !== null && splitWidth >= MIN_CONTENT_WIDTH + MIN_PANE_WIDTH;
+  const choice = choices[scopeKey] ?? readOpenChoice(scopeKey);
+  const open =
+    splitWidth !== null && showcases.length > 0 && (docks ? choice !== "closed" : sheetScope === scopeKey);
+  const layout: PaneLayout = !open ? "closed" : docks && expandedScope === scopeKey ? "expanded" : "docked";
+
+  const selectedId = selectedIds[scopeKey];
+  const selected = showcases.find((showcase) => showcase.id === selectedId) ?? showcases[showcases.length - 1];
+  const version = selected && shownVersion(selected, pickedVersions[versionKey(scopeKey, selected.id)]);
+
+  // Adjusting state while rendering, guarded so each runs once per change:
+  // - What the list holds when it first loads was there before this visit.
+  // - The showcase on screen is held, so a newer one never takes over.
+  // - What the pane shows has been seen.
+  const scopeSeen = seen[scopeKey];
+  if (loaded && !scopeSeen) {
+    setSeen((previous) => ({ ...previous, [scopeKey]: newestById(showcases) }));
+  }
+  if (open && selected && selectedId !== selected.id) {
+    setSelectedIds((previous) => ({ ...previous, [scopeKey]: selected.id }));
+  }
+  if (open && selected && scopeSeen && (scopeSeen[selected.id] ?? 0) < latestVersion(selected).version) {
+    setSeen((previous) => ({
+      ...previous,
+      [scopeKey]: { ...previous[scopeKey], [selected.id]: latestVersion(selected).version },
+    }));
+  }
+  const unseen = new Set(
+    scopeSeen
+      ? showcases.filter((showcase) => latestVersion(showcase).version > (scopeSeen[showcase.id] ?? 0)).map((showcase) => showcase.id)
+      : [],
+  );
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        setExpandedScope(null);
+        setSheetScope(null);
+      }
+      if (!docks) {
+        if (next) setSheetScope(scopeKey);
+        return;
+      }
+      const nextChoice: OpenChoice = next ? "open" : "closed";
+      rememberOpenChoice(scopeKey, nextChoice);
+      setChoices((previous) => ({ ...previous, [scopeKey]: nextChoice }));
+    },
+    [docks, scopeKey],
+  );
+
+  const select = useCallback(
+    (showcaseId: string) => setSelectedIds((previous) => ({ ...previous, [scopeKey]: showcaseId })),
+    [scopeKey],
+  );
+
+  // Picking the newest goes back to following new versions as they arrive.
+  const pick = useCallback(
+    (showcase: ShowcaseSource, version: number) => {
+      const key = versionKey(scopeKey, showcase.id);
+      setPickedVersions((previous) => {
+        const picked = { ...previous };
+        if (version === latestVersion(showcase).version) delete picked[key];
+        else picked[key] = version;
+        return picked;
+      });
+    },
+    [scopeKey],
+  );
+
+  const pickVersion = useCallback(
+    (version: number) => {
+      if (selected) pick(selected, version);
+    },
+    [pick, selected],
+  );
+
+  const show = useCallback(
+    (showcaseId: string, version?: number) => {
+      const showcase = showcases.find((item) => item.id === showcaseId);
+      if (showcase && version !== undefined) pick(showcase, version);
+      select(showcaseId);
+      setOpen(true);
+    },
+    [pick, select, setOpen, showcases],
+  );
+
+  const setFrameWidth = useCallback(
+    (width: FrameWidth) => setFrameWidths((previous) => ({ ...previous, [scopeKey]: width })),
+    [scopeKey],
+  );
+
+  const setExpanded = useCallback(
+    (next: boolean) => setExpandedScope(next ? scopeKey : null),
+    [scopeKey],
+  );
+
+  const setFraction = useCallback((next: number, save = true) => {
+    const clamped = clampFraction(next);
+    if (save) writeStored(() => localStorage, FRACTION_KEY, String(clamped));
+    setFractionState(clamped);
+  }, []);
+
+  return {
+    layout,
+    docks,
+    selected,
+    version,
+    // A phone sheet has no width switch: the page simply fills it.
+    frameWidth: docks ? (frameWidths[scopeKey] ?? "desktop") : "desktop",
+    fraction,
+    unseen,
+    setOpen,
+    select,
+    show,
+    pickVersion,
+    setFrameWidth,
+    setExpanded,
+    setFraction,
+  };
+}
