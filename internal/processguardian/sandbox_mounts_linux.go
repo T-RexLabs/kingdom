@@ -83,16 +83,21 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 	if err != nil || scratch != filepath.Clean(spec.ScratchDir) {
 		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch directory must use its canonical path")
 	}
-	if withinLinuxRoot(workspace, scratch) || withinLinuxRoot(scratch, workspace) {
-		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch directory overlaps its workspace")
+	home, err := canonicalLinuxDirectory(spec.HomeDir)
+	if err != nil || home != filepath.Clean(spec.HomeDir) {
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap home directory must use its canonical path")
 	}
-	// The request's commands share its scratch: what one leaves in its home or
-	// temporary directory, the next one finds. /tmp stays private to each
-	// command, because a workspace under /tmp gets its mount points there.
-	for _, leaf := range []string{"tmp", "home"} {
-		if err := os.Mkdir(filepath.Join(scratch, leaf), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("prepare Bubblewrap scratch %s: %w", leaf, err)
+	for _, private := range []string{scratch, home} {
+		if withinLinuxRoot(workspace, private) || withinLinuxRoot(private, workspace) {
+			return nil, linuxSandboxPayload{}, nil, fmt.Errorf("Bubblewrap scratch or home directory overlaps its workspace")
 		}
+	}
+	// The request's commands share its scratch as their temporary directory,
+	// and the run's commands share its home. /tmp stays private to each
+	// command, because a workspace under /tmp gets its mount points there.
+	homeEnv, err := prepareSandboxHome(home, linuxSandboxHome)
+	if err != nil {
+		return nil, linuxSandboxPayload{}, nil, fmt.Errorf("prepare Bubblewrap home: %w", err)
 	}
 	workspaceFile, err := pinLinuxSandboxWorkspace(workspace)
 	if err != nil {
@@ -109,7 +114,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		"--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--as-pid-1",
 		"--proc", "/proc", "--dev", "/dev",
 		"--perms", "01777", "--tmpfs", "/tmp",
-		"--bind", filepath.Join(scratch, "home"), linuxSandboxHome, "--bind", filepath.Join(scratch, "tmp"), linuxSandboxTemporary,
+		"--bind", home, linuxSandboxHome, "--bind", scratch, linuxSandboxTemporary,
 		"--clearenv", "--info-fd", "6", "--seccomp", "8", "--chdir", directory,
 	}
 	for _, path := range linuxRuntimeDirectories {
@@ -167,12 +172,12 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 	payload := linuxSandboxPayload{
 		Path: command.Path, Args: command.Args, Dir: directory,
 		Env: []string{
-			"PATH=" + strings.Join(sandboxPath(spec.Path), ":"), "PWD=" + directory, "HOME=" + linuxSandboxHome,
+			"PATH=" + strings.Join(sandboxPath(spec.Path), ":"), "PWD=" + directory,
 			"GOFLAGS=-buildvcs=false", // The workspace's Git metadata is masked.
-			"TMPDIR=" + linuxSandboxTemporary, "TMP=" + linuxSandboxTemporary, "TEMP=" + linuxSandboxTemporary, "XDG_CONFIG_HOME=" + linuxSandboxHome + "/.config",
-			"XDG_CACHE_HOME=" + linuxSandboxHome + "/.cache", "XDG_DATA_HOME=" + linuxSandboxHome + "/.local/share",
+			"TMPDIR=" + linuxSandboxTemporary, "TMP=" + linuxSandboxTemporary, "TEMP=" + linuxSandboxTemporary,
 		},
 	}
+	payload.Env = append(payload.Env, homeEnv...)
 	payload.Env = append(payload.Env, ShellLocaleEnvironment(command.Env)...)
 	if spec.ProxyURL != "" || spec.ProxySocket != "" {
 		proxy, err := url.Parse(spec.ProxyURL)

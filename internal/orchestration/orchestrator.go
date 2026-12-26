@@ -444,6 +444,9 @@ func (o *orchestrationLoop) Tick(ctx context.Context) error {
 	if err := o.scheduleRunWorktreeCleanup(ctx); err != nil {
 		return err
 	}
+	if err := o.releaseEndedRunHomes(ctx); err != nil {
+		return err
+	}
 
 	runs, err := o.loadActiveRuns(ctx)
 	if err != nil {

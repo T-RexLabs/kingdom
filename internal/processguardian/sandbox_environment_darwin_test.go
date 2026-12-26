@@ -11,13 +11,20 @@ func TestSeatbeltEnvironmentBuildsPrivatePathsAndFiltersHostValues(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment, err := seatbeltEnvironment([]string{
-		"PATH=/untrusted", "HOME=/host", "OPENAI_API_KEY=secret", "HTTPS_PROXY=http://host", "TERM=xterm", "LANGUAGE=en",
-	}, []string{"/toolchain/bin", "/usr/bin", "/opt/tools/bin"}, scratch)
+	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"TERM=xterm", "LANGUAGE=en", "HOME=" + filepath.Join(scratch, "home"), "TMPDIR=" + filepath.Join(scratch, "tmp")} {
+	environment, err := seatbeltEnvironment([]string{
+		"PATH=/untrusted", "HOME=/host", "OPENAI_API_KEY=secret", "HTTPS_PROXY=http://host", "TERM=xterm", "LANGUAGE=en",
+	}, []string{"/toolchain/bin", "/usr/bin", "/opt/tools/bin"}, scratch, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"TERM=xterm", "LANGUAGE=en", "HOME=" + home, "TMPDIR=" + scratch,
+		"XDG_CACHE_HOME=" + home + "/.cache", "XDG_DATA_HOME=" + home + "/.local/share", "XDG_RUNTIME_DIR=" + home + "/.runtime",
+	} {
 		if !slices.Contains(environment, want) {
 			t.Errorf("missing Seatbelt environment entry %q", want)
 		}

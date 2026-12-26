@@ -88,8 +88,12 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	if err != nil {
 		return nil, fmt.Errorf("resolve Seatbelt scratch: %w", err)
 	}
-	if !filepath.IsAbs(workspace) || !filepath.IsAbs(scratch) || workspace == "/" || scratch == "/" {
-		return nil, fmt.Errorf("Seatbelt workspace and scratch need absolute, scoped directories")
+	home, err := filepath.EvalSymlinks(spec.HomeDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Seatbelt home: %w", err)
+	}
+	if !filepath.IsAbs(workspace) || !filepath.IsAbs(scratch) || !filepath.IsAbs(home) || workspace == "/" || scratch == "/" || home == "/" {
+		return nil, fmt.Errorf("Seatbelt workspace, scratch and home need absolute, scoped directories")
 	}
 	if spec.ProxySocket != "" {
 		return nil, fmt.Errorf("Seatbelt requires a loopback TCP broker")
@@ -102,7 +106,7 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 		parameters = append(parameters, "-D", key+"="+path)
 		fmt.Fprintf(&profile, "(%s (%s (param %q)))\n", operation, filter, key)
 	}
-	for _, directory := range []string{workspace, scratch} {
+	for _, directory := range []string{workspace, scratch, home} {
 		addPathRule("allow file-read* file-write* file-map-executable process-exec", "subpath", directory)
 	}
 	for _, root := range spec.ToolchainRoots {
@@ -113,7 +117,7 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	}
 	// Path resolution stats every parent of an allowed root. This grants the
 	// parents' metadata without exposing their entries.
-	for _, root := range slices.Concat([]string{workspace, scratch}, spec.ToolchainRoots) {
+	for _, root := range slices.Concat([]string{workspace, scratch, home}, spec.ToolchainRoots) {
 		addPathRule("allow file-read-metadata", "path-ancestors", root)
 	}
 	// Protected paths are checked after allowed roots. Seatbelt applies the last
@@ -194,7 +198,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	if err != nil {
 		return err
 	}
-	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.Path, spec.Command.Sandbox.ScratchDir)
+	env, err := seatbeltEnvironment(spec.Command.Env, spec.Command.Sandbox.Path, spec.Command.Sandbox.ScratchDir, spec.Command.Sandbox.HomeDir)
 	if err != nil {
 		return err
 	}
@@ -231,25 +235,22 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 	return syscall.Exec(seatbeltExecutable, argv, env)
 }
 
-func seatbeltEnvironment(inherited, path []string, scratch string) ([]string, error) {
+func seatbeltEnvironment(inherited, path []string, scratch, home string) ([]string, error) {
 	scratch, err := filepath.EvalSymlinks(scratch)
 	if err != nil {
 		return nil, err
 	}
-	directories := []struct{ name, leaf string }{
-		{"HOME", "home"}, {"TMPDIR", "tmp"}, {"TMP", "tmp"}, {"TEMP", "tmp"},
-		{"XDG_CACHE_HOME", "cache"}, {"XDG_CONFIG_HOME", "config"},
-		{"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"},
+	home, err = filepath.EvalSymlinks(home)
+	if err != nil {
+		return nil, err
 	}
-	env := append(ShellLocaleEnvironment(inherited), "PATH="+strings.Join(sandboxPath(path), ":"))
-	for _, directory := range directories {
-		path := filepath.Join(scratch, directory.leaf)
-		if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("prepare Seatbelt %s: %w", directory.name, err)
-		}
-		env = append(env, directory.name+"="+path)
+	env := append(ShellLocaleEnvironment(inherited), "PATH="+strings.Join(sandboxPath(path), ":"),
+		"TMPDIR="+scratch, "TMP="+scratch, "TEMP="+scratch)
+	homeEnv, err := prepareSandboxHome(home, home)
+	if err != nil {
+		return nil, fmt.Errorf("prepare Seatbelt home: %w", err)
 	}
-	return env, nil
+	return append(env, homeEnv...), nil
 }
 
 func dispatchSandboxHelper(args []string) int {
@@ -416,8 +417,8 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 		return err
 	}
 	workspace := filepath.Join(root, "workspace")
-	scratch := filepath.Join(root, "scratch")
-	for _, directory := range []string{workspace, scratch} {
+	scratch, home := filepath.Join(root, "scratch"), filepath.Join(root, "home")
+	for _, directory := range []string{workspace, scratch, home} {
 		if err := os.Mkdir(directory, 0o700); err != nil {
 			return err
 		}
@@ -437,7 +438,7 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 		return err
 	}
 	defer blocked.Close()
-	spec := SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{protected}}
+	spec := SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home, ProtectedPaths: []string{protected}}
 	probeArgs := []string{"probe", workspace, protected, outside, "", blocked.Addr().String()}
 	if proxy {
 		allowed, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -452,7 +453,7 @@ func probeSeatbelt(ctx context.Context, executable string, proxy bool) error {
 	if err != nil {
 		return err
 	}
-	env, err := seatbeltEnvironment(nil, nil, scratch)
+	env, err := seatbeltEnvironment(nil, nil, scratch, home)
 	if err != nil {
 		return err
 	}

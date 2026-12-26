@@ -69,8 +69,12 @@ type SandboxSpec struct {
 	Path []string `json:",omitempty"`
 	// HiddenPaths are folders inside ToolchainRoots the command cannot read.
 	HiddenPaths []string `json:",omitempty"`
-	ScratchDir  string
-	// TrackScratch records the application-owned scratch path before release.
+	// ScratchDir is the request's temporary directory, private to its
+	// commands. HomeDir is the run's home directory, shared by every command
+	// of the run, so package caches persist across its steps.
+	ScratchDir string
+	HomeDir    string
+	// TrackScratch records the application-owned scratch and home before release.
 	TrackScratch bool `json:"-"`
 	ProxyURL     string
 	ProxySocket  string

@@ -86,6 +86,7 @@ func TestSeatbeltArgumentsParameterizePaths(t *testing.T) {
 	spec := SandboxSpec{
 		Workspace:      workspace,
 		ScratchDir:     t.TempDir(),
+		HomeDir:        t.TempDir(),
 		ProtectedPaths: []string{protected},
 		ProxyURL:       "http://user:command-secret@127.0.0.1:42371",
 	}
@@ -154,7 +155,7 @@ func TestSeatbeltNativeLaunch(t *testing.T) {
 		Dir: workspace,
 		Env: []string{"PATH=/usr/bin:/bin"},
 		Sandbox: &SandboxSpec{
-			Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{private},
+			Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(), ProtectedPaths: []string{private},
 		},
 	}
 	marker := filepath.Join(workspace, "marker")
@@ -279,7 +280,7 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 			handle, err := runner.Start(t.Context(), Command{
 				Path: "/bin/sh", Args: []string{"-c", test.script}, Dir: workspace,
 				Sandbox: &SandboxSpec{
-					Workspace: workspace, ScratchDir: t.TempDir(),
+					Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(),
 					ToolchainRoots: []string{toolchain}, Path: []string{toolchainBin}, HiddenPaths: []string{hidden}, ProtectedPaths: []string{protected},
 				},
 			}, func(context.Context, Ownership) error { return nil })
@@ -318,7 +319,7 @@ func TestSeatbeltRunsNPMScripts(t *testing.T) {
 	}
 	handle, err := runner.Start(t.Context(), Command{
 		Path: "/bin/sh", Args: []string{"-c", "npm run --silent greet 2>&1"}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ToolchainRoots: []string{toolchain}, Path: []string{filepath.Join(toolchain, "bin")}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), ToolchainRoots: []string{toolchain}, Path: []string{filepath.Join(toolchain, "bin")}},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +348,7 @@ func TestSeatbeltCancellationQuiescesChild(t *testing.T) {
 		Dir:  workspace,
 		Env:  []string{"PATH=/usr/bin:/bin"},
 		Sandbox: &SandboxSpec{
-			Workspace: workspace, ScratchDir: t.TempDir(),
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(),
 		},
 	}
 	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error { return nil })
@@ -398,7 +399,7 @@ func TestSeatbeltRejectsReplacedWorkingDirectory(t *testing.T) {
 	outside := seatbeltTestDirectory(t)
 	command := Command{
 		Path: "/bin/sh", Args: []string{"-c", "printf run > marker"}, Dir: directory,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()},
 	}
 	_, err = runner.Start(ctx, command, func(context.Context, Ownership) error {
 		if err := os.Rename(directory, directory+"-old"); err != nil {
@@ -485,7 +486,7 @@ func TestSeatbeltGuardianHoldsBrokerPortUntilCommandStops(t *testing.T) {
 	command := Command{
 		Path: "/bin/cat", Dir: workspace, Env: []string{"PATH=/usr/bin:/bin"},
 		Sandbox: &SandboxSpec{
-			Workspace: workspace, ScratchDir: t.TempDir(),
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(),
 			ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold,
 		},
 	}
@@ -638,7 +639,7 @@ printf ok > marker`
 	command := Command{
 		Path: "/bin/sh", Args: append([]string{"-c", script, "probe"}, targets...), Dir: workspace, Env: env,
 		Sandbox: &SandboxSpec{
-			Workspace: workspace, ScratchDir: t.TempDir(),
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(),
 			ProxyURL: broker.ProxyURL, BrokerReservation: listener, BrokerPortHold: portHold,
 		},
 	}
@@ -726,7 +727,7 @@ func TestSeatbeltNetworkedCommandVerifiesCertificates(t *testing.T) {
 	}
 	check := func(networked bool) (Result, string) {
 		t.Helper()
-		sandbox := &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()}
+		sandbox := &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()}
 		if networked {
 			broker, listener, portHold := testBrokerReservation(t, ctx)
 			sandbox.ProxyURL, sandbox.BrokerReservation, sandbox.BrokerPortHold = broker.ProxyURL, listener, portHold
@@ -776,4 +777,12 @@ func seatbeltTestDirectory(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return directory
+}
+
+func TestSeatbeltCommandsShareTheRunHomeButNotTheirTemporaryFolder(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireRunHomeSharedAndTempPrivate(t, runner, seatbeltTestDirectory(t))
 }

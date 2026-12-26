@@ -17,13 +17,16 @@ import (
 	"kingdom/internal/securefs"
 )
 
-// A shell scratch directory is shared by the commands of one agent request.
-// Each user holds a durable record of it: the request from creation until it
-// ends, and every command from before its release until it is proven stopped.
-// The directory is removed with its last record.
+// A shell scratch directory is the temporary directory that the commands of
+// one agent request share; a run home is the home directory that every
+// request of one run shares. Each user of either holds a durable record of it:
+// the run until it ends, a request from creation until it ends, and every
+// command from before its release until it is proven stopped. A directory is
+// removed with its last record.
 const (
 	commandScratchRecords = "provider-process-guards/scratch"
 	shellScratchHolds     = commandScratchRecords + "/holds"
+	runHomeHolds          = commandScratchRecords + "/runs"
 )
 
 // scratchLocks serializes the records of one scratch directory, so a release
@@ -65,6 +68,8 @@ type commandScratchRecord struct {
 	Path   string
 	Device uint64
 	Inode  uint64
+	// Run names the run that a run home hold belongs to.
+	Run string `json:",omitempty"`
 }
 
 func commandScratchRecordPath(guardID string) string {
@@ -75,6 +80,14 @@ func shellScratchHoldPath(owner string) string {
 	return fmt.Sprintf("%s/%x.json", shellScratchHolds, sha256.Sum256([]byte(owner)))
 }
 
+// commandHomeRecordPath and requestHomeHoldPath are a command's and a
+// request's holds on their run home, kept beside their scratch holds.
+func commandHomeRecordPath(guardID string) string {
+	return commandScratchRecordPath(guardID + "\x00home")
+}
+
+func requestHomeHoldPath(owner string) string { return shellScratchHoldPath(owner + "\x00home") }
+
 // scratchRecordName matches the files records are written as. Anything else in
 // a records directory, such as a write that a crash interrupted, is not one.
 func scratchRecordName(name string) bool {
@@ -84,10 +97,19 @@ func scratchRecordName(name string) bool {
 }
 
 func validCommandScratchPath(path string) bool {
-	leaf, ok := strings.CutPrefix(filepath.Base(path), "kingdom-shell-")
+	name := filepath.Base(path)
+	leaf, ok := strings.CutPrefix(name, shellScratchPrefix)
+	if !ok {
+		leaf, ok = strings.CutPrefix(name, runHomePrefix)
+	}
 	_, err := strconv.ParseUint(leaf, 10, 64)
 	return ok && err == nil && filepath.IsAbs(path) && filepath.Clean(path) == path
 }
+
+const (
+	shellScratchPrefix = "kingdom-shell-"
+	runHomePrefix      = "kingdom-home-"
+)
 
 // CreateShellScratch creates the private scratch directory that every command
 // of one agent request shares, held for owner until ReleaseShellScratch.
@@ -95,7 +117,7 @@ func CreateShellScratch(runtimeRoot, owner string) (string, error) {
 	if runtimeRoot == "" || owner == "" {
 		return "", fmt.Errorf("runtime root and scratch owner are required")
 	}
-	created, err := os.MkdirTemp("", "kingdom-shell-")
+	created, err := os.MkdirTemp("", shellScratchPrefix)
 	if err != nil {
 		return "", fmt.Errorf("create shell scratch directory: %w", err)
 	}
@@ -104,7 +126,7 @@ func CreateShellScratch(runtimeRoot, owner string) (string, error) {
 		err = securefs.ProtectCurrentUserOnlyPath(path)
 	}
 	if err == nil {
-		err = writeScratchRecord(runtimeRoot, shellScratchHoldPath(owner), path)
+		err = writeScratchRecord(runtimeRoot, shellScratchHoldPath(owner), path, "")
 	}
 	if err != nil {
 		_ = os.Remove(created)
@@ -119,7 +141,7 @@ func ReleaseShellScratch(ctx context.Context, runtimeRoot, owner string) error {
 	if runtimeRoot == "" || owner == "" {
 		return fmt.Errorf("runtime root and scratch owner are required")
 	}
-	return releaseScratchRecord(ctx, runtimeRoot, shellScratchHoldPath(owner))
+	return errors.Join(releaseScratchRecord(ctx, runtimeRoot, shellScratchHoldPath(owner)), releaseScratchRecord(ctx, runtimeRoot, requestHomeHoldPath(owner)))
 }
 
 // ReleaseCommandScratch ends a proven stopped command's hold on its scratch
@@ -129,7 +151,7 @@ func ReleaseCommandScratch(ctx context.Context, runtimeRoot, guardID string) err
 	if runtimeRoot == "" || guardID == "" {
 		return fmt.Errorf("runtime root and guard id are required")
 	}
-	return releaseScratchRecord(ctx, runtimeRoot, commandScratchRecordPath(guardID))
+	return errors.Join(releaseScratchRecord(ctx, runtimeRoot, commandScratchRecordPath(guardID)), releaseScratchRecord(ctx, runtimeRoot, commandHomeRecordPath(guardID)))
 }
 
 // ReleaseStaleShellScratch releases the holds of requests that ended with an
@@ -158,11 +180,16 @@ func ReleaseStaleShellScratch(ctx context.Context, runtimeRoot string) error {
 	return releaseErr
 }
 
-func recordCommandScratch(runtimeRoot, guardID, path string) error {
-	return writeScratchRecord(runtimeRoot, commandScratchRecordPath(guardID), path)
+// recordCommandScratch holds the command's scratch and run home until the
+// command is proven stopped.
+func recordCommandScratch(runtimeRoot, guardID, scratch, home string) error {
+	if err := writeScratchRecord(runtimeRoot, commandScratchRecordPath(guardID), scratch, ""); err != nil {
+		return err
+	}
+	return writeScratchRecord(runtimeRoot, commandHomeRecordPath(guardID), home, "")
 }
 
-func writeScratchRecord(runtimeRoot, recordPath, path string) error {
+func writeScratchRecord(runtimeRoot, recordPath, path, run string) error {
 	if !validCommandScratchPath(path) {
 		return fmt.Errorf("invalid managed shell scratch path")
 	}
@@ -179,7 +206,7 @@ func writeScratchRecord(runtimeRoot, recordPath, path string) error {
 	if entry.Type != securefs.EntryTypeDirectory {
 		return fmt.Errorf("managed shell scratch must be an ordinary directory")
 	}
-	data, err := json.Marshal(commandScratchRecord{Path: path, Device: entry.Identity.Device, Inode: entry.Identity.Inode})
+	data, err := json.Marshal(commandScratchRecord{Path: path, Device: entry.Identity.Device, Inode: entry.Identity.Inode, Run: run})
 	if err != nil {
 		return err
 	}
@@ -248,7 +275,7 @@ func readScratchRecord(root *securefs.Root, recordPath string) (commandScratchRe
 // scratchHeldElsewhere reports whether a record other than except names the
 // same directory.
 func scratchHeldElsewhere(root *securefs.Root, record commandScratchRecord, except string) (bool, error) {
-	for _, directory := range []string{commandScratchRecords, shellScratchHolds} {
+	for _, directory := range []string{commandScratchRecords, shellScratchHolds, runHomeHolds} {
 		entries, err := root.ReadDir(directory)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue

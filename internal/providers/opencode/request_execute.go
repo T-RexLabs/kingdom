@@ -100,7 +100,7 @@ func (e *execution) execute(ctx context.Context) (response ExecuteResponse, err 
 		return e.abandon(ctx, err)
 	}
 	if e.req.OnCommandGuardianOwnership != nil {
-		registration := &commandRegistration{workspace: e.request.directory, scratch: e.request.scratch, ownership: e.req.OnCommandGuardianOwnership, quiescence: e.req.OnCommandGuardianQuiescence}
+		registration := &commandRegistration{workspace: e.request.directory, scratch: e.request.scratch, home: e.request.home, ownership: e.req.OnCommandGuardianOwnership, quiescence: e.req.OnCommandGuardianQuiescence}
 		if err := runtime.commands.register(e.identity(), registration); err != nil {
 			return ExecuteResponse{}, err
 		}

@@ -1,6 +1,7 @@
 package processguardian
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -20,7 +21,7 @@ func SandboxTemporaryDirectory(scratch string) (variable, path string) {
 	case "windows":
 		return "%TEMP%", scratch
 	default:
-		return "$TMPDIR", filepath.Join(scratch, "tmp")
+		return "$TMPDIR", scratch
 	}
 }
 
@@ -69,4 +70,25 @@ func sandboxPath(path []string) []string {
 		}
 	}
 	return result
+}
+
+// prepareSandboxHome creates the XDG folders in a run's host home directory
+// and returns the variables that name them as a command sees them, under
+// visible: the home's path inside the sandbox. Runtime folders must be
+// private to the user, and package managers such as pnpm keep their store
+// locks there, so a run's commands share those locks.
+func prepareSandboxHome(home, visible string) ([]string, error) {
+	folders := []struct{ name, leaf string }{
+		{"XDG_CACHE_HOME", ".cache"}, {"XDG_CONFIG_HOME", ".config"},
+		{"XDG_DATA_HOME", ".local/share"}, {"XDG_STATE_HOME", ".local/state"},
+		{"XDG_RUNTIME_DIR", ".runtime"},
+	}
+	env := []string{"HOME=" + visible}
+	for _, folder := range folders {
+		if err := os.MkdirAll(filepath.Join(home, filepath.FromSlash(folder.leaf)), 0o700); err != nil {
+			return nil, err
+		}
+		env = append(env, folder.name+"="+visible+"/"+folder.leaf)
+	}
+	return env, nil
 }

@@ -31,9 +31,11 @@ type request struct {
 	started      *serviceStart
 	directory    string
 	profile      profile
-	// scratch is the private home and temporary directory that the request's
-	// commands share. It is held for the profile until the request ends.
+	// scratch is the temporary directory that the request's commands share,
+	// and home the home directory that every request of its run shares. The
+	// request holds both for its profile until it ends.
 	scratch  string
+	home     string
 	identity providerexecution.RequestIdentity
 	reused   bool
 	model    ModelRef
@@ -177,8 +179,11 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if slices.Contains(actions, "shell") {
+		if prepared.home, err = processguardian.HoldRunHome(s.guardianRoot, s.runHomes, req.RunID, p.id); err != nil {
+			return Prepared{}, errors.Join(err, s.releaseScratch(prepared))
+		}
 		if prepared.scratch, err = processguardian.CreateShellScratch(s.guardianRoot, p.id); err != nil {
-			return Prepared{}, err
+			return Prepared{}, errors.Join(err, s.releaseScratch(prepared))
 		}
 		prepared.profile.environment = shellEnvironment(prepared.scratch)
 	}
@@ -207,6 +212,8 @@ func requirePrepareRequest(req ExecuteRequest) error {
 		return fmt.Errorf("workspace path must be absolute")
 	case strings.TrimSpace(req.System) == "" || strings.TrimSpace(req.Agent) == "":
 		return fmt.Errorf("agent and system instruction are required")
+	case slices.Contains(profileActions(req.Agent), "shell") && strings.TrimSpace(req.RunID) == "":
+		return fmt.Errorf("a shell request must belong to a run")
 	case req.ResumeFrom != nil && (req.ProviderSessionID != "" || req.ForceNewSession || req.OpenContinuationPrompt == nil):
 		return fmt.Errorf("explicit resume requires a continuation prompt without another session selection")
 	}
@@ -288,10 +295,10 @@ func (s *Service) Discard(ctx context.Context, invocationID string) error {
 	return errors.Join(retireProfile(ctx, prepared.started.client, prepared.directory, prepared.profile.id), s.releaseScratch(prepared))
 }
 
-// releaseScratch ends the request's hold on its scratch directory. A command
-// that is not yet proven stopped keeps the directory until recovery proves it.
+// releaseScratch ends the request's holds on its scratch and run home. A
+// command that is not yet proven stopped keeps them until recovery proves it.
 func (s *Service) releaseScratch(prepared *request) error {
-	if prepared.scratch == "" {
+	if prepared.scratch == "" && prepared.home == "" {
 		return nil
 	}
 	return processguardian.ReleaseShellScratch(context.Background(), s.guardianRoot, prepared.profile.id)

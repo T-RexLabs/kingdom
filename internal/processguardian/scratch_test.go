@@ -19,7 +19,7 @@ func TestCommandScratchRecoveryUsesRecordedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	const guardID = "managed-shell-scratch-fixture"
-	if err := recordCommandScratch(runtimeRoot, guardID, path); err != nil {
+	if err := recordCommandScratch(runtimeRoot, guardID, path, testHome(t)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(path, "output"), []byte("fixture"), 0o600); err != nil {
@@ -47,7 +47,7 @@ func TestCommandScratchRecoveryLeavesReplacementUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	const guardID = "managed-shell-replacement-fixture"
-	if err := recordCommandScratch(runtimeRoot, guardID, path); err != nil {
+	if err := recordCommandScratch(runtimeRoot, guardID, path, testHome(t)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(path, path+"-original"); err != nil {
@@ -83,7 +83,7 @@ func TestShellScratchLastsUntilTheRequestAndItsCommandsRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, guardID := range []string{"first", "second"} {
-		if err := recordCommandScratch(runtimeRoot, guardID, path); err != nil {
+		if err := recordCommandScratch(runtimeRoot, guardID, path, testHome(t)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestStaleShellScratchIsReleasedExceptWhatCommandsStillHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recordCommandScratch(runtimeRoot, "unproven", busy); err != nil {
+	if err := recordCommandScratch(runtimeRoot, "unproven", busy, testHome(t)); err != nil {
 		t.Fatal(err)
 	}
 	if err := ReleaseStaleShellScratch(t.Context(), runtimeRoot); err != nil {
@@ -156,7 +156,7 @@ func TestShellScratchReleaseIgnoresFilesThatAreNotRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recordCommandScratch(runtimeRoot, "command", path); err != nil {
+	if err := recordCommandScratch(runtimeRoot, "command", path, testHome(t)); err != nil {
 		t.Fatal(err)
 	}
 	// A write that a crash interrupted leaves its staging file beside the records.
@@ -176,4 +176,18 @@ func TestShellScratchReleaseIgnoresFilesThatAreNotRecords(t *testing.T) {
 	if err := ReleaseStaleShellScratch(t.Context(), runtimeRoot); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// testHome is a directory shaped like a run home, for records that need one.
+func testHome(t *testing.T) string {
+	t.Helper()
+	path, err := os.MkdirTemp(t.TempDir(), runHomePrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

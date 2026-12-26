@@ -1300,6 +1300,7 @@ func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) opencode.E
 	request := opencode.ExecuteRequest{
 		AttemptID:               job.attemptID,
 		InvocationID:            job.providerInvocationID,
+		RunID:                   job.run.RunID,
 		Model:                   job.model,
 		Variant:                 job.variant,
 		Agent:                   job.agent,

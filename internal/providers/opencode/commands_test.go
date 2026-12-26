@@ -30,7 +30,7 @@ func newTestBridge(t *testing.T, bound *boundRun) (*commandBridge, *[]int) {
 	bridge := newCommandBridge(bound.authority, testCommandGuardian{t, runner}, os.Environ(), commandSandboxConfig{runtimeRoot: runtimeRoot})
 	req := ExecuteRequest{}
 	ordinals := bound.guardianRecorder(&req, bound.attempt, bound.invoke)
-	if err := bridge.register(bound.identity, &commandRegistration{workspace: bound.workspace, scratch: scratch, ownership: req.OnCommandGuardianOwnership, quiescence: req.OnCommandGuardianQuiescence}); err != nil {
+	if err := bridge.register(bound.identity, &commandRegistration{workspace: bound.workspace, scratch: scratch, home: t.TempDir(), ownership: req.OnCommandGuardianOwnership, quiescence: req.OnCommandGuardianQuiescence}); err != nil {
 		t.Fatal(err)
 	}
 	return bridge, ordinals
