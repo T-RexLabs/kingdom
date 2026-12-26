@@ -51,39 +51,39 @@ roles:
   builder:
     default_allowed_domains: []
     node_class_overrides:
-      delegated_execution:
+      # The package registries of the supported toolchains. Large Go module
+      # archives are served from storage.googleapis.com; Gradle plugin jars
+      # from plugins-artifacts.gradle.org.
+      delegated_execution: &registries
         - proxy.golang.org
         - sum.golang.org
+        - storage.googleapis.com
         - registry.npmjs.org
+        - pypi.org
+        - files.pythonhosted.org
+        - index.crates.io
+        - static.crates.io
+        - static.rust-lang.org
+        - repo.maven.apache.org
+        - plugins.gradle.org
+        - plugins-artifacts.gradle.org
 
   reviewer:
     default_allowed_domains: []
     node_class_overrides:
-      execution_review:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+      execution_review: *registries
 
   qa-validator:
     default_allowed_domains: []
     node_class_overrides:
-      validation_gates:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+      validation_gates: *registries
 
   security-validator:
     default_allowed_domains: []
     node_class_overrides:
-      validation_gates:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+      validation_gates: *registries
 
   resilience-validator:
     default_allowed_domains: []
     node_class_overrides:
-      validation_gates:
-        - proxy.golang.org
-        - sum.golang.org
-        - registry.npmjs.org
+      validation_gates: *registries

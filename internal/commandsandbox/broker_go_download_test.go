@@ -7,12 +7,10 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -32,36 +30,14 @@ func TestLiveBrokerColdGoModuleDownload(t *testing.T) {
 	}
 	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
 	options := Options{AllowedHosts: scope.AllowedDomains, DeniedCIDRs: scope.DeniedCIDRs}
-	t.Run("shipped policy blocks the shared storage redirect", func(t *testing.T) {
-		sqlite, err := liveGoModuleDownload(t, repository, "https://proxy.golang.org", options)
-		// Go may include signed redirect URLs in its errors. Inspect the error
-		// for evidence without writing the raw URL or proxy credentials to logs.
-		if err == nil || !strings.Contains(sqlite.Error, "storage.googleapis.com") || !strings.Contains(sqlite.Error, "Forbidden") {
-			t.Fatalf("expected the shipped policy to block the SQLite archive redirect to Google Cloud Storage; download failed = %t", err != nil)
-		}
-	})
-	t.Run("operator-approved mirror serves the archives", func(t *testing.T) {
-		mirror := os.Getenv("KINGDOM_TEST_GO_MODULE_MIRROR")
-		if mirror == "" {
-			t.Skip("set KINGDOM_TEST_GO_MODULE_MIRROR to a trusted HTTPS Go module mirror that serves archives without redirects")
-		}
-		endpoint, err := url.Parse(mirror)
-		if err != nil || endpoint.Scheme != "https" || endpoint.User != nil || endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" || (endpoint.Port() != "" && endpoint.Port() != "443") {
-			t.Fatal("the module mirror must be a credential-free HTTPS URL on port 443")
-		}
-		hostname, ok := canonicalHostname(endpoint.Hostname())
-		if !ok {
-			t.Fatal("the module mirror must use a DNS hostname")
-		}
-		options.AllowedHosts = append(options.AllowedHosts, hostname)
-		sqlite, err := liveGoModuleDownload(t, repository, mirror, options)
-		if err != nil || sqlite.Zip == "" {
-			t.Fatalf("the approved mirror did not complete the project module download; download failed = %t", err != nil)
-		}
-		if info, err := os.Stat(sqlite.Zip); err != nil || info.Size() == 0 {
-			t.Fatalf("the local cache is missing the SQLite archive: %v", err)
-		}
-	})
+	// The proxy redirects large archives, such as SQLite's, to Cloud Storage.
+	sqlite, err := liveGoModuleDownload(t, repository, options)
+	if err != nil || sqlite.Zip == "" {
+		t.Fatalf("the shipped policy did not complete the project module download; download failed = %t", err != nil)
+	}
+	if info, err := os.Stat(sqlite.Zip); err != nil || info.Size() == 0 {
+		t.Fatalf("the local cache is missing the SQLite archive: %v", err)
+	}
 }
 
 type goModuleDownload struct {
@@ -70,17 +46,16 @@ type goModuleDownload struct {
 	Error string
 }
 
-func liveGoModuleDownload(t *testing.T, repository, moduleProxy string, options Options) (goModuleDownload, error) {
+// liveGoModuleDownload downloads the repository's modules with an empty
+// cache through the public Go module proxy and the broker.
+func liveGoModuleDownload(t *testing.T, repository string, options Options) (goModuleDownload, error) {
 	t.Helper()
-	proxy, err := url.Parse(moduleProxy)
-	if err != nil || proxy.Hostname() == "" {
-		t.Fatal("invalid live module proxy URL")
-	}
+	const moduleProxy = "proxy.golang.org"
 	probe, finishProbe := context.WithTimeout(t.Context(), 5*time.Second)
-	addresses, lookupErr := net.DefaultResolver.LookupNetIP(probe, "ip", proxy.Hostname()+".")
+	addresses, lookupErr := net.DefaultResolver.LookupNetIP(probe, "ip", moduleProxy+".")
 	finishProbe()
 	if lookupErr != nil || len(addresses) == 0 {
-		t.Skipf("the live HTTPS broker needs direct host DNS for %s", proxy.Hostname())
+		t.Skipf("the live HTTPS broker needs direct host DNS for %s", moduleProxy)
 	}
 	root := t.TempDir()
 	for _, name := range []string{"go.mod", "go.sum"} {
@@ -107,7 +82,7 @@ func liveGoModuleDownload(t *testing.T, repository, moduleProxy string, options 
 	command.Dir = root
 	command.Env = []string{
 		"HOME=" + root, "USERPROFILE=" + root, "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local",
-		"GOPROXY=" + moduleProxy, "GOPATH=" + filepath.Join(root, "gopath"), "GOMODCACHE=" + filepath.Join(root, "modules"),
+		"GOPROXY=https://" + moduleProxy, "GOPATH=" + filepath.Join(root, "gopath"), "GOMODCACHE=" + filepath.Join(root, "modules"),
 		"GOCACHE=" + filepath.Join(root, "gocache"), "HTTPS_PROXY=" + broker.ProxyURL,
 		// A writable module cache lets the test's temporary folder be removed.
 		"GOFLAGS=-modcacherw",
