@@ -4,16 +4,12 @@ const actions: Record<string, string> = {
   read: "Read",
   write: "Write",
   edit: "Edit",
+  patch: "Apply Changes",
   glob: "Find Files",
   grep: "Search",
-  bash: "Run Command",
   shell: "Run Command",
-  webfetch: "Read Page",
-  websearch: "Search the Web",
-  apply_patch: "Apply Changes",
   todowrite: "Update Tasks",
   todoread: "Read Tasks",
-  task: "Delegate Task",
 };
 
 export type ActivityToolBadge = { label: string; tone: "active" | "muted" | "failed" };
@@ -34,44 +30,31 @@ export function activityToolBadge(status: string | undefined, hasEnded: boolean)
   return failure ? { label: failure, tone: "failed" } : undefined;
 }
 
-/** Display only a short action/filename. Full provider input remains in details. */
+/**
+ * Display only a short action and target. The target is the one Kingdom read
+ * from the call's whole input; the full input remains in details.
+ */
 export function activityToolSummary(item: ActivityItem): string {
   if (!item.toolName) return item.label.split(/\r?\n/)[0];
   const name = item.toolName.toLowerCase();
   const action = actions[name] ?? item.toolName;
-  if (["bash", "shell"].includes(name) && item.toolTitle && item.toolTitle.length <= 120 && !/[\r\n]/.test(item.toolTitle)) return item.toolTitle;
-  if (name === "glob") {
-    try {
-      const input: unknown = JSON.parse(item.inputContent?.preview ?? item.input ?? "");
-      if (input && typeof input === "object" && "pattern" in input && typeof input.pattern === "string") {
-        return `${action} ${input.pattern.split(/\r?\n/)[0]}`;
-      }
-    } catch {
-      // A bounded or absent input preview still has the provider's summary.
-    }
-  }
+  // A short command names itself. Kingdom cuts a long or multiline one with an
+  // ellipsis, and a cut command stays in the details.
+  if (name === "shell" && item.toolTitle && !item.toolTitle.endsWith("…")) return item.toolTitle;
   if (name === "todowrite" || name === "todoread") {
     const counts = reportedTaskCounts(name === "todowrite" ? item.inputContent?.preview : item.outputContent?.preview);
     return counts ? `${action} · ${counts.completed} of ${counts.total}` : action;
   }
-  if (["webfetch", "websearch", "glob", "grep"].includes(name)) return item.label.split(/\r?\n/)[0];
+  // The status badge reports a failure, so the summary names only the work.
+  if (["glob", "grep", "patch"].includes(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
   if (!["read", "write", "edit"].includes(name)) return action;
   const fileName = activityToolFileName(item);
   return fileName ? `${action} ${fileName}` : action;
 }
 
-/** The base name of the file a read, write or edit call names, when its input is readable. */
+/** The base name of the file a read, write or edit call names. */
 export function activityToolFileName(item: ActivityItem): string | undefined {
-  try {
-    const input: unknown = JSON.parse(item.inputContent?.preview ?? item.input ?? "");
-    if (!input || typeof input !== "object") return undefined;
-    const fields = input as Record<string, unknown>;
-    const path = fields.filePath ?? fields.file_path ?? fields.path;
-    if (typeof path !== "string") return undefined;
-    return path.split(/[\\/]/).filter(Boolean).at(-1);
-  } catch {
-    return undefined;
-  }
+  return item.toolTitle?.split(/[\\/]/).filter(Boolean).at(-1);
 }
 
 /** Completed and total counts from a complete task list preview, when it parses. */

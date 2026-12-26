@@ -99,6 +99,7 @@ describe("PlannerMessageCard", () => {
             sequence: 2,
             kind: "tool",
             tool_name: "read",
+            tool_title: "/project/app.tsx",
             label: "Read /project/app.tsx",
             input: availableActivityContent('{"filePath":"/project/app.tsx"}'),
           },
@@ -492,13 +493,12 @@ describe("PlannerMessageCard", () => {
         liveActivityItems={[
           { id: "progress-1", eventId: "event-6", sequence: 6, kind: "progress", label: "Processing" },
           { id: "tool-1", eventId: "event-7", sequence: 7, kind: "tool", label: "Searching ACP activity handlers" },
-          { id: "tool-2", eventId: "event-8", sequence: 8, kind: "tool", toolName: "webfetch", toolStatus: "running", label: "Fetching https://example.com", input: '{"url":"https://example.com"}' },
+          { id: "tool-2", eventId: "event-8", sequence: 8, kind: "tool", toolName: "grep", toolStatus: "running", label: "Searching TODO in internal", toolTitle: "TODO in internal" },
         ]}
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Reading a web page…");
-    expect(screen.getByRole("link", { name: /example\.com/ })).toHaveAttribute("href", "https://example.com");
+    expect(screen.getByRole("status")).toHaveTextContent("Searching the code…");
     expect(screen.queryByText("Searching ACP activity handlers")).not.toBeInTheDocument();
     expect(screen.queryByText("Processing")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
@@ -581,7 +581,7 @@ describe("PlannerMessageCard", () => {
     expect(within(history).queryByText("Interrupted")).not.toBeInTheDocument();
   });
 
-  it("retains each real webfetch record without fabricating an aggregate event", async () => {
+  it("retains each real tool record without fabricating an aggregate event", async () => {
     render(
       <PlannerMessageCard
         message={{
@@ -594,20 +594,19 @@ describe("PlannerMessageCard", () => {
         }}
         isStreaming
         liveActivityItems={[
-          { id: "tool-1", eventId: "event-9", sequence: 9, kind: "tool", toolName: "webfetch", toolStatus: "completed", label: "Fetched https://popstroke.com/", input: '{"url":"https://popstroke.com/"}' },
-          { id: "tool-2", eventId: "event-10", sequence: 10, kind: "tool", toolName: "webfetch", toolStatus: "completed", label: "Fetched https://www.driveshack.com/", input: '{"url":"https://www.driveshack.com/"}' },
-          { id: "tool-3", eventId: "event-11", sequence: 11, kind: "tool", toolName: "webfetch", toolStatus: "completed", label: "Fetched https://bigshotsgolf.com/", input: '{"url":"https://bigshotsgolf.com/"}' },
+          { id: "tool-1", eventId: "event-9", sequence: 9, kind: "tool", toolName: "glob", toolStatus: "completed", label: "Listed **/*.go in internal", toolTitle: "**/*.go in internal" },
+          { id: "tool-2", eventId: "event-10", sequence: 10, kind: "tool", toolName: "glob", toolStatus: "completed", label: "Listed **/*.ts in web", toolTitle: "**/*.ts in web" },
+          { id: "tool-3", eventId: "event-11", sequence: 11, kind: "tool", toolName: "glob", toolStatus: "completed", label: "Listed **/*.md in docs", toolTitle: "**/*.md in docs" },
           { id: "progress-1", eventId: "event-12", sequence: 12, kind: "progress", label: "Processing" },
         ]}
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Reading 3 web pages…");
-    expect(screen.queryByText(/^Fetched https:/)).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Finding files…");
+    expect(screen.queryByText(/^Find Files /)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show Activity" }));
     const history = screen.getByRole("region", { name: "Provider activity history" });
-    await waitFor(() => expect(within(history).getAllByText(/^Fetched https:/)).toHaveLength(3));
-    expect(screen.queryByText("Fetched 3 web sources")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(history).getAllByText(/^Find Files /)).toHaveLength(3));
     expect(screen.queryByText("Processing")).not.toBeInTheDocument();
   });
 

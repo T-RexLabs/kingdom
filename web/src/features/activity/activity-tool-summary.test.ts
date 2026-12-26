@@ -11,56 +11,27 @@ const tool = (overrides: Partial<ActivityItem>): ActivityItem => ({
   ...overrides,
 });
 describe("quiet tool summaries", () => {
-  it("shows the glob pattern without repeating its workspace path or failure status", () => {
-    expect(activityToolSummary(tool({ toolName: "glob", label: "glob failed for **/* in /private/workspace", input: '{"pattern":"**/*","path":"/private/workspace"}' }))).toBe("Find Files **/*");
+  it.each([
+    ["glob", "**/* in web", "Find Files **/* in web"],
+    ["grep", "TODO in internal", "Search TODO in internal"],
+    ["patch", "web/app.ts and 2 more", "Apply Changes web/app.ts and 2 more"],
+  ])("names the work and the target Kingdom read in %s activity, never the failure", (toolName, toolTitle, summary) => {
+    expect(activityToolSummary(tool({ toolName, toolStatus: "error", label: `${toolName} failed for ${toolTitle}`, toolTitle }))).toBe(summary);
+    expect(activityToolSummary(tool({ toolName }))).not.toContain("failed");
   });
-  it.each(["webfetch", "websearch", "glob", "grep"])("preserves the real target or query in %s activity", (toolName) => {
-    expect(activityToolSummary(tool({ toolName, label: "Searching the exact target" }))).toBe("Searching the exact target");
+  it("names a file by its base name, from the target Kingdom read from the whole input", () => {
+    // A finished call's input preview may be cut short; its target never is.
+    const preview = '{"content":"' + "x".repeat(40);
+    expect(activityToolSummary(tool({ toolName: "write", toolTitle: "/private/project/src/plan.ts", inputContent: { availability: "available", preview } }))).toBe("Write plan.ts");
+    expect(activityToolSummary(tool({ toolName: "read", toolTitle: "src/plan.ts" }))).toBe("Read plan.ts");
   });
-  it("shows a filename without exposing a full path in the default summary", () => {
-    expect(
-      activityToolSummary(
-        tool({
-          toolName: "read",
-          inputContent: {
-            availability: "available",
-            preview: JSON.stringify({
-              filePath: "/private/project/src/plan.ts",
-            }),
-          },
-        }),
-      ),
-    ).toBe("Read plan.ts");
+  it("shows a whole short command, and the action for one Kingdom cut short", () => {
+    expect(activityToolSummary(tool({ toolName: "shell", toolTitle: "go test ./..." }))).toBe("go test ./...");
+    expect(activityToolSummary(tool({ toolName: "shell", toolTitle: "python3 - <<'PY'…" }))).toBe("Run Command");
+    expect(activityToolSummary(tool({ toolName: "shell" }))).toBe("Run Command");
   });
-  it("does not use a raw command or a multiline provider title as the action", () => {
-    expect(
-      activityToolSummary(
-        tool({
-          toolName: "bash",
-          toolTitle: "python3 - <<'PY'\nprint('long output')",
-          inputContent: {
-            availability: "available",
-            preview: '{"command":"python3 script.py"}',
-          },
-        }),
-      ),
-    ).toBe("Run Command");
-  });
-  it("uses a concise provider-supplied command title", () => {
-    expect(activityToolSummary(tool({ toolName: "bash", toolTitle: "Verify the package tests" }))).toBe("Verify the package tests");
-  });
-  it("keeps unnamed tools and incomplete inputs honest without inventing a filename", () => {
-    expect(
-      activityToolSummary(
-        tool({
-          toolName: "read",
-          inputContent: {
-            availability: "available",
-            preview: '{"filePath":"/partial',
-          },
-        }),
-      ),
-    ).toBe("Read");
+  it("keeps calls without a target honest without inventing a filename", () => {
+    expect(activityToolSummary(tool({ toolName: "read" }))).toBe("Read");
     expect(activityToolSummary(tool({ label: "Tool Call" }))).toBe("Tool Call");
   });
   it("counts completed tasks from a complete task snapshot and stays honest about partial ones", () => {
