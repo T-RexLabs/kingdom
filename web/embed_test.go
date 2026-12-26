@@ -7,10 +7,12 @@ import (
 	"testing"
 )
 
+const testFrameOrigin = "http://localhost:49231"
+
 func TestHandlerInjectsConfiguredAPIBaseIntoIndexAndFallback(t *testing.T) {
 	t.Parallel()
 
-	handler := Handler("/internal/api")
+	handler := Handler("/internal/api", testFrameOrigin)
 	for _, path := range []string{"/", "/runs/run-1"} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		response := httptest.NewRecorder()
@@ -27,14 +29,14 @@ func TestHandlerInjectsConfiguredAPIBaseIntoIndexAndFallback(t *testing.T) {
 
 // TestHandlerSendsTheUIContentSecurityPolicy pins the page's content policy:
 // only Kingdom's own scripts, styles, fonts and API; images also from data and
-// blob URLs the app builds, fonts also from blob URLs (theme draft previews); forms only to Kingdom and GitHub's App setup; and
-// no framing either way. Nothing is inline and nothing is evaluated.
+// blob URLs the app builds, fonts also from blob URLs (theme draft previews); forms only to Kingdom and GitHub's App setup; frames
+// only from the showcase content origin; and no framing of the UI. Nothing is inline and nothing is evaluated.
 func TestHandlerSendsTheUIContentSecurityPolicy(t *testing.T) {
 	t.Parallel()
 
 	const want = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' blob:; connect-src 'self'; " +
-		"form-action 'self' https://github.com; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
-	handler := Handler("/api/v1")
+		"form-action 'self' https://github.com; frame-src http://localhost:49231; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+	handler := Handler("/api/v1", testFrameOrigin)
 	for _, path := range []string{"/", "/index.html", "/runs/run-1", "/favicon.svg"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -49,5 +51,22 @@ func TestHandlerSendsTheUIContentSecurityPolicy(t *testing.T) {
 		if got := response.Header().Get("Referrer-Policy"); got != "strict-origin-when-cross-origin" {
 			t.Fatalf("%s Referrer-Policy = %q", path, got)
 		}
+	}
+}
+
+// TestHandlerRefusesAFrameOriginThatIsNotOneOrigin keeps the page's frame-src
+// to exactly the content listener: no path, wildcard, list or other scheme.
+func TestHandlerRefusesAFrameOriginThatIsNotOneOrigin(t *testing.T) {
+	t.Parallel()
+
+	for _, origin := range []string{"", "localhost:49231", "http://localhost:49231/showcases", "http://localhost:*", "http://*.localhost:49231", "http://localhost:49231 https://example.com", "javascript:alert(1)", "http://user@localhost:49231", "http://localhost:49231?x=1"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Handler accepted frame origin %q", origin)
+				}
+			}()
+			Handler("/api/v1", origin)
+		}()
 	}
 }
