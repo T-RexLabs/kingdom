@@ -125,6 +125,7 @@ describe("compact run live bar", () => {
           kind: "tool",
           label: "Read project file",
           tool_name: "read",
+          tool_title: "/private/project/plan.ts",
           occurred_at: "2026-06-15T10:00:00Z",
           recorded_at: "2026-06-15T10:00:02Z",
           input: {
