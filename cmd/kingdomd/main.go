@@ -27,6 +27,7 @@ import (
 	kingdom "kingdom/internal/orchestration"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/showcase"
 	"kingdom/internal/shutdown"
 	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
@@ -204,6 +205,22 @@ func run() (exitCode int) {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	// Showcases are served from their own loopback listener, apart from the UI
+	// and its cookies.
+	showcaseContent, err := showcase.Serve(showcase.NewStore(db))
+	if err != nil {
+		log.Printf("start the showcase listener: %v", err)
+		return exitFatalStartup
+	}
+	showcaseClosedWithRuntime := false
+	defer func() {
+		if showcaseClosedWithRuntime {
+			return
+		}
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = showcaseContent.Close(closeCtx)
+	}()
 	apiServer, err := api.NewHandler(api.ServerConfig{
 		DB:                         db,
 		ThemeStore:                 themeStore,
@@ -238,7 +255,9 @@ func run() (exitCode int) {
 	runtimeCloser := shutdown.CompositeCloser{Closers: []shutdown.Closer{
 		apiServer,
 		shutdown.CloseFunc(runtime.GracefulClose),
+		showcaseContent,
 	}}
+	showcaseClosedWithRuntime = true
 
 	// Concurrent shutdown coordinator: cancel the planning service in
 	// parallel with HTTP server shutdown so a long-lived SSE/planner
