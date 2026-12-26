@@ -72,6 +72,46 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 	}
 }
 
+// The UI shows a call by its latest event, so its outcome repeats what the
+// call was given and what it acts on, however long the input.
+func TestActivityOutcomeDescribesTheWholeCall(t *testing.T) {
+	input, err := json.Marshal(map[string]string{"content": strings.Repeat("x", 6000), "path": "src/app.ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := projectEvents(t,
+		`{"type":"session.tool.input.started","created":1792359424000,"data":{"id":"call_1","name":"write"}}`,
+		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":`+string(input)+`}}`,
+		`{"type":"session.tool.success","created":1792359424002,"data":{"id":"call_1","content":[{"type":"text","text":"Wrote src/app.ts"}]}}`,
+		`{"type":"session.tool.success","created":1792359424003,"data":{"id":"call_1"}}`,
+	)
+	running, done := observed[1], observed[2]
+	for _, o := range []ExecuteActivityObservation{running, done} {
+		if o.ToolTitle != "src/app.ts" || o.Input.SHA256 == "" || o.Input.SHA256 != running.Input.SHA256 || *o.Input.ByteLength != int64(len(input)) {
+			t.Fatalf("%s event title %q input %#v", o.ToolStatus, o.ToolTitle, o.Input)
+		}
+	}
+	if done.Output.PreviewText() != "Wrote src/app.ts" {
+		t.Fatalf("output %#v", done.Output)
+	}
+	// The call ended: a repeated outcome no longer knows it.
+	if late := observed[3]; late.ToolName != "" || late.ToolTitle != "" || late.Input.Availability != "not_provided" {
+		t.Fatalf("an ended call was remembered: %#v", late)
+	}
+}
+
+func TestActivityKeepsACallsInputWhenItsStartRepeats(t *testing.T) {
+	observed := projectEvents(t,
+		`{"type":"session.tool.input.started","created":1792359424000,"data":{"id":"call_1","name":"read"}}`,
+		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":{"path":"src/app.ts"}}}`,
+		`{"type":"session.tool.input.started","created":1792359424002,"data":{"id":"call_1","name":"read"}}`,
+		`{"type":"session.tool.success","created":1792359424003,"data":{"id":"call_1"}}`,
+	)
+	if done := observed[3]; done.ToolTitle != "src/app.ts" || done.Input.PreviewText() != `{"path":"src/app.ts"}` {
+		t.Fatalf("outcome lost the call's input: title %q input %#v", done.ToolTitle, done.Input)
+	}
+}
+
 func TestEventFeedDeliversInOrderAndEnds(t *testing.T) {
 	feed := newEventFeed()
 	feed.push(json.RawMessage(`1`))
