@@ -83,18 +83,7 @@ const stateFolder = "var"
 // really live in. A bin or sbin folder also grants its install folder, whose
 // var folder stays hidden.
 func Discover(opts Options) Tools {
-	d := discovery{home: resolve(opts.Home), system: map[string]bool{}, check: opts.Check}
-	for _, path := range opts.Protected {
-		if path = resolveExisting(path); path != "" {
-			d.protected = append(d.protected, path)
-		}
-	}
-	for _, path := range opts.System {
-		d.system[filepath.Clean(path)] = true
-		if resolved := resolve(path); resolved != "" {
-			d.system[resolved] = true
-		}
-	}
+	d := newDiscovery(opts)
 	var tools Tools
 	seen := map[string]bool{}
 	for _, entry := range filepath.SplitList(opts.PathList) {
@@ -115,6 +104,22 @@ func Discover(opts Options) Tools {
 	tools.Roots = outermost(d.roots)
 	tools.Hidden = d.hidden
 	return tools
+}
+
+func newDiscovery(opts Options) *discovery {
+	d := &discovery{home: resolve(opts.Home), system: map[string]bool{}, check: opts.Check}
+	for _, path := range opts.Protected {
+		if path = resolveExisting(path); path != "" {
+			d.protected = append(d.protected, path)
+		}
+	}
+	for _, path := range opts.System {
+		d.system[filepath.Clean(path)] = true
+		if resolved := resolve(path); resolved != "" {
+			d.system[resolved] = true
+		}
+	}
+	return d
 }
 
 type discovery struct {

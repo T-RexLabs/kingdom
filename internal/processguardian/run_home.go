@@ -34,8 +34,9 @@ func RunHomesDirectory() (string, error) {
 
 // HoldRunHome returns the home directory that every request of runID shares,
 // creating it in homes on the run's first request, and holds it for owner
-// until ReleaseShellScratch. The run holds it until ReleaseRunHome.
-func HoldRunHome(runtimeRoot, homes, runID, owner string) (string, error) {
+// until ReleaseShellScratch. The run holds it until ReleaseRunHome. prepare,
+// if set, fills a new home before any command can change it.
+func HoldRunHome(runtimeRoot, homes, runID, owner string, prepare func(home string) error) (string, error) {
 	if runtimeRoot == "" || !filepath.IsAbs(homes) || runID == "" || owner == "" {
 		return "", fmt.Errorf("runtime root, homes folder, run and home owner are required")
 	}
@@ -47,7 +48,7 @@ func HoldRunHome(runtimeRoot, homes, runID, owner string) (string, error) {
 		return "", err
 	}
 	if path == "" {
-		if path, err = createRunHome(runtimeRoot, homes, hold, runID); err != nil {
+		if path, err = createRunHome(runtimeRoot, homes, hold, runID, prepare); err != nil {
 			return "", err
 		}
 	}
@@ -88,7 +89,7 @@ func existingRunHome(runtimeRoot, hold string) (string, error) {
 	return "", releaseScratchRecord(context.Background(), runtimeRoot, hold)
 }
 
-func createRunHome(runtimeRoot, homes, hold, runID string) (string, error) {
+func createRunHome(runtimeRoot, homes, hold, runID string, prepare func(string) error) (string, error) {
 	if err := os.MkdirAll(homes, 0o700); err != nil {
 		return "", fmt.Errorf("create run homes folder: %w", err)
 	}
@@ -102,6 +103,9 @@ func createRunHome(runtimeRoot, homes, hold, runID string) (string, error) {
 	}
 	if err == nil {
 		err = createHomeFolders(path)
+	}
+	if err == nil && prepare != nil {
+		err = prepare(path)
 	}
 	if err == nil {
 		err = writeScratchRecord(runtimeRoot, hold, runID, path)

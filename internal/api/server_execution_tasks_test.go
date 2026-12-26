@@ -33,7 +33,7 @@ func TestServerRunExecutionTasksServesLatestReportedList(t *testing.T) {
 		return res.Code, list
 	}
 
-	if code, list := read(attemptID); code != http.StatusOK || list.State != gen.None || list.Tasks == nil || len(list.Tasks) != 0 || list.Sequence != nil {
+	if code, list := read(attemptID); code != http.StatusOK || list.State != gen.RunExecutionTaskListStateNone || list.Tasks == nil || len(list.Tasks) != 0 || list.Sequence != nil {
 		t.Fatalf("empty task list: %d %+v", code, list)
 	}
 
@@ -54,7 +54,7 @@ func TestServerRunExecutionTasksServesLatestReportedList(t *testing.T) {
 		}
 	}
 	code, list := read(attemptID)
-	if code != http.StatusOK || list.State != gen.Available || list.Sequence == nil || *list.Sequence != 2 || list.RecordedAt == nil {
+	if code != http.StatusOK || list.State != gen.RunExecutionTaskListStateAvailable || list.Sequence == nil || *list.Sequence != 2 || list.RecordedAt == nil {
 		t.Fatalf("latest task list: %d %+v", code, list)
 	}
 	if len(list.Tasks) != 2 || list.Tasks[0] != (gen.RunExecutionTask{Content: "Add slugify", Status: "completed"}) || list.Tasks[1].Status != "in_progress" {

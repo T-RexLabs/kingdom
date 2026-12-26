@@ -164,7 +164,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
 	sandbox.runtimeRoot = cfg.RuntimeRoot
-	sandbox.tools, sandbox.home = discoverShellTools(inherited, append(protectedPaths, workDir))
+	sandbox.tools, sandbox.languages, sandbox.home = discoverShellTools(inherited, append(protectedPaths, workDir))
 	trustedPaths = append(trustedPaths, servicePaths...)
 	for _, path := range trustedPaths {
 		absolute, err := filepath.Abs(path)
@@ -645,10 +645,12 @@ type AgentTools struct {
 	Extra []string
 	// Home is the host home folder the PATH was read with.
 	Home string
+	// Toolchains are the language toolchains found outside PATH.
+	Toolchains []shelltools.Toolchain
 }
 
 // AgentTools reports the host folders agents' shell commands can use.
 func (s *Service) AgentTools() AgentTools {
 	sandbox := s.requests.commands.sandbox
-	return AgentTools{Folders: sandbox.tools.Folders, Extra: sandbox.toolchains, Home: sandbox.home}
+	return AgentTools{Folders: sandbox.tools.Folders, Extra: sandbox.toolchains, Home: sandbox.home, Toolchains: sandbox.languages}
 }

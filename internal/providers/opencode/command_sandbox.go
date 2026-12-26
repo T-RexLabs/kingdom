@@ -23,8 +23,10 @@ type commandSandboxConfig struct {
 	runtimeRoot string
 	// toolchains are the operator's configured extra folders.
 	toolchains []string
-	// tools come from Kingdom's own PATH, read with home as the host home.
+	// tools come from Kingdom's own PATH, read with home as the host home;
+	// languages are the toolchains their programs find outside PATH.
 	tools               shelltools.Tools
+	languages           []shelltools.Toolchain
 	home                string
 	protectedPaths      []string
 	trustedServicePaths []string
@@ -74,49 +76,107 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 	return cfg, nil
 }
 
-// shellAccess is what one command may read and search for programs: the
-// configured folders first, then the folders from Kingdom's PATH in order. A
+// shellAccess is what one command may read and run: roots it may read, the
+// PATH folders it searches, folders inside roots it may not read, and the
+// variables that name its toolchains.
+type shellAccess struct {
+	roots, path, hidden, env []string
+}
+
+// shellAccess grants the configured folders first, then the folders from
+// Kingdom's PATH in order, then the toolchains found outside PATH. A
 // discovered folder that overlaps this command's workspace, or was removed
-// since Kingdom started, is left out for this command with the PATH entries
-// inside it.
-func (cfg commandSandboxConfig) shellAccess(workspace string) (roots, path, hidden []string, err error) {
+// since Kingdom started, is left out for this command, with the PATH entries
+// inside it and a toolchain's variables.
+func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, error) {
+	var access shellAccess
 	for _, toolchain := range cfg.toolchains {
 		overlaps, err := sandboxPathsOverlap(workspace, toolchain)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("check shell workspace and toolchain: %w", err)
+			return shellAccess{}, fmt.Errorf("check shell workspace and toolchain: %w", err)
 		}
 		if overlaps {
-			return nil, nil, nil, fmt.Errorf("shell toolchain overlaps the command workspace: %q", toolchain)
+			return shellAccess{}, fmt.Errorf("shell toolchain overlaps the command workspace: %q", toolchain)
 		}
-		roots = append(roots, toolchain)
-		path = append(path, filepath.Join(toolchain, "bin"), toolchain)
+		access.roots = append(access.roots, toolchain)
+		access.path = append(access.path, filepath.Join(toolchain, "bin"), toolchain)
+	}
+	usable := func(root string) (bool, error) {
+		overlaps, err := sandboxPathsOverlap(workspace, root)
+		if err != nil {
+			return false, fmt.Errorf("check shell workspace and tool folder: %w", err)
+		}
+		info, err := os.Stat(root)
+		return !overlaps && err == nil && info.IsDir(), nil
 	}
 	var dropped, kept []string
 	for _, root := range cfg.tools.Roots {
-		overlaps, err := sandboxPathsOverlap(workspace, root)
+		ok, err := usable(root)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("check shell workspace and PATH folder: %w", err)
+			return shellAccess{}, err
 		}
-		if info, err := os.Stat(root); overlaps || err != nil || !info.IsDir() {
+		if !ok {
 			dropped = append(dropped, root)
 			continue
 		}
 		kept = append(kept, root)
 	}
-	roots = append(roots, kept...)
+	access.roots = append(access.roots, kept...)
 	for _, folder := range cfg.tools.Path {
-		if slices.Contains(path, folder) || pathWithin(workspace, folder) ||
+		if slices.Contains(access.path, folder) || pathWithin(workspace, folder) ||
 			slices.ContainsFunc(dropped, func(root string) bool { return pathWithin(root, folder) }) {
 			continue
 		}
-		path = append(path, folder)
+		access.path = append(access.path, folder)
 	}
 	for _, folder := range cfg.tools.Hidden {
 		if slices.ContainsFunc(kept, func(root string) bool { return pathWithin(root, folder) }) {
-			hidden = append(hidden, folder)
+			access.hidden = append(access.hidden, folder)
 		}
 	}
-	return roots, path, hidden, nil
+	for _, language := range cfg.languages {
+		all := len(language.Roots) > 0
+		for _, root := range language.Roots {
+			ok, err := usable(root)
+			if err != nil {
+				return shellAccess{}, err
+			}
+			all = all && ok
+		}
+		if !all {
+			continue
+		}
+		access.roots = append(access.roots, language.Roots...)
+		access.env = append(access.env, language.Env...)
+	}
+	return access, nil
+}
+
+// seedRunHome gives a new run's home what its toolchains need there, such
+// as links to rustup's installed toolchains, before any command runs.
+func (cfg commandSandboxConfig) seedRunHome(home string) error {
+	for _, language := range cfg.languages {
+		for _, entry := range language.Seed {
+			path := filepath.Join(home, entry.Path)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
+			}
+			if entry.Link != "" {
+				if err := os.Symlink(entry.Link, path); err != nil {
+					return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
+				}
+				continue
+			}
+			data, err := os.ReadFile(entry.Copy)
+			if err == nil {
+				err = os.WriteFile(path, data, 0o600)
+			}
+			if err != nil {
+				return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
+			}
+		}
+	}
+	return nil
 }
 
 type commandSandbox struct {
@@ -141,7 +201,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 			return nil, fmt.Errorf("shell workspace overlaps a trusted Kingdom or OpenCode path: %q", path)
 		}
 	}
-	roots, path, hidden, err := cfg.shellAccess(root)
+	access, err := cfg.shellAccess(root)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +236,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	}
 	sandbox := &commandSandbox{runtimeRoot: cfg.runtimeRoot, spec: processguardian.SandboxSpec{
 		Workspace: root, ScratchDir: scratch, HomeDir: home, TrackScratch: true,
-		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: roots, Path: path, HiddenPaths: hidden,
+		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: access.roots, Path: access.path, HiddenPaths: access.hidden, Environment: access.env,
 	}}
 	if runtime.GOOS == "linux" {
 		sandbox.spec.ReservedNames = shellReservedNames
@@ -361,32 +421,38 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 	return slices.Compact(protected), nil
 }
 
-// discoverShellTools reads the PATH Kingdom started with and logs the
-// folders it leaves out. Windows uses only
-// the configured toolchain folders: its installs have no bin layout to follow.
-func discoverShellTools(inherited, protected []string) (shelltools.Tools, string) {
+// discoverShellTools reads the PATH Kingdom started with and the toolchains
+// its programs find outside PATH, and logs what is left out.
+func discoverShellTools(inherited, protected []string) (shelltools.Tools, []shelltools.Toolchain, string) {
 	if runtime.GOOS == "windows" {
-		return shelltools.Tools{}, ""
+		return shelltools.Tools{}, nil, ""
 	}
 	// The real home guards its folders even when HOME is unset.
 	home := serviceEnvValue(inherited, "HOME")
 	if account, err := user.Current(); home == "" && err == nil {
 		home = account.HomeDir
 	}
-	tools := shelltools.Discover(shelltools.Options{
+	opts := shelltools.Options{
 		PathList:  serviceEnvValue(inherited, "PATH"),
 		System:    processguardian.SystemPath(),
 		Home:      home,
 		Protected: protected,
 		Check:     processguardian.CheckToolchainRoot,
-	})
+	}
+	tools := shelltools.Discover(opts)
 	for _, folder := range tools.Folders {
 		if folder.Status == shelltools.LeftOut {
 			slog.Info("shell PATH folder left out", "folder", folder.Entry, "reason", folder.Reason)
 		}
 	}
+	languages := shelltools.DiscoverToolchains(opts, func(name string) string { return serviceEnvValue(inherited, name) })
+	for _, language := range languages {
+		if language.Status == shelltools.LeftOut {
+			slog.Info("shell toolchain left out", "toolchain", language.Name, "folder", language.Path, "reason", language.Reason)
+		}
+	}
 	if home != "" {
 		home = filepath.Clean(home)
 	}
-	return tools, home
+	return tools, languages, home
 }

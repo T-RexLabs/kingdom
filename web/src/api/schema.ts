@@ -1110,7 +1110,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the host folders agents' shell commands can run tools from. */
+        /** Read the host folders and toolchains agents' shell commands can use. */
         get: operations["getAgentTools"];
         put?: never;
         post?: never;
@@ -2941,6 +2941,19 @@ export interface components {
          *       ],
          *       "extra_folders": [
          *         "/opt/toolchains/go"
+         *       ],
+         *       "toolchains": [
+         *         {
+         *           "name": "Java",
+         *           "path": "/Users/ada/.sdkman/candidates/java/current",
+         *           "status": "available"
+         *         },
+         *         {
+         *           "name": "Rust",
+         *           "path": "/Users/ada/.rustup",
+         *           "status": "available",
+         *           "detail": "stable-aarch64-apple-darwin"
+         *         }
          *       ]
          *     }
          */
@@ -2949,6 +2962,8 @@ export interface components {
             folders: components["schemas"]["AgentToolFolder"][];
             /** @description Folders from provider.sandbox.toolchain_roots, searched before the PATH folders. */
             extra_folders: string[];
+            /** @description Installed language toolchains whose programs find their runtimes outside PATH. Empty on Windows. */
+            toolchains: components["schemas"]["AgentToolchain"][];
             /** @description The host home folder, so paths can be shown relative to it. */
             home?: string;
         };
@@ -2962,6 +2977,21 @@ export interface components {
             status: "available" | "left_out" | "system";
             /** @description Why a left_out folder is not shared. */
             reason?: string;
+        };
+        AgentToolchain: {
+            /** @description The language, such as Java, Rust or Python. */
+            name: string;
+            /** @description The folder Kingdom found, as configured. */
+            path: string;
+            /**
+             * @description available toolchains are shared read-only; left_out ones are not shared.
+             * @enum {string}
+             */
+            status: "available" | "left_out";
+            /** @description Why a left_out toolchain is not shared. */
+            reason?: string;
+            /** @description What is used, such as rustup's default toolchain. */
+            detail?: string;
         };
         PlanningSessionListResponse: {
             next_cursor?: string;
@@ -6703,7 +6733,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The folders on the PATH Kingdom started with, in order, and the configured extra folders. */
+            /** @description The folders on the PATH Kingdom started with, in order, the configured extra folders, and the language toolchains found outside PATH. */
             200: {
                 headers: {
                     [name: string]: unknown;
