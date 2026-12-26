@@ -32,10 +32,14 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 	}
 	home, tools, extra, project := filepath.Join(root, "home"), filepath.Join(root, "opt", "node", "bin"), filepath.Join(root, "extra"), filepath.Join(root, "project")
 	shims := filepath.Join(home, ".pyenv", "shims")
-	for _, directory := range []string{tools, extra, project, shims} {
+	rustup := filepath.Join(home, ".rustup")
+	for _, directory := range []string{tools, extra, project, shims, filepath.Join(rustup, "toolchains", "stable-aarch64-apple-darwin")} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(rustup, "settings.toml"), []byte("default_toolchain = \"stable-aarch64-apple-darwin\"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	service, err := opencode.NewService(opencode.ServiceConfig{
 		WorkDir: project, RuntimeRoot: filepath.Join(root, "runtime"), Requests: providerrequest.NewAuthority(nil, nil),
@@ -70,6 +74,10 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 	if !slices.Equal(payload.ExtraFolders, []string{extra}) || payload.Home == nil || *payload.Home != home {
 		t.Errorf("extra folders %v, home %v", payload.ExtraFolders, payload.Home)
 	}
+	if len(payload.Toolchains) != 1 || payload.Toolchains[0].Name != "Rust" || payload.Toolchains[0].Path != rustup ||
+		payload.Toolchains[0].Status != gen.AgentToolchainStatusAvailable || payload.Toolchains[0].Detail == nil || *payload.Toolchains[0].Detail != "stable-aarch64-apple-darwin" {
+		t.Errorf("toolchains = %+v, want rustup's default toolchain", payload.Toolchains)
+	}
 }
 
 func TestServerGetAgentToolsWithoutAProviderReturnsEmptyLists(t *testing.T) {
@@ -78,7 +86,7 @@ func TestServerGetAgentToolsWithoutAProviderReturnsEmptyLists(t *testing.T) {
 	if res.Code != http.StatusOK {
 		t.Fatalf("agent tools = %d (%s)", res.Code, res.Body.String())
 	}
-	if body := strings.TrimSpace(res.Body.String()); body != `{"extra_folders":[],"folders":[]}` {
+	if body := strings.TrimSpace(res.Body.String()); body != `{"extra_folders":[],"folders":[],"toolchains":[]}` {
 		t.Fatalf("body = %s, want empty lists, never null", body)
 	}
 }

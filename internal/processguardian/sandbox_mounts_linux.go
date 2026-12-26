@@ -175,6 +175,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		},
 	}
 	payload.Env = append(payload.Env, sandboxHomeEnvironment(linuxSandboxHome)...)
+	payload.Env = append(payload.Env, spec.Environment...)
 	payload.Env = append(payload.Env, ShellLocaleEnvironment(command.Env)...)
 	if spec.ProxyURL != "" || spec.ProxySocket != "" {
 		proxy, err := url.Parse(spec.ProxyURL)

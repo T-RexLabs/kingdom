@@ -25,6 +25,7 @@ describe("tools page", () => {
           { path: "/opt/homebrew/bin", status: "available" },
         ],
         extra_folders: ["/opt/toolchains/go"],
+        toolchains: [],
       },
     });
     render(<ToolsPage />);
@@ -49,12 +50,36 @@ describe("tools page", () => {
           { path: "/bin", status: "system" },
         ],
         extra_folders: [],
+        toolchains: [],
       },
     });
     render(<ToolsPage />);
     const rows = within(screen.getByRole("list", { name: "PATH folders" })).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual(["/usr/bin", "/Users/adam/bin", "~", "/bin"]);
     expect(screen.queryByRole("list", { name: "Extra folders" })).not.toBeInTheDocument();
+  });
+
+  it("lists toolchains with what they use, their limits or why they are left out", () => {
+    useAgentToolsMock.mockReturnValue({
+      data: {
+        home: "/Users/ada",
+        folders: [],
+        extra_folders: [],
+        toolchains: [
+          { name: "Java", path: "/Users/ada/.sdkman/candidates/java/current", status: "available" },
+          { name: "Rust", path: "/Users/ada/.rustup", status: "available", detail: "stable-aarch64-apple-darwin", note: "Toolchains a project pins that aren't installed are downloaded for each run." },
+          { name: "Python", path: "/Users/ada/work/pythons", status: "left_out", reason: "It overlaps the project or Kingdom's own files." },
+        ],
+      },
+    });
+    render(<ToolsPage />);
+    const rows = within(screen.getByRole("list", { name: "Toolchains" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Java~/.sdkman/candidates/java/currentAvailable",
+      "Rust~/.rustup (stable-aarch64-apple-darwin)Toolchains a project pins that aren't installed are downloaded for each run.Available",
+      "Python~/work/pythonsIt overlaps the project or Kingdom's own files.Left Out",
+    ]);
+    expect(screen.getByText("Package caches are shared by a run's agents and deleted when the run ends.")).toBeInTheDocument();
   });
 
   it("says it is loading until the folders arrive", () => {

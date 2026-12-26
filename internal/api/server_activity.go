@@ -150,11 +150,11 @@ func (s *Server) handleGetRunExecutionTasks(w http.ResponseWriter, r *http.Reque
 		s.writeInternalError(w, "fetch execution tasks failed")
 		return
 	}
-	response := gen.RunExecutionTaskList{State: gen.None, Tasks: []gen.RunExecutionTask{}}
+	response := gen.RunExecutionTaskList{State: gen.RunExecutionTaskListStateNone, Tasks: []gen.RunExecutionTask{}}
 	if found {
-		response.State = gen.Available
+		response.State = gen.RunExecutionTaskListStateAvailable
 		if list.Unreadable {
-			response.State = gen.Unreadable
+			response.State = gen.RunExecutionTaskListStateUnreadable
 		}
 		recordedAt := mustParseRFC3339(list.RecordedAt)
 		response.Sequence, response.RecordedAt = &list.Sequence, &recordedAt

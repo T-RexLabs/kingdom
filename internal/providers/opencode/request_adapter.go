@@ -179,7 +179,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if slices.Contains(actions, "shell") {
-		if prepared.home, err = processguardian.HoldRunHome(s.guardianRoot, s.runHomes, req.RunID, p.id); err != nil {
+		if prepared.home, err = processguardian.HoldRunHome(s.guardianRoot, s.runHomes, req.RunID, p.id, s.requests.commands.sandbox.seedRunHome); err != nil {
 			return Prepared{}, errors.Join(err, s.releaseScratch(prepared))
 		}
 		if prepared.scratch, err = processguardian.CreateShellScratch(s.guardianRoot, p.id); err != nil {

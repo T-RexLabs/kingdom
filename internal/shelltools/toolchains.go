@@ -1,0 +1,165 @@
+package shelltools
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Toolchain is a language toolchain installed outside PATH: its programs are
+// on PATH, but they find their runtimes through a variable or a folder in
+// the user's home that a sandboxed command would not otherwise see.
+type Toolchain struct {
+	Name string
+	// Path is the folder Kingdom found, as configured.
+	Path   string
+	Status Status
+	Reason string
+	// Detail names what is used, such as rustup's default toolchain; Note
+	// says what commands may not do with it.
+	Detail string
+	Note   string
+	// Roots are the read-only grants it adds; Env the variables it sets.
+	Roots []string
+	Env   []string
+	// Seed lists what each run's home needs before its commands start.
+	Seed []SeedEntry
+}
+
+// SeedEntry is one entry in a run's home, relative to it: a link to a host
+// folder, or a file with the content Kingdom read when it started.
+type SeedEntry struct {
+	Path    string
+	Link    string
+	Content []byte
+}
+
+const (
+	reasonNoJava      = "It has no bin/java."
+	reasonNoToolchain = "It has no installed toolchains."
+
+	noteRust   = "Toolchains a project pins that aren't installed are downloaded for each run; components can't be added to installed ones."
+	notePython = "Only installed Pythons are used."
+)
+
+// DiscoverToolchains finds the toolchains of uv, rustup and SDKMAN or any
+// JDK named by JAVA_HOME, from the environment Kingdom started with. Their
+// folders follow the same rules as PATH folders. A toolchain that isn't
+// installed is not listed.
+func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
+	d := newDiscovery(opts)
+	var toolchains []Toolchain
+	if java := getenv("JAVA_HOME"); java != "" {
+		toolchains = append(toolchains, d.java(java))
+	}
+	rustup := getenv("RUSTUP_HOME")
+	if rustup == "" && opts.Home != "" {
+		rustup = filepath.Join(opts.Home, ".rustup")
+	}
+	if rust, ok := d.rust(rustup); ok {
+		toolchains = append(toolchains, rust)
+	}
+	python := getenv("UV_PYTHON_INSTALL_DIR")
+	switch {
+	case python != "":
+	case getenv("XDG_DATA_HOME") != "":
+		python = filepath.Join(getenv("XDG_DATA_HOME"), "uv", "python")
+	case opts.Home != "":
+		python = filepath.Join(opts.Home, ".local", "share", "uv", "python")
+	}
+	if uv, ok := d.uv(python); ok {
+		toolchains = append(toolchains, uv)
+	}
+	return toolchains
+}
+
+// java shares the JDK and names it in JAVA_HOME, which Java's launchers and
+// build tools such as Maven and Gradle read.
+func (d *discovery) java(path string) Toolchain {
+	toolchain := Toolchain{Name: "Java", Path: path}
+	status, reason, resolved := d.classify(path)
+	if status == Available && !executable(filepath.Join(resolved, "bin", "java")) {
+		status, reason = LeftOut, reasonNoJava
+	}
+	toolchain.Status, toolchain.Reason = status, reason
+	if status == Available {
+		toolchain.Roots = []string{resolved}
+		toolchain.Env = []string{"JAVA_HOME=" + resolved}
+	}
+	return toolchain
+}
+
+// rust shares rustup's installed toolchains. rustup's proxies look in
+// $HOME/.rustup, so each run's home gets the host's settings and a link to
+// each toolchain; a toolchain a project pins that isn't installed downloads
+// into the run's home, never the host's.
+func (d *discovery) rust(rustup string) (Toolchain, bool) {
+	entries, err := os.ReadDir(filepath.Join(rustup, "toolchains"))
+	if rustup == "" || err != nil {
+		return Toolchain{}, false
+	}
+	toolchain := Toolchain{Name: "Rust", Path: rustup, Status: LeftOut, Reason: reasonNoToolchain}
+	refused := ""
+	var granted []string
+	for _, entry := range entries {
+		status, reason, resolved := d.classify(filepath.Join(rustup, "toolchains", entry.Name()))
+		if status != Available {
+			// A stray file or a broken link is no toolchain; a folder the
+			// sharing rules refuse is the reason to show.
+			if reason != reasonMissing && refused == "" {
+				refused = reason
+			}
+			continue
+		}
+		granted = append(granted, entry.Name())
+		toolchain.Roots = append(toolchain.Roots, resolved)
+		toolchain.Seed = append(toolchain.Seed, SeedEntry{Path: filepath.Join(".rustup", "toolchains", entry.Name()), Link: resolved})
+	}
+	if len(granted) == 0 {
+		if refused != "" {
+			toolchain.Reason = refused
+		}
+		return Toolchain{Name: toolchain.Name, Path: toolchain.Path, Status: LeftOut, Reason: toolchain.Reason}, true
+	}
+	toolchain.Status, toolchain.Reason, toolchain.Note = Available, "", noteRust
+	if settings, err := os.ReadFile(filepath.Join(rustup, "settings.toml")); err == nil {
+		toolchain.Seed = append(toolchain.Seed, SeedEntry{Path: filepath.Join(".rustup", "settings.toml"), Content: settings})
+		if name := rustupDefault(string(settings)); slices.Contains(granted, name) {
+			toolchain.Detail = name
+		}
+	}
+	return toolchain, true
+}
+
+// uv shares the Pythons uv installed. Commands may not download others.
+func (d *discovery) uv(path string) (Toolchain, bool) {
+	if info, err := os.Stat(path); path == "" || err != nil || !info.IsDir() {
+		return Toolchain{}, false
+	}
+	toolchain := Toolchain{Name: "Python", Path: path}
+	status, reason, resolved := d.classify(path)
+	toolchain.Status, toolchain.Reason = status, reason
+	if status == Available {
+		toolchain.Roots = []string{resolved}
+		toolchain.Env = []string{"UV_PYTHON_INSTALL_DIR=" + resolved, "UV_PYTHON_DOWNLOADS=never"}
+		toolchain.Note = notePython
+	}
+	return toolchain, true
+}
+
+func executable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+}
+
+// rustupDefault reads default_toolchain from rustup's settings.toml.
+func rustupDefault(settings string) string {
+	for line := range strings.SplitSeq(settings, "\n") {
+		key, value, found := strings.Cut(line, "=")
+		if found && strings.TrimSpace(key) == "default_toolchain" {
+			return strings.Trim(strings.TrimSpace(value), `"`)
+		}
+	}
+	return ""
+}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -135,6 +136,9 @@ func validateSandboxSpec(command Command) error {
 			return fmt.Errorf("sandbox PATH folder contains a list separator")
 		}
 	}
+	if err := validateToolchainEnvironment(sandbox); err != nil {
+		return err
+	}
 	for _, hidden := range sandbox.HiddenPaths {
 		inside := false
 		for _, root := range sandbox.ToolchainRoots {
@@ -172,4 +176,35 @@ func validateSandboxSpec(command Command) error {
 func pathInside(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+// toolchainVariables are the variables a command's toolchains may set: a
+// folder in a toolchain root, or one fixed value.
+var toolchainVariables = map[string][]string{
+	"JAVA_HOME":             nil,
+	"UV_PYTHON_INSTALL_DIR": nil,
+	"UV_PYTHON_DOWNLOADS":   {"never"},
+}
+
+func validateToolchainEnvironment(sandbox *SandboxSpec) error {
+	seen := map[string]bool{}
+	for _, entry := range sandbox.Environment {
+		name, value, _ := strings.Cut(entry, "=")
+		values, known := toolchainVariables[name]
+		if !known || seen[name] {
+			return fmt.Errorf("sandbox toolchain variable %q is not allowed", name)
+		}
+		seen[name] = true
+		if values != nil {
+			if !slices.Contains(values, value) {
+				return fmt.Errorf("sandbox toolchain variable %s has an unsupported value", name)
+			}
+			continue
+		}
+		if !filepath.IsAbs(value) || filepath.Clean(value) != value ||
+			!slices.ContainsFunc(sandbox.ToolchainRoots, func(root string) bool { return pathInside(root, value) }) {
+			return fmt.Errorf("sandbox toolchain variable %s must name a folder in a toolchain root", name)
+		}
+	}
+	return nil
 }

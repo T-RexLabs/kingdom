@@ -69,6 +69,9 @@ type SandboxSpec struct {
 	Path []string `json:",omitempty"`
 	// HiddenPaths are folders inside ToolchainRoots the command cannot read.
 	HiddenPaths []string `json:",omitempty"`
+	// Environment names the toolchains in ToolchainRoots that their programs
+	// find through a variable, such as JAVA_HOME.
+	Environment []string `json:",omitempty"`
 	// ScratchDir is the request's temporary directory, private to its
 	// commands. HomeDir is the run's home directory, shared by every command
 	// of the run, so package caches persist across its steps.

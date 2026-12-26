@@ -25,7 +25,7 @@ func TestTickSweepReleasesTheHomesOfEndedRunsOnly(t *testing.T) {
 	homes := filepath.Join(t.TempDir(), "homes")
 	paths := map[string]string{}
 	for _, run := range []string{"run_live", "run_waiting", "run_done", "run_failed", "run_cancelled", "run_deleted"} {
-		home, err := processguardian.HoldRunHome(runtimeRoot, homes, run, "request-"+run)
+		home, err := processguardian.HoldRunHome(runtimeRoot, homes, run, "request-"+run, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

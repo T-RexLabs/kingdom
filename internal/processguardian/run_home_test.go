@@ -26,15 +26,15 @@ func runEnded(context.Context) (bool, error) { return true, nil }
 func TestRunHomeIsSharedByTheRunsRequestsOnly(t *testing.T) {
 	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
-	first, err := HoldRunHome(runtimeRoot, homes, "run-a", "request-1")
+	first, err := HoldRunHome(runtimeRoot, homes, "run-a", "request-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := HoldRunHome(runtimeRoot, homes, "run-a", "request-2")
+	second, err := HoldRunHome(runtimeRoot, homes, "run-a", "request-2", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := HoldRunHome(runtimeRoot, homes, "run-b", "request-3")
+	other, err := HoldRunHome(runtimeRoot, homes, "run-b", "request-3", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRunHomeLastsUntilTheRunAndEveryHolderRelease(t *testing.T) {
 	homes := testHomes(t)
 	t.Setenv("TMPDIR", t.TempDir())
 	runtimeRoot := t.TempDir()
-	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestRunHomeLastsUntilTheRunAndEveryHolderRelease(t *testing.T) {
 func TestRestartKeepsRunHomes(t *testing.T) {
 	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
-	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRestartKeepsRunHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireScratch(t, home, true)
-	again, err := HoldRunHome(runtimeRoot, homes, "run", "next-request")
+	again, err := HoldRunHome(runtimeRoot, homes, "run", "next-request", nil)
 	if err != nil || again != home {
 		t.Fatalf("the run's next request got %s (%v), want %s", again, err, home)
 	}
@@ -115,14 +115,14 @@ func TestRestartKeepsRunHomes(t *testing.T) {
 func TestRunHomeThatVanishedIsReplaced(t *testing.T) {
 	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
-	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(home); err != nil {
 		t.Fatal(err)
 	}
-	replacement, err := HoldRunHome(runtimeRoot, homes, "run", "next-request")
+	replacement, err := HoldRunHome(runtimeRoot, homes, "run", "next-request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestRunHomeThatVanishedIsReplaced(t *testing.T) {
 func TestRunHomeWithReadOnlyCachesIsRemoved(t *testing.T) {
 	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
-	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestParallelRequestsOfOneRunShareOneHome(t *testing.T) {
 	var wait sync.WaitGroup
 	for i := range paths {
 		wait.Go(func() {
-			path, err := HoldRunHome(runtimeRoot, homes, "run", fmt.Sprintf("request-%d", i))
+			path, err := HoldRunHome(runtimeRoot, homes, "run", fmt.Sprintf("request-%d", i), nil)
 			if err != nil {
 				t.Error(err)
 			}
@@ -195,7 +195,7 @@ func TestParallelRequestsOfOneRunShareOneHome(t *testing.T) {
 func TestRunHomeOfARunThatIsLiveAgainIsKept(t *testing.T) {
 	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
-	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,8 +207,35 @@ func TestRunHomeOfARunThatIsLiveAgainIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireScratch(t, home, true)
-	if again, err := HoldRunHome(runtimeRoot, homes, "run", "next"); err != nil || again != home {
+	if again, err := HoldRunHome(runtimeRoot, homes, "run", "next", nil); err != nil || again != home {
 		t.Fatalf("the live run's next request got %s (%v), want %s", again, err, home)
+	}
+}
+
+func TestNewRunHomeIsPreparedOnce(t *testing.T) {
+	homes := testHomes(t)
+	runtimeRoot := t.TempDir()
+	prepared := 0
+	prepare := func(home string) error {
+		prepared++
+		return os.WriteFile(filepath.Join(home, "seeded"), nil, 0o600)
+	}
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "first", prepare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HoldRunHome(runtimeRoot, homes, "run", "second", prepare); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "seeded")); err != nil || prepared != 1 {
+		t.Fatalf("prepared %d times, seed %v; want once, before the first request", prepared, err)
+	}
+	if _, err := HoldRunHome(runtimeRoot, homes, "failing", "request", func(string) error { return os.ErrPermission }); err == nil {
+		t.Fatal("a home that could not be prepared was used")
+	}
+	entries, _ := os.ReadDir(homes)
+	if len(entries) != 1 {
+		t.Fatalf("a home that could not be prepared was kept: %v", entries)
 	}
 }
 
@@ -217,7 +244,7 @@ func TestNewRunHomeProvidesItsFolders(t *testing.T) {
 		t.Skip("Windows homes provide AppData")
 	}
 	homes := testHomes(t)
-	home, err := HoldRunHome(t.TempDir(), homes, "run", "request")
+	home, err := HoldRunHome(t.TempDir(), homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
