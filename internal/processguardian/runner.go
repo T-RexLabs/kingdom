@@ -208,12 +208,12 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 	ownershipPersisted := false
 	if persist != nil {
 		if command.Sandbox != nil && command.Sandbox.TrackScratch {
-			if err := recordCommandScratch(r.runtimeRoot, guardID, command.Sandbox.ScratchDir); err != nil {
+			if err := recordCommandScratch(r.runtimeRoot, guardID, command.Sandbox.ScratchDir, command.Sandbox.HomeDir); err != nil {
 				_ = childStdinWriter.Close()
 				result, cleanupErr := r.abortAcknowledgedLaunch(controlWriter, statuses, cmd, status.Ownership, false, retainGuardian, nil)
 				closeFiles(stdoutReader, stderrReader)
 				// The failed scratch record kept the managed payload gated.
-				// The request still holds and later releases its scratch directory.
+				// The request still holds and later releases its scratch and home.
 				result.Ownership = Ownership{}
 				return nil, &LaunchError{Cause: errors.Join(fmt.Errorf("record managed shell scratch: %w", err), cleanupErr), Result: result}
 			}

@@ -31,7 +31,7 @@ func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *test
 		},
 	}
 	_, err := service.Prepare(context.Background(), ExecuteRequest{
-		AttemptID: "attempt", InvocationID: "invocation", Agent: "builder",
+		AttemptID: "attempt", InvocationID: "invocation", RunID: "run", Agent: "builder",
 		System: "build", WorkspacePath: t.TempDir(),
 	})
 	if !errors.Is(err, unavailable) {
@@ -110,7 +110,7 @@ func TestSandboxPreflightUsesApprovedDestinationsForCanonicalNode(t *testing.T) 
 				},
 			}
 			_, err = service.Prepare(t.Context(), ExecuteRequest{
-				AttemptID: "attempt", InvocationID: "invocation", Agent: "builder",
+				AttemptID: "attempt", InvocationID: "invocation", RunID: "run", Agent: "builder",
 				System: "build", WorkspacePath: fixture.workspace,
 			})
 			if !errors.Is(err, probeErr) {
@@ -135,7 +135,8 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesTheRequestScratch(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, scratch)
+	home := t.TempDir()
+	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, scratch, home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +150,17 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesTheRequestScratch(t *testi
 	} else if !slices.Contains(sandbox.spec.ProtectedPaths, nestedGit) {
 		t.Fatalf("missing nested reserved path: %v", sandbox.spec.ProtectedPaths)
 	}
-	if sandbox.spec.ScratchDir != scratch || !sandbox.spec.TrackScratch || sandbox.spec.ProxyURL != "" {
+	if sandbox.spec.ScratchDir != scratch || sandbox.spec.HomeDir != home || !sandbox.spec.TrackScratch || sandbox.spec.ProxyURL != "" {
 		t.Fatalf("unexpected scratch or proxy configuration: %+v", sandbox.spec)
 	}
-	if _, err := cfg.prepare(context.Background(), workspace, nestedGit, providerrequest.CommandClaim{}, scratch); err == nil {
+	if _, err := cfg.prepare(context.Background(), workspace, nestedGit, providerrequest.CommandClaim{}, scratch, home); err == nil {
 		t.Fatal("admitted a working directory inside protected Git state")
 	}
-	if _, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, filepath.Join(workspace, "nested")); err == nil {
+	if _, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, filepath.Join(workspace, "nested"), home); err == nil {
 		t.Fatal("admitted a scratch directory inside the workspace")
+	}
+	if _, err := cfg.prepare(context.Background(), workspace, workspace, providerrequest.CommandClaim{}, scratch, filepath.Join(workspace, "nested")); err == nil {
+		t.Fatal("admitted a home directory inside the workspace")
 	}
 	sandbox.close(processguardian.Result{Quiescent: true})
 	if _, err := os.Stat(scratch); err != nil {
@@ -186,7 +190,7 @@ func TestShellSandboxReleasesBrokerPortWhenCommandStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim := providerrequest.CommandClaim{Network: policyguard.NetworkScope{AllowedDomains: []string{"registry.npmjs.org"}}}
-	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch)
+	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,5 +213,16 @@ func TestShellSandboxReleasesBrokerPortWhenCommandStops(t *testing.T) {
 	_ = competing.Close()
 	if err := processguardian.ReleaseShellScratch(context.Background(), cfg.runtimeRoot, "request"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestShellRequestMustBelongToARun(t *testing.T) {
+	req := ExecuteRequest{AttemptID: "attempt", InvocationID: "invocation", WorkspacePath: t.TempDir(), System: "system", Agent: "qa-validator"}
+	if err := requirePrepareRequest(req); err == nil || !strings.Contains(err.Error(), "run") {
+		t.Fatalf("a shell request without a run was accepted: %v", err)
+	}
+	req.Agent = "reviewer"
+	if err := requirePrepareRequest(req); err != nil {
+		t.Fatalf("a request without the shell needs no run: %v", err)
 	}
 }

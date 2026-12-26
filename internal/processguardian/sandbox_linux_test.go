@@ -22,7 +22,7 @@ import (
 )
 
 func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
-	workspace, scratch := t.TempDir(), t.TempDir()
+	workspace, scratch, home := t.TempDir(), t.TempDir(), t.TempDir()
 	state := filepath.Join(workspace, ".kingdom")
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 	}
 	args, payload, files, err := linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace, Env: []string{"TERM=dumb", "GOFLAGS=-buildvcs=true", "OPENAI_API_KEY=provider-key", "KINGDOM_PROCESS_INSTANCE=host-token"},
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{state}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home, ProtectedPaths: []string{state}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 		{"--tmpfs", state, "--remount-ro", state},
 		{"--unshare-pid"},
 		{"--perms", "01777", "--tmpfs", "/tmp"},
-		{"--bind", filepath.Join(scratch, "home"), linuxSandboxHome, "--bind", filepath.Join(scratch, "tmp"), linuxSandboxTemporary},
+		{"--bind", home, linuxSandboxHome, "--bind", scratch, linuxSandboxTemporary},
 		{"--unshare-net"},
 		{"--ro-bind-try", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/tls/certs/ca-bundle.crt"},
 		{"--ro-bind-try", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"},
@@ -55,7 +55,8 @@ func TestLinuxSandboxPlanUsesScopedWorkspaceMounts(t *testing.T) {
 			t.Errorf("missing Bubblewrap settings %v", expected)
 		}
 	}
-	if payload.Dir != workspace || !slices.Contains(payload.Env, "TERM=dumb") || !slices.Contains(payload.Env, "GOFLAGS=-buildvcs=false") {
+	if payload.Dir != workspace || !slices.Contains(payload.Env, "TERM=dumb") || !slices.Contains(payload.Env, "GOFLAGS=-buildvcs=false") ||
+		!slices.Contains(payload.Env, "HOME="+linuxSandboxHome) || !slices.Contains(payload.Env, "XDG_RUNTIME_DIR="+linuxSandboxHome+"/.runtime") {
 		t.Fatalf("unexpected shell payload: %+v", payload)
 	}
 	for _, entry := range payload.Env {
@@ -84,7 +85,7 @@ func TestLinuxSandboxPlanSearchesTheGivenPathFirst(t *testing.T) {
 	}
 	args, payload, files, err := linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ToolchainRoots: []string{tools}, Path: []string{bin, "/usr/bin"}, HiddenPaths: []string{state}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(), ToolchainRoots: []string{tools}, Path: []string{bin, "/usr/bin"}, HiddenPaths: []string{state}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +166,7 @@ func TestLinuxSandboxRejectsProtectedSystemPaths(t *testing.T) {
 	}
 	_, _, _, err = linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{"/usr/kingdom-private-state"}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(), ProtectedPaths: []string{"/usr/kingdom-private-state"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "overlaps protected path") {
 		t.Fatalf("expected a read-only mount refusal for protected system path: %v", err)
@@ -180,7 +181,7 @@ func TestLinuxSandboxKeepsTemporaryDirectoryPrivate(t *testing.T) {
 	}
 	_, _, _, err = linuxSandboxPlan(executable, Command{
 		Path: "/bin/sh", Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ToolchainRoots: []string{"/tmp"}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(), ToolchainRoots: []string{"/tmp"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "cannot replace the private /tmp directory") {
 		t.Fatalf("expected rejection of a toolchain mount over private scratch: %v", err)
@@ -315,7 +316,7 @@ func TestLinuxBubblewrapIsolation(t *testing.T) {
 	)
 	handle, err := runner.Start(ctx, Command{
 		Path: "/bin/sh", Args: []string{"-c", script}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), ReservedNames: []string{"opencode.json"}},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), ReservedNames: []string{"opencode.json"}},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +375,7 @@ func TestLinuxBubblewrapRunsAlternatives(t *testing.T) {
 	workspace := t.TempDir()
 	handle, err := runner.Start(ctx, Command{
 		Path: "/bin/sh", Args: []string{"-c", `test -x "$1" && ! touch /etc/alternatives/new 2>/dev/null`, "sh", links[program]}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +413,7 @@ func TestLinuxBubblewrapCancellation(t *testing.T) {
 				// Use builtins so readiness identifies the process that will
 				// handle TERM, with no pending foreground fork to race it.
 				Args:    []string{"-c", test.trap + "; echo ready; while :; do :; done"},
-				Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+				Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()},
 			}, func(context.Context, Ownership) error { return nil })
 			if err != nil {
 				t.Fatal(err)
@@ -459,7 +460,7 @@ func TestLinuxOrphanedCommandEndsWithItsGuardian(t *testing.T) {
 		workspace := t.TempDir()
 		h, err := runner.Start(t.Context(), Command{
 			Path: "/bin/sh", Dir: workspace, Args: []string{"-c", "echo ready; (setsid sleep 60 &); exec sleep 60"},
-			Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+			Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()},
 		}, func(context.Context, Ownership) error { return nil })
 		if err != nil {
 			t.Fatal(err)
@@ -667,4 +668,13 @@ func evaluateLinuxSandboxFilter(t *testing.T, program []unix.SockFilter, words m
 	}
 	t.Fatal("socket filter ended without a decision")
 	return 0
+}
+
+func TestLinuxCommandsShareTheRunHomeButNotTheirTemporaryFolder(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, t.Context(), runner)
+	requireRunHomeSharedAndTempPrivate(t, runner, t.TempDir())
 }

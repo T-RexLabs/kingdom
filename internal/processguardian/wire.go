@@ -109,11 +109,18 @@ func validateWireSpec(spec wireSpec) error {
 
 func validateSandboxSpec(command Command) error {
 	sandbox := command.Sandbox
-	if !filepath.IsAbs(sandbox.Workspace) || !filepath.IsAbs(sandbox.ScratchDir) || !filepath.IsAbs(command.Dir) {
-		return fmt.Errorf("sandbox workspace, scratch directory, and working directory must be absolute")
+	if !filepath.IsAbs(sandbox.Workspace) || !filepath.IsAbs(sandbox.ScratchDir) || !filepath.IsAbs(sandbox.HomeDir) || !filepath.IsAbs(command.Dir) {
+		return fmt.Errorf("sandbox workspace, scratch, home, and working directory must be absolute")
 	}
-	relative, err := filepath.Rel(sandbox.Workspace, command.Dir)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	for _, private := range []string{sandbox.ScratchDir, sandbox.HomeDir} {
+		if pathInside(sandbox.Workspace, private) || pathInside(private, sandbox.Workspace) {
+			return fmt.Errorf("sandbox scratch and home must be outside the workspace")
+		}
+	}
+	if pathInside(sandbox.ScratchDir, sandbox.HomeDir) || pathInside(sandbox.HomeDir, sandbox.ScratchDir) {
+		return fmt.Errorf("sandbox scratch and home must be separate")
+	}
+	if !pathInside(sandbox.Workspace, command.Dir) {
 		return fmt.Errorf("sandbox working directory must be in the workspace")
 	}
 	for _, paths := range [][]string{sandbox.ProtectedPaths, sandbox.ConfiguredProtectedPaths, sandbox.ToolchainRoots, sandbox.Path, sandbox.HiddenPaths} {
@@ -159,4 +166,10 @@ func validateSandboxSpec(command Command) error {
 		}
 	}
 	return nil
+}
+
+// pathInside reports whether path is root or inside it.
+func pathInside(root, path string) bool {
+	relative, err := filepath.Rel(root, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }

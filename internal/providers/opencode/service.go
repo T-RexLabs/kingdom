@@ -76,10 +76,12 @@ type Service struct {
 	// guardianRoot holds the durable stop evidence of the guardians this
 	// service starts.
 	guardianRoot string
-	startLimit   time.Duration
-	stopBudget   time.Duration
-	ctx          context.Context
-	cancel       context.CancelFunc
+	// runHomes is where the shared homes of runs are created.
+	runHomes   string
+	startLimit time.Duration
+	stopBudget time.Duration
+	ctx        context.Context
+	cancel     context.CancelFunc
 
 	requests *requestRuntime
 
@@ -187,8 +189,18 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err := processguardian.ReleaseStaleShellScratch(context.Background(), cfg.RuntimeRoot); err != nil {
 		slog.Warn("stale shell scratch cleanup deferred", "error", err)
 	}
+	runHomes, err := processguardian.RunHomesDirectory()
+	if err != nil {
+		return nil, err
+	}
+	// The sandbox denies protected paths after it grants a run's home.
+	for _, protected := range sandbox.protectedPaths {
+		if overlaps, err := sandboxPathsOverlap(runHomes, protected); err != nil || overlaps {
+			return nil, fmt.Errorf("configure required shell sandbox: the folder of runs' shell homes %q overlaps protected path %q", runHomes, protected)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
+	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, runHomes: runHomes, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err

@@ -22,7 +22,7 @@ func TestSandboxSpecValidatesPathAndHiddenFolders(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			spec := test.spec
-			spec.Workspace, spec.ScratchDir = workspace, t.TempDir()
+			spec.Workspace, spec.ScratchDir, spec.HomeDir = workspace, t.TempDir(), t.TempDir()
 			err := validateSandboxSpec(Command{Path: "/bin/sh", Dir: workspace, Sandbox: &spec})
 			if test.reject == "" && err != nil || test.reject != "" && (err == nil || !strings.Contains(err.Error(), test.reject)) {
 				t.Fatalf("error %v, want %q", err, test.reject)

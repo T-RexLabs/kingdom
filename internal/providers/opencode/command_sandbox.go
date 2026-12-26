@@ -125,9 +125,9 @@ type commandSandbox struct {
 	runtimeRoot string
 }
 
-// prepare sets up one command's sandbox in the request's shared scratch
-// directory, which the request created and releases.
-func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim, scratch string) (*commandSandbox, error) {
+// prepare sets up one command's sandbox in the request's scratch and the
+// run's home, which the request holds and releases.
+func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim, scratch, home string) (*commandSandbox, error) {
 	root, err := resolveCommandDirectory(workspace, ".")
 	if err != nil {
 		return nil, err
@@ -169,11 +169,13 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 			configuredProtected = append(configuredProtected, path)
 		}
 	}
-	if scratch == "" || pathWithin(root, scratch) || pathWithin(scratch, root) {
-		return nil, fmt.Errorf("private shell scratch directory must be outside the workspace")
+	for _, private := range []string{scratch, home} {
+		if private == "" || pathWithin(root, private) || pathWithin(private, root) {
+			return nil, fmt.Errorf("shell scratch and home directories must be outside the workspace")
+		}
 	}
 	sandbox := &commandSandbox{runtimeRoot: cfg.runtimeRoot, spec: processguardian.SandboxSpec{
-		Workspace: root, ScratchDir: scratch, TrackScratch: true,
+		Workspace: root, ScratchDir: scratch, HomeDir: home, TrackScratch: true,
 		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: roots, Path: path, HiddenPaths: hidden,
 	}}
 	if runtime.GOOS == "linux" {

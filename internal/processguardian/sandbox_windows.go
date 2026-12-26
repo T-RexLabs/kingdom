@@ -124,14 +124,16 @@ func runWindowsSandboxProbe(useProxy bool) error {
 		return err
 	}
 	defer os.RemoveAll(root)
-	workspace, scratch, protected := filepath.Join(root, "workspace"), filepath.Join(root, "scratch"), filepath.Join(root, "workspace", "protected")
-	for _, path := range []string{workspace, scratch, protected} {
+	workspace, scratch, home, protected := filepath.Join(root, "workspace"), filepath.Join(root, "scratch"), filepath.Join(root, "home"), filepath.Join(root, "workspace", "protected")
+	for _, path := range []string{workspace, scratch, home, protected} {
 		if err := os.Mkdir(path, 0o700); err != nil {
 			return err
 		}
 	}
-	if err := securefs.ProtectCurrentUserOnlyPath(scratch); err != nil {
-		return fmt.Errorf("protect PSEC scratch probe: %w", err)
+	for _, path := range []string{scratch, home} {
+		if err := securefs.ProtectCurrentUserOnlyPath(path); err != nil {
+			return fmt.Errorf("protect PSEC scratch probe: %w", err)
+		}
 	}
 	for _, path := range []string{filepath.Join(protected, "marker"), filepath.Join(root, "marker")} {
 		if err := os.WriteFile(path, []byte("probe"), 0o600); err != nil {
@@ -178,7 +180,7 @@ func runWindowsSandboxProbe(useProxy bool) error {
 		` & ` + windowsSandboxDirectProbe(curl, canary) + ` && exit /b 45` +
 		` & exit /b 0`
 	command := Command{Path: filepath.Join(system, "cmd.exe"), Args: []string{"/C", probe}, Dir: workspace, Sandbox: &SandboxSpec{
-		Workspace: workspace, ScratchDir: scratch, ProtectedPaths: []string{protected}, ProxyURL: proxyURL,
+		Workspace: workspace, ScratchDir: scratch, HomeDir: home, ProtectedPaths: []string{protected}, ProxyURL: proxyURL,
 	}}
 	process, thread, _, securityEnvironment, err := createSuspendedSandboxedCommand(command, job, input, output, output)
 	if err != nil {
@@ -258,15 +260,21 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 	if err != nil {
 		return command, policy, fmt.Errorf("resolve Windows sandbox scratch directory: %w", err)
 	}
-	if windowsSandboxWithin(workspace, scratch) || windowsSandboxWithin(scratch, workspace) {
-		return command, policy, fmt.Errorf("Windows sandbox workspace and scratch must be separate")
+	home, err := windowsSandboxDirectory(spec.HomeDir)
+	if err != nil {
+		return command, policy, fmt.Errorf("resolve Windows sandbox home directory: %w", err)
+	}
+	for _, private := range []string{scratch, home} {
+		if windowsSandboxWithin(workspace, private) || windowsSandboxWithin(private, workspace) {
+			return command, policy, fmt.Errorf("Windows sandbox workspace, scratch and home must be separate")
+		}
 	}
 	directory, err := windowsSandboxDirectory(command.Dir)
 	if err != nil || !windowsSandboxWithin(workspace, directory) {
 		return command, policy, fmt.Errorf("Windows sandbox working directory must be inside the workspace")
 	}
 	command.Dir = directory
-	policy.writable = []string{workspace, scratch}
+	policy.writable = []string{workspace, scratch, home}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return command, policy, err
@@ -333,7 +341,7 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 			return command, policy, err
 		}
 	}
-	command.Env = windowsSandboxEnvironment(command.Env, spec.Path, spec.ProxyURL, windowsRoot, system, scratch)
+	command.Env = windowsSandboxEnvironment(command.Env, spec.Path, spec.ProxyURL, windowsRoot, system, scratch, home)
 	return command, policy, nil
 }
 
@@ -400,7 +408,7 @@ func windowsSandboxPackageFamily() (string, error) {
 	return name, nil
 }
 
-func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoot, system, scratch string) []string {
+func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoot, system, scratch, home string) []string {
 	// Only language/locale hints from the host bridge survive. cmd.exe and the
 	// Windows loader need an authoritative SystemRoot and a constrained PATH.
 	path := append([]string{system}, folders...)
@@ -408,7 +416,8 @@ func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoo
 		"SYSTEMROOT=" + windowsRoot, "WINDIR=" + windowsRoot, "SYSTEMDRIVE=" + filepath.VolumeName(windowsRoot),
 		"COMSPEC=" + filepath.Join(system, "cmd.exe"), "PATHEXT=.COM;.EXE;.BAT;.CMD",
 		"PATH=" + strings.Join(path, ";"),
-		"HOME=" + scratch, "USERPROFILE=" + scratch, "APPDATA=" + scratch, "LOCALAPPDATA=" + scratch,
+		"HOME=" + home, "USERPROFILE=" + home,
+		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
 		"TEMP=" + scratch, "TMP=" + scratch, "GIT_TERMINAL_PROMPT=0",
 	}
 	env = append(env, ShellLocaleEnvironment(inherited)...)

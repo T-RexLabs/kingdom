@@ -88,7 +88,7 @@ func TestLinuxNativeHTTPSBroker(t *testing.T) {
 		Path: "/bin/sh", Dir: workspace,
 		Args: []string{"-c", `exec "$1" --native-test-https-client "$2"`, "native-test", client, upstream.Listener.Addr().String()},
 		Sandbox: &processguardian.SandboxSpec{
-			Workspace: workspace, ScratchDir: t.TempDir(), ProxyURL: broker.ProxyURL, ProxySocket: broker.SocketPath,
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), ProxyURL: broker.ProxyURL, ProxySocket: broker.SocketPath,
 		},
 	}, func(context.Context, processguardian.Ownership) error { return nil })
 	if err != nil {

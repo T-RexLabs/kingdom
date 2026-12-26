@@ -49,9 +49,10 @@ type commandResult struct {
 // its command guardians.
 type commandRegistration struct {
 	workspace string
-	// scratch is the request's private home and temporary directory, shared by
-	// all of its commands.
+	// scratch is the request's temporary directory, shared by its commands;
+	// home is the run's home directory, shared by every command of the run.
 	scratch    string
+	home       string
 	ownership  func(context.Context, CommandGuardianOwnership) error
 	quiescence func(context.Context, CommandGuardianQuiescence) error
 	calls      map[string]*commandCall
@@ -288,7 +289,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 			registration.turns.abandon()
 		}
 	}()
-	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim, registration.scratch)
+	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim, registration.scratch, registration.home)
 	if err == nil {
 		defer func() { sandbox.close(result) }()
 		command := shellCommand(in.Command, in.Cwd, b.env)

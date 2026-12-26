@@ -20,9 +20,15 @@ func scriptedShell(command string) fakeToolCall {
 // returns the scratch directory its commands share.
 func (h *stockHarness) prepareShellRequest(attempt, invocation, prompt string) (ExecuteRequest, string) {
 	h.t.Helper()
+	return h.prepareShellRequestInRun("run", attempt, invocation, prompt)
+}
+
+func (h *stockHarness) prepareShellRequestInRun(run, attempt, invocation, prompt string) (ExecuteRequest, string) {
+	h.t.Helper()
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner(attempt, invocation)
 	req := h.builderRequest(invocation, attempt, prompt)
+	req.RunID = run
 	h.guardianRecorder(&req, attempt, invocation)
 	prepared, err := h.service.Prepare(context.Background(), req)
 	if err != nil {
@@ -153,4 +159,28 @@ func TestStockServiceStartReleasesTheScratchOfEndedRequests(t *testing.T) {
 	// what a crash left held.
 	h.startService(t)
 	requireGone(t, scratch)
+}
+
+func TestStockRequestsOfOneRunShareTheirHome(t *testing.T) {
+	h := newStockHarness(t)
+	execute := func(run, attempt, command string) string {
+		t.Helper()
+		req, _ := h.prepareShellRequestInRun(run, attempt, "inv-"+attempt, fakeTurnScript([]fakeToolCall{scriptedShell(command)}))
+		if _, err := h.service.Execute(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		calls := h.model.Calls()
+		results := calls[len(calls)-1].ToolResults
+		if len(results) != 1 {
+			t.Fatalf("results %q", results)
+		}
+		return results[0]
+	}
+	execute("run", "builder", `echo cached > "$XDG_CACHE_HOME/entry" && echo temp > "$TMPDIR/entry"`)
+	if output := execute("run", "validator", `cat "$XDG_CACHE_HOME/entry"; test -e "$TMPDIR/entry" && echo leaked; true`); !strings.Contains(output, "cached") || strings.Contains(output, "leaked") {
+		t.Fatalf("the run's next request saw %q, want its home's cache and a fresh temporary directory", output)
+	}
+	if output := execute("other-run", "other", `cat "$XDG_CACHE_HOME/entry" 2>/dev/null || echo missing`); !strings.Contains(output, "missing") {
+		t.Fatalf("another run saw %q in its home", output)
+	}
 }

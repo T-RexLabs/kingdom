@@ -21,8 +21,8 @@ func probeSandboxProxy(ctx context.Context, executable string) error {
 		return err
 	}
 	defer os.RemoveAll(root)
-	workspace, scratch := filepath.Join(root, "workspace"), filepath.Join(root, "scratch")
-	for _, directory := range []string{workspace, scratch} {
+	workspace, scratch, home := filepath.Join(root, "workspace"), filepath.Join(root, "scratch"), filepath.Join(root, "home")
+	for _, directory := range []string{workspace, scratch, home} {
 		if err := os.Mkdir(directory, 0o700); err != nil {
 			return err
 		}
@@ -62,7 +62,7 @@ func probeSandboxProxy(ctx context.Context, executable string) error {
 	proxy := (&url.URL{Scheme: "http", Host: proxyPeer, User: url.UserPassword("probe", token)}).String()
 	command := Command{
 		Path: linuxSandboxInit, Args: []string{HiddenSandboxMode, linuxSandboxRelayProbe, canary.Addr().String()}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, ProxyURL: proxy, ProxySocket: socket},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home, ProxyURL: proxy, ProxySocket: socket},
 	}
 	if err := runLinuxSandboxProbe(ctx, executable, command); err != nil {
 		return fmt.Errorf("Linux sandbox proxy relay probe: %w", err)

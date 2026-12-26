@@ -63,8 +63,8 @@ func TestWindowsSandboxLoopbackCanary(t *testing.T) {
 func TestWindowsSandboxCommandEnvironment(t *testing.T) {
 	proxy := "http://kingdom:secret@127.0.0.1:49222"
 	env := windowsSandboxEnvironment([]string{"Path=C:\\malicious", "lang=en_US", "term=xterm", "language=en", "OpenAI_API_KEY=secret", "HTTP_PROXY=unsafe"},
-		[]string{`C:\toolchain\bin`}, proxy, `C:\Windows`, `C:\Windows\System32`, `D:\scratch`)
-	for _, entry := range []string{`PATH=C:\Windows\System32;C:\toolchain\bin\bin;C:\toolchain\bin`, `USERPROFILE=D:\scratch`, `TEMP=D:\scratch`, "LANG=en_US", "TERM=xterm", "LANGUAGE=en", "HTTPS_PROXY=" + proxy} {
+		[]string{`C:\toolchain\bin`}, proxy, `C:\Windows`, `C:\Windows\System32`, `D:\scratch`, `E:\home`)
+	for _, entry := range []string{`PATH=C:\Windows\System32;C:\toolchain\bin\bin;C:\toolchain\bin`, `USERPROFILE=E:\home`, `LOCALAPPDATA=E:\home\AppData\Local`, `TEMP=D:\scratch`, "LANG=en_US", "TERM=xterm", "LANGUAGE=en", "HTTPS_PROXY=" + proxy} {
 		if !slices.Contains(env, entry) {
 			t.Errorf("sandbox environment missing %q", entry)
 		}
@@ -138,7 +138,7 @@ func TestWindowsSandboxNativeProcessContainerProbe(t *testing.T) {
 	}
 	marker := filepath.Join(workspace, "descendant")
 	command := Command{Path: filepath.Join(system, "cmd.exe"), Dir: workspace, Args: []string{"/D", "/C", `"%COMSPEC%" /D /C echo success>descendant`}, Sandbox: &SandboxSpec{
-		Workspace: workspace, ScratchDir: scratch,
+		Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(),
 	}}
 	handle, err := runner.Start(ctx, command, func(context.Context, Ownership) error {
 		if _, err := os.Stat(marker); !os.IsNotExist(err) {

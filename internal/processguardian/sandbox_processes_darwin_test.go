@@ -32,7 +32,7 @@ func startSeatbeltCommand(t *testing.T, script string, args ...string) Handle {
 	workspace := seatbeltTestDirectory(t)
 	handle, err := runner.Start(t.Context(), Command{
 		Path: "/bin/sh", Args: append([]string{"-c", script, "seatbelt"}, args...), Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir()},
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)

@@ -39,6 +39,9 @@ type Provider interface {
 type ExecuteRequest struct {
 	AttemptID    string
 	InvocationID string
+	// RunID names the run whose home a shell request's commands share. It is
+	// required when the agent has the shell.
+	RunID string
 	// ProviderSessionID names a session to continue; ForceNewSession starts a
 	// new one instead.
 	ProviderSessionID string
