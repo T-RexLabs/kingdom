@@ -3103,6 +3103,11 @@ export interface components {
             role?: string;
             /** @description The run attempt that published this version. Absent for a planning session. */
             attempt_id?: string;
+            /**
+             * Format: uuid
+             * @description The planning turn that published this version, as the planning message it produced names it in source_run_id. Absent for a run.
+             */
+            source_run_id?: string;
             /** @description The agent message whose tool call published this version. */
             message_id: string;
             /** @description The tool call that published this version, as its activity names it. */

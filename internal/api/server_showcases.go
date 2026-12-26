@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/showcase"
@@ -60,15 +62,16 @@ func (s *Server) showcaseList(showcases []showcase.Showcase) gen.ShowcaseListRes
 		presented := gen.Showcase{Id: item.ID, Title: item.Title, CreatedAt: mustParseRFC3339(item.CreatedAt), Versions: make([]gen.ShowcaseVersion, len(item.Versions))}
 		for j, version := range item.Versions {
 			presented.Versions[j] = gen.ShowcaseVersion{
-				Version:   version.Number,
-				Url:       s.showcaseOrigin + showcase.ContentPath(version.ShowcaseID, version.SHA256),
-				Sha256:    version.SHA256,
-				SizeBytes: version.SizeBytes,
-				Role:      absentIfEmpty(version.Role),
-				AttemptId: absentIfEmpty(version.AttemptID),
-				MessageId: version.MessageID,
-				CallId:    version.CallID,
-				CreatedAt: mustParseRFC3339(version.CreatedAt),
+				Version:     version.Number,
+				Url:         s.showcaseOrigin + showcase.ContentPath(version.ShowcaseID, version.SHA256),
+				Sha256:      version.SHA256,
+				SizeBytes:   version.SizeBytes,
+				Role:        absentIfEmpty(version.Role),
+				AttemptId:   absentIfEmpty(version.AttemptID),
+				SourceRunId: sourceRunID(version.SourceRunID),
+				MessageId:   version.MessageID,
+				CallId:      version.CallID,
+				CreatedAt:   mustParseRFC3339(version.CreatedAt),
 			}
 		}
 		list.Showcases[i] = presented
@@ -82,4 +85,13 @@ func absentIfEmpty(value string) *string {
 		return nil
 	}
 	return &value
+}
+
+// sourceRunID presents a planning version's turn; a run's version has none.
+func sourceRunID(value string) *openapi_types.UUID {
+	if value == "" {
+		return nil
+	}
+	id := openapi_types.UUID(mustParseOpenAPIUUID(value))
+	return &id
 }
