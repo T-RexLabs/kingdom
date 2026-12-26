@@ -687,7 +687,8 @@ func TestDeleteSharedConnectionRequiresUserTokenStore(t *testing.T) {
 	}
 	db := openAPIServerTestDB(t)
 	server, err := NewHandler(ServerConfig{
-		DB: db, GitHubKeyStore: keys, ExternalAdapter: &externalAPITestAdapter{},
+		ShowcaseOrigin: apiTestShowcaseOrigin,
+		DB:             db, GitHubKeyStore: keys, ExternalAdapter: &externalAPITestAdapter{},
 		OperatorCredential: []byte(apiTestOperatorCredential), ProviderEngine: "opencode",
 		ProviderModelCatalog: staticProviderModelCatalog{items: defaultTestProviderModels()}, PlannerAgent: &testPlannerAgent{},
 	})
@@ -758,7 +759,8 @@ func TestStartupRemovalReconciliationRequiresMatchingCredentialStore(t *testing.
 	}
 
 	_, err = NewHandler(ServerConfig{
-		DB: db, GitHubKeyStore: keys, ExternalAdapter: &externalAPITestAdapter{}, ProviderModelCatalog: staticProviderModelCatalog{},
+		ShowcaseOrigin: apiTestShowcaseOrigin,
+		DB:             db, GitHubKeyStore: keys, ExternalAdapter: &externalAPITestAdapter{}, ProviderModelCatalog: staticProviderModelCatalog{},
 		OperatorCredential: []byte(apiTestOperatorCredential), PlannerAgent: &testPlannerAgent{},
 	})
 	if err == nil || !strings.Contains(err.Error(), "github user-token lifecycle store is not configured") {

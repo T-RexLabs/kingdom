@@ -226,6 +226,7 @@ func run() (exitCode int) {
 		ThemeStore:                 themeStore,
 		StartupContext:             ctx,
 		BasePath:                   basePath,
+		ShowcaseOrigin:             showcaseContent.Origin(),
 		AutonomousApprovalsDefault: &autonomousApprovals,
 		ProviderService:            providerService,
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
