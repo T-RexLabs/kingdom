@@ -1,6 +1,7 @@
 package processguardian
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -49,6 +50,11 @@ func ProjectRunHomes(runtimeRoot, root string) (string, error) {
 	}
 	runtimeRoot, root = filepath.Clean(runtimeRoot), filepath.Clean(root)
 	name, err := readRunHomesPointer(runtimeRoot)
+	if err == nil && namedByAnotherProject(runtimeRoot, filepath.Join(root, name), name) {
+		// A copied project carries the original's pointer. While the
+		// original still names the group, the copy takes a group of its own.
+		err = fs.ErrNotExist
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		name, err = newRunHomesName(runHomesGroupPrefix)
 		if err == nil {
@@ -62,24 +68,42 @@ func ProjectRunHomes(runtimeRoot, root string) (string, error) {
 	if err := ensureRunHomesGroup(runtimeRoot, group); err != nil {
 		return "", err
 	}
+	// A project that moved takes its group over: its old runtime root no
+	// longer names it.
+	if owner, err := readSmallFile(group, runHomesOwner); err != nil || owner != runtimeRoot {
+		if err := writeSmallFile(group, runHomesOwner, runtimeRoot); err != nil {
+			return "", fmt.Errorf("name the owner of the run homes folder: %w", err)
+		}
+	}
 	return group, nil
 }
 
-// ensureRunHomesGroup creates the group folder and names runtimeRoot as its
-// owner. A project that moved rewrites its owner here, and a group a sweep
-// removed is created again before a home goes into it.
+// namedByAnotherProject reports whether the group's owner is another runtime
+// root whose pointer still names the group.
+func namedByAnotherProject(runtimeRoot, group, name string) bool {
+	owner, err := readSmallFile(group, runHomesOwner)
+	if err != nil || owner == runtimeRoot || !filepath.IsAbs(owner) {
+		return false
+	}
+	pointer, err := readRunHomesPointer(owner)
+	return err == nil && pointer == name
+}
+
+// ensureRunHomesGroup creates the group folder, and its owner file naming
+// runtimeRoot when it has none, so a group a sweep removed is created again
+// before a home goes into it. An owner is never replaced here.
 func ensureRunHomesGroup(runtimeRoot, group string) error {
 	if !filepath.IsAbs(runtimeRoot) || !validRunHomesName(filepath.Base(group), runHomesGroupPrefix) {
 		return fmt.Errorf("invalid run homes folder %q for runtime root %q", group, runtimeRoot)
 	}
-	runtimeRoot = filepath.Clean(runtimeRoot)
 	if err := os.MkdirAll(group, 0o700); err != nil {
 		return fmt.Errorf("create run homes folder: %w", err)
 	}
-	if owner, err := readSmallFile(group, runHomesOwner); err == nil && owner == runtimeRoot {
-		return nil
+	_, err := readSmallFile(group, runHomesOwner)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = writeSmallFile(group, runHomesOwner, filepath.Clean(runtimeRoot))
 	}
-	if err := writeSmallFile(group, runHomesOwner, runtimeRoot); err != nil {
+	if err != nil {
 		return fmt.Errorf("name the owner of the run homes folder: %w", err)
 	}
 	return nil
@@ -89,8 +113,9 @@ func ensureRunHomesGroup(runtimeRoot, group string) error {
 // them: its runtime root is gone, or holds a pointer to another group because
 // the project was set up again. Live projects' groups are never touched, nor
 // a group whose owner file isn't written yet. A group is renamed before it is
-// removed, so a removal cut short is finished by the next sweep.
-func SweepRunHomes(root string) error {
+// removed, so a removal cut short is finished by the next sweep. A cancelled
+// ctx stops the sweep before its next folder.
+func SweepRunHomes(ctx context.Context, root string) error {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -100,6 +125,9 @@ func SweepRunHomes(root string) error {
 	}
 	var errs []error
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
 		name := entry.Name()
 		if !entry.IsDir() {
 			continue
@@ -143,8 +171,9 @@ func runHomesGroupOrphaned(group, name string) (bool, error) {
 	return pointer != name, nil
 }
 
-// removeRunHomesFolder claims a folder under a fresh name, so that two sweeps
-// never remove the same folder, then removes it.
+// removeRunHomesFolder claims a folder, a group or one a sweep began to
+// remove, under a fresh name, so that two sweeps never remove the same
+// folder, then removes it.
 func removeRunHomesFolder(root, name string) error {
 	claimed, err := newRunHomesName(runHomesRemovePrefix)
 	if err != nil {

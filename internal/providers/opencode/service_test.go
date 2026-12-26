@@ -851,8 +851,8 @@ func testRunHomesRoot(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "homes")
 }
 
-// The service keeps its project's run homes in one folder and, by the time it
-// closes, has removed the homes of projects whose state is gone.
+// The service keeps its project's run homes in one folder and, at start,
+// removes the homes of projects whose state is gone.
 func TestServiceKeepsItsRunHomesAndRemovesRemovedProjects(t *testing.T) {
 	homes := testRunHomesRoot(t)
 	removed := t.TempDir()
@@ -868,6 +868,7 @@ func TestServiceKeepsItsRunHomesAndRemovesRemovedProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.homeSweep.Wait()
 	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -879,6 +880,6 @@ func TestServiceKeepsItsRunHomesAndRemovesRemovedProjects(t *testing.T) {
 		t.Fatalf("service run homes %s, want the project's folder %s", service.runHomes, own)
 	}
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
-		t.Fatalf("a removed project's run homes stayed after the service closed: %v", err)
+		t.Fatalf("a removed project's run homes stayed after the service started: %v", err)
 	}
 }

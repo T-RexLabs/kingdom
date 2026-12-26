@@ -425,7 +425,7 @@ func sweepRunHomes() error {
 	if err != nil {
 		return err
 	}
-	return processguardian.SweepRunHomes(root)
+	return processguardian.SweepRunHomes(context.Background(), root)
 }
 
 func runSummonCommand(ctx context.Context, stdout io.Writer, stderr io.Writer, args []string) error {

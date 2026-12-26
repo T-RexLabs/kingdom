@@ -105,7 +105,6 @@ func (h *stockHarness) startService(t *testing.T) {
 	// Protocol-only fixtures can exercise shell-capable profiles on hosts
 	// without containment. Tests that execute a shell use the real probe.
 	service.probeShell = func(context.Context, bool) error { return nil }
-	service.runHomes = filepath.Join(filepath.Dir(h.workspace), "run-homes")
 	h.service = service
 	t.Cleanup(func() {
 		if err := service.Close(); err != nil {

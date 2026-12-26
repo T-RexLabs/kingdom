@@ -218,9 +218,10 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	// Homes can hold gigabytes, so those of removed projects go in the
-	// background; a removal cut short finishes at the next start.
+	// background. Close stops the sweep before its next folder; a removal cut
+	// short finishes at the next start.
 	s.homeSweep.Go(func() {
-		if err := processguardian.SweepRunHomes(cfg.RunHomesRoot); err != nil {
+		if err := processguardian.SweepRunHomes(s.ctx, cfg.RunHomesRoot); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Warn("run homes sweep deferred", "error", err)
 		}
 	})

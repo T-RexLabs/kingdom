@@ -1,6 +1,8 @@
 package processguardian
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,7 +32,7 @@ func projectHomes(t *testing.T, runtimeRoot, root string) string {
 
 func sweep(t *testing.T, root string) {
 	t.Helper()
-	if err := SweepRunHomes(root); err != nil {
+	if err := SweepRunHomes(t.Context(), root); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -138,7 +140,9 @@ func TestSweepRemovesAProjectWhoseFolderBecameAFile(t *testing.T) {
 	requireEntries(t, root)
 }
 
-func TestMovedProjectKeepsItsHomes(t *testing.T) {
+// A moved project takes its homes over at its next start. If another Kingdom
+// sweeps first, the old runtime root is gone and the homes go with it.
+func TestMovedProjectTakesItsHomesOverAtStart(t *testing.T) {
 	root := testHomesRoot(t)
 	parent := t.TempDir()
 	before, after := filepath.Join(parent, "before"), filepath.Join(parent, "after")
@@ -222,7 +226,7 @@ func TestSweepNeverRemovesAProjectSettingUp(t *testing.T) {
 				case <-done:
 					return
 				default:
-					if err := SweepRunHomes(root); err != nil {
+					if err := SweepRunHomes(t.Context(), root); err != nil {
 						t.Error(err)
 						return
 					}
@@ -245,5 +249,51 @@ func TestSweepNeverRemovesAProjectSettingUp(t *testing.T) {
 		if _, err := os.Stat(home); err != nil {
 			t.Fatalf("a sweep removed the home of a project setting up: %v", err)
 		}
+	}
+}
+
+// A copy of a project, made with its Kingdom folder, carries the original's
+// pointer; it gets homes of its own, so removing either never removes the
+// other's.
+func TestCopiedProjectGetsHomesOfItsOwn(t *testing.T) {
+	root := testHomesRoot(t)
+	original, copied := t.TempDir(), t.TempDir()
+	originalHomes := projectHomes(t, original, root)
+	pointer, err := os.ReadFile(filepath.Join(original, "run-homes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(copied, "run-homes"), pointer, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copiedHomes := projectHomes(t, copied, root)
+	if copiedHomes == originalHomes {
+		t.Fatal("a copied project shares the original's homes")
+	}
+	if again := projectHomes(t, original, root); again != originalHomes {
+		t.Fatalf("the original lost its homes to the copy: %s", again)
+	}
+	if err := os.RemoveAll(original); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, root)
+	requireEntries(t, root, filepath.Base(copiedHomes))
+}
+
+func TestCancelledSweepStopsBeforeTheNextFolder(t *testing.T) {
+	root := testHomesRoot(t)
+	removed := t.TempDir()
+	projectHomes(t, removed, root)
+	if err := os.RemoveAll(removed); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := SweepRunHomes(ctx, root); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled sweep returned %v", err)
+	}
+	entries, _ := os.ReadDir(root)
+	if len(entries) != 1 {
+		t.Fatalf("a cancelled sweep removed %v", entries)
 	}
 }
