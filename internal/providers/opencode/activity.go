@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/acp"
 	"kingdom/internal/core/providerexecution"
 )
 
@@ -13,12 +14,21 @@ import (
 // shows. It reports only what the provider emitted and never adds detail.
 type activityProjector struct {
 	invocationID string
-	toolNames    map[string]string
+	calls        map[string]toolCall
 	emit         func(ExecuteActivityObservation)
 }
 
+// toolCall is what the projector knows of a call until it ends. OpenCode
+// reports a call's input once, but the UI shows a call by its latest event, so
+// every later event of the call carries the input and its target again.
+type toolCall struct {
+	name   string
+	input  providerexecution.ActivityContent
+	target string
+}
+
 func newActivityProjector(invocationID string, emit func(ExecuteActivityObservation)) *activityProjector {
-	return &activityProjector{invocationID: invocationID, toolNames: map[string]string{}, emit: emit}
+	return &activityProjector{invocationID: invocationID, calls: map[string]toolCall{}, emit: emit}
 }
 
 type activityEvent struct {
@@ -86,22 +96,31 @@ func (p *activityProjector) project(raw json.RawMessage) {
 		observation.Kind, observation.ProviderPartID = ExecuteActivityKindReasoning, partID
 		observation.Reasoning = providerexecution.ActivityText(event.Data.Text)
 	case "session.tool.input.started":
-		p.toolNames[event.Data.ID] = event.Data.Name
+		call, known := p.calls[event.Data.ID]
+		if !known {
+			call.input = providerexecution.ActivityContent{Availability: "not_provided"}
+		}
+		call.name = event.Data.Name
+		p.calls[event.Data.ID] = call
 		p.tool(&observation, event, "pending")
 	case "session.tool.called":
-		p.tool(&observation, event, "running")
 		if len(event.Data.Input) > 0 {
-			observation.Input = providerexecution.ActivityText(string(event.Data.Input))
+			call := p.calls[event.Data.ID]
+			call.input, call.target = providerexecution.ActivityText(string(event.Data.Input)), acp.ToolTarget(call.name, string(event.Data.Input))
+			p.calls[event.Data.ID] = call
 		}
+		p.tool(&observation, event, "running")
 	case "session.tool.success":
 		p.tool(&observation, event, "completed")
 		observation.Output = toolOutput(event)
+		delete(p.calls, event.Data.ID)
 	case "session.tool.failed":
 		p.tool(&observation, event, "error")
 		observation.Output = toolOutput(event)
 		if observation.Output.Availability == "not_provided" && event.Data.Error != nil && strings.TrimSpace(event.Data.Error.Message) != "" {
 			observation.Output = providerexecution.ActivityText(event.Data.Error.Message)
 		}
+		delete(p.calls, event.Data.ID)
 	default:
 		return
 	}
@@ -111,7 +130,9 @@ func (p *activityProjector) project(raw json.RawMessage) {
 func (p *activityProjector) tool(observation *ExecuteActivityObservation, event activityEvent, status string) {
 	observation.Kind, observation.ProviderPartID = ExecuteActivityKindTool, event.Data.ID
 	observation.ToolCallID, observation.ToolStatus = event.Data.ID, status
-	observation.ToolName = p.toolNames[event.Data.ID]
+	if call, ok := p.calls[event.Data.ID]; ok {
+		observation.ToolName, observation.Input, observation.ToolTitle = call.name, call.input, call.target
+	}
 }
 
 func toolOutput(event activityEvent) providerexecution.ActivityContent {
