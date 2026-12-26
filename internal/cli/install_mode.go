@@ -37,6 +37,7 @@ import (
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/securefs"
+	"kingdom/internal/showcase"
 	"kingdom/internal/shutdown"
 	"kingdom/internal/theme"
 	"kingdom/internal/workspace"
@@ -649,6 +650,20 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return fmt.Errorf("open theme store: %w", err)
 	}
 	defer themeStore.Close()
+	// Showcases are served from their own loopback listener, apart from the UI
+	// and its cookies.
+	showcaseContent, err := showcase.Serve(showcase.NewStore(db))
+	if err != nil {
+		return fmt.Errorf("start the showcase listener: %w", err)
+	}
+	defer func() {
+		if runtimeLifecycleTransferred {
+			return
+		}
+		closeCtx, cancel := context.WithTimeout(context.Background(), summonGracefulShutdownTimeout)
+		defer cancel()
+		_ = showcaseContent.Close(closeCtx)
+	}()
 	apiHandler, err := api.NewHandler(api.ServerConfig{
 		ThemeStore:                 themeStore,
 		DB:                         db,
@@ -692,6 +707,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	runtimeCloser := shutdown.CompositeCloser{Closers: []shutdown.Closer{
 		apiHandler,
 		shutdown.CloseFunc(runtimeInstance.GracefulClose),
+		showcaseContent,
 	}}
 
 	handler := withSummonAccessLog(api.NewSPAMux(apiHandler, webui.Handler(cfg.Server.BasePath), cfg.Server.BasePath), stderr)
