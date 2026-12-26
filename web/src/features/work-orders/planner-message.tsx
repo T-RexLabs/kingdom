@@ -3,6 +3,7 @@ import { MarkdownBlock } from "@/components/ui/markdown-block";
 import { formatTimestamp } from "@/lib/utils";
 import { RefreshCw } from "lucide-react";
 import { RoleAvatar } from "@/theme";
+import { ShowcaseCards } from "@/features/preview/showcase-cards";
 import { ActivitySources } from "@/features/activity/activity-sources";
 import type { ActivityItem } from "@/features/activity/activity-view";
 import { PlannerEditAction } from "./planner-message-actions";
@@ -167,6 +168,9 @@ export function PlannerMessageCard({
                       </button>
                     ) : null}
                   </div>
+                ) : null}
+                {isAssistant ? (
+                  <ShowcaseCards anchor={resolvedActivityRunId ? { sourceRunId: resolvedActivityRunId } : null} className="mt-3" />
                 ) : null}
                 {children}
                 {showSources ? (

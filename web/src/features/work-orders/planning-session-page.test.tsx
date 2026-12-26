@@ -64,6 +64,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 
 vi.mock("@/api/hooks", () => ({
+  useShowcases: () => ({ data: undefined, isSuccess: false }),
   newIdempotencyKey: (scope: string) => mockNewIdempotencyKey(scope),
   useProviderModels: () => mockUseProviderModels(),
   useRefreshProviderModels: () => ({ mutate: refreshProviderModelsMutate, isPending: false }),

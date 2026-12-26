@@ -7,6 +7,8 @@ import (
 	"html"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -16,14 +18,30 @@ var distFS embed.FS
 // contentSecurityPolicy allows the app only its own scripts, styles, fonts
 // and API. Images may also be data and blob URLs the app builds (theme assets,
 // generated artwork), and fonts blob URLs (a theme draft's uploaded fonts). Forms go only to Kingdom and GitHub's App setup. Nothing
-// is inline, nothing is evaluated, and the UI can neither frame nor be framed.
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' blob:; connect-src 'self'; " +
-	"form-action 'self' https://github.com; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+// is inline and nothing is evaluated. The UI frames only showcases, from the
+// content listener's origin, and can't be framed itself.
+func contentSecurityPolicy(frameOrigin string) string {
+	return "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' blob:; connect-src 'self'; " +
+		"form-action 'self' https://github.com; frame-src " + frameOrigin + "; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+}
+
+// isOrigin reports whether value is exactly one http origin, such as
+// http://localhost:49231, so it can stand alone as a content policy source.
+func isOrigin(value string) bool {
+	origin, err := url.Parse(value)
+	return err == nil && origin.Scheme == "http" && origin.Host != "" && origin.String() == "http://"+origin.Host &&
+		!strings.ContainsAny(origin.Host, "* ")
+}
 
 // Handler returns an http.Handler that serves the embedded web UI.
 // For any path that does not match a static file, it falls back to
-// index.html so that client-side routing works correctly.
-func Handler(basePath string) http.Handler {
+// index.html so that client-side routing works correctly. frameOrigin is the
+// showcase content listener's origin, the only one the UI may frame.
+func Handler(basePath, frameOrigin string) http.Handler {
+	if !isOrigin(frameOrigin) {
+		panic("webui: the frame origin must be one http origin, not " + strconv.Quote(frameOrigin))
+	}
+	policy := contentSecurityPolicy(frameOrigin)
 	// Strip the "dist" prefix so files are served from root.
 	sub, err := fs.Sub(distFS, "dist")
 	if err != nil {
@@ -48,7 +66,7 @@ func Handler(basePath string) http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("Content-Security-Policy", policy)
 		// The browser's default, so the GitHub App setup form POST still sends
 		// an Origin. Kingdom's other responses send no referrer at all.
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")

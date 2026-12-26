@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useShowcases, type ShowcaseScope } from "@/api/hooks";
+import { FOCUS_PREVIEW_EVENT } from "@/hooks/use-keyboard-shortcuts";
+import { PreviewContext, type PreviewContextValue } from "./preview-context";
+import { showcaseSources } from "./preview-model";
+import { usePreviewState } from "./preview-state";
+
+const FOCUSABLE = "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])";
+
+/**
+ * Owns one page's Preview: the showcases of its run or planning session,
+ * which one is shown, and where the pane sits. It may stay mounted while the
+ * scope changes, as the planning workspace does between sessions. The header toggle, inline
+ * cards and the pane itself all read from it.
+ */
+export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | null; children: ReactNode }) {
+  const paneId = useId();
+  // A page without a run or session, such as the planning list, has nothing to show.
+  const scopeKey = !scope ? "" : scope.kind === "run" ? `run:${scope.runId}` : `planning:${scope.sessionId}`;
+  const query = useShowcases(scope);
+  const showcases = useMemo(() => showcaseSources(query.data), [query.data]);
+  const [splitWidth, setSplitWidth] = useState<number | null>(null);
+  const state = usePreviewState({ scopeKey, showcases, loaded: query.isSuccess, splitWidth });
+  const { layout, setOpen: setStateOpen, show: showInState } = state;
+
+  // Closing the pane from inside it hands focus back to what opened it (a card
+  // or the header toggle) once the page is interactive again: the split's
+  // effects, which lift the sheet's inert, have run by then.
+  const opener = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  const focusPane = useRef(false);
+  const pane = useCallback(() => document.getElementById(paneId), [paneId]);
+  const rememberOpener = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !pane()?.contains(active)) opener.current = active;
+  }, [pane]);
+
+  const setOpen = useCallback(
+    (open: boolean) => {
+      if (open) rememberOpener();
+      else if (pane()?.contains(document.activeElement)) restoreFocus.current = true;
+      setStateOpen(open);
+    },
+    [pane, rememberOpener, setStateOpen],
+  );
+  const show = useCallback(
+    (showcaseId: string, version?: number) => {
+      rememberOpener();
+      showInState(showcaseId, version);
+    },
+    [rememberOpener, showInState],
+  );
+
+  useEffect(() => {
+    if (layout === "closed") {
+      if (!restoreFocus.current) return;
+      restoreFocus.current = false;
+      const target = opener.current?.isConnected
+        ? opener.current
+        : document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(paneId)}"]`);
+      target?.focus();
+      return;
+    }
+    if (focusPane.current) {
+      focusPane.current = false;
+      pane()?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    }
+  }, [layout, pane, paneId]);
+
+  // The Preview shortcut opens the pane when it is closed and moves focus into it.
+  const hasShowcases = showcases.length > 0;
+  useEffect(() => {
+    if (!hasShowcases) return;
+    const onFocusPreview = () => {
+      if (layout === "closed") {
+        focusPane.current = true;
+        setOpen(true);
+      } else {
+        pane()?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      }
+    };
+    window.addEventListener(FOCUS_PREVIEW_EVENT, onFocusPreview);
+    return () => window.removeEventListener(FOCUS_PREVIEW_EVENT, onFocusPreview);
+  }, [hasShowcases, layout, pane, setOpen]);
+
+  const value: PreviewContextValue = { ...state, setOpen, show, paneId, showcases, reportSplitWidth: setSplitWidth };
+  return <PreviewContext.Provider value={value}>{children}</PreviewContext.Provider>;
+}

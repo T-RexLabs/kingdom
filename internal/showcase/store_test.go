@@ -121,7 +121,7 @@ func TestPublishVersionsAShowcaseByItsTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Number != 1 || first.Title != "Login flow" || first.Role != "builder" || first.AttemptID != "attempt" || first.MessageID != "message" || first.CallID != "call-1" || first.SizeBytes != len("<p>one</p>") || len(first.SHA256) != 64 {
+	if first.Number != 1 || first.Title != "Login flow" || first.Role != "builder" || first.AttemptID != "attempt" || first.SourceRunID != "" || first.MessageID != "message" || first.CallID != "call-1" || first.SizeBytes != len("<p>one</p>") || len(first.SHA256) != 64 {
 		t.Fatalf("first version = %+v", first)
 	}
 	second, err := f.publish(publishCall(builder, "call-2", "Login flow", "<p>two</p>"))
@@ -147,7 +147,7 @@ func TestPublishVersionsAShowcaseByItsTitle(t *testing.T) {
 		t.Fatalf("another run's version = %+v, %v", elsewhere, err)
 	}
 	planned, err := f.publish(publishCall(f.planningRequest("session"), "call-1", "Login flow", "<p>one</p>"))
-	if err != nil || planned.ShowcaseID == first.ShowcaseID || planned.Number != 1 || planned.Role != "" || planned.AttemptID != "" {
+	if err != nil || planned.ShowcaseID == first.ShowcaseID || planned.Number != 1 || planned.Role != "" || planned.AttemptID != "" || planned.SourceRunID != "acp-session" {
 		t.Fatalf("a planning session's version = %+v, %v", planned, err)
 	}
 

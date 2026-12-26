@@ -24,6 +24,7 @@ const secondaryNavigation = [
 ] as const;
 
 const navigationPreferenceKey = "kingdom:navigation:v1:collapsed";
+const PLANNER_PATH = "/work-orders/planning";
 function readNavigationPreference() {
   try { return localStorage.getItem(navigationPreferenceKey) === "true"; }
   catch { return false; }
@@ -34,12 +35,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { helpOpen, closeHelp, shortcuts, pendingG } = useKeyboardShortcuts();
   const { isPreviewing, cancelPreview, theme, error: themeError } = useTheme();
   const [openAt, setOpenAt] = useState<object | null>(null);
-  const [collapsed, setCollapsed] = useState(readNavigationPreference);
+  const [savedCollapsed, setSavedCollapsed] = useState(readNavigationPreference);
+  // The planner chat needs the width for its conversation and Preview, so the
+  // rail folds there. A choice made in the planner holds until leaving it and
+  // never replaces the saved one.
+  const inPlanner = location.pathname.startsWith(PLANNER_PATH);
+  const [plannerCollapsed, setPlannerCollapsed] = useState<boolean | null>(null);
+  if (!inPlanner && plannerCollapsed !== null) setPlannerCollapsed(null);
+  const collapsed = inPlanner ? (plannerCollapsed ?? true) : savedCollapsed;
   const menuRef = useRef<HTMLButtonElement>(null);
   const mobileOpen = openAt === location;
   function toggleNavigation() {
     const next = !collapsed;
-    setCollapsed(next);
+    if (inPlanner) {
+      setPlannerCollapsed(next);
+      return;
+    }
+    setSavedCollapsed(next);
     try { localStorage.setItem(navigationPreferenceKey, String(next)); }
     catch { /* Navigation remains usable when personal storage is unavailable. */ }
   }

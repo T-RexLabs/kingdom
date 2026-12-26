@@ -18,9 +18,11 @@ vi.mock("@tanstack/react-router", () => ({
   }) => select({ location: { pathname: "/work-orders/new" } }),
   useSearch: () => ({}),
   useNavigate: () => vi.fn(),
+  useParams: ({ select }: { select: (params: { sessionId?: string }) => unknown }) => select({}),
 }));
 
 vi.mock("@/api/hooks", () => ({
+  useShowcases: () => ({ data: undefined, isSuccess: false }),
   useWorkspaceCapabilities: () => ({ data: { project_root: "/tmp/project" } }),
   usePlanningSessions: () => ({
     data: { items: [] },

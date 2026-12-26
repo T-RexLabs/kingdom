@@ -711,7 +711,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		showcaseContent,
 	}}
 
-	handler := withSummonAccessLog(api.NewSPAMux(apiHandler, webui.Handler(cfg.Server.BasePath), cfg.Server.BasePath), stderr)
+	handler := withSummonAccessLog(api.NewSPAMux(apiHandler, webui.Handler(cfg.Server.BasePath, showcaseContent.Origin()), cfg.Server.BasePath), stderr)
 	server := api.NewHTTPServer(cfg.Server.Listen, handler)
 
 	// Single graceful-path Coordinator owned by runSummon. Both

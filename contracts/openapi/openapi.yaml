@@ -5354,6 +5354,10 @@ components:
           type: string
           minLength: 1
           description: The run attempt that published this version. Absent for a planning session.
+        source_run_id:
+          type: string
+          format: uuid
+          description: The planning turn that published this version, as the planning message it produced names it in source_run_id. Absent for a run.
         message_id:
           type: string
           minLength: 1

@@ -83,6 +83,29 @@ describe("app shell", () => {
     expect(screen.getByRole("button", { name: "Collapse navigation" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Workspace navigation" })).toHaveClass("w-56");
   });
+  it("folds the rail in the planner chat and returns to the saved choice on leaving", async () => {
+    const user = userEvent.setup();
+    const view = render(<AppShell>content</AppShell>);
+    const sidebar = () => screen.getByRole("complementary", { name: "Workspace navigation" });
+    expect(sidebar()).toHaveClass("w-56");
+
+    routerLocation = { pathname: "/work-orders/planning/session-1" };
+    view.rerender(<AppShell>planner</AppShell>);
+    expect(sidebar()).toHaveClass("w-16");
+    await user.click(screen.getByRole("button", { name: "Expand navigation" }));
+    expect(sidebar()).toHaveClass("w-56");
+    routerLocation = { pathname: "/work-orders/planning/session-2" };
+    view.rerender(<AppShell>another session</AppShell>);
+    expect(sidebar()).toHaveClass("w-56");
+    expect(localStorage.getItem("kingdom:navigation:v1:collapsed")).toBeNull();
+
+    routerLocation = { pathname: "/runs" };
+    view.rerender(<AppShell>runs</AppShell>);
+    expect(sidebar()).toHaveClass("w-56");
+    routerLocation = { pathname: "/work-orders/planning" };
+    view.rerender(<AppShell>planner again</AppShell>);
+    expect(sidebar()).toHaveClass("w-16");
+  });
   it("keeps mobile navigation expanded independently from the desktop preference", async () => {
     const user = userEvent.setup();
     render(<AppShell>content</AppShell>);

@@ -3,6 +3,8 @@ export const OVERLAY_ROOT_ID = "overlay-root";
 export const MODAL_PANEL_ATTRIBUTE = "data-modal-panel";
 
 export const OVERLAY_Z_INDEX = {
+	/** A page's full-screen side pane, such as Preview on a phone: below notifications and popovers. */
+	sheet: 450,
 	notification: 500,
 	popover: 550,
 	modal: 600,

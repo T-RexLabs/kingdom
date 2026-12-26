@@ -1,0 +1,80 @@
+import type { ShowcaseListResponse } from "@/api/hooks";
+import type { ActivityItem } from "@/features/activity/activity-view";
+
+/** The tool agents publish showcases with. */
+const SHOWCASE_PUBLISH_TOOL = "showcase_publish";
+
+/** The role the planner chat speaks as; planning versions name no run role. */
+const PLANNER_ROLE = "planning-assistant";
+
+export type ShowcaseVersionView = {
+  version: number;
+  url: string;
+  createdAt: string;
+  /** The role that published this version, the planner's for a planning session. */
+  role: string;
+  /** The run attempt that published it; absent for a planning session. */
+  attemptId?: string;
+  /** The planning turn that published it; absent for a run. */
+  sourceRunId?: string;
+};
+
+/** One titled page an agent published, oldest version first. */
+export type ShowcaseSource = {
+  id: string;
+  title: string;
+  versions: ShowcaseVersionView[];
+};
+
+/** Where cards for a showcase belong: the run attempt, the planner turn or the role that published it. */
+export type ShowcaseAnchor = { attemptId: string } | { sourceRunId: string } | { role: string };
+
+export type FrameWidth = "desktop" | "tablet" | "mobile";
+
+/** The CSS width each frame width renders at; Desktop fills the pane. */
+export const FRAME_WIDTHS: Record<FrameWidth, number | null> = {
+  desktop: null,
+  tablet: 768,
+  mobile: 390,
+};
+
+export function showcaseSources(list: ShowcaseListResponse | undefined): ShowcaseSource[] {
+  return (list?.showcases ?? []).map((showcase) => ({
+    id: showcase.id,
+    title: showcase.title,
+    versions: showcase.versions.map((version) => ({
+      version: version.version,
+      url: version.url,
+      createdAt: version.created_at,
+      role: version.role ?? PLANNER_ROLE,
+      ...(version.attempt_id ? { attemptId: version.attempt_id } : {}),
+      ...(version.source_run_id ? { sourceRunId: version.source_run_id } : {}),
+    })),
+  }));
+}
+
+export function latestVersion(source: ShowcaseSource): ShowcaseVersionView {
+  return source.versions[source.versions.length - 1];
+}
+
+/** The version picked, or the newest when none was or the picked one is gone. */
+export function shownVersion(source: ShowcaseSource, picked: number | undefined): ShowcaseVersionView {
+  return source.versions.find((version) => version.version === picked) ?? latestVersion(source);
+}
+
+/** The newest version of the showcase published at the anchor, if any was. */
+export function versionPublishedAt(source: ShowcaseSource, anchor: ShowcaseAnchor): ShowcaseVersionView | undefined {
+  const published = source.versions.filter((version) =>
+    "attemptId" in anchor
+      ? version.attemptId === anchor.attemptId
+      : "sourceRunId" in anchor
+        ? version.sourceRunId === anchor.sourceRunId
+        : version.role === anchor.role,
+  );
+  return published[published.length - 1];
+}
+
+/** Whether an activity item is a showcase publish that succeeded, so a new version exists. */
+export function isShowcasePublished(item: ActivityItem): boolean {
+  return item.kind === "tool" && item.toolName === SHOWCASE_PUBLISH_TOOL && item.toolStatus === "completed";
+}

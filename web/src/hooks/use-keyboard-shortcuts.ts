@@ -1,6 +1,9 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
+/** Asks the page's Preview, where it has one, to open and take focus. */
+export const FOCUS_PREVIEW_EVENT = "kingdom:focus-preview";
+
 interface Shortcut {
   keys: string;
   label: string;
@@ -20,6 +23,7 @@ interface Shortcut {
  *   g a  - Go to Analytics
  *
  * Global:
+ *   p    - Focus Preview, on pages that have one
  *   ?    - Toggle keyboard shortcuts help
  *   Esc  - Close help overlay / close panels
  */
@@ -30,6 +34,7 @@ export function useKeyboardShortcuts() {
 
   const toggleHelp = useCallback(() => setHelpOpen((v) => !v), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const focusPreview = useCallback(() => window.dispatchEvent(new Event(FOCUS_PREVIEW_EVENT)), []);
 
   const shortcuts: Shortcut[] = [
     { keys: "g h", label: "g h", description: "Go to Overview", action: () => navigate({ to: "/" }) },
@@ -37,6 +42,7 @@ export function useKeyboardShortcuts() {
     { keys: "g r", label: "g r", description: "Go to Runs", action: () => navigate({ to: "/runs" }) },
     { keys: "g g", label: "g g", description: "Go to Agents", action: () => navigate({ to: "/agents" }) },
     { keys: "g a", label: "g a", description: "Go to Analytics", action: () => navigate({ to: "/analytics" }) },
+    { keys: "p", label: "p", description: "Focus Preview", action: focusPreview },
     { keys: "?", label: "?", description: "Toggle shortcuts help", action: toggleHelp },
   ];
 
@@ -91,6 +97,13 @@ export function useKeyboardShortcuts() {
         return;
       }
 
+      if (e.key === "p" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setHelpOpen(false);
+        focusPreview();
+        return;
+      }
+
       // Start "g" prefix mode
       if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         setPendingG(true);
@@ -105,7 +118,7 @@ export function useKeyboardShortcuts() {
       window.removeEventListener("keydown", handleKeyDown);
       if (gTimer) clearTimeout(gTimer);
     };
-  }, [pendingG, navigate, toggleHelp]);
+  }, [pendingG, navigate, toggleHelp, focusPreview]);
 
   return { helpOpen, closeHelp, shortcuts, pendingG };
 }

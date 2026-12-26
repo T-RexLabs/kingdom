@@ -78,6 +78,7 @@ export const runQueryKeys = {
 	executionTasks: (runId: string, attemptId: string) => ["runs", runId, "executions", "tasks", attemptId] as const,
 	timelineRoot: (runId: string) => ["runs", runId, "timeline"] as const,
 	timeline: (runId: string, limit: number) => ["runs", runId, "timeline", limit] as const,
+	showcases: (runId: string) => ["runs", runId, "showcases"] as const,
 
 };
 
@@ -91,7 +92,8 @@ export type RunQuerySurface =
 	| "governanceHistory"
 	| "graph"
 	| "executions"
-	| "timeline";
+	| "timeline"
+	| "showcases";
 
 interface RunDetailRecoveryInvalidation {
 	queryKey: readonly unknown[];
@@ -106,6 +108,7 @@ const RUN_DETAIL_RECOVERY_SURFACES: readonly RunQuerySurface[] = [
 	"graph",
 	"executions",
 	"timeline",
+	"showcases",
 ];
 
 function runQuerySurfaceInvalidation(runId: string, surface: RunQuerySurface): RunDetailRecoveryInvalidation {
@@ -124,6 +127,8 @@ function runQuerySurfaceInvalidation(runId: string, surface: RunQuerySurface): R
 			return { queryKey: runQueryKeys.executions(runId), exact: false };
 		case "timeline":
 			return { queryKey: runQueryKeys.timelineRoot(runId), exact: false };
+		case "showcases":
+			return { queryKey: runQueryKeys.showcases(runId), exact: true };
 
 	}
 }
