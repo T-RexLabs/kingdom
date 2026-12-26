@@ -8,6 +8,8 @@ Kingdom gives a request a clear path through the crew and keeps the decisions, a
 
 Use the Planning workspace to work through a task, add project context, and shape a plan. When it is ready, issue a Work Order from that plan. You can also keep a planning session open without starting a run.
 
+Ask the planner to show you something, such as a mockup, and it publishes a showcase: a page that opens in the **Preview** pane beside the conversation, with a card under the reply that published it. Asking for a change publishes a new version, which the pane follows unless you picked an older one.
+
 ### Create a Work Order
 
 Create a Work Order directly when you already know what needs doing. Planning is optional. The default workflow still gives the request planning and approval steps before implementation.
@@ -18,7 +20,7 @@ Before each run, choose a global model. Kingdom uses your OpenCode setup to list
 
 Open **Runs** to see current and finished work. A run keeps the workflow, execution activity, results, and approval state in one place.
 
-Workspace preparation appears before provider work begins and remains visible after reopening a run. Agent Activity provides scrollable conversation history, captured instructions rendered as Markdown, and an attempt selector when earlier attempts exist. Review and validation outcomes that request another pass are labeled **Rework Requested**, while execution errors remain **Failed**.
+Workspace preparation appears before provider work begins and remains visible after reopening a run. Agent Activity provides scrollable conversation history, captured instructions rendered as Markdown, and an attempt selector when earlier attempts exist. Showcases the plan author or builder publish open in the **Preview** pane beside the run, with a card under the attempt that published each one. **View Plan** shows the plan in the page, next to the pane, so a plan's showcase is read beside it. Review and validation outcomes that request another pass are labeled **Rework Requested**, while execution errors remain **Failed**.
 
 The default workflow, `work-order-v1`, usually moves through these stages:
 
