@@ -38,6 +38,7 @@ func TestTickSweepReleasesTheHomesOfEndedRunsOnly(t *testing.T) {
 	if err := loop.releaseEndedRunHomes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	loop.runHomeReleaseWork.Wait()
 	for run, home := range paths {
 		_, err := os.Stat(home)
 		kept := run == "run_live" || run == "run_waiting"

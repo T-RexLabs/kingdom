@@ -102,6 +102,10 @@ type orchestrationLoop struct {
 	notifyCompletionReady              func()
 	closeMode                          *runtimeCloseMode
 	guardianRuntimeRoot                string
+	// runHomeReleases names the runs whose homes are being removed, and
+	// runHomeReleaseWork counts those removals.
+	runHomeReleases    sync.Map
+	runHomeReleaseWork sync.WaitGroup
 	// serverAbsent replaces the real process-identity check in tests.
 	serverAbsent func(pid, treeID int, childToken, treeToken string) bool
 	// stopOrphanedCommand replaces processguardian.StopOrphanedCommand in tests.

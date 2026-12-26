@@ -308,14 +308,35 @@ func removeRecordedScratch(ctx context.Context, record commandScratchRecord) err
 	if err != nil {
 		return err
 	}
-	defer parent.Close()
-	leaf := filepath.Base(record.Path)
-	entry, err := parent.ReadEntry(leaf)
+	entry, err := parent.ReadEntry(filepath.Base(record.Path))
+	parent.Close()
 	if err != nil {
 		return err
 	}
 	if entry.Type != securefs.EntryTypeDirectory || entry.Identity.Device != record.Device || entry.Identity.Inode != record.Inode {
 		return fmt.Errorf("managed shell scratch identity changed")
 	}
-	return parent.RemoveTree(ctx, leaf, 256)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return removeUnusedTree(record.Path)
+}
+
+// removeUnusedTree removes a scratch or home directory that nothing uses any
+// more: every command that used it is proven stopped and only the current
+// user can reach it, so nothing changes it during removal. Links inside are
+// removed, never followed. Folders a tool left read-only, such as Go's module
+// cache, are made writable first.
+func removeUnusedTree(path string) error {
+	err := os.RemoveAll(path)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	_ = filepath.WalkDir(path, func(folder string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(folder, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }

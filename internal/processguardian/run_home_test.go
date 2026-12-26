@@ -122,3 +122,42 @@ func TestRunHomeThatVanishedIsReplaced(t *testing.T) {
 	}
 	requireScratch(t, replacement, true)
 }
+
+// Go marks its module cache read-only: folders 0555, files 0444.
+func TestRunHomeWithReadOnlyCachesIsRemoved(t *testing.T) {
+	homes := testHomes(t)
+	runtimeRoot := t.TempDir()
+	home, err := HoldRunHome(runtimeRoot, homes, "run", "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(home, "go", "pkg", "mod", "golang.org", "x", "text@v0.21.0")
+	if err := os.MkdirAll(module, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module golang.org/x/text\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for dir := module; dir != filepath.Join(home, "go"); dir = filepath.Dir(dir) {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "kept"), []byte("host"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseRunHome(t.Context(), runtimeRoot, "run"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, home, false)
+	if _, err := os.Stat(filepath.Join(outside, "kept")); err != nil {
+		t.Fatalf("removal followed a link out of the home: %v", err)
+	}
+}
