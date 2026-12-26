@@ -669,6 +669,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		DB:                         db,
 		StartupContext:             startupCtx,
 		BasePath:                   cfg.Server.BasePath,
+		ShowcaseOrigin:             showcaseContent.Origin(),
 		AutonomousApprovalsDefault: cfg.Governance.AutonomousApprovals,
 		ProviderEngine:             cfg.Provider.Engine,
 		ProviderService:            providerService,

@@ -15,6 +15,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/planning"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/showcase"
 	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	"kingdom/internal/workspace"
@@ -51,11 +53,14 @@ var generatedIDCounter uint64
 
 type ServerConfig struct {
 	// ThemeStore is owned by the runtime that constructs the API server.
-	ThemeStore                 *theme.Store
-	DB                         *sql.DB
-	StartupContext             context.Context
-	BasePath                   string
-	ArtifactDownloadURL        string
+	ThemeStore          *theme.Store
+	DB                  *sql.DB
+	StartupContext      context.Context
+	BasePath            string
+	ArtifactDownloadURL string
+	// ShowcaseOrigin is the content listener's origin, such as
+	// http://localhost:51234; showcase addresses are built on it.
+	ShowcaseOrigin             string
 	AutonomousApprovalsDefault *bool
 	ProviderEngine             string
 	// ProviderService runs planner requests. It is shared with run execution and
@@ -100,6 +105,8 @@ type Server struct {
 	eventIngestor           *state.AttemptEventIngestor
 	transitionService       *state.TransitionService
 	artifactService         *state.ArtifactService
+	showcases               *showcase.Store
+	showcaseOrigin          string
 	tokenUsageStore         *state.TokenUsageStore
 	planningStore           *state.PlanningStore
 	planningService         *planning.Service
@@ -197,6 +204,9 @@ func (s *Server) ForceClose() {
 func NewHandler(cfg ServerConfig) (*Server, error) {
 	if cfg.DB == nil {
 		return nil, fmt.Errorf("api database handle is required")
+	}
+	if origin, err := url.Parse(cfg.ShowcaseOrigin); err != nil || origin.Scheme != "http" || origin.Host == "" || origin.Path != "" {
+		return nil, fmt.Errorf("the showcase content origin must be an http origin, not %q", cfg.ShowcaseOrigin)
 	}
 
 	startupCtx := cfg.StartupContext
@@ -354,6 +364,8 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		eventIngestor:              state.NewAttemptEventIngestor(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
 		transitionService:          state.NewTransitionService(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
 		artifactService:            state.NewArtifactService(cfg.DB),
+		showcases:                  showcase.NewStore(cfg.DB),
+		showcaseOrigin:             cfg.ShowcaseOrigin,
 		tokenUsageStore:            state.NewTokenUsageStore(cfg.DB),
 		planningStore:              planningStore,
 		externalStore:              externalStore,
@@ -583,6 +595,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /planning-sessions/{id}/messages/{messageId}/activate", s.handleActivatePlanningMessageVariant)
 	mux.HandleFunc("GET /planning-sessions/{id}/messages/{messageId}/variants", s.handleListPlanningMessageVariants)
 	mux.HandleFunc("GET /planning-sessions/{id}/plan", s.handleGetPlanningSessionPlan)
+	mux.HandleFunc("GET /planning-sessions/{id}/showcases", s.handleListPlanningSessionShowcases)
 	mux.HandleFunc("POST /planning-sessions/{id}/context/refresh", s.handleRefreshPlanningSessionContext)
 	mux.HandleFunc("GET /planning-sessions/{id}/context/{snapshotId}/entries", s.handleListPlanningContextEntries)
 	mux.HandleFunc("POST /workflows/publish", s.handlePublishWorkflow)
@@ -596,6 +609,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /runs/{id}/plan-reviews", s.handleListRunPlanReviews)
 	mux.HandleFunc("GET /runs/{id}/governance-decisions", s.handleListRunGovernanceDecisions)
 	mux.HandleFunc("GET /runs/{id}/artifacts", s.handleListRunArtifacts)
+	mux.HandleFunc("GET /runs/{id}/showcases", s.handleListRunShowcases)
 	mux.HandleFunc("GET /runs/{id}/artifacts/archive", s.handleGetRunArtifactsArchive)
 	mux.HandleFunc("GET /runs/{id}/graph", s.handleGetRunGraph)
 	mux.HandleFunc("GET /runs/{id}/executions/{attemptId}/activity", s.handleGetActivity)
