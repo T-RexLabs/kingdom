@@ -21,6 +21,7 @@ const primaryNavigation = [
 const secondaryNavigation = [
   { name: "Connections", href: "/connections", icon: "nav.connections" },
   { name: "Appearance", href: "/appearance", icon: "nav.appearance" },
+  { name: "Tools", href: "/tools", icon: "nav.tools" },
 ] as const;
 
 const navigationPreferenceKey = "kingdom:navigation:v1:collapsed";

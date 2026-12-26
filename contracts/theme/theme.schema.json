@@ -194,6 +194,9 @@
         "nav.appearance": {
           "$ref": "#/definitions/icon"
         },
+        "nav.tools": {
+          "$ref": "#/definitions/icon"
+        },
         "role.operator": {
           "$ref": "#/definitions/icon"
         },

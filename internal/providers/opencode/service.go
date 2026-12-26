@@ -25,6 +25,7 @@ import (
 
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/shelltools"
 )
 
 // ServiceConfig describes Kingdom's dedicated OpenCode server. It uses the
@@ -161,7 +162,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
 	sandbox.runtimeRoot = cfg.RuntimeRoot
-	sandbox.tools = discoverShellTools(inherited, append(protectedPaths, workDir))
+	sandbox.tools, sandbox.home = discoverShellTools(inherited, append(protectedPaths, workDir))
 	trustedPaths = append(trustedPaths, servicePaths...)
 	for _, path := range trustedPaths {
 		absolute, err := filepath.Abs(path)
@@ -622,4 +623,20 @@ func (b *boundedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return string(b.data)
+}
+
+// AgentTools is what agents' shell commands get from the host.
+type AgentTools struct {
+	// Folders are the PATH entries Kingdom started with, in order.
+	Folders []shelltools.Folder
+	// Extra are the configured toolchain folders, searched first.
+	Extra []string
+	// Home is the host home folder the PATH was read with.
+	Home string
+}
+
+// AgentTools reports the host folders agents' shell commands can use.
+func (s *Service) AgentTools() AgentTools {
+	sandbox := s.requests.commands.sandbox
+	return AgentTools{Folders: sandbox.tools.Folders, Extra: sandbox.toolchains, Home: sandbox.home}
 }

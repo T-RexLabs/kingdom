@@ -1103,6 +1103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agent-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the host folders agents' shell commands can run tools from. */
+        get: operations["getAgentTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs": {
         parameters: {
             query?: never;
@@ -2904,6 +2921,48 @@ export interface components {
             /** @description Validation rounds a new run gets when it sets none, from the bundled workflow. */
             default_max_validation_rework_cycles?: number;
         };
+        /**
+         * @example {
+         *       "home": "/Users/ada",
+         *       "folders": [
+         *         {
+         *           "path": "/Users/ada/.nvm/versions/node/v22.14.0/bin",
+         *           "status": "available"
+         *         },
+         *         {
+         *           "path": "/Users/ada/.pyenv/shims",
+         *           "status": "left_out",
+         *           "reason": "Version manager shims aren't supported yet."
+         *         },
+         *         {
+         *           "path": "/usr/bin",
+         *           "status": "system"
+         *         }
+         *       ],
+         *       "extra_folders": [
+         *         "/opt/toolchains/go"
+         *       ]
+         *     }
+         */
+        AgentTools: {
+            /** @description Every distinct folder on the PATH Kingdom started with, in order. Empty on Windows, where only extra folders are used. */
+            folders: components["schemas"]["AgentToolFolder"][];
+            /** @description Folders from provider.sandbox.toolchain_roots, searched before the PATH folders. */
+            extra_folders: string[];
+            /** @description The host home folder, so paths can be shown relative to it. */
+            home?: string;
+        };
+        AgentToolFolder: {
+            /** @description The PATH entry as Kingdom started with it. */
+            path: string;
+            /**
+             * @description available folders are shared read-only, system folders come with the sandbox, left_out folders are not shared.
+             * @enum {string}
+             */
+            status: "available" | "left_out" | "system";
+            /** @description Why a left_out folder is not shared. */
+            reason?: string;
+        };
         PlanningSessionListResponse: {
             next_cursor?: string;
             items: components["schemas"]["PlanningSessionSummary"][];
@@ -4031,6 +4090,7 @@ export interface components {
                 "nav.analytics"?: components["schemas"]["ThemeIcon"];
                 "nav.connections"?: components["schemas"]["ThemeIcon"];
                 "nav.appearance"?: components["schemas"]["ThemeIcon"];
+                "nav.tools"?: components["schemas"]["ThemeIcon"];
                 "role.operator"?: components["schemas"]["ThemeIcon"];
                 "role.governance"?: components["schemas"]["ThemeIcon"];
                 "role.coordinator"?: components["schemas"]["ThemeIcon"];
@@ -6627,6 +6687,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceCapabilities"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    getAgentTools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folders on the PATH Kingdom started with, in order, and the configured extra folders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTools"];
                 };
             };
             400: components["responses"]["BadRequestError"];

@@ -263,6 +263,7 @@
     "nav.analytics": "asset:chart",
     "nav.connections": "asset:connection",
     "nav.appearance": "asset:palette",
+    "nav.tools": "asset:code",
     "work-order": "asset:document",
     "node.work-intake": "asset:inbox",
     "node.advisor-consultation": "asset:conversation",

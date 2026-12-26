@@ -489,3 +489,26 @@ func TestOrnamentSetIsEachBuiltinsOwnAndInherited(t *testing.T) {
 		t.Error("an ornament set Kingdom doesn't draw was accepted")
 	}
 }
+
+func TestCompleteThemeWithoutLaterIconSlotsStillResolves(t *testing.T) {
+	raw, err := themecontract.Files.ReadFile("builtin/software-lab.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["id"], m["name"] = "custom", "Custom"
+	delete(m["icons"].(map[string]any), "nav.tools")
+	files := map[string][]byte{}
+	for _, asset := range m["assets"].(map[string]any) {
+		path := asset.(map[string]any)["path"].(string)
+		if files[path], err = themecontract.Files.ReadFile("builtin/" + path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := resolverForTest(t).Resolve(rawForTest(t, m), files); err != nil {
+		t.Fatalf("a complete theme published before the Tools page must still resolve: %v", err)
+	}
+}

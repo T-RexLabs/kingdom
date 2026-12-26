@@ -23,8 +23,9 @@ type commandSandboxConfig struct {
 	runtimeRoot string
 	// toolchains are the operator's configured extra folders.
 	toolchains []string
-	// tools come from Kingdom's own PATH.
+	// tools come from Kingdom's own PATH, read with home as the host home.
 	tools               shelltools.Tools
+	home                string
 	protectedPaths      []string
 	trustedServicePaths []string
 }
@@ -361,9 +362,9 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 // discoverShellTools reads the PATH Kingdom started with and logs the
 // folders it leaves out. Windows uses only
 // the configured toolchain folders: its installs have no bin layout to follow.
-func discoverShellTools(inherited, protected []string) shelltools.Tools {
+func discoverShellTools(inherited, protected []string) (shelltools.Tools, string) {
 	if runtime.GOOS == "windows" {
-		return shelltools.Tools{}
+		return shelltools.Tools{}, ""
 	}
 	// The real home guards its folders even when HOME is unset.
 	home := serviceEnvValue(inherited, "HOME")
@@ -382,5 +383,8 @@ func discoverShellTools(inherited, protected []string) shelltools.Tools {
 			slog.Info("shell PATH folder left out", "folder", folder.Entry, "reason", folder.Reason)
 		}
 	}
-	return tools
+	if home != "" {
+		home = filepath.Clean(home)
+	}
+	return tools, home
 }
