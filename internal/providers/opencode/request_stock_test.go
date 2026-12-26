@@ -86,7 +86,7 @@ func newStockHarnessWith(t *testing.T, prepare func(h *stockHarness, account sto
 		}
 	}
 	h.config = ServiceConfig{
-		BinaryPath: binary, WorkDir: h.workspace, RuntimeRoot: filepath.Join(root, "runtime"), Env: env,
+		BinaryPath: binary, WorkDir: h.workspace, RuntimeRoot: filepath.Join(root, "runtime"), RunHomesRoot: filepath.Join(root, "homes"), Env: env,
 		Requests: providerrequest.NewAuthority(h.db, func() time.Time { return time.Now().UTC() }),
 	}
 	if prepare != nil {

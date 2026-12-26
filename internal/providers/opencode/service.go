@@ -45,6 +45,10 @@ type ServiceConfig struct {
 	ShellToolchainRoots []string
 	// ShellProtectedPaths add Kingdom-owned paths to the shell deny policy.
 	ShellProtectedPaths []string
+	// RunHomesRoot holds every project's run homes, normally
+	// processguardian.RunHomesRoot. This project's homes go in its own folder
+	// there, and starting the service removes those of removed projects.
+	RunHomesRoot string
 }
 
 // The server's guardian sends SIGTERM, then SIGKILL after serviceCancelGrace,
@@ -76,8 +80,10 @@ type Service struct {
 	// guardianRoot holds the durable stop evidence of the guardians this
 	// service starts.
 	guardianRoot string
-	// runHomes is where the shared homes of runs are created.
-	runHomes   string
+	// runHomes is where the shared homes of this project's runs are created.
+	runHomes string
+	// homeSweep removes the run homes of removed projects.
+	homeSweep  sync.WaitGroup
 	startLimit time.Duration
 	stopBudget time.Duration
 	ctx        context.Context
@@ -115,10 +121,16 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if workDir == "" {
 		return nil, fmt.Errorf("OpenCode service working directory is required")
 	}
-	if cfg.Requests == nil || strings.TrimSpace(cfg.RuntimeRoot) == "" {
-		return nil, fmt.Errorf("OpenCode service request authority and runtime root are required")
+	if cfg.Requests == nil || strings.TrimSpace(cfg.RuntimeRoot) == "" || !filepath.IsAbs(cfg.RunHomesRoot) {
+		return nil, fmt.Errorf("OpenCode service request authority, runtime root and run homes folder are required")
 	}
-	workDir, err := filepath.Abs(workDir)
+	// Run homes name their project's runtime root, which must not depend on
+	// the working directory.
+	runtimeRoot, err := filepath.Abs(cfg.RuntimeRoot)
+	if err != nil {
+		return nil, fmt.Errorf("resolve OpenCode service runtime root: %w", err)
+	}
+	workDir, err = filepath.Abs(workDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve OpenCode service working directory: %w", err)
 	}
@@ -133,13 +145,13 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if inherited == nil {
 		inherited = os.Environ()
 	}
-	if err := installPlugin(servicePluginDirectory(cfg.RuntimeRoot)); err != nil {
+	if err := installPlugin(servicePluginDirectory(runtimeRoot)); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(serviceConfigDirectory(cfg.RuntimeRoot), 0o700); err != nil {
+	if err := os.MkdirAll(serviceConfigDirectory(runtimeRoot), 0o700); err != nil {
 		return nil, fmt.Errorf("create OpenCode service configuration directory: %w", err)
 	}
-	env, err := serviceEnvironment(inherited, workDir, cfg.RuntimeRoot)
+	env, err := serviceEnvironment(inherited, workDir, runtimeRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -157,13 +169,13 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	protectedPaths := append(slices.Clone(cfg.ShellProtectedPaths), cfg.RuntimeRoot)
+	protectedPaths := append(slices.Clone(cfg.ShellProtectedPaths), runtimeRoot)
 	protectedPaths = append(protectedPaths, servicePaths...)
 	sandbox, err := newCommandSandboxConfig(cfg.ShellToolchainRoots, protectedPaths)
 	if err != nil {
 		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
-	sandbox.runtimeRoot = cfg.RuntimeRoot
+	sandbox.runtimeRoot = runtimeRoot
 	sandbox.tools, sandbox.languages, sandbox.home = discoverShellTools(inherited, append(protectedPaths, workDir))
 	trustedPaths = append(trustedPaths, servicePaths...)
 	for _, path := range trustedPaths {
@@ -180,31 +192,38 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 			sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, canonical)
 		}
 	}
-	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: cfg.RuntimeRoot, CancelGrace: serviceCancelGrace, CancelForce: serviceCancelForce})
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: runtimeRoot, CancelGrace: serviceCancelGrace, CancelForce: serviceCancelForce})
 	if err != nil {
 		return nil, fmt.Errorf("initialize OpenCode service guardian: %w", err)
 	}
 	// Requests end with the process that prepared them, so the scratch
 	// directories an earlier process left are no longer held by any request.
-	if err := processguardian.ReleaseStaleShellScratch(context.Background(), cfg.RuntimeRoot); err != nil {
+	if err := processguardian.ReleaseStaleShellScratch(context.Background(), runtimeRoot); err != nil {
 		slog.Warn("stale shell scratch cleanup deferred", "error", err)
-	}
-	runHomes, err := processguardian.RunHomesDirectory()
-	if err != nil {
-		return nil, err
 	}
 	// The sandbox denies protected paths after it grants a run's home.
 	for _, protected := range sandbox.protectedPaths {
-		if overlaps, err := sandboxPathsOverlap(runHomes, protected); err != nil || overlaps {
-			return nil, fmt.Errorf("configure required shell sandbox: the folder of runs' shell homes %q overlaps protected path %q", runHomes, protected)
+		if overlaps, err := sandboxPathsOverlap(cfg.RunHomesRoot, protected); err != nil || overlaps {
+			return nil, fmt.Errorf("configure required shell sandbox: the folder of runs' shell homes %q overlaps protected path %q", cfg.RunHomesRoot, protected)
 		}
 	}
+	runHomes, err := processguardian.ProjectRunHomes(runtimeRoot, cfg.RunHomesRoot)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: cfg.RuntimeRoot, runHomes: runHomes, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
-	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, cfg.RuntimeRoot, sandbox); err != nil {
+	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: runtimeRoot, runHomes: runHomes, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
+	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, runtimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err
 	}
+	// Homes can hold gigabytes, so those of removed projects go in the
+	// background; a removal cut short finishes at the next start.
+	s.homeSweep.Go(func() {
+		if err := processguardian.SweepRunHomes(cfg.RunHomesRoot); err != nil {
+			slog.Warn("run homes sweep deferred", "error", err)
+		}
+	})
 	return s, nil
 }
 
@@ -474,7 +493,9 @@ func (s *Service) Close() error {
 	// only when the server that made it stops, so both stops run together.
 	gateway := make(chan error, 1)
 	go func() { gateway <- s.requests.close(ctx) }()
-	return errors.Join(stopServer(ctx, attempt), <-gateway)
+	err := errors.Join(stopServer(ctx, attempt), <-gateway)
+	s.homeSweep.Wait()
+	return err
 }
 
 func stopServer(ctx context.Context, attempt *serviceStart) error {

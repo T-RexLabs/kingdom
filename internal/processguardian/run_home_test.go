@@ -11,21 +11,26 @@ import (
 	"testing"
 )
 
-// testHomes is a folder for run homes.
-func testHomes(t *testing.T) string {
+// testHomes is the folder for the run homes of the project whose guardian
+// runtime is runtimeRoot.
+func testHomes(t *testing.T, runtimeRoot string) string {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(root, "homes")
+	homes, err := ProjectRunHomes(runtimeRoot, filepath.Join(root, "homes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return homes
 }
 
 func runEnded(context.Context) (bool, error) { return true, nil }
 
 func TestRunHomeIsSharedByTheRunsRequestsOnly(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	first, err := HoldRunHome(runtimeRoot, homes, "run-a", "request-1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -58,9 +63,9 @@ func TestRunHomeIsSharedByTheRunsRequestsOnly(t *testing.T) {
 }
 
 func TestRunHomeLastsUntilTheRunAndEveryHolderRelease(t *testing.T) {
-	homes := testHomes(t)
 	t.Setenv("TMPDIR", t.TempDir())
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +101,8 @@ func TestRunHomeLastsUntilTheRunAndEveryHolderRelease(t *testing.T) {
 }
 
 func TestRestartKeepsRunHomes(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -113,8 +118,8 @@ func TestRestartKeepsRunHomes(t *testing.T) {
 }
 
 func TestRunHomeThatVanishedIsReplaced(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -131,8 +136,8 @@ func TestRunHomeThatVanishedIsReplaced(t *testing.T) {
 
 // Go marks its module cache read-only: folders 0555, files 0444.
 func TestRunHomeWithReadOnlyCachesIsRemoved(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -169,8 +174,8 @@ func TestRunHomeWithReadOnlyCachesIsRemoved(t *testing.T) {
 }
 
 func TestParallelRequestsOfOneRunShareOneHome(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	paths := make([]string, 8)
 	var wait sync.WaitGroup
 	for i := range paths {
@@ -186,15 +191,15 @@ func TestParallelRequestsOfOneRunShareOneHome(t *testing.T) {
 	if len(slices.Compact(slices.Clone(paths))) != 1 {
 		t.Fatalf("parallel requests of one run got different homes: %v", paths)
 	}
-	entries, err := os.ReadDir(homes)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("homes folder holds %v (%v), want one home", entries, err)
+	created, err := filepath.Glob(filepath.Join(homes, runHomePrefix+"*"))
+	if err != nil || len(created) != 1 {
+		t.Fatalf("homes folder holds %v (%v), want one home", created, err)
 	}
 }
 
 func TestRunHomeOfARunThatIsLiveAgainIsKept(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	home, err := HoldRunHome(runtimeRoot, homes, "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -213,8 +218,8 @@ func TestRunHomeOfARunThatIsLiveAgainIsKept(t *testing.T) {
 }
 
 func TestNewRunHomeIsPreparedOnce(t *testing.T) {
-	homes := testHomes(t)
 	runtimeRoot := t.TempDir()
+	homes := testHomes(t, runtimeRoot)
 	prepared := 0
 	prepare := func(home string) error {
 		prepared++
@@ -233,9 +238,9 @@ func TestNewRunHomeIsPreparedOnce(t *testing.T) {
 	if _, err := HoldRunHome(runtimeRoot, homes, "failing", "request", func(string) error { return os.ErrPermission }); err == nil {
 		t.Fatal("a home that could not be prepared was used")
 	}
-	entries, _ := os.ReadDir(homes)
-	if len(entries) != 1 {
-		t.Fatalf("a home that could not be prepared was kept: %v", entries)
+	kept, _ := filepath.Glob(filepath.Join(homes, runHomePrefix+"*"))
+	if len(kept) != 1 {
+		t.Fatalf("a home that could not be prepared was kept: %v", kept)
 	}
 }
 
@@ -243,8 +248,8 @@ func TestNewRunHomeProvidesItsFolders(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows homes provide AppData")
 	}
-	homes := testHomes(t)
-	home, err := HoldRunHome(t.TempDir(), homes, "run", "request", nil)
+	runtimeRoot := t.TempDir()
+	home, err := HoldRunHome(runtimeRoot, testHomes(t, runtimeRoot), "run", "request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

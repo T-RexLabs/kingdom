@@ -94,7 +94,7 @@ func serviceFixture(t *testing.T, handler http.HandlerFunc) (*Service, string) {
 	}
 	server := httptest.NewServer(managedServerRoutes(handler))
 	t.Cleanup(server.Close)
-	service, err := NewService(ServiceConfig{BinaryPath: "fixture-opencode", WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{"PATH=" + os.Getenv("PATH")}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), BinaryPath: "fixture-opencode", WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{"PATH=" + os.Getenv("PATH")}, Requests: testAuthority(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ func TestServiceUsesActualGuardianLease(t *testing.T) {
 }
 
 func TestServiceUnprovenLaunchBlocksReplacementAndReportsShutdownFailure(t *testing.T) {
-	service, err := NewService(ServiceConfig{WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestServiceCanonicalizesWorkingDirectorySymlinks(t *testing.T) {
 	if err := os.Symlink(actual, link); err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewService(ServiceConfig{WorkDir: link, RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: link, RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -841,5 +841,44 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// testRunHomesRoot is a folder for every project's run homes, so tests never
+// touch the user's cache folder.
+func testRunHomesRoot(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "homes")
+}
+
+// The service keeps its project's run homes in one folder and, by the time it
+// closes, has removed the homes of projects whose state is gone.
+func TestServiceKeepsItsRunHomesAndRemovesRemovedProjects(t *testing.T) {
+	homes := testRunHomesRoot(t)
+	removed := t.TempDir()
+	orphan, err := processguardian.ProjectRunHomes(removed, homes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(removed); err != nil {
+		t.Fatal(err)
+	}
+	runtimeRoot := t.TempDir()
+	service, err := NewService(ServiceConfig{RunHomesRoot: homes, WorkDir: t.TempDir(), RuntimeRoot: runtimeRoot, Env: []string{}, Requests: testAuthority(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+	own, err := processguardian.ProjectRunHomes(runtimeRoot, homes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.runHomes != own || filepath.Dir(own) != homes {
+		t.Fatalf("service run homes %s, want the project's folder %s", service.runHomes, own)
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Fatalf("a removed project's run homes stayed after the service closed: %v", err)
 	}
 }

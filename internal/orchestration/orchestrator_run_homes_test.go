@@ -22,7 +22,10 @@ func TestTickSweepReleasesTheHomesOfEndedRunsOnly(t *testing.T) {
 		mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES (?, NULL, 'wo', 'wfdef', ?, 'approved', 1, ?, ?)`, run, status, now, now)
 	}
 	runtimeRoot := t.TempDir()
-	homes := filepath.Join(t.TempDir(), "homes")
+	homes, err := processguardian.ProjectRunHomes(runtimeRoot, filepath.Join(t.TempDir(), "homes"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	paths := map[string]string{}
 	for _, run := range []string{"run_live", "run_waiting", "run_done", "run_failed", "run_cancelled", "run_deleted"} {
 		home, err := processguardian.HoldRunHome(runtimeRoot, homes, run, "request-"+run, nil)
