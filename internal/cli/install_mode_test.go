@@ -24,6 +24,7 @@ import (
 	githubexternal "kingdom/internal/external/github"
 	kingdom "kingdom/internal/orchestration"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/providers/opencode"
 	"kingdom/internal/shutdown"
 	"kingdom/internal/testutil"
 )
@@ -721,6 +722,49 @@ func TestRunCleanCommandRemovesKingdomHomeAndLeavesProjectOpencodeUntouched(t *t
 	}
 	if !strings.Contains(stdout.String(), "cleaned kingdom scaffold at") {
 		t.Fatalf("expected clean success output, got %q", stdout.String())
+	}
+}
+
+// The project's run homes live outside it, so clean removes them itself and
+// leaves other projects' homes alone.
+func TestRunCleanCommandRemovesTheProjectsRunHomes(t *testing.T) {
+	t.Parallel()
+
+	homes, err := runHomesRootFunc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdHome := func(projectRoot string) (group, home string) {
+		t.Helper()
+		if err := runInitCommand(io.Discard, []string{"--path", projectRoot}); err != nil {
+			t.Fatalf("run init command: %v", err)
+		}
+		runtimeRoot := opencode.ServiceRuntimeRoot(filepath.Join(projectRoot, ".kingdom", "runtime"))
+		if err := os.MkdirAll(runtimeRoot, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		group, err := processguardian.ProjectRunHomes(runtimeRoot, homes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		home, err = processguardian.HoldRunHome(runtimeRoot, group, "run", "request", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return group, home
+	}
+	cleanedProject := t.TempDir()
+	cleanedGroup, _ := holdHome(cleanedProject)
+	_, otherHome := holdHome(t.TempDir())
+
+	if err := runCleanCommand(io.Discard, []string{"--path", cleanedProject}); err != nil {
+		t.Fatalf("run clean command: %v", err)
+	}
+	if _, err := os.Stat(cleanedGroup); !os.IsNotExist(err) {
+		t.Fatalf("the cleaned project's run homes stayed: %v", err)
+	}
+	if _, err := os.Stat(otherHome); err != nil {
+		t.Fatalf("another project's run home was removed: %v", err)
 	}
 }
 

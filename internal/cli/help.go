@@ -106,7 +106,7 @@ var helpTopics = []*helpTopic{
 		flags: func(flags *flag.FlagSet) {
 			bindCleanFlags(flags, &cleanCommandOptions{})
 		},
-		notes: []string{"`kd clean` stops a running local summon instance before removing `.kingdom/`."},
+		notes: []string{"`kd clean` stops a running local summon instance before removing `.kingdom/`, then removes the project's run homes from your user cache folder."},
 	},
 	{
 		path:        []string{"summon"},
