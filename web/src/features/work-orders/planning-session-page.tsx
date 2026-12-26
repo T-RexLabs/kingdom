@@ -6,6 +6,7 @@ import {
   useUpdatePlanningSessionModelSelection,
   useUpdatePlanningSessionTitle,
 } from "@/api/hooks";
+import { PreviewToggle } from "@/features/preview/preview-toggle";
 import { apiFetch } from "@/api/client";
 import { IssuePicker, type IssueSelection } from "@/features/connections/issue-picker";
 import { PlanningSources } from "./planning-sources";
@@ -653,6 +654,7 @@ export function PlanningSessionPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <PreviewToggle />
             <button
               type="button"
               onClick={() => void handleFormalizePlan().catch(() => {})}
