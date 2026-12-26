@@ -131,7 +131,7 @@ func TestKingdomStartsAgainABuilderThatCannotResumeOnlyIfItChangedNothing(t *tes
 			mustExec(t, db, `DROP TRIGGER attempt_resume_checkpoints_retained`)
 			mustExec(t, db, `DELETE FROM attempt_resume_checkpoints`)
 			if changed {
-				mustExec(t, db, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,outcome,native_started,completed_at,created_at) SELECT 'grant',binding_id,'message','call','write','{}','`+strings.Repeat("c", 64)+`',1,'completed',1,created_at,created_at FROM provider_requests`)
+				mustExec(t, db, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,outcome,started,completed_at,created_at) SELECT 'grant',binding_id,'message','call','write','{}','`+strings.Repeat("c", 64)+`',1,'completed',1,created_at,created_at FROM provider_requests`)
 			}
 			queued, scheduled, err := NewTransitionService(db, nil).RecordInterruptedAttemptRecovery(context.Background(), req)
 			if err != nil || scheduled == changed {

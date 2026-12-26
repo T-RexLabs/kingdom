@@ -171,7 +171,7 @@ func (f *requestFixture) claimCommand(t testing.TB, invocationID string) provide
 	if err := f.db.QueryRowContext(context.Background(), `SELECT COUNT(1) FROM provider_command_calls WHERE binding_id = ?`, binding.ID).Scan(&commands); err != nil {
 		t.Fatalf("count commands for %s: %v", invocationID, err)
 	}
-	claim, err := f.authority.ClaimCommand(context.Background(), providerrequest.NativeCall{
+	claim, err := f.authority.ClaimCommand(context.Background(), providerrequest.ToolCall{
 		Identity: binding.Identity, MessageID: "msg_fixture_command", CallID: fmt.Sprintf("call_fixture_%d", commands+1),
 		Tool: "shell", Input: []byte(`{"command":"true"}`),
 	})

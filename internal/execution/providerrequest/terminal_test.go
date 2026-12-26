@@ -20,7 +20,7 @@ func terminalFor(t *testing.T, b Binding, text string, tools ...providerexecutio
 	}
 }
 
-func nativeTool(t *testing.T, call NativeCall, status string) providerexecution.RequestTool {
+func projectedTool(t *testing.T, call ToolCall, status string) providerexecution.RequestTool {
 	t.Helper()
 	input, err := providerexecution.ToolInputDigests(call.Input)
 	if err != nil {
@@ -49,13 +49,13 @@ func recordTerminal(db *sql.DB, b Binding, terminal providerexecution.RequestTer
 	return tx.Commit()
 }
 
-func admitted(t *testing.T, kind OwnerKind) (*sql.DB, Binding, time.Time, NativeCall) {
+func admitted(t *testing.T, kind OwnerKind) (*sql.DB, Binding, time.Time, ToolCall) {
 	t.Helper()
 	db, b, now := fixture(t, kind)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
-	call := native(b)
-	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(context.Background(), tx, call, now); return err }); err != nil {
+	call := writeCall(b)
+	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(context.Background(), tx, call, now); return err }); err != nil {
 		t.Fatal(err)
 	}
 	return db, b, now, call
@@ -66,7 +66,7 @@ func TestRecordTerminalStoresExactVerifiedRecord(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			db, b, now, call := admitted(t, kind)
 			closeAdmission(t, db, b, now)
-			terminal := terminalFor(t, b, "response", nativeTool(t, call, "completed"))
+			terminal := terminalFor(t, b, "response", projectedTool(t, call, "completed"))
 			if err := recordTerminal(db, b, terminal, now); err != nil {
 				t.Fatal(err)
 			}
@@ -78,11 +78,11 @@ func TestRecordTerminalStoresExactVerifiedRecord(t *testing.T) {
 			if err := recordTerminal(db, b, terminal, now); err != nil {
 				t.Fatal("exact replay", err)
 			}
-			if err := recordTerminal(db, b, terminalFor(t, b, "different", nativeTool(t, call, "completed")), now); err == nil {
+			if err := recordTerminal(db, b, terminalFor(t, b, "different", projectedTool(t, call, "completed")), now); err == nil {
 				t.Fatal("replaced immutable terminal evidence")
 			}
 			if err := RequireResourcesClosedTx(context.Background(), db, b.ID); err == nil {
-				t.Fatal("recording a terminal closed the pending native receipt")
+				t.Fatal("recording a terminal closed the pending tool receipt")
 			}
 		})
 	}
@@ -127,22 +127,22 @@ func TestRecordTerminalRejectsForeignInvocationAndStaleLease(t *testing.T) {
 }
 
 func TestRecordTerminalMatchesProjectedToolsToDurableAdmissions(t *testing.T) {
-	for name, mutate := range map[string]func(NativeCall, *[]providerexecution.RequestTool){
-		"missing projected tool": func(_ NativeCall, tools *[]providerexecution.RequestTool) { *tools = nil },
-		"other input": func(_ NativeCall, tools *[]providerexecution.RequestTool) {
+	for name, mutate := range map[string]func(ToolCall, *[]providerexecution.RequestTool){
+		"missing projected tool": func(_ ToolCall, tools *[]providerexecution.RequestTool) { *tools = nil },
+		"other input": func(_ ToolCall, tools *[]providerexecution.RequestTool) {
 			(*tools)[0].Input = inputDigests(`{"value":1}`)
 		},
-		"disjoint input": func(_ NativeCall, tools *[]providerexecution.RequestTool) {
+		"disjoint input": func(_ ToolCall, tools *[]providerexecution.RequestTool) {
 			(*tools)[0].Input = inputDigests(`{"other":1}`)
 		},
-		"other message": func(_ NativeCall, tools *[]providerexecution.RequestTool) { (*tools)[0].MessageID = "other" },
-		"other tool":    func(_ NativeCall, tools *[]providerexecution.RequestTool) { (*tools)[0].Name = "edit" },
-		"completed unowned tool": func(call NativeCall, tools *[]providerexecution.RequestTool) {
+		"other message": func(_ ToolCall, tools *[]providerexecution.RequestTool) { (*tools)[0].MessageID = "other" },
+		"other tool":    func(_ ToolCall, tools *[]providerexecution.RequestTool) { (*tools)[0].Name = "edit" },
+		"completed unowned tool": func(call ToolCall, tools *[]providerexecution.RequestTool) {
 			extra := (*tools)[0]
 			extra.ID, extra.Name = "call-2", "webfetch"
 			*tools = append(*tools, extra)
 		},
-		"completed tool without admission": func(_ NativeCall, tools *[]providerexecution.RequestTool) {
+		"completed tool without admission": func(_ ToolCall, tools *[]providerexecution.RequestTool) {
 			extra := (*tools)[0]
 			extra.ID = "call-2"
 			*tools = append(*tools, extra)
@@ -151,7 +151,7 @@ func TestRecordTerminalMatchesProjectedToolsToDurableAdmissions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db, b, now, call := admitted(t, OwnerRun)
 			closeAdmission(t, db, b, now)
-			tools := []providerexecution.RequestTool{nativeTool(t, call, "completed")}
+			tools := []providerexecution.RequestTool{projectedTool(t, call, "completed")}
 			mutate(call, &tools)
 			if err := recordTerminal(db, b, terminalFor(t, b, "response", tools...), now); err == nil {
 				t.Fatal("recorded a terminal that conflicts with durable admissions")
@@ -161,7 +161,7 @@ func TestRecordTerminalMatchesProjectedToolsToDurableAdmissions(t *testing.T) {
 	t.Run("schema-stripped arguments do not conflict", func(t *testing.T) {
 		db, b, now, call := admitted(t, OwnerRun)
 		closeAdmission(t, db, b, now)
-		projected := nativeTool(t, call, "completed")
+		projected := projectedTool(t, call, "completed")
 		projected.Input = inputDigests(`{"value":9007199254740993,"description":"ignored by the tool schema"}`)
 		if err := recordTerminal(db, b, terminalFor(t, b, "response", projected), now); err != nil {
 			t.Fatal(err)
@@ -170,18 +170,18 @@ func TestRecordTerminalMatchesProjectedToolsToDurableAdmissions(t *testing.T) {
 	t.Run("refused unowned tool is harmless", func(t *testing.T) {
 		db, b, now, call := admitted(t, OwnerRun)
 		closeAdmission(t, db, b, now)
-		refused := nativeTool(t, call, "error")
+		refused := projectedTool(t, call, "error")
 		refused.ID, refused.Name = "call-refused", "worktree_remove"
-		if err := recordTerminal(db, b, terminalFor(t, b, "response", nativeTool(t, call, "completed"), refused), now); err != nil {
+		if err := recordTerminal(db, b, terminalFor(t, b, "response", projectedTool(t, call, "completed"), refused), now); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("refused call needs no admission", func(t *testing.T) {
 		db, b, now, call := admitted(t, OwnerRun)
 		closeAdmission(t, db, b, now)
-		refused := nativeTool(t, call, "error")
+		refused := projectedTool(t, call, "error")
 		refused.ID = "call-refused"
-		if err := recordTerminal(db, b, terminalFor(t, b, "response", nativeTool(t, call, "completed"), refused), now); err != nil {
+		if err := recordTerminal(db, b, terminalFor(t, b, "response", projectedTool(t, call, "completed"), refused), now); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -191,7 +191,7 @@ func TestRecordTerminalMatchesCommandClaims(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
-	call := native(b)
+	call := writeCall(b)
 	call.Tool, call.CallID = "shell", "command-call"
 	call.Input = []byte(`{"command":"go test ./..."}`)
 	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := ClaimCommandTx(context.Background(), tx, call, now); return err }); err != nil {
@@ -201,7 +201,7 @@ func TestRecordTerminalMatchesCommandClaims(t *testing.T) {
 	if err := recordTerminal(db, b, terminalFor(t, b, "response"), now); err == nil {
 		t.Fatal("recorded a terminal that omits a claimed command")
 	}
-	if err := recordTerminal(db, b, terminalFor(t, b, "response", nativeTool(t, call, "completed")), now); err != nil {
+	if err := recordTerminal(db, b, terminalFor(t, b, "response", projectedTool(t, call, "completed")), now); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -235,36 +235,36 @@ func TestAuthorityCommitsEachFactByIdentity(t *testing.T) {
 	bind(t, db, b, now)
 	ctx := context.Background()
 	authority := NewAuthority(db, func() time.Time { return now })
-	call := native(b)
+	call := writeCall(b)
 	call.BindingID = ""
-	if _, err := authority.AdmitNative(ctx, call); err == nil {
+	if _, err := authority.AdmitTool(ctx, call); err == nil {
 		t.Fatal("admitted a tool before dispatch")
 	}
 	if err := authority.IssueDispatch(ctx, b.Identity); err != nil {
 		t.Fatal(err)
 	}
-	grant, err := authority.AdmitNative(ctx, call)
+	grant, err := authority.AdmitTool(ctx, call)
 	if err != nil || !grant.Execute {
 		t.Fatalf("grant=%#v error=%v", grant, err)
 	}
-	replay, err := authority.AdmitNative(ctx, call)
+	replay, err := authority.AdmitTool(ctx, call)
 	if err != nil || replay.Execute || replay.ID != grant.ID {
 		t.Fatalf("replay=%#v error=%v", replay, err)
 	}
 	started := true
-	receipt := NativeReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}
+	receipt := ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}
 	foreign := b.Identity
 	foreign.RequestID = "other"
-	if err := authority.FinishNative(ctx, foreign, receipt); err == nil {
+	if err := authority.FinishTool(ctx, foreign, receipt); err == nil {
 		t.Fatal("accepted a receipt for another request identity")
 	}
-	if err := authority.FinishNative(ctx, b.Identity, receipt); err != nil {
+	if err := authority.FinishTool(ctx, b.Identity, receipt); err != nil {
 		t.Fatal(err)
 	}
 	if err := authority.CloseAdmission(ctx, b.Identity); err != nil {
 		t.Fatal(err)
 	}
-	if err := authority.CheckTerminal(ctx, b.Identity, terminalFor(t, b, "response", nativeTool(t, call, "completed"))); err != nil {
+	if err := authority.CheckTerminal(ctx, b.Identity, terminalFor(t, b, "response", projectedTool(t, call, "completed"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := RequireResourcesClosedTx(ctx, db, b.ID); err != nil {

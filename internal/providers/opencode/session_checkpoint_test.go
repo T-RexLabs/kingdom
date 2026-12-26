@@ -16,12 +16,12 @@ import (
 )
 
 func TestSessionCheckpointRequiresClosedOwnershipBeforeProviderCalls(t *testing.T) {
-	for _, pending := range []string{"admission", "native receipt", "command claim"} {
+	for _, pending := range []string{"admission", "tool receipt", "command claim"} {
 		t.Run(pending, func(t *testing.T) {
 			h := newBoundRun(t)
-			call := providerrequest.NativeCall{Identity: h.identity, MessageID: "assistant", CallID: "call", Tool: "write", Input: json.RawMessage(`{"path":"partial.txt","content":"partial"}`)}
-			if pending == "native receipt" {
-				if _, err := h.authority.AdmitNative(context.Background(), call); err != nil {
+			call := providerrequest.ToolCall{Identity: h.identity, MessageID: "assistant", CallID: "call", Tool: "write", Input: json.RawMessage(`{"path":"partial.txt","content":"partial"}`)}
+			if pending == "tool receipt" {
+				if _, err := h.authority.AdmitTool(context.Background(), call); err != nil {
 					t.Fatal(err)
 				}
 			}

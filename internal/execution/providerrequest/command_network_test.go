@@ -18,7 +18,7 @@ func TestCommandClaimNetworkComesFromCanonicalWorkflowOwner(t *testing.T) {
 	dispatch(t, db, b, now)
 	guard := testCommandNetworkPolicy(t)
 	authority := NewAuthority(db, func() time.Time { return now }).WithCommandNetworkPolicy(guard)
-	call := NativeCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd","role":"forged-role","node_class":"validation_gates"}`)}
+	call := ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd","role":"forged-role","node_class":"validation_gates"}`)}
 	claim, err := authority.ClaimCommand(context.Background(), call)
 	if err != nil || !claim.Execute || !slices.Equal(claim.Network.AllowedDomains, []string{"default.example", "registry.example"}) {
 		t.Fatalf("claim = %#v, error = %v", claim, err)
@@ -52,7 +52,7 @@ func TestCommandClaimWithoutCanonicalNetworkOwnerRollsBack(t *testing.T) {
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	authority := NewAuthority(db, func() time.Time { return now }).WithCommandNetworkPolicy(testCommandNetworkPolicy(t))
-	call := NativeCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd"}`)}
+	call := ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd"}`)}
 	if _, err := authority.ClaimCommand(context.Background(), call); err == nil {
 		t.Fatal("claim succeeded without a canonical workflow node")
 	}

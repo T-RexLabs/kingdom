@@ -1,0 +1,203 @@
+package providerrequest
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"kingdom/internal/core/agenttools"
+)
+
+func showcaseCall(b Binding) ToolCall {
+	return ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "publish", Tool: agenttools.ShowcasePublish, Input: json.RawMessage(`{"title":"Page","html":"<p>Hi</p>"}`)}
+}
+
+// toolMarks counts the rows a tool run left in a scratch table, standing in
+// for the tool's own writes.
+func toolMarks(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var marks int
+	if err := db.QueryRow(`SELECT count(*) FROM tool_marks`).Scan(&marks); err != nil {
+		t.Fatal(err)
+	}
+	return marks
+}
+
+func receiptOf(t *testing.T, db *sql.DB, callID string) string {
+	t.Helper()
+	var outcome sql.NullString
+	var started sql.NullBool
+	if err := db.QueryRow(`SELECT outcome,started FROM provider_tool_grants WHERE call_id=?`, callID).Scan(&outcome, &started); err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.Valid {
+		return "pending"
+	}
+	if !started.Bool {
+		return outcome.String + " unstarted"
+	}
+	return outcome.String
+}
+
+// A tool Kingdom runs is admitted, run and receipted in one transaction, so
+// its grant never waits for a receipt and a replay finds what it did.
+func TestRunToolAdmitsRunsAndReceiptsInOneTransaction(t *testing.T) {
+	for _, kind := range []OwnerKind{OwnerRun, OwnerPlanning} {
+		t.Run(string(kind), func(t *testing.T) {
+			db, b, now := fixture(t, kind)
+			bind(t, db, b, now)
+			dispatch(t, db, b, now)
+			execSQL(t, db, `CREATE TABLE tool_marks(grant_id TEXT)`)
+			ctx := context.Background()
+			authority := NewAuthority(db, func() time.Time { return now })
+			mark := func(ctx context.Context, tx *sql.Tx, run ToolRun) error {
+				if run.Replay {
+					return nil
+				}
+				_, err := tx.ExecContext(ctx, `INSERT INTO tool_marks VALUES(?)`, run.Grant.ID)
+				return err
+			}
+			var seen ToolRun
+			if err := authority.RunTool(ctx, showcaseCall(b), func(ctx context.Context, tx *sql.Tx, run ToolRun) error {
+				seen = run
+				return mark(ctx, tx, run)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if seen.Replay || !seen.Grant.Execute || !seen.Now.Equal(now) || seen.Owner.Kind != kind {
+				t.Fatalf("run = %+v", seen)
+			}
+			if kind == OwnerRun && (seen.Owner.RunID != "run" || seen.Owner.AttemptID != "attempt" || seen.Owner.NodeRunID != "node" || seen.Owner.PlanningSessionID != "") {
+				t.Fatalf("run owner = %+v", seen.Owner)
+			}
+			if kind == OwnerPlanning && (seen.Owner.PlanningSessionID != "plan" || seen.Owner.RunID != "" || seen.Owner.AttemptID != "") {
+				t.Fatalf("planning owner = %+v", seen.Owner)
+			}
+			if got := receiptOf(t, db, "publish"); got != "completed" {
+				t.Fatalf("receipt %s, want completed", got)
+			}
+			if toolMarks(t, db) != 1 {
+				t.Fatal("the tool's writes were not committed with its grant")
+			}
+
+			var replay ToolRun
+			if err := authority.RunTool(ctx, showcaseCall(b), func(ctx context.Context, tx *sql.Tx, run ToolRun) error {
+				replay = run
+				return mark(ctx, tx, run)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if !replay.Replay || replay.Grant.ID != seen.Grant.ID || toolMarks(t, db) != 1 {
+				t.Fatalf("replay = %+v, marks %d", replay, toolMarks(t, db))
+			}
+			conflicting := showcaseCall(b)
+			conflicting.Input = json.RawMessage(`{"title":"Other","html":"<p>Hi</p>"}`)
+			if err := authority.RunTool(ctx, conflicting, mark); err == nil {
+				t.Fatal("a call replayed with different input was run")
+			}
+
+			closeAdmission(t, db, b, now)
+			if err := authority.CheckTerminal(ctx, b.Identity, terminalFor(t, b, "response", projectedTool(t, showcaseCall(b), "completed"))); err != nil {
+				t.Fatalf("settlement does not match the published call: %v", err)
+			}
+			if err := RequireResourcesClosedTx(ctx, db, b.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A tool that fails leaves none of its writes, and its grant is receipted as
+// failed so settlement still matches the call.
+func TestRunToolRecordsAFailureWithoutTheToolsWrites(t *testing.T) {
+	db, b, now := fixture(t, OwnerPlanning)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	execSQL(t, db, `CREATE TABLE tool_marks(grant_id TEXT)`)
+	ctx := context.Background()
+	authority := NewAuthority(db, func() time.Time { return now })
+	refused := errors.New("the title is empty")
+	err := authority.RunTool(ctx, showcaseCall(b), func(ctx context.Context, tx *sql.Tx, run ToolRun) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tool_marks VALUES(?)`, run.Grant.ID); err != nil {
+			return err
+		}
+		return refused
+	})
+	if !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want the tool's failure", err)
+	}
+	if got := receiptOf(t, db, "publish"); got != "failed" {
+		t.Fatalf("receipt %s, want failed", got)
+	}
+	if toolMarks(t, db) != 0 {
+		t.Fatal("a failed tool's writes were kept")
+	}
+	var replayed bool
+	if err := authority.RunTool(ctx, showcaseCall(b), func(ctx context.Context, tx *sql.Tx, run ToolRun) error {
+		replayed = run.Replay
+		return nil
+	}); err != nil || !replayed {
+		t.Fatalf("replay of a failed call: replay=%t err=%v", replayed, err)
+	}
+}
+
+// Only tools Kingdom runs inside a transaction go through RunTool: OpenCode's
+// own tools take a grant and report a receipt, and a command has a guardian.
+func TestRunToolRefusesToolsItDoesNotRun(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	authority := NewAuthority(db, func() time.Time { return now })
+	for _, tool := range []string{"write", "read", agenttools.Shell, "unknown"} {
+		call := showcaseCall(b)
+		call.Tool, call.CallID = tool, "call-"+tool
+		ran := false
+		err := authority.RunTool(context.Background(), call, func(context.Context, *sql.Tx, ToolRun) error {
+			ran = true
+			return nil
+		})
+		if err == nil || ran {
+			t.Fatalf("%s: ran=%t err=%v", tool, ran, err)
+		}
+	}
+	var grants int
+	if err := db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
+		t.Fatalf("grants %d (%v), want none", grants, err)
+	}
+}
+
+// A closed admission refuses a new call before the tool runs.
+func TestRunToolRefusesAfterAdmissionCloses(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	closeAdmission(t, db, b, now)
+	authority := NewAuthority(db, func() time.Time { return now })
+	ran := false
+	if err := authority.RunTool(context.Background(), showcaseCall(b), func(context.Context, *sql.Tx, ToolRun) error {
+		ran = true
+		return nil
+	}); err == nil || ran {
+		t.Fatalf("ran=%t err=%v", ran, err)
+	}
+}
+
+// A tool Kingdom runs is never granted for OpenCode to run: it would hold a
+// grant with no receipt, and a later run of the call would find it taken.
+func TestAdmitToolGrantsOnlyToolsOpenCodeRuns(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	authority := NewAuthority(db, func() time.Time { return now })
+	for _, tool := range agenttools.All() {
+		call := showcaseCall(b)
+		call.Tool, call.CallID = tool.Name, "call-"+tool.Name
+		_, err := authority.AdmitTool(context.Background(), call)
+		if (err == nil) != (tool.Runner == agenttools.OpenCode) {
+			t.Fatalf("%s, run by %s: admitted=%t (%v)", tool.Name, tool.Runner, err == nil, err)
+		}
+	}
+}

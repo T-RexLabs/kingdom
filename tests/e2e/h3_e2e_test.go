@@ -339,6 +339,7 @@ func newE2EEnvWithExternalAdapter(t *testing.T, externalAdapter external.Adapter
 	bootstrapPaths.ProviderPolicyPath = filepath.Join(projectRoot, ".kingdom", "policies", "opencode_provider_policy.yaml")
 	provider := opencode.NewMemoryAdapter(providerrequest.NewAuthority(db, nil))
 	handler, err := api.NewHandler(api.ServerConfig{
+		ShowcaseOrigin:     "http://localhost:49999",
 		DB:                 db,
 		IDGenerator:        generator.Next,
 		ProjectRoot:        projectRoot,

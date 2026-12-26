@@ -247,6 +247,9 @@ func seedBrowserSessionForTest(t *testing.T, server *Server, rawOrigin string, e
 	return &http.Cookie{Name: browserSessionCookieName(origin, server.basePath), Value: lease.CookieToken, Path: server.basePath + "/"}, session
 }
 
+// apiTestShowcaseOrigin stands in for the content listener's origin.
+const apiTestShowcaseOrigin = "http://localhost:49999"
+
 func newAPIServerForTestWithConfig(t *testing.T, cfg ServerConfig) (http.Handler, *sql.DB) {
 	t.Helper()
 
@@ -270,6 +273,9 @@ func newAPIServerForTestWithConfig(t *testing.T, cfg ServerConfig) (http.Handler
 	}
 	if cfg.PlannerAgent == nil {
 		cfg.PlannerAgent = &testPlannerAgent{}
+	}
+	if cfg.ShowcaseOrigin == "" {
+		cfg.ShowcaseOrigin = apiTestShowcaseOrigin
 	}
 	handler, err := NewHandler(cfg)
 	if err != nil {

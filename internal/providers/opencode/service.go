@@ -430,7 +430,7 @@ func (s *Service) launch(ctx context.Context, attempt *serviceStart) (*Client, *
 	if err := s.requests.recover(ctx); err != nil {
 		// Receipts for requests that cannot settle are debt on those requests
 		// alone; they must not keep the server from serving others.
-		slog.Warn("OpenCode native receipts remain undelivered", "error", err)
+		slog.Warn("OpenCode tool receipts remain undelivered", "error", err)
 	}
 	select {
 	case <-process.done:

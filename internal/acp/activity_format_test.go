@@ -61,3 +61,13 @@ func TestToolActivityLabelTodowriteFallsBackWithoutTodos(t *testing.T) {
 		t.Fatalf("malformed todowrite label = %q, want %q", got, "Updated tasks")
 	}
 }
+
+func TestToolActivityLabelNamesAShowcaseByItsTitle(t *testing.T) {
+	input := `{"html":"<!doctype html><p>Hi</p>","title":"Signup mockup"}`
+	if label := ToolActivityLabel("showcase_publish", "completed", "", input); label != "Published Signup mockup" {
+		t.Fatalf("completed label %q", label)
+	}
+	if label := ToolActivityLabel("showcase_publish", "running", "", input); label != "Publishing Signup mockup" {
+		t.Fatalf("running label %q", label)
+	}
+}

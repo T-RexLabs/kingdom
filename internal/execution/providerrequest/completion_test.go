@@ -60,7 +60,7 @@ func terminalObservation(b Binding, text string) (providerexecution.InvocationSt
 }
 
 func TestCompletionRequiresIndependentOwnedFacts(t *testing.T) {
-	for _, name := range []string{"missing observation", "wrong identity", "missing dispatch", "pending native"} {
+	for _, name := range []string{"missing observation", "wrong identity", "missing dispatch", "pending tool receipt"} {
 		t.Run(name, func(t *testing.T) {
 			db, b, now := fixture(t, OwnerRun)
 			bind(t, db, b, now)
@@ -69,8 +69,8 @@ func TestCompletionRequiresIndependentOwnedFacts(t *testing.T) {
 			if name != "missing dispatch" {
 				dispatch(t, db, b, now)
 			}
-			if name == "pending native" {
-				if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(ctx, tx, native(b), now); return err }); err != nil {
+			if name == "pending tool receipt" {
+				if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(ctx, tx, writeCall(b), now); return err }); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -211,14 +211,14 @@ func TestCancellationRequiresAnOwnedDecisionAndClosedResources(t *testing.T) {
 			observation, _ := completionObservation(b)
 			observation.Cancelled = name != "no cancellation decision"
 			if name == "pending write" {
-				call := native(b)
+				call := writeCall(b)
 				if err := transaction(t, db, func(tx *sql.Tx) error {
-					_, err := AdmitNativeTx(context.Background(), tx, call, now)
+					_, err := AdmitToolTx(context.Background(), tx, call, now)
 					return err
 				}); err != nil {
 					t.Fatal(err)
 				}
-				observation.Request.Terminal.Tools = []providerexecution.RequestTool{nativeTool(t, call, "completed")}
+				observation.Request.Terminal.Tools = []providerexecution.RequestTool{projectedTool(t, call, "completed")}
 				observation.ToolCalls = observation.Request.Terminal.ToolCalls()
 			}
 			if name != "open admission" {

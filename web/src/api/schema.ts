@@ -831,6 +831,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planning-sessions/{id}/showcases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the showcases the planner published in a planning session. */
+        get: operations["listPlanningSessionShowcases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acp/agents": {
         parameters: {
             query?: never;
@@ -1255,6 +1272,23 @@ export interface paths {
          * @description Cursors pin an artifact insertion window and canonical lineage. A 409 with refresh_required means lineage changed; restart from the first page without appending mixed snapshots.
          */
         get: operations["listRunArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{id}/showcases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the showcases a run's agents published. */
+        get: operations["listRunShowcases"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3042,6 +3076,37 @@ export interface components {
             summary?: {
                 [key: string]: unknown;
             };
+            /** Format: date-time */
+            created_at: string;
+        };
+        ShowcaseListResponse: {
+            showcases: components["schemas"]["Showcase"][];
+        };
+        /** @description A self-contained page an agent published, named by its title within its run or planning session. */
+        Showcase: {
+            id: string;
+            title: string;
+            /** Format: date-time */
+            created_at: string;
+            versions: components["schemas"]["ShowcaseVersion"][];
+        };
+        ShowcaseVersion: {
+            version: number;
+            /**
+             * Format: uri
+             * @description Where Kingdom's content listener serves this version's page. It never changes while Kingdom runs.
+             */
+            url: string;
+            sha256: string;
+            size_bytes: number;
+            /** @description The role of the run step that published this version. Absent for a planning session. */
+            role?: string;
+            /** @description The run attempt that published this version. Absent for a planning session. */
+            attempt_id?: string;
+            /** @description The agent message whose tool call published this version. */
+            message_id: string;
+            /** @description The tool call that published this version, as its activity names it. */
+            call_id: string;
             /** Format: date-time */
             created_at: string;
         };
@@ -6187,6 +6252,32 @@ export interface operations {
             default: components["responses"]["ErrorResponse"];
         };
     };
+    listPlanningSessionShowcases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PlanningSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session's showcases, oldest first, each with its versions oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowcaseListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
     listAcpAgents: {
         parameters: {
             query?: never;
@@ -6928,6 +7019,32 @@ export interface operations {
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             409: components["responses"]["ConflictError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    listRunShowcases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's showcases, oldest first, each with its versions oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowcaseListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
             default: components["responses"]["ErrorResponse"];
         };
     };

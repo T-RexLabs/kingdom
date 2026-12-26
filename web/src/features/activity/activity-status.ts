@@ -11,6 +11,7 @@ const toolStatus: Record<string, (count: number) => string> = {
   bash: (count) => (count > 1 ? `Running ${count} commands…` : "Running a command…"),
   shell: (count) => (count > 1 ? `Running ${count} commands…` : "Running a command…"),
   apply_patch: () => "Applying changes…",
+  showcase_publish: () => "Publishing a showcase…",
   todowrite: () => "Updating the task list…",
   todoread: () => "Reviewing the task list…",
   task: () => "Delegating a task…",

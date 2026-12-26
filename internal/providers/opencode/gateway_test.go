@@ -55,7 +55,7 @@ func TestGatewayRequiresTheServiceCredential(t *testing.T) {
 	g := newTestGateway(t, bound)
 	for name, token := range map[string]string{"missing": "", "wrong": "not-the-token"} {
 		t.Run(name, func(t *testing.T) {
-			status, _ := g.post(t, "/v1/native/admit", token, admission(bound, "call-1"))
+			status, _ := g.post(t, "/v1/tool/admit", token, admission(bound, "call-1"))
 			if status != http.StatusForbidden {
 				t.Fatalf("status %d", status)
 			}
@@ -65,7 +65,7 @@ func TestGatewayRequiresTheServiceCredential(t *testing.T) {
 	if err := bound.db.QueryRow(`SELECT count(*) FROM provider_tool_grants`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("an unauthenticated call created a grant: %d %v", grants, err)
 	}
-	request, _ := http.NewRequest(http.MethodGet, g.url()+"/v1/native/admit", nil)
+	request, _ := http.NewRequest(http.MethodGet, g.url()+"/v1/tool/admit", nil)
 	request.Header.Set("Authorization", "Bearer "+g.token)
 	if response, err := http.DefaultClient.Do(request); err != nil || response.StatusCode != http.StatusForbidden {
 		t.Fatalf("a non-POST request was served: %v %v", response, err)
@@ -75,21 +75,21 @@ func TestGatewayRequiresTheServiceCredential(t *testing.T) {
 func TestGatewayAdmitsOnceAndReportsReceipts(t *testing.T) {
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
-	status, grant := g.post(t, "/v1/native/admit", g.token, admission(bound, "call-1"))
+	status, grant := g.post(t, "/v1/tool/admit", g.token, admission(bound, "call-1"))
 	if status != http.StatusOK || grant["execute"] != true {
 		t.Fatalf("first admission %d %v", status, grant)
 	}
-	if status, replay := g.post(t, "/v1/native/admit", g.token, admission(bound, "call-1")); status != http.StatusOK || replay["execute"] != false || replay["grantID"] != grant["grantID"] {
+	if status, replay := g.post(t, "/v1/tool/admit", g.token, admission(bound, "call-1")); status != http.StatusOK || replay["execute"] != false || replay["grantID"] != grant["grantID"] {
 		t.Fatalf("a replay must not execute again: %d %v", status, replay)
 	}
-	receipt := map[string]any{"identity": bound.identity, "grantID": grant["grantID"], "identityDigest": grant["identityDigest"], "outcome": "completed", "nativeStarted": true}
-	if status, result := g.post(t, "/v1/native/finish", g.token, receipt); status != http.StatusOK || result["acknowledged"] != true {
+	receipt := map[string]any{"identity": bound.identity, "grantID": grant["grantID"], "identityDigest": grant["identityDigest"], "outcome": "completed", "started": true}
+	if status, result := g.post(t, "/v1/tool/finish", g.token, receipt); status != http.StatusOK || result["acknowledged"] != true {
 		t.Fatalf("receipt %d %v", status, result)
 	}
 	foreign := bound.identity
 	foreign.RequestID = "msg_other"
 	receipt["identity"] = foreign
-	if status, _ := g.post(t, "/v1/native/finish", g.token, receipt); status != http.StatusConflict {
+	if status, _ := g.post(t, "/v1/tool/finish", g.token, receipt); status != http.StatusConflict {
 		t.Fatalf("a receipt for another request identity was accepted: %d", status)
 	}
 }
@@ -101,18 +101,18 @@ func TestGatewayRefusesWorkOutsideTheBoundRequest(t *testing.T) {
 	identity := bound.identity
 	identity.ProfileID = "kd_other"
 	foreign["identity"] = identity
-	if status, _ := g.post(t, "/v1/native/admit", g.token, foreign); status != http.StatusConflict {
+	if status, _ := g.post(t, "/v1/tool/admit", g.token, foreign); status != http.StatusConflict {
 		t.Fatalf("an unknown profile was admitted: %d", status)
 	}
 	unknown := admission(bound, "call-1")
 	unknown["surprise"] = true
-	if status, _ := g.post(t, "/v1/native/admit", g.token, unknown); status != http.StatusConflict {
+	if status, _ := g.post(t, "/v1/tool/admit", g.token, unknown); status != http.StatusConflict {
 		t.Fatalf("an unknown field was accepted: %d", status)
 	}
 	if err := bound.authority.CloseAdmission(context.Background(), bound.identity); err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := g.post(t, "/v1/native/admit", g.token, admission(bound, "call-2")); status != http.StatusConflict {
+	if status, _ := g.post(t, "/v1/tool/admit", g.token, admission(bound, "call-2")); status != http.StatusConflict {
 		t.Fatalf("a tool was admitted after admission closed: %d", status)
 	}
 }
@@ -120,13 +120,13 @@ func TestGatewayRefusesWorkOutsideTheBoundRequest(t *testing.T) {
 func TestRecoverReceiptsDeliversPersistedReceiptsOnce(t *testing.T) {
 	bound := newBoundRun(t)
 	ctx := context.Background()
-	grant, err := bound.authority.AdmitNative(ctx, providerrequest.NativeCall{Identity: bound.identity, MessageID: "msg_assistant", CallID: "call-1", Tool: "write", Input: json.RawMessage(`{"path":"a.txt"}`)})
+	grant, err := bound.authority.AdmitTool(ctx, providerrequest.ToolCall{Identity: bound.identity, MessageID: "msg_assistant", CallID: "call-1", Tool: "write", Input: json.RawMessage(`{"path":"a.txt"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	started := true
 	outbox := t.TempDir()
-	receipt := nativeReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: grant.Digest, Outcome: "completed", NativeStarted: &started}
+	receipt := toolReceipt{Identity: bound.identity, GrantID: grant.ID, IdentityDigest: grant.Digest, Outcome: "completed", Started: &started}
 	raw, _ := json.Marshal(receipt)
 	path := filepath.Join(outbox, grant.ID+".json")
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
@@ -155,7 +155,7 @@ func TestRecoverReceiptsKeepsReceiptsItCannotDeliver(t *testing.T) {
 	bound := newBoundRun(t)
 	outbox := t.TempDir()
 	started := true
-	unknown, _ := json.Marshal(nativeReceipt{Identity: bound.identity, GrantID: "native_unknown", IdentityDigest: "digest", Outcome: "completed", NativeStarted: &started})
+	unknown, _ := json.Marshal(toolReceipt{Identity: bound.identity, GrantID: "grant_unknown", IdentityDigest: "digest", Outcome: "completed", Started: &started})
 	for name, content := range map[string][]byte{"unknown.json": unknown, "garbage.json": []byte("{")} {
 		if err := os.WriteFile(filepath.Join(outbox, name), content, 0o600); err != nil {
 			t.Fatal(err)
@@ -208,11 +208,62 @@ func TestRecoverReceiptsForOneRequestIgnoresAnotherRequestsReceipts(t *testing.T
 	started := true
 	stranger := bound.identity
 	stranger.RequestID = "msg_stranger"
-	raw, _ := json.Marshal(nativeReceipt{Identity: stranger, GrantID: "native_unknown", IdentityDigest: "digest", Outcome: "completed", NativeStarted: &started})
+	raw, _ := json.Marshal(toolReceipt{Identity: stranger, GrantID: "grant_unknown", IdentityDigest: "digest", Outcome: "completed", Started: &started})
 	if err := os.WriteFile(filepath.Join(outbox, "stranger.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := recoverReceipts(context.Background(), outbox, bound.authority, &bound.identity); err != nil {
 		t.Fatalf("an unrelated undeliverable receipt blocked this request: %v", err)
+	}
+}
+
+func showcasePublish(bound *boundRun, callID, title string) map[string]any {
+	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "input": map[string]any{"title": title, "html": "<p>Hi</p>"}}
+}
+
+// A showcase is published in the call that admits it, and the agent is told
+// which version it made. A refusal reaches the agent as the tool's failure.
+func TestGatewayPublishesShowcases(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	status, result := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-1", "Mockup"))
+	if status != http.StatusOK || result["text"] != `Published "Mockup" as version 1.` {
+		t.Fatalf("publish %d %v", status, result)
+	}
+	if status, replay := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-1", "Mockup")); status != http.StatusOK || replay["text"] != result["text"] {
+		t.Fatalf("replay %d %v", status, replay)
+	}
+	if status, second := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-2", "Mockup")); status != http.StatusOK || second["text"] != `Published "Mockup" as version 2.` {
+		t.Fatalf("second publish %d %v", status, second)
+	}
+	status, refused := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-3", " "))
+	if status != http.StatusConflict || refused["error"] != "the showcase title must be 1 to 120 characters" {
+		t.Fatalf("empty title %d %v", status, refused)
+	}
+	if status, _ := g.post(t, "/v1/showcase/publish", "", showcasePublish(bound, "call-4", "Mockup")); status != http.StatusForbidden {
+		t.Fatalf("unauthenticated publish %d", status)
+	}
+	extra := showcasePublish(bound, "call-5", "Mockup")
+	extra["tool"] = "showcase_publish"
+	if status, _ := g.post(t, "/v1/showcase/publish", g.token, extra); status != http.StatusConflict {
+		t.Fatalf("a publish with unknown fields was served: %d", status)
+	}
+	var versions int
+	if err := bound.db.QueryRow(`SELECT count(*) FROM showcase_versions`).Scan(&versions); err != nil || versions != 2 {
+		t.Fatalf("%d versions (%v), want 2", versions, err)
+	}
+}
+
+// A tool Kingdom runs is never granted as if OpenCode ran it.
+func TestGatewayGrantsOnlyOpenCodeToolsForOpenCodeToRun(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	call := admission(bound, "call-1")
+	call["tool"], call["input"] = "showcase_publish", map[string]any{"title": "Mockup", "html": "<p>Hi</p>"}
+	for _, paths := range [][]string{{"a.txt"}, {}} {
+		call["paths"] = paths
+		if status, result := g.post(t, "/v1/tool/admit", g.token, call); status != http.StatusConflict {
+			t.Fatalf("showcase_publish with paths %v was granted for OpenCode to run: %d %v", paths, status, result)
+		}
 	}
 }

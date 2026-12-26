@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/sqlitex"
@@ -71,32 +72,37 @@ func (a *Authority) CloseAdmission(ctx context.Context, identity providerexecuti
 	})
 }
 
-// AdmitNative returns only after the grant is durable, so Execute=true is never
-// observable without the obligation it creates.
-func (a *Authority) AdmitNative(ctx context.Context, call NativeCall) (Grant, error) {
+// AdmitTool grants one of OpenCode's own tools, which reports its receipt when
+// it ends. It returns only after the grant is durable, so Execute=true is never
+// observable without the obligation it creates. A tool Kingdom runs goes
+// through RunTool or ClaimCommand instead.
+func (a *Authority) AdmitTool(ctx context.Context, call ToolCall) (Grant, error) {
+	if tool, ok := agenttools.Lookup(call.Tool); !ok || tool.Runner != agenttools.OpenCode {
+		return Grant{}, fmt.Errorf("%q is not one of OpenCode's tools", call.Tool)
+	}
 	var grant Grant
 	err := a.transact(ctx, call.Identity, func(b Binding, now time.Time, tx *sql.Tx) (err error) {
 		call.BindingID = b.ID
-		grant, err = AdmitNativeTx(ctx, tx, call, now)
+		grant, err = AdmitToolTx(ctx, tx, call, now)
 		return err
 	})
 	return grant, err
 }
 
-func (a *Authority) FinishNative(ctx context.Context, identity providerexecution.RequestIdentity, receipt NativeReceipt) error {
+func (a *Authority) FinishTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
 		var owner string
 		if err := tx.QueryRowContext(ctx, `SELECT binding_id FROM provider_tool_grants WHERE grant_id=?`, receipt.GrantID).Scan(&owner); err != nil {
 			return err
 		}
 		if owner != b.ID {
-			return fmt.Errorf("native receipt belongs to a different provider request")
+			return fmt.Errorf("tool receipt belongs to a different provider request")
 		}
-		return FinishNativeTx(ctx, tx, receipt, now)
+		return FinishToolTx(ctx, tx, receipt, now)
 	})
 }
 
-func (a *Authority) ClaimCommand(ctx context.Context, call NativeCall) (CommandClaim, error) {
+func (a *Authority) ClaimCommand(ctx context.Context, call ToolCall) (CommandClaim, error) {
 	var claim CommandClaim
 	err := a.transact(ctx, call.Identity, func(b Binding, now time.Time, tx *sql.Tx) (err error) {
 		call.BindingID = b.ID

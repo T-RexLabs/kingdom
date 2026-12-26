@@ -54,6 +54,7 @@ func TestNewHandlerRejectsUnsupportedMockProviderEngine(t *testing.T) {
 	t.Parallel()
 
 	_, err := NewHandler(ServerConfig{
+		ShowcaseOrigin:       apiTestShowcaseOrigin,
 		ProviderModelCatalog: staticProviderModelCatalog{},
 		DB:                   openAPIServerTestDB(t),
 		ProjectRoot:          t.TempDir(),
@@ -75,6 +76,7 @@ func TestNewHandlerRespectsStartupContextCancellation(t *testing.T) {
 	cancel()
 
 	_, err := NewHandler(ServerConfig{
+		ShowcaseOrigin:       apiTestShowcaseOrigin,
 		ProviderModelCatalog: staticProviderModelCatalog{},
 		DB:                   openAPIServerTestDB(t),
 		ProjectRoot:          t.TempDir(),
@@ -95,6 +97,7 @@ func TestNewHandlerRequiresTheSharedProviderServiceForTheOpenCodePlanner(t *test
 	t.Parallel()
 
 	_, err := NewHandler(ServerConfig{
+		ShowcaseOrigin:       apiTestShowcaseOrigin,
 		ProviderModelCatalog: staticProviderModelCatalog{},
 		DB:                   openAPIServerTestDB(t),
 		ProjectRoot:          t.TempDir(),
