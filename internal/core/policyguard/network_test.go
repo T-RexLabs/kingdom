@@ -140,7 +140,13 @@ func TestShippedNetworkPolicyGrantsRegistries(t *testing.T) {
 		"resilience-validator": workflow.NodeClassValidationGates,
 	} {
 		scope := guard.NetworkScope(role, class)
-		for _, registry := range []string{"proxy.golang.org", "sum.golang.org", "registry.npmjs.org"} {
+		for _, registry := range []string{
+			"proxy.golang.org", "sum.golang.org", "storage.googleapis.com",
+			"registry.npmjs.org",
+			"pypi.org", "files.pythonhosted.org",
+			"index.crates.io", "static.crates.io", "static.rust-lang.org",
+			"repo.maven.apache.org", "plugins.gradle.org", "plugins-artifacts.gradle.org",
+		} {
 			if !scope.AllowsDomain(registry) {
 				t.Errorf("stock %s lacks %s: %q", role, registry, scope.AllowedDomains)
 			}

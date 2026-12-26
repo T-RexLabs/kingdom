@@ -47,16 +47,19 @@ Do not add the same capability to advisory or governance roles unless the accept
 
 ### Allow Network Access for One Node Class
 
-If a Build command needs another registry, add its exact hostname to the `builder` role's `delegated_execution` override in `network_policy.yaml`.
+The shipped policy grants the package registries of the supported toolchains (Go, npm, PyPI, crates.io and Rust toolchains, Maven Central, Gradle plugins) to Build, review and validation steps. They share one list, anchored at the `builder` role's `delegated_execution` override. If a command needs another registry, add its exact hostname there. `storage.googleapis.com` serves every public Cloud Storage bucket, not only Go's archives; drop it for a tighter policy, and large Go modules then fail. GitHub stays blocked, so `uv python install`, a cold `./gradlew` and SDKMAN installs fail; agents use the versions already installed.
 
 ```yaml
 roles:
   builder:
     node_class_overrides:
-      delegated_execution:
+      delegated_execution: &registries
         - proxy.golang.org
-        - sum.golang.org
         - registry.npmjs.org
+        - registry.example.com
+  qa-validator:
+    node_class_overrides:
+      validation_gates: *registries
 ```
 
 Role defaults and the current node class override are combined. Global denials take precedence. Restart Kingdom to load changes.
@@ -65,7 +68,7 @@ Replace the old `build` and `dependency_install` keys with the canonical class f
 
 The `platform_node_class_overrides` key is gone: the shipped registry grants now apply on every platform. Move any of its entries into `node_class_overrides` and delete the key, or rewrite the policy with `kd init --force`. Kingdom refuses to start while a policy still has it.
 
-The public Go module proxy can redirect archives to a shared Cloud Storage hostname. For cold-cache Go builds, configure an HTTPS module mirror that serves the required archives, add the mirror hostname to the appropriate builder or validator grants, and set `GOPROXY` to the mirror URL in the build command. Verify a download with an empty module cache before relying on the mirror for managed steps.
+A project created before these registries were added keeps its old list, in which large Go modules, PyPI, crates.io and Maven Central are blocked. Copy the shipped list into `.kingdom/policies/network_policy.yaml`, or rewrite the policy with `kd init --force`.
 
 ### Adjust Retry Behavior
 
