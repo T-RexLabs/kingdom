@@ -4,6 +4,9 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { CurrentPlanPanel } from "./current-plan-panel";
+import { PreviewContext, type PreviewContextValue } from "@/features/preview/preview-context";
+import type { ShowcaseSource } from "@/features/preview/preview-model";
+import { TestThemeProvider } from "@/test/theme-provider";
 
 const mutatePlanApproval = vi.fn().mockResolvedValue({ status: "approved" });
 const fetchNextGovernancePage = vi.fn().mockResolvedValue(undefined);
@@ -204,6 +207,36 @@ describe("current plan panel", () => {
     expect(document.querySelector('[class*="overflow-auto"], [class*="max-h-"]')).toBeNull();
     expect(document).not.toHaveClass("overflow-auto");
     expect(screen.queryByRole("button", { name: /Expand full plan/i })).not.toBeInTheDocument();
+  });
+
+  it("lists the plan author's showcases between the plan and the approval, opening them in Preview", async () => {
+    const user = userEvent.setup();
+    const show = vi.fn();
+    const showcase = (id: string, title: string, roles: string[]): ShowcaseSource => ({
+      id, title,
+      versions: roles.map((role, index) => ({ version: index + 1, url: `http://localhost:49231/showcases/${id}/${index}`, createdAt: "2026-03-06T10:00:00.000Z", role })),
+    });
+    const preview = {
+      showcases: [showcase("shc_plan", "Pricing Mockup", ["plan-author", "builder"]), showcase("shc_build", "Built Page", ["builder"])],
+      layout: "closed", selected: undefined, version: undefined, show,
+    } as unknown as PreviewContextValue;
+    const run = {
+      run_id: "run-1", work_order_id: "work order-1", work_order_title: "Title", workflow_id: "work-order-v1",
+      autonomous_approvals: false, status: "running", display_state: "awaiting_plan_decision", plan_state: "awaiting_plan_decision",
+      created_at: "2026-03-06T10:00:00.000Z", updated_at: "2026-03-06T10:00:00.000Z", last_activity_at: "2026-03-06T10:00:00.000Z",
+      start_state: "not_started", open_item_count: 0,
+    } as const;
+    const view = render(<TestThemeProvider><PreviewContext.Provider value={preview}><CurrentPlanPanel run={run} /></PreviewContext.Provider></TestThemeProvider>);
+
+    const section = screen.getByRole("region", { name: "Showcases" });
+    expect(section).toHaveTextContent("Pricing Mockup");
+    expect(section).not.toHaveTextContent("Built Page");
+    expect(section.compareDocumentPosition(screen.getByTestId("run-plan-approval-card")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Pricing Mockup/ }));
+    expect(show).toHaveBeenCalledWith("shc_plan", 1);
+
+    view.rerender(<QueryClientProvider client={queryClient}><TestThemeProvider><CurrentPlanPanel run={run} /></TestThemeProvider></QueryClientProvider>);
+    expect(screen.queryByRole("region", { name: "Showcases" })).not.toBeInTheDocument();
   });
 
   it("does not render an updated timestamp in the current plan header", () => {
