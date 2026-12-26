@@ -9,12 +9,14 @@ const FOCUSABLE = "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1
 
 /**
  * Owns one page's Preview: the showcases of its run or planning session,
- * which one is shown, and where the pane sits. The header toggle, inline
+ * which one is shown, and where the pane sits. It may stay mounted while the
+ * scope changes, as the planning workspace does between sessions. The header toggle, inline
  * cards and the pane itself all read from it.
  */
-export function PreviewProvider({ scope, children }: { scope: ShowcaseScope; children: ReactNode }) {
+export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | null; children: ReactNode }) {
   const paneId = useId();
-  const scopeKey = scope.kind === "run" ? `run:${scope.runId}` : `planning:${scope.sessionId}`;
+  // A page without a run or session, such as the planning list, has nothing to show.
+  const scopeKey = !scope ? "" : scope.kind === "run" ? `run:${scope.runId}` : `planning:${scope.sessionId}`;
   const query = useShowcases(scope);
   const showcases = useMemo(() => showcaseSources(query.data), [query.data]);
   const [splitWidth, setSplitWidth] = useState<number | null>(null);

@@ -12,6 +12,7 @@ import { ActivityHistory } from "@/features/activity/activity-history";
 import { ActivityDisclosure } from "@/features/activity/activity-disclosure";
 import { ActivitySources } from "@/features/activity/activity-sources";
 import { selectLiveRunActivity, useLiveRunActivity } from "./run-live-activity";
+import { ShowcaseCards } from "@/features/preview/showcase-cards";
 import {
   isActiveExecutionStatus,
   isQueuedExecutionStatus,
@@ -181,6 +182,7 @@ function RunAttemptActivity({
           />
         )}
         <RunFinalResponse key={attemptId} detail={detail} />
+        <ShowcaseCards anchor={attemptId ? { attemptId } : null} />
         <ActivitySources sources={state.sources} />
       </div>
     </section>

@@ -1,13 +1,17 @@
+import { useContext } from "react";
 import { PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { usePreview } from "./preview-context";
+import { PreviewContext } from "./preview-context";
 import { UnseenDot } from "./preview-toolbar";
 
-/** Opens and closes the pane from the page header. Only there when the page has something to show. */
+/**
+ * Opens and closes the pane from the page header. Only there when the page has
+ * a Preview with something to show.
+ */
 export function PreviewToggle({ className }: { className?: string }) {
-  const preview = usePreview();
-  if (!preview.showcases.length) return null;
+  const preview = useContext(PreviewContext);
+  if (!preview?.showcases.length) return null;
   const open = preview.layout !== "closed";
   return (
     <Button
