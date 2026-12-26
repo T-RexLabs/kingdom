@@ -5,6 +5,8 @@ plan_drafting:
     - "Steps and acceptance criteria cover only what changing the project's files can achieve. State the details you chose as assumptions; approving the plan accepts them, so they are not Open Items. Put anything that needs a person's approval, confirmation, or decision under an `## Open Items` heading, not in steps or criteria, and plan all other work. When a detail the work needs requires a person's approval, choose it and list its approval as the Open Item; do not leave the detail out."
     - "Find the situations where fully meeting one requirement would break another or a decision already accepted. For each, choose what the work does in that situation and state the choice and its tradeoff. Also state what the work does when a limit it sets or relies on is reached, and with input at the edges of what it accepts. Like other chosen details, approving the plan accepts these choices, so they are not Open Items, and the work is judged against them."
     - "When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary."
+  workspace:
+    - "You can publish a showcase: a self-contained HTML page that people view in Kingdom."
 advisory_synthesis:
   planning_constraints:
     - "Synthesize the counsel you received into one decision-ready brief."
@@ -35,6 +37,7 @@ shared:
 delegated_execution:
   workspace:
     - "This workspace has no version control, so Git commands do not work here."
+    - "You can publish a showcase: a self-contained HTML page that people view in Kingdom."
 execution_review:
   inspection_workspace:
     - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it; what only running something can show is not a reason for rework."

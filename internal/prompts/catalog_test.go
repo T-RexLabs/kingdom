@@ -693,3 +693,38 @@ func TestPlanAuthorGuidanceHoldsOnlyJudgmentSharedByChatAndRun(t *testing.T) {
 		}
 	}
 }
+
+// The roles that may publish a showcase are told so in their protected text,
+// and no other role is.
+func TestShowcaseRolesAreToldTheyCanPublishAShowcase(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const capability = "You can publish a showcase: a self-contained HTML page that people view in Kingdom."
+	for _, tc := range []struct {
+		role, class string
+		told        bool
+	}{
+		{"builder", "delegated_execution", true}, {"plan-author", "plan_drafting", true},
+		{"architecture-advisor", "advisor_consultation", false}, {"coordinator", "advisory_synthesis", false},
+		{"reviewer", "execution_review", false}, {"qa-validator", "validation_gates", false},
+	} {
+		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: tc.role, NodeClass: tc.class})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(prompt, capability) != map[bool]int{true: 1, false: 0}[tc.told] {
+			t.Fatalf("%s is told about showcases %d times, want told=%t", tc.role, strings.Count(prompt, capability), tc.told)
+		}
+	}
+	for _, mode := range []string{"reply", "formalize"} {
+		prompt, err := catalog.PlanningSystemPrompt("", "", mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(prompt, capability) != 1 {
+			t.Fatalf("the planner in %s mode is not told once that it can publish a showcase", mode)
+		}
+	}
+}
