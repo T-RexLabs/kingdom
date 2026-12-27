@@ -106,8 +106,21 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 		parameters = append(parameters, "-D", key+"="+path)
 		fmt.Fprintf(&profile, "(%s (%s (param %q)))\n", operation, filter, key)
 	}
-	for _, directory := range []string{workspace, scratch, home} {
+	workspaceAccess := "allow file-read* file-write* file-map-executable process-exec"
+	if spec.ReadOnlyWorkspace {
+		workspaceAccess = "allow file-read* file-map-executable process-exec"
+	}
+	addPathRule(workspaceAccess, "subpath", workspace)
+	for _, directory := range []string{scratch, home} {
 		addPathRule("allow file-read* file-write* file-map-executable process-exec", "subpath", directory)
+	}
+	if len(spec.WritableNames) > 0 {
+		names := make([]string, len(spec.WritableNames))
+		for index, name := range spec.WritableNames {
+			names[index] = regexp.QuoteMeta(name)
+		}
+		parameters = append(parameters, "-D", "WRITABLE_PATHS=^"+regexp.QuoteMeta(workspace)+`(/[^/]+)*/(`+strings.Join(names, "|")+`)(/|$)`)
+		profile.WriteString("(allow file-write* (regex (param \"WRITABLE_PATHS\")))\n")
 	}
 	for _, root := range spec.ToolchainRoots {
 		addPathRule("allow file-read* file-map-executable process-exec", "subpath", root)

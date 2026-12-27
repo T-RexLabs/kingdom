@@ -51,3 +51,34 @@ func TestValidateSandboxSpecChecksLoopbackPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateSandboxSpecChecksWritableNames(t *testing.T) {
+	workspace := t.TempDir()
+	command := func(readOnly bool, names ...string) Command {
+		return Command{Path: "/bin/true", Dir: workspace, Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(),
+			ReadOnlyWorkspace: readOnly, WritableNames: names,
+		}}
+	}
+	for name, valid := range map[string]Command{
+		"read-only":            command(true),
+		"read-only with names": command(true, "node_modules", ".next"),
+	} {
+		if err := validateSandboxSpec(valid); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, invalid := range map[string]Command{
+		"names on a writable workspace": command(false, "node_modules"),
+		"empty":                         command(true, ""),
+		"dot":                           command(true, "."),
+		"parent":                        command(true, ".."),
+		"nested":                        command(true, "web/node_modules"),
+		"backslash":                     command(true, `web\node_modules`),
+		"duplicate":                     command(true, ".next", ".next"),
+	} {
+		if err := validateSandboxSpec(invalid); err == nil || !strings.Contains(err.Error(), "writable name") {
+			t.Errorf("%s: got %v, want a refusal", name, err)
+		}
+	}
+}
