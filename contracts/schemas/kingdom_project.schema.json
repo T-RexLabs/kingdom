@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kingdom.local/contracts/schemas/kingdom_project.schema.json",
+  "title": "KingdomProject",
+  "description": "kingdom.yaml in a run's folder: how Kingdom runs the project.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["preview"],
+  "properties": {
+    "preview": {
+      "description": "The dev server Kingdom runs as the run's live preview.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "description": "Shell command that starts the dev server on $PORT, on localhost.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "cwd": {
+          "description": "Folder to run the command in, inside and relative to the run's folder.",
+          "type": "string",
+          "minLength": 1
+        },
+        "env": {
+          "description": "Variables the command gets besides PORT.",
+          "type": "object",
+          "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "not": {"const": "PORT"}},
+          "additionalProperties": {"type": "string"}
+        },
+        "ready": {
+          "description": "Path Kingdom requests until the server answers.",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "start_timeout": {
+          "description": "Seconds the server has to answer before Kingdom stops it.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        }
+      }
+    }
+  }
+}
