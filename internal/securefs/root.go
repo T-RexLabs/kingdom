@@ -113,6 +113,11 @@ func OpenRoot(path string) (*Root, error) {
 // Name returns the path that OpenRoot was called with.
 func (r *Root) Name() string { return r.name }
 
+// Stat identifies the pinned directory, even if its original path was replaced.
+func (r *Root) Stat() (fs.FileInfo, error) {
+	return statRoot(r)
+}
+
 // Close releases the pinned root descriptor.
 func (r *Root) Close() error {
 	return closeRoot(r)

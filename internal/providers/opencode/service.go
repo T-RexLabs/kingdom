@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"kingdom/internal/execution/guardedshell"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
@@ -72,6 +73,7 @@ const ServiceStopBudget = serviceCancelGrace + serviceCancelForce + serviceProof
 // the service assembly closes the server, after its consumers have drained.
 // Stopping this process does not settle any managed model or workspace effect.
 type Service struct {
+	agentTools AgentTools
 	binaryPath string
 	workDir    string
 	env        []string
@@ -171,25 +173,26 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	}
 	protectedPaths := append(slices.Clone(cfg.ShellProtectedPaths), runtimeRoot)
 	protectedPaths = append(protectedPaths, servicePaths...)
-	sandbox, err := newCommandSandboxConfig(cfg.ShellToolchainRoots, protectedPaths)
+	sandbox, err := guardedshell.NewSandboxConfig(cfg.ShellToolchainRoots, protectedPaths)
 	if err != nil {
 		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
-	sandbox.runtimeRoot = runtimeRoot
-	sandbox.tools, sandbox.languages, sandbox.home = discoverShellTools(inherited, append(protectedPaths, workDir))
+	sandbox.RuntimeRoot = runtimeRoot
+	tools, languages, home := guardedshell.DiscoverShellTools(inherited, append(protectedPaths, workDir))
+	sandbox.SetDiscoveredTools(tools, languages)
 	trustedPaths = append(trustedPaths, servicePaths...)
 	for _, path := range trustedPaths {
 		absolute, err := filepath.Abs(path)
 		if err != nil {
 			return nil, fmt.Errorf("resolve trusted service path: %w", err)
 		}
-		sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, absolute)
-		canonical, err := resolveSandboxPath(absolute)
+		sandbox.TrustedServicePaths = append(sandbox.TrustedServicePaths, absolute)
+		canonical, err := guardedshell.ResolveSandboxPath(absolute)
 		if err != nil {
 			return nil, fmt.Errorf("resolve trusted service path %q: %w", absolute, err)
 		}
 		if canonical != absolute {
-			sandbox.trustedServicePaths = append(sandbox.trustedServicePaths, canonical)
+			sandbox.TrustedServicePaths = append(sandbox.TrustedServicePaths, canonical)
 		}
 	}
 	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: runtimeRoot, CancelGrace: serviceCancelGrace, CancelForce: serviceCancelForce})
@@ -202,10 +205,8 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		slog.Warn("stale shell scratch cleanup deferred", "error", err)
 	}
 	// The sandbox denies protected paths after it grants a run's home.
-	for _, protected := range sandbox.protectedPaths {
-		if overlaps, err := sandboxPathsOverlap(cfg.RunHomesRoot, protected); err != nil || overlaps {
-			return nil, fmt.Errorf("configure required shell sandbox: the folder of runs' shell homes %q overlaps protected path %q", cfg.RunHomesRoot, protected)
-		}
+	if err := sandbox.CheckRunHomes(cfg.RunHomesRoot); err != nil {
+		return nil, fmt.Errorf("configure required shell sandbox: %w", err)
 	}
 	runHomes, err := processguardian.ProjectRunHomes(runtimeRoot, cfg.RunHomesRoot)
 	if err != nil {
@@ -213,6 +214,9 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: runtimeRoot, runHomes: runHomes, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
+	s.agentTools = AgentTools{
+		Folders: tools.Folders, Extra: sandbox.ToolchainRoots(), Home: home, Toolchains: languages,
+	}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, runtimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err
@@ -673,6 +677,5 @@ type AgentTools struct {
 
 // AgentTools reports the host folders agents' shell commands can use.
 func (s *Service) AgentTools() AgentTools {
-	sandbox := s.requests.commands.sandbox
-	return AgentTools{Folders: sandbox.tools.Folders, Extra: sandbox.toolchains, Home: sandbox.home, Toolchains: sandbox.languages}
+	return s.agentTools
 }

@@ -15,8 +15,9 @@ func unsupportedRoot() error {
 	return fmt.Errorf("descriptor-relative no-follow filesystem access is unsupported on this platform")
 }
 
-func openRoot(string) (*Root, error) { return nil, unsupportedRoot() }
-func closeRoot(*Root) error          { return nil }
+func openRoot(string) (*Root, error)      { return nil, unsupportedRoot() }
+func statRoot(*Root) (fs.FileInfo, error) { return nil, unsupportedRoot() }
+func closeRoot(*Root) error               { return nil }
 func openRootRegular(*Root, string) (*os.File, error) {
 	return nil, unsupportedRoot()
 }

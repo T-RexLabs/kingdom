@@ -30,7 +30,7 @@ func TestBackendOwnershipMigration(t *testing.T) {
 	}
 	var beforeOwnership []dbmigrations.Migration
 	for _, name := range names {
-		if name >= "0017_backend_ownership.up.sql" {
+		if name >= "0019_backend_ownership.up.sql" {
 			break
 		}
 		raw, err := dbmigrations.Read(name)

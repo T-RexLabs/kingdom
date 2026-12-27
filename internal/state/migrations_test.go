@@ -839,6 +839,9 @@ func TestBootstrapMigrationScaffoldMatchesCanonicalMigrations(t *testing.T) {
 		"0018_provider_tool_grants.up.sql",
 		"0019_backend_ownership.up.sql",
 		"0020_rexy_architecture_advisor.up.sql",
+		"0021_rexy_bundled_consultations.up.sql",
+		"0022_rexy_workflow_ownership.up.sql",
+		"0023_rexy_workflow_checkpoint.up.sql",
 	}
 	if strings.Join(canonicalNames, ",") != strings.Join(expectedNames, ",") {
 		t.Fatalf("expected canonical migration sequence %v, got %v", expectedNames, canonicalNames)

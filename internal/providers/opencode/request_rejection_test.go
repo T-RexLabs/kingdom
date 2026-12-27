@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kingdom/internal/execution/guardedshell"
 	"net/http"
 	"os"
 	"strings"
@@ -75,7 +76,7 @@ func TestRejectedRequestRetainsUnverifiedDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &execution{
-		service: &Service{requests: &requestRuntime{authority: authority, commands: newCommandBridge(authority, nil, nil, commandSandboxConfig{}), outboxDir: t.TempDir(), settleLimit: time.Second}},
+		service: &Service{requests: &requestRuntime{authority: authority, commands: newCommandBridge(authority, nil, nil, guardedshell.SandboxConfig{}), outboxDir: t.TempDir(), settleLimit: time.Second}},
 		request: &request{identity: fixture.Identity, directory: h.workspace, started: &serviceStart{client: client, capture: c}},
 		req:     ExecuteRequest{InvocationID: "invocation"},
 	}

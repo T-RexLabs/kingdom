@@ -13,20 +13,6 @@ import (
 
 const pluginRPCName = "kingdom"
 
-// profileActions are the stock permissions a managed role may use. Every other
-// action, including background work and subagents, stays denied.
-func profileActions(agent string) []string {
-	actions := []string{"read", "glob", "grep"}
-	switch agent {
-	case "builder":
-		return append(actions, "edit", "shell")
-	case "qa-validator", "security-validator", "resilience-validator":
-		return append(actions, "shell")
-	default:
-		return actions
-	}
-}
-
 // profile is one request's immutable agent definition. The server resolves an
 // agent by ID at every step, so a profile is registered once and never changed.
 type profile struct {

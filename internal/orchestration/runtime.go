@@ -55,9 +55,11 @@ type Config struct {
 	Paths          BootstrapPaths
 	// PolicyGuard shares the operator policy snapshot with the managed shell authority.
 	PolicyGuard *policyguard.Guard
-	// Provider runs provider-backed work. It is shared with planning and model
-	// discovery and is closed by the process that created it.
-	Provider                                provider.Provider
+	// Provider is the OpenCode executor, including for previously owned runs.
+	Provider provider.Provider
+	// RexyWorkflow never takes over an OpenCode-owned run. The composition
+	// root owns the lifetime of both executors.
+	RexyWorkflow                            provider.Provider
 	RexyAdvisor                             provider.Provider
 	RexyAdvisorModel                        string
 	ProviderEngine                          string
@@ -68,11 +70,12 @@ type Config struct {
 	DispatchInterval                        time.Duration
 	ProviderExecutionLeaseHeartbeatInterval time.Duration
 	WorkspaceRoot                           string
-	// GuardianRuntimeRoot is where the guardians Kingdom starts publish their
-	// durable stop evidence. It must be the root the provider's runner uses.
-	GuardianRuntimeRoot string
-	YoloOutputRoot      string
-	WorktreeRetention   time.Duration
+	// Guardian roots stay configured even for disabled backends so prior
+	// process evidence remains recoverable without starting the provider.
+	GuardianRuntimeRoot     string
+	RexyGuardianRuntimeRoot string
+	YoloOutputRoot          string
+	WorktreeRetention       time.Duration
 }
 
 type startupRecoveryStage uint8
@@ -235,20 +238,28 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse provider execution timeouts: %w", err)
 	}
-	if cfg.Provider == nil {
-		return nil, fmt.Errorf("provider is required")
-	}
 	providerEngine := strings.ToLower(strings.TrimSpace(cfg.ProviderEngine))
 	if providerEngine == "" {
 		providerEngine = "opencode"
 	}
-	if providerEngine != "opencode" {
-		return nil, fmt.Errorf("unsupported provider engine %q (expected opencode)", cfg.ProviderEngine)
+	switch providerEngine {
+	case "opencode":
+		if cfg.Provider == nil {
+			return nil, fmt.Errorf("OpenCode workflow provider is required")
+		}
+	case "rexy":
+		if cfg.RexyWorkflow == nil {
+			return nil, fmt.Errorf("Rexy workflow provider is required")
+		}
+	default:
+		return nil, fmt.Errorf("unsupported provider engine %q", cfg.ProviderEngine)
 	}
 	closeMode := newRuntimeCloseMode()
 
 	orchestrator := newOrchestrationLoop(cfg.DB, cfg.Provider, sessionManager, fsStore, outputValidator, schemaSet, nodeTimeouts, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, cfg.YoloOutputRoot, roleCommPolicy, providerCfg, retryPlanEngine, cfg.GovernanceMode, autonomousApprovals, cfg.PublishMode, cfg.WorktreeRetention, closeMode)
 	orchestrator.guardianRuntimeRoot = strings.TrimSpace(cfg.GuardianRuntimeRoot)
+	orchestrator.rexyGuardianRuntimeRoot = strings.TrimSpace(cfg.RexyGuardianRuntimeRoot)
+	orchestrator.rexyWorkflow = cfg.RexyWorkflow
 	orchestrator.rexyAdvisor = cfg.RexyAdvisor
 	orchestrator.rexyAdvisorModel = cfg.RexyAdvisorModel
 	orchestrator.firstEventTimeout = firstEventTimeout
@@ -602,7 +613,7 @@ func replayStartupWork(ctx context.Context, budget startupReplayBudget, replay f
 }
 
 func (r *Runtime) replayStartupProviderCommandGuardians(ctx context.Context) (bool, error) {
-	if r == nil || r.orchestrator == nil || r.orchestrator.executionStore == nil || strings.TrimSpace(r.orchestrator.guardianRuntimeRoot) == "" {
+	if r == nil || r.orchestrator == nil || r.orchestrator.executionStore == nil || !r.orchestrator.hasCommandGuardianRoots() {
 		return false, nil
 	}
 	budget := r.startupReplay()
@@ -1073,7 +1084,7 @@ func (r *Runtime) stopHandles(force bool) (context.CancelFunc, context.CancelFun
 }
 
 func (r *Runtime) cancelInflightAttempts() {
-	if r == nil || r.orchestrator == nil || r.orchestrator.provider == nil {
+	if r == nil || r.orchestrator == nil || r.orchestrator.executionStore == nil {
 		return
 	}
 	attemptIDs := r.orchestrator.inflightAttemptIDs()
@@ -1092,7 +1103,7 @@ func (r *Runtime) cancelInflightAttempts() {
 			defer wg.Done()
 			cancelCtx, cancel := context.WithTimeout(context.Background(), attemptCancelTimeout)
 			defer cancel()
-			err := r.orchestrator.provider.Cancel(cancelCtx, attemptID)
+			err := r.orchestrator.cancelInflightProviderAttempt(cancelCtx, attemptID)
 			if err == nil {
 				return
 			}

@@ -3,6 +3,7 @@ package opencode
 import (
 	"context"
 	"fmt"
+	"kingdom/internal/execution/guardedshell"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,7 +27,7 @@ type requestRuntime struct {
 	settleLimit time.Duration
 }
 
-func newRequestRuntime(authority *providerrequest.Authority, runner GuardianRunner, env []string, root string, sandbox commandSandboxConfig) (*requestRuntime, error) {
+func newRequestRuntime(authority *providerrequest.Authority, runner GuardianRunner, env []string, root string, sandbox guardedshell.SandboxConfig) (*requestRuntime, error) {
 	outbox := filepath.Join(root, "outbox")
 	spool := filepath.Join(root, "spool")
 	// Captured events are only meaningful to the server process that emitted them.

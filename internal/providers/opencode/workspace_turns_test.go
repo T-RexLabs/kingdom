@@ -157,8 +157,7 @@ func (unprovedGuardian) Start(context.Context, processguardian.Command, processg
 
 func TestCommandWithoutProofOfItsStopClosesFileTools(t *testing.T) {
 	bound := newBoundRun(t)
-	bridge, _ := newTestBridge(t, bound)
-	bridge.runner = unprovedGuardian{}
+	bridge, _ := newTestBridgeWithGuardian(t, bound, unprovedGuardian{})
 	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-shell", "true")); err == nil {
 		t.Fatal("an unproved command succeeded")
 	}

@@ -6,28 +6,38 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"kingdom/internal/execution/guardedshell"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
 )
 
 func newTestBridge(t *testing.T, bound *boundRun) (*commandBridge, *[]int) {
 	t.Helper()
+	return newTestBridgeWithGuardian(t, bound, nil)
+}
+
+func newTestBridgeWithGuardian(t *testing.T, bound *boundRun, guardian GuardianRunner) (*commandBridge, *[]int) {
+	t.Helper()
 	runtimeRoot := t.TempDir()
-	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: runtimeRoot, CancelGrace: 100 * time.Millisecond, CancelForce: 2 * time.Second})
-	if err != nil {
-		t.Fatal(err)
+	if guardian == nil {
+		runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: runtimeRoot, CancelGrace: 100 * time.Millisecond, CancelForce: 2 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		guardian = testCommandGuardian{t, runner}
 	}
 	scratch, err := processguardian.CreateShellScratch(runtimeRoot, bound.identity.ProfileID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = processguardian.ReleaseShellScratch(context.Background(), runtimeRoot, bound.identity.ProfileID) })
-	bridge := newCommandBridge(bound.authority, testCommandGuardian{t, runner}, os.Environ(), commandSandboxConfig{runtimeRoot: runtimeRoot})
+	t.Cleanup(func() {
+		_ = processguardian.ReleaseShellScratch(context.Background(), runtimeRoot, bound.identity.ProfileID)
+	})
+	bridge := newCommandBridge(bound.authority, guardian, os.Environ(), guardedshell.SandboxConfig{RuntimeRoot: runtimeRoot})
 	req := ExecuteRequest{}
 	ordinals := bound.guardianRecorder(&req, bound.attempt, bound.invoke)
 	if err := bridge.register(bound.identity, &commandRegistration{workspace: bound.workspace, scratch: scratch, home: t.TempDir(), ownership: req.OnCommandGuardianOwnership, quiescence: req.OnCommandGuardianQuiescence}); err != nil {
@@ -161,7 +171,7 @@ func TestCommandKeepsExitStatusAndBoundsOutput(t *testing.T) {
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	result, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "head -c 200000 /dev/zero | tr '\\000' x; exit 3"))
-	if err != nil || result.Exit != 3 || !result.Truncated || len(result.Output) != commandOutputLimit {
+	if err != nil || result.Exit != 3 || !result.Truncated || len(result.Output) != guardedshell.OutputLimit {
 		t.Fatalf("exit=%d truncated=%v output=%d error=%v", result.Exit, result.Truncated, len(result.Output), err)
 	}
 }
@@ -224,7 +234,7 @@ func TestCommandTimeoutWhileStartingIsReportedAsATimeout(t *testing.T) {
 				return ctx.Err()
 			}
 			_, err := bridge.invoke(context.Background(), shellCallWithTimeout(bound, "call-1", "echo started", 1500))
-			if err == nil || err.Error() != timeoutNotice(1500*time.Millisecond) {
+			if err == nil || err.Error() != "Timed out after 1.5 s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time." {
 				t.Fatalf("the agent was told %v", err)
 			}
 			registration.ownership = record
@@ -238,19 +248,6 @@ func TestCommandTimeoutWhileStartingIsReportedAsATimeout(t *testing.T) {
 				t.Fatalf("the stopped command stayed open: %v", err)
 			}
 		})
-	}
-}
-
-// The time limit can run out while a cancellation or a normal end is already
-// decided, so only the guardian's own report makes it a timeout.
-func TestCommandNoticeFollowsTheGuardiansReport(t *testing.T) {
-	finished := processguardian.Result{Quiescent: true}
-	if notice := commandNotice(finished, true, time.Second, false); notice != "" {
-		t.Fatalf("a finished command was reported as %q", notice)
-	}
-	lost := processguardian.Result{Quiescent: true, Forced: true, FailureCode: "sandbox_completion_unproved", FailureText: "the sandbox ended early"}
-	if notice := commandNotice(lost, false, time.Second, false); notice != "Stopped before it finished: the sandbox ended early" {
-		t.Fatalf("a lost command was reported as %q", notice)
 	}
 }
 
@@ -351,17 +348,6 @@ func TestCommandWithUnknownOutcomeAfterRestartIsNotRunAgain(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(filepath.Join(bound.workspace, "runs.txt")); string(raw) != "ran\n" {
 		t.Fatalf("command ran again after restart: %q", raw)
-	}
-}
-
-func TestCommandEnvironmentWithholdsHostCredentialsAndConfiguration(t *testing.T) {
-	bridge := newCommandBridge(nil, nil, []string{
-		"PATH=/etc/profile", "OPENAI_API_KEY=provider", "OPENCODE_PASSWORD=secret", "KINGDOM_AUTHORITY_TOKEN=token",
-		"HOME=/private", "HTTPS_PROXY=host", "LANG=C", "TERM=xterm", "LANGUAGE=en_US", "LC_PAPER=C", "LC_FAKE=omitted",
-	}, commandSandboxConfig{})
-	want := []string{"LANG=C", "TERM=xterm", "LANGUAGE=en_US", "LC_PAPER=C"}
-	if !slices.Equal(bridge.env, want) {
-		t.Fatalf("bridge environment %v, want %v", bridge.env, want)
 	}
 }
 

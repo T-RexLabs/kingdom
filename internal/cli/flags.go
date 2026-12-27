@@ -12,13 +12,16 @@ import (
 )
 
 type initCommandOptions struct {
-	projectPath            string
-	force                  bool
-	publishMode            string
-	autonomousApprovalsRaw string
-	providerEngine         string
-	listen                 string
-	basePath               string
+	rexyProvider, rexyAccount, rexyEffort string
+	projectPath                           string
+	force                                 bool
+	publishMode                           string
+	autonomousApprovalsRaw                string
+	providerEngine                        string
+	rexyBinaryPath                        string
+	rexyModel                             string
+	listen                                string
+	basePath                              string
 }
 
 type cleanCommandOptions struct {
@@ -125,7 +128,12 @@ func bindInitFlags(flags *flag.FlagSet, opts *initCommandOptions) {
 	flags.BoolVar(&opts.force, "force", false, "overwrite generated files")
 	flags.StringVar(&opts.publishMode, "publish-mode", kingdom.PublishModeDirect, "publish `mode`: direct or git_worktree")
 	flags.StringVar(&opts.autonomousApprovalsRaw, "autonomous-approvals", "true", "default autonomous approvals for new runs: `true` or `false`")
-	flags.StringVar(&opts.providerEngine, "provider-engine", "opencode", "provider `engine`: opencode")
+	flags.StringVar(&opts.providerEngine, "provider-engine", "opencode", "provider `engine`: opencode or rexy")
+	flags.StringVar(&opts.rexyProvider, "rexy-provider", "", "managed Rexy connection (chatgpt or openai)")
+	flags.StringVar(&opts.rexyAccount, "rexy-account", "", "saved Rexy ChatGPT account label")
+	flags.StringVar(&opts.rexyEffort, "rexy-effort", "", "managed model reasoning effort")
+	flags.StringVar(&opts.rexyBinaryPath, "rexy-binary-path", "", "absolute rexy-server or pilot sidecar `path` for rexy mode")
+	flags.StringVar(&opts.rexyModel, "rexy-model", "", "OpenAI `model` for planning and workflows in rexy mode")
 	flags.StringVar(&opts.listen, "listen", "127.0.0.1:8080", "summon API listen `address`")
 	flags.StringVar(&opts.basePath, "base-path", "/api/v1", "summon API base `path`")
 }

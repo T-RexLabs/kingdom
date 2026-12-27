@@ -47,40 +47,51 @@ func rexyTurnInput(ctx context.Context, req provider.ExecuteRequest, model strin
 }
 
 func runRexyTurn(ctx context.Context, binary string, turn rexyTurn, progress func(string)) (rexyEvent, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
 	input, err := json.Marshal(turn)
 	if err != nil {
 		return rexyEvent{}, err
 	}
-	cmd := exec.CommandContext(ctx, binary)
+	reply, err := runSidecar(ctx, binary, nil, input, func(source io.Reader) (rexyEvent, error) {
+		return readRexyEvents(source, turn.Invocation, progress)
+	})
+	if err != nil {
+		return rexyEvent{}, err
+	}
+	if reply.Kind == "" {
+		return rexyEvent{}, fmt.Errorf("Rexy planning sidecar exited without a reply")
+	}
+	return reply, nil
+}
+
+func runSidecar[T any](ctx context.Context, binary string, args []string, input []byte, read func(io.Reader) (T, error)) (T, error) {
+	var empty T
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"HARNESS_OPENAI_API_KEY=" + os.Getenv("HARNESS_OPENAI_API_KEY")}
 	cmd.Stdin = bytes.NewReader(input)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return rexyEvent{}, err
+		return empty, err
 	}
 	if err := cmd.Start(); err != nil {
 		stdout.Close()
-		return rexyEvent{}, err
+		return empty, err
 	}
-	reply, readErr := readRexyEvents(stdout, turn.Invocation, progress)
+	reply, readErr := read(stdout)
 	if readErr != nil {
 		_ = cmd.Process.Kill()
 	}
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
-		return rexyEvent{}, ctx.Err()
+		return empty, ctx.Err()
 	}
 	if readErr != nil {
-		return rexyEvent{}, readErr
+		return empty, readErr
 	}
 	if waitErr != nil {
-		return rexyEvent{}, fmt.Errorf("Rexy planning sidecar failed: %w", waitErr)
-	}
-	if reply.Kind == "" {
-		return rexyEvent{}, fmt.Errorf("Rexy planning sidecar exited without a reply")
+		return empty, fmt.Errorf("Rexy sidecar failed: %w", waitErr)
 	}
 	return reply, nil
 }

@@ -1,7 +1,6 @@
 package orchestration
 
 import (
-	"context"
 	"fmt"
 
 	"kingdom/internal/core/workflow"
@@ -10,8 +9,14 @@ import (
 )
 
 func usesRexyAdvisor(run runSnapshot, node nodeDefinition) bool {
-	return run.RexyAdvisorModel != "" && node.RequiredRole == "architecture-advisor" &&
-		workflow.ResolveNodeClass(node.NodeID, node.NodeClass) == workflow.NodeClassAdvisorConsultation
+	if run.BackendEngine != "" && run.BackendEngine != "opencode" {
+		return false
+	}
+	if run.RexyAdvisorModel == "" || workflow.ResolveNodeClass(node.NodeID, node.NodeClass) != workflow.NodeClassAdvisorConsultation {
+		return false
+	}
+	return rexy.SupportsConsultationRole(node.RequiredRole) &&
+		(node.RequiredRole == "architecture-advisor" || run.RexyAllBundledConsultations)
 }
 
 func (o *orchestrationLoop) checkRexyAdvisor(run runSnapshot, spec nodeExecutionSpec) error {
@@ -23,9 +28,4 @@ func (o *orchestrationLoop) checkRexyAdvisor(run runSnapshot, spec nodeExecution
 		return fmt.Errorf("the Rexy advisor model pinned to this run is not configured")
 	}
 	return nil
-}
-
-func (o *orchestrationLoop) attemptUsesRexyAdvisor(ctx context.Context, attemptID string) (bool, error) {
-	instance, err := o.executionStore.ActiveAttemptProviderInstance(ctx, attemptID)
-	return instance == rexy.AdvisorInstanceID, err
 }

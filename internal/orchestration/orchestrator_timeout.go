@@ -283,17 +283,13 @@ func (o *orchestrationLoop) cancelTimedOutAttempt(ctx context.Context, attemptID
 
 	graceCtx, cancelGrace := context.WithTimeout(ctx, o.cancelGrace)
 	defer cancelGrace()
-	rexyOwned, err := o.attemptUsesRexyAdvisor(ctx, attemptID)
+	executor, _, err := o.attemptExecutor(ctx, attemptID)
 	if err != nil {
 		return diagnostics, err
 	}
-	executor := o.provider
-	if rexyOwned {
-		executor = o.rexyAdvisor
-	}
 	if executor == nil {
-		diagnostics["result"] = "no_live_request"
-		return diagnostics, nil
+		diagnostics["result"] = "provider_unavailable"
+		return diagnostics, fmt.Errorf("execution provider is not configured")
 	}
 	err = executor.Cancel(graceCtx, attemptID)
 	if err == nil {

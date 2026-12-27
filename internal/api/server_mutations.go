@@ -283,13 +283,14 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 
 	_, err = tx.ExecContext(
 		r.Context(),
-		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, backend_engine, rexy_advisor_model, run_status, plan_state, rework_cycle_count, autonomous_approvals, model_selection_json, publish_mode, when_rounds_run_out, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at)
-		 VALUES (?, NULL, ?, ?, ?, ?, 'pending', 'draft', 0, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, backend_engine, rexy_advisor_model, rexy_all_bundled_consultations, run_status, plan_state, rework_cycle_count, autonomous_approvals, model_selection_json, publish_mode, when_rounds_run_out, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at)
+		 VALUES (?, NULL, ?, ?, ?, ?, ?, 'pending', 'draft', 0, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 		runID,
 		req.WorkOrderId,
 		workflowDefinitionID,
 		s.providerEngine,
 		s.rexyAdvisorModel,
+		boolToInt(s.rexyAllBundledConsultations),
 		boolToInt(autonomousApprovals),
 		modelSelectionJSON,
 		publishMode,

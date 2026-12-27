@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"kingdom/internal/core/providerexecution"
@@ -15,13 +14,13 @@ import (
 )
 
 type Executor struct {
+	managed   *ManagedClient
 	binary    string
 	model     string
 	authority *providerrequest.Authority
 	workflow  bool
 
-	mu     sync.Mutex
-	active map[string]activeTurn
+	activeTurns
 }
 
 const AdvisorInstanceID = "rexy-architecture-advisor"
@@ -33,34 +32,51 @@ func NewPlanner(binary, model string, authority *providerrequest.Authority) *Exe
 
 // NewArchitectureAdvisor creates a provider for fresh tool-free advisor turns.
 func NewArchitectureAdvisor(binary, model string, authority *providerrequest.Authority) *Executor {
-	return &Executor{binary: binary, model: model, authority: authority, workflow: true, active: make(map[string]activeTurn)}
+	return &Executor{binary: binary, model: model, authority: authority, workflow: true}
 }
 
 var _ provider.Provider = (*Executor)(nil)
 
+// SupportsConsultationRole reports which workflow roles the tool-free executor accepts.
+func SupportsConsultationRole(role string) bool {
+	switch role {
+	case "architecture-advisor", "risk-advisor", "systems-advisor", "usability-advisor":
+		return true
+	default:
+		return false
+	}
+}
+
 func (e *Executor) Prepare(_ context.Context, req provider.ExecuteRequest) (provider.Prepared, error) {
-	agent, instance := "planning-assistant", "rexy-planner"
+	profile, instance := "planning-assistant", "rexy-planner"
+	validRole := req.Agent == "planning-assistant"
 	if e.workflow {
-		agent, instance = "architecture-advisor", AdvisorInstanceID
+		profile, instance = "consultation", AdvisorInstanceID
+		validRole = SupportsConsultationRole(req.Agent)
 		if e.model == "" || req.Model != e.model || req.Variant != "" {
 			return provider.Prepared{}, fmt.Errorf("Rexy advisor requires its configured model and no variant")
 		}
 	}
-	if req.InvocationID == "" || req.AttemptID == "" || req.Agent != agent ||
+	if req.InvocationID == "" || req.AttemptID == "" || !validRole ||
 		!req.ForceNewSession || req.ProviderSessionID != "" || req.OpenPrompt == nil || req.ResumeFrom != nil ||
 		req.OnCommandGuardianOwnership != nil || req.OnCommandGuardianQuiescence != nil {
-		return provider.Prepared{}, fmt.Errorf("Rexy requires a fresh, tool-free %s request", agent)
+		return provider.Prepared{}, fmt.Errorf("Rexy requires a fresh %s request", profile)
 	}
 	if !filepath.IsAbs(req.WorkspacePath) {
 		return provider.Prepared{}, fmt.Errorf("planning workspace path must be absolute")
 	}
+	generation, profileID := req.InvocationID, "tool-free"
+	if e.managed != nil {
+		generation = e.managed.generation
+		profileID = "managed-planner-" + e.managed.connection + "-" + req.InvocationID
+	}
 	session := "rexy_" + req.InvocationID
 	identity := providerexecution.RequestIdentity{
 		InstanceID: instance,
-		Generation: req.InvocationID,
+		Generation: generation,
 		Location:   filepath.Clean(req.WorkspacePath),
 		SessionID:  session,
-		ProfileID:  "tool-free",
+		ProfileID:  profileID,
 		RequestID:  req.InvocationID,
 	}
 	return provider.Prepared{ProviderSessionID: session, Identity: identity}, identity.Validate()
@@ -81,12 +97,15 @@ func (e *Executor) Execute(ctx context.Context, req provider.ExecuteRequest) (pr
 		if err != nil {
 			return provider.ExecuteResponse{}, err
 		}
-		defer finish()
+		defer finish(nil)
 		ctx = turnCtx
 	}
 	turn, err := rexyTurnInput(ctx, req, e.model)
 	if err != nil {
 		return provider.ExecuteResponse{}, err
+	}
+	if e.managed != nil {
+		return e.planManaged(ctx, req, prepared, turn)
 	}
 	if err := e.authority.IssueDispatch(ctx, prepared.Identity); err != nil {
 		return provider.ExecuteResponse{}, err

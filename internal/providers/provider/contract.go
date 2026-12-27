@@ -43,6 +43,10 @@ type ExecuteRequest struct {
 	FirstEventTimeout       time.Duration
 	StreamInactivityTimeout time.Duration
 
+	// WorkspaceAccess is supplied by the host after preparing a workspace for
+	// this invocation. Native tool backends must not infer it from the prompt.
+	WorkspaceAccess *WorkspaceAccess
+
 	// Each execution opens and closes its prompt once. The continuation prompt
 	// contains only the input not already in the reused session's history.
 	OpenPrompt             func(context.Context) (io.ReadCloser, error)

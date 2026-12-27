@@ -10,20 +10,17 @@
 package opencode
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"kingdom/internal/processguardian"
+	"kingdom/internal/execution/guardedshell"
 )
 
 // GuardianRunner starts provider command trees behind a durable launch gate.
 // It is intentionally narrow so adapter tests can supply deterministic handles.
-type GuardianRunner interface {
-	Start(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error)
-}
+type GuardianRunner = guardedshell.GuardianRunner
 
 type mockExecutionArtifact struct {
 	Path string `json:"path"`

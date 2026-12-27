@@ -9,14 +9,20 @@ import (
 	"kingdom/internal/core/workflow"
 )
 
-func TestServerCreateRunPinsRexyAdvisorModel(t *testing.T) {
-	for _, scenario := range []struct{ name, model string }{
+func TestServerCreateRunPinsRexyAdvisorSettings(t *testing.T) {
+	for _, scenario := range []struct {
+		name, model string
+		all         bool
+	}{
 		{name: "default OpenCode"},
 		{name: "explicit Rexy advisor", model: "rexy-advisor-model"},
+		{name: "all bundled consultations", model: "rexy-advisor-model", all: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			handler, db := newAPIServerForTestWithConfig(t, ServerConfig{
-				ProjectRoot: repoRootForAPITests(t), RexyAdvisorModel: scenario.model,
+				ProjectRoot:                 repoRootForAPITests(t),
+				RexyAdvisorModel:            scenario.model,
+				RexyAllBundledConsultations: scenario.all,
 			})
 			workOrderID := seedWorkOrder(t, handler)
 			seedWorkflow(t, handler, workflow.DefaultWorkflowID)
@@ -40,13 +46,18 @@ func TestServerCreateRunPinsRexyAdvisorModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			var backend, model string
-			err := db.QueryRow(`SELECT backend_engine, rexy_advisor_model FROM workflow_runs WHERE run_id = ?`, run.ID).Scan(&backend, &model)
-			if err != nil || backend != "opencode" || model != scenario.model {
-				t.Fatalf("backend=%q advisor model=%q want %q err=%v", backend, model, scenario.model, err)
+			var all bool
+			err := db.QueryRow(`SELECT backend_engine, rexy_advisor_model, rexy_all_bundled_consultations FROM workflow_runs WHERE run_id = ?`, run.ID).Scan(&backend, &model, &all)
+			if err != nil || backend != "opencode" || model != scenario.model || all != scenario.all {
+				t.Fatalf("backend=%q advisor model=%q all=%t, want model=%q all=%t: %v", backend, model, all, scenario.model, scenario.all, err)
 			}
 			_, err = db.Exec(`UPDATE workflow_runs SET rexy_advisor_model = 'changed' WHERE run_id = ?`, run.ID)
 			if err == nil || !strings.Contains(err.Error(), "advisor model is immutable") {
 				t.Fatalf("changing the persisted advisor model: %v", err)
+			}
+			_, err = db.Exec(`UPDATE workflow_runs SET rexy_all_bundled_consultations = 1 - rexy_all_bundled_consultations WHERE run_id = ?`, run.ID)
+			if err == nil || !strings.Contains(err.Error(), "consultation scope is immutable") {
+				t.Fatalf("changing the persisted consultation scope: %v", err)
 			}
 		})
 	}

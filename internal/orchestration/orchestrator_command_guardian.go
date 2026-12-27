@@ -57,7 +57,7 @@ type providerCommandGuardianPassResult struct {
 }
 
 func (o *orchestrationLoop) ingestPendingProviderCommandGuardians(ctx context.Context) error {
-	if o == nil || o.executionStore == nil || strings.TrimSpace(o.guardianRuntimeRoot) == "" {
+	if o == nil || o.executionStore == nil || !o.hasCommandGuardianRoots() {
 		return nil
 	}
 	for cursor := ""; ; {
@@ -72,13 +72,28 @@ func (o *orchestrationLoop) ingestPendingProviderCommandGuardians(ctx context.Co
 	}
 }
 
+func (o *orchestrationLoop) hasCommandGuardianRoots() bool {
+	return o.guardianRuntimeRoot != "" || o.rexyGuardianRuntimeRoot != ""
+}
+
+func (o *orchestrationLoop) commandGuardianRoot(engine string) string {
+	switch engine {
+	case "rexy":
+		return o.rexyGuardianRuntimeRoot
+	case "opencode":
+		return o.guardianRuntimeRoot
+	default:
+		return ""
+	}
+}
+
 // ingestPendingProviderCommandGuardiansPass takes the guardians' proofs. During
 // startup it also closes the commands whose guardians were lost with the
 // previous Kingdom, and reports a guard whose guardian still runs as blocking.
 // Later passes leave a guard without evidence to its guardian and to the runner,
 // which stops a command itself when its guardian dies.
 func (o *orchestrationLoop) ingestPendingProviderCommandGuardiansPass(ctx context.Context, cursor string, limit int, startup bool) (providerCommandGuardianPassResult, error) {
-	if o == nil || o.executionStore == nil || strings.TrimSpace(o.guardianRuntimeRoot) == "" {
+	if o == nil || o.executionStore == nil || !o.hasCommandGuardianRoots() {
 		return providerCommandGuardianPassResult{NextCursor: cursor}, nil
 	}
 	guards, err := o.executionStore.ListPendingProviderCommandGuardians(ctx, cursor, limit)
@@ -87,23 +102,27 @@ func (o *orchestrationLoop) ingestPendingProviderCommandGuardiansPass(ctx contex
 	}
 	pass := providerCommandGuardianPassResult{NextCursor: cursor}
 	for _, guard := range guards {
-		evidenceResult, digest, evidence, err := processguardian.ReadQuiescenceEvidence(o.guardianRuntimeRoot, guard.GuardID)
+		root := o.commandGuardianRoot(guard.BackendEngine)
+		if root == "" {
+			return pass, fmt.Errorf("command guardian %q has no configured %s evidence root", guard.GuardID, guard.BackendEngine)
+		}
+		evidenceResult, digest, evidence, err := processguardian.ReadQuiescenceEvidence(root, guard.GuardID)
 		quiescent := guard.Lifecycle == executionstore.ProviderCommandGuardianLifecycleQuiescent
 		switch {
 		case quiescent && err == nil && digest == guard.QuiescenceEvidenceSHA256:
-			o.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, guard.GuardID, evidence)
+			o.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, root, guard.GuardID, evidence)
 		case quiescent && errors.Is(err, fs.ErrNotExist):
 			// The durable quiescence row already contains the accepted proof;
 			// an absent file is completed cleanup, not missing authority.
-			o.markProviderCommandGuardianEvidenceCleaned(ctx, guard.GuardID)
+			o.markProviderCommandGuardianEvidenceCleaned(ctx, root, guard.GuardID)
 		case quiescent && guard.FailureCode == processguardian.FailureGuardianLost:
-			o.discardAndMarkProviderCommandGuardianEvidenceCleaned(ctx, guard.GuardID)
+			o.discardAndMarkProviderCommandGuardianEvidenceCleaned(ctx, root, guard.GuardID)
 		case quiescent:
 			slog.Warn("provider command guardian evidence cleanup deferred", "guard_id", guard.GuardID, "error", err, "evidence_matches", digest == guard.QuiescenceEvidenceSHA256)
 		case err != nil:
 			// Without its guardian's evidence, a guard closes only once Kingdom
 			// itself has proven its command stopped.
-			if startup && !o.closeOrphanedProviderCommand(ctx, guard) {
+			if startup && !o.closeOrphanedProviderCommand(ctx, root, guard) {
 				return providerCommandGuardianPassResult{NextCursor: pass.NextCursor, Visited: pass.Visited, Blocked: true}, nil
 			}
 		default:
@@ -118,7 +137,7 @@ func (o *orchestrationLoop) ingestPendingProviderCommandGuardiansPass(ctx contex
 			}
 			// Cleanup is deliberately after the authoritative SQLite commit. A
 			// cleanup failure is replayable evidence debt, not lost quiescence.
-			o.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, guard.GuardID, evidence)
+			o.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, root, guard.GuardID, evidence)
 		}
 		pass.NextCursor = guard.GuardID
 		pass.Visited++
@@ -126,30 +145,31 @@ func (o *orchestrationLoop) ingestPendingProviderCommandGuardiansPass(ctx contex
 	return pass, nil
 }
 
-func (o *orchestrationLoop) removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx context.Context, guardID, evidence string) {
-	removeErr := processguardian.RemoveQuiescenceEvidence(o.guardianRuntimeRoot, guardID, evidence)
+func (o *orchestrationLoop) removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx context.Context, root, guardID, evidence string) {
+	removeErr := processguardian.RemoveQuiescenceEvidence(root, guardID, evidence)
 	if removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 		slog.Warn("provider command guardian evidence cleanup deferred", "guard_id", guardID, "error", removeErr)
 		return
 	}
 	// Not-exist is also the expected result when another cleanup pass removes
 	// the file after this pass successfully read the durable proof.
-	o.markProviderCommandGuardianEvidenceCleaned(ctx, guardID)
+	o.markProviderCommandGuardianEvidenceCleaned(ctx, root, guardID)
 }
 
-func (o *orchestrationLoop) discardAndMarkProviderCommandGuardianEvidenceCleaned(ctx context.Context, guardID string) {
-	if err := processguardian.DiscardQuiescenceEvidence(o.guardianRuntimeRoot, guardID); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (o *orchestrationLoop) discardAndMarkProviderCommandGuardianEvidenceCleaned(ctx context.Context, root, guardID string) {
+	if err := processguardian.DiscardQuiescenceEvidence(root, guardID); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		slog.Warn("provider command guardian evidence cleanup deferred", "guard_id", guardID, "error", err)
 		return
 	}
-	o.markProviderCommandGuardianEvidenceCleaned(ctx, guardID)
+	o.markProviderCommandGuardianEvidenceCleaned(ctx, root, guardID)
 }
 
-func (o *orchestrationLoop) markProviderCommandGuardianEvidenceCleaned(ctx context.Context, guardID string) {
+func (o *orchestrationLoop) markProviderCommandGuardianEvidenceCleaned(ctx context.Context, root, guardID string) {
 	if o == nil || o.executionStore == nil {
 		return
 	}
-	if !o.cleanupProviderCommandScratch(ctx, guardID) {
+	if err := processguardian.ReleaseCommandScratch(ctx, root, guardID); err != nil {
+		slog.Warn("provider command scratch cleanup deferred", "guard_id", guardID, "error", err)
 		return
 	}
 	if err := o.executionStore.MarkProviderCommandGuardianEvidenceCleaned(ctx, guardID, o.now().UTC().Format(time.RFC3339Nano)); err != nil {
@@ -157,19 +177,11 @@ func (o *orchestrationLoop) markProviderCommandGuardianEvidenceCleaned(ctx conte
 	}
 }
 
-func (o *orchestrationLoop) cleanupProviderCommandScratch(ctx context.Context, guardID string) bool {
-	if err := processguardian.ReleaseCommandScratch(ctx, o.guardianRuntimeRoot, guardID); err != nil {
-		slog.Warn("provider command scratch cleanup deferred", "guard_id", guardID, "error", err)
-		return false
-	}
-	return true
-}
-
 // closeOrphanedProviderCommand stops a command whose guardian was lost with the
 // previous Kingdom, then closes its guard with Kingdom's own proof. A command
 // whose guardian still runs is left to it. The attempt then settles like any
 // provider request whose answer was lost.
-func (o *orchestrationLoop) closeOrphanedProviderCommand(ctx context.Context, guard executionstore.ProviderCommandGuardian) bool {
+func (o *orchestrationLoop) closeOrphanedProviderCommand(ctx context.Context, root string, guard executionstore.ProviderCommandGuardian) bool {
 	stop := processguardian.StopOrphanedCommand
 	if o.stopOrphanedCommand != nil {
 		stop = o.stopOrphanedCommand
@@ -188,7 +200,7 @@ func (o *orchestrationLoop) closeOrphanedProviderCommand(ctx context.Context, gu
 	}
 	// A guardian publishes its proof before it exits. One that did so after
 	// this pass looked for it has its proof taken on the next pass.
-	if _, _, _, err := processguardian.ReadQuiescenceEvidence(o.guardianRuntimeRoot, guard.GuardID); err == nil {
+	if _, _, _, err := processguardian.ReadQuiescenceEvidence(root, guard.GuardID); err == nil {
 		return false
 	}
 	if err := o.executionStore.CloseOrphanedProviderCommandGuardian(ctx, executionstore.CloseOrphanedProviderCommandGuardianRequest{
@@ -401,7 +413,7 @@ func (o *orchestrationLoop) ingestProviderCommandGuardianQuiescence(ctx context.
 	if !result.Quiescent || strings.TrimSpace(result.EvidenceSHA256) == "" || strings.TrimSpace(result.EvidenceJSON) == "" {
 		return fmt.Errorf("guardian did not provide durable quiescence evidence")
 	}
-	_, err := o.executionStore.IngestProviderCommandGuardianQuiescence(ctx, executionstore.IngestProviderCommandGuardianQuiescenceRequest{
+	ingested, err := o.executionStore.IngestProviderCommandGuardianQuiescence(ctx, executionstore.IngestProviderCommandGuardianQuiescenceRequest{
 		GuardID:               result.GuardID,
 		ProviderInvocationID:  job.providerInvocationID,
 		AttemptID:             job.attemptID,
@@ -425,8 +437,12 @@ func (o *orchestrationLoop) ingestProviderCommandGuardianQuiescence(ctx context.
 		EvidenceSHA256:        result.EvidenceSHA256,
 		EvidenceJSON:          result.EvidenceJSON,
 	})
-	if err == nil && strings.TrimSpace(o.guardianRuntimeRoot) != "" {
-		o.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, result.GuardID, result.EvidenceJSON)
+	if err != nil {
+		return err
 	}
-	return err
+	root := o.commandGuardianRoot(ingested.Guard.BackendEngine)
+	if root != "" {
+		o.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, root, result.GuardID, result.EvidenceJSON)
+	}
+	return nil
 }

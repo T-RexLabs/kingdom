@@ -70,17 +70,15 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
 	sessionID := ""
 	useRexy := usesRexyAdvisor(run, node)
-	executor := o.provider
-	if useRexy {
-		if err := o.checkRexyAdvisor(run, executionSpec); err != nil {
-			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "select Rexy advisor", err)
-		}
-		executor = o.rexyAdvisor
-	}
+	var executor provider.Provider
 	var resume *state.AttemptResumeInput
 	if executionSpec.Mode == executionstore.ExecutionModeProviderBacked {
-		sessionID = sessionIDForAttempt(attemptID)
 		var err error
+		executor, err = o.workflowExecutor(run, node)
+		if err != nil {
+			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "select workflow backend", err)
+		}
+		sessionID = sessionIDForAttempt(attemptID)
 		if resume, err = o.loadDispatchResume(ctx, attempt.NodeRunID); err != nil {
 			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "load resume checkpoint", err)
 		}
@@ -199,12 +197,16 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		providerPromptOpen = func(ctx context.Context) (io.ReadCloser, error) {
 			return state.OpenExecutionPrompt(ctx, o.db, attemptID, ref)
 		}
-		agentForRole = strings.TrimSpace(o.providerPolicy.AgentForRole(node.RequiredRole))
+		if run.BackendEngine == "rexy" || useRexy {
+			// Rexy authorizes tools using the canonical workflow role, not an OpenCode agent alias.
+			agentForRole = node.RequiredRole
+		} else {
+			agentForRole = strings.TrimSpace(o.providerPolicy.AgentForRole(node.RequiredRole))
+		}
 		if useRexy {
 			resolvedModel = run.RexyAdvisorModel
 			resolvedVariant = ""
 			modelSource = "rexy_advisor"
-			agentForRole = node.RequiredRole
 		}
 	}
 	startPayloadRaw, payloadErr := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, "orchestration_progress", map[string]any{
@@ -334,6 +336,13 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		agent:                                agentForRole,
 		occurredAt:                           now,
 	}
+	if run.BackendEngine == "rexy" {
+		access, err := preparedWorkflowAccess(o.providerRequest(job), node, executionSpec, preparedWorkspace)
+		if err != nil {
+			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "bind prepared workflow access", err)
+		}
+		job.workspaceAccess = access
+	}
 	// The provider fixes the request's session and profile without sending any
 	// work. Activation then binds exactly that identity to the canonical
 	// invocation, and only after it commits may the request be dispatched.
@@ -395,7 +404,11 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		return errors.Join(err, discardProviderRequest(ctx, executor, providerInvocationID))
 	}
 	preparation.transferred = true
-	o.startOwnedAsyncExecution(preparation.ctx, job, preparation.cancel)
+	releasePreparation := preparation.cancel
+	if run.BackendEngine == "rexy" && executionSpec.WorkspaceKind == workspaceCanonical {
+		releasePreparation = preparation.transferWorkspace()
+	}
+	o.startOwnedAsyncExecution(preparation.ctx, job, releasePreparation)
 
 	return nil
 }
@@ -822,12 +835,12 @@ func (o *orchestrationLoop) failNodeAttemptSetup(ctx context.Context, run runSna
 	})
 }
 
-func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job asyncExecutionResult, releasePreparationContext context.CancelFunc) {
+func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job asyncExecutionResult, releasePreparation func()) {
 	go func() {
-		if releasePreparationContext != nil {
-			defer releasePreparationContext()
-		}
 		defer o.clearExecutionInflight(job.attemptID)
+		if releasePreparation != nil {
+			defer releasePreparation()
+		}
 		executionCtx, cancelExecution := context.WithCancel(firstNonNilContext(ctx))
 		defer cancelExecution()
 		heartbeat := o.startProviderLeaseHeartbeat(executionCtx, cancelExecution, job)
@@ -1323,9 +1336,10 @@ func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) provider.E
 		Model:                   job.model,
 		Variant:                 job.variant,
 		Agent:                   job.agent,
-		ForceNewSession:         usesRexyAdvisor(job.run, job.node),
+		ForceNewSession:         job.resume == nil && (job.run.BackendEngine == "rexy" || usesRexyAdvisor(job.run, job.node)),
 		System:                  job.system,
 		WorkspacePath:           job.workspacePath,
+		WorkspaceAccess:         job.workspaceAccess,
 		OpenPrompt:              job.openPrompt,
 		FirstEventTimeout:       o.firstEventTimeout,
 		StreamInactivityTimeout: o.streamInactivity,

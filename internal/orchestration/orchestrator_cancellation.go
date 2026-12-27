@@ -25,13 +25,13 @@ func (workspaceHandoffBlockedError) Error() string {
 
 func (o *orchestrationLoop) requestAttemptCancelStop(ctx context.Context, rec *executionstore.AttemptCancelRecord, publishedAt string) (bool, error) {
 	o.cancelExecutionPreparation(rec.AttemptID)
-	rexyOwned, err := o.attemptUsesRexyAdvisor(ctx, rec.AttemptID)
+	executor, rexyOwned, err := o.attemptExecutor(ctx, rec.AttemptID)
 	if err != nil {
 		return false, err
 	}
-	if rexyOwned && o.rexyAdvisor != nil {
+	if rexyOwned && executor != nil {
 		cancelCtx, cancel := context.WithTimeout(ctx, defaultDuration(o.cancelGrace, 5*time.Second))
-		cancelErr := o.rexyAdvisor.Cancel(cancelCtx, rec.AttemptID)
+		cancelErr := executor.Cancel(cancelCtx, rec.AttemptID)
 		cancel()
 		var notFound *provider.AttemptNotFoundError
 		if cancelErr != nil && !errors.As(cancelErr, &notFound) {
@@ -53,7 +53,7 @@ func (o *orchestrationLoop) requestAttemptCancelStop(ctx context.Context, rec *e
 		// Rexy invocation to OpenCode, even if the advisor is not configured.
 		return false, o.recordAttemptCancelFailureMessage(ctx, *rec, "Kingdom is waiting for the Rexy request to settle before completing cancellation.", "awaiting_quiescence", publishedAt)
 	}
-	if o.provider == nil {
+	if executor == nil {
 		return false, fmt.Errorf("execution provider is not configured")
 	}
 	dispatchedState, err := o.transitionService().ClaimAttemptCancelHandoffDispatch(ctx, rec.CancelOutboxID, publishedAt)
@@ -69,7 +69,7 @@ func (o *orchestrationLoop) requestAttemptCancelStop(ctx context.Context, rec *e
 		return true, nil
 	}
 	cancelCtx, cancel := context.WithTimeout(ctx, defaultDuration(o.cancelGrace, 5*time.Second))
-	cancelErr := o.provider.Cancel(cancelCtx, strings.TrimSpace(rec.AttemptID))
+	cancelErr := executor.Cancel(cancelCtx, strings.TrimSpace(rec.AttemptID))
 	cancel()
 	quiescent, err = o.executionStore.AttemptCommandGuardiansQuiescent(ctx, rec.AttemptID)
 	if err != nil {

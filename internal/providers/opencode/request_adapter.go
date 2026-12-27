@@ -14,6 +14,7 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/providers/provider"
 )
 
 // request tracks one prepared request from Prepare to the end of Execute.
@@ -108,7 +109,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	if err := requirePrepareRequest(req); err != nil {
 		return Prepared{}, err
 	}
-	actions := profileActions(req.Agent)
+	actions := provider.WorkspaceTools(req.Agent)
 	if slices.Contains(actions, "shell") {
 		if s.probeShell == nil {
 			return Prepared{}, &providerrequest.SandboxPreflightError{
@@ -171,7 +172,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if slices.Contains(actions, "shell") {
-		if prepared.home, err = processguardian.HoldRunHome(s.guardianRoot, s.runHomes, req.RunID, p.id, s.requests.commands.sandbox.seedRunHome); err != nil {
+		if prepared.home, err = processguardian.HoldRunHome(s.guardianRoot, s.runHomes, req.RunID, p.id, s.requests.commands.sandbox.SeedRunHome); err != nil {
 			return Prepared{}, errors.Join(err, s.releaseScratch(prepared))
 		}
 		if prepared.scratch, err = processguardian.CreateShellScratch(s.guardianRoot, p.id); err != nil {
@@ -204,7 +205,7 @@ func requirePrepareRequest(req ExecuteRequest) error {
 		return fmt.Errorf("workspace path must be absolute")
 	case strings.TrimSpace(req.System) == "" || strings.TrimSpace(req.Agent) == "":
 		return fmt.Errorf("agent and system instruction are required")
-	case slices.Contains(profileActions(req.Agent), "shell") && strings.TrimSpace(req.RunID) == "":
+	case slices.Contains(provider.WorkspaceTools(req.Agent), "shell") && strings.TrimSpace(req.RunID) == "":
 		return fmt.Errorf("a shell request must belong to a run")
 	case req.ResumeFrom != nil && (req.ProviderSessionID != "" || req.ForceNewSession || req.OpenContinuationPrompt == nil):
 		return fmt.Errorf("explicit resume requires a continuation prompt without another session selection")

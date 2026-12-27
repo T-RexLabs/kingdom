@@ -9,48 +9,8 @@ import (
 	"strings"
 
 	"kingdom/internal/core/agenttools"
+	"kingdom/internal/execution/workspacepaths"
 )
-
-// resolveWorkspacePath returns where a path really is after following links,
-// and refuses a place outside the workspace. The path does not have to exist:
-// a new file belongs to its nearest existing parent.
-func resolveWorkspacePath(workspace, path string) (root, resolved string, err error) {
-	root, err = filepath.EvalSymlinks(workspace)
-	if err != nil {
-		return "", "", fmt.Errorf("resolve workspace: %w", err)
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
-	}
-	resolved, err = resolveNewPath(filepath.Clean(path))
-	if err != nil {
-		return "", "", fmt.Errorf("resolve workspace path: %w", err)
-	}
-	if !pathWithin(root, resolved) {
-		return "", "", fmt.Errorf("%s is outside the workspace; use a path inside %s", path, workspace)
-	}
-	return root, resolved, nil
-}
-
-// resolveNewPath follows links like EvalSymlinks, but accepts missing trailing
-// components. A link to a missing target is refused, because writing to it
-// would create the target.
-func resolveNewPath(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if !os.IsNotExist(err) {
-		return resolved, err
-	}
-	if _, statErr := os.Lstat(path); statErr == nil {
-		return "", fmt.Errorf("%s is a link to a missing target", path)
-	} else if !os.IsNotExist(statErr) {
-		return "", statErr
-	}
-	parent, err := resolveNewPath(filepath.Dir(path))
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(parent, filepath.Base(path)), nil
-}
 
 // checkFileTool decides whether a stock file tool may use its paths. OpenCode
 // runs these tools on the host and compares paths only as text.
@@ -76,7 +36,7 @@ func checkFileTool(workspace, tool string, paths []string) error {
 			instructions := filepath.Join(directory, "AGENTS.md")
 			target, err := filepath.EvalSymlinks(instructions)
 			// OpenCode skips instructions of a folder that contains the workspace.
-			if err == nil && !pathWithin(filepath.Dir(target), root) {
+			if err == nil && !workspacepaths.Within(filepath.Dir(target), root) {
 				if _, _, err := checkFileToolPath(workspace, tool, instructions); err != nil {
 					return fmt.Errorf("%s cannot be read because its instructions are loaded with it: %w", path, err)
 				}
@@ -90,7 +50,7 @@ func checkFileTool(workspace, tool string, paths []string) error {
 }
 
 func checkFileToolPath(workspace, tool, path string) (root, resolved string, err error) {
-	root, resolved, err = resolveWorkspacePath(workspace, path)
+	root, resolved, err = workspacepaths.Resolve(workspace, path)
 	if err != nil {
 		return "", "", err
 	}
@@ -119,7 +79,7 @@ var ignoreFileNames = []string{".gitignore", ".ignore", ".rgignore"}
 // leaves out tells what the file contains.
 func checkSearchIgnoreFiles(workspace string, paths []string) error {
 	for _, path := range paths {
-		root, resolved, err := resolveWorkspacePath(workspace, path)
+		root, resolved, err := workspacepaths.Resolve(workspace, path)
 		if err != nil {
 			return err
 		}

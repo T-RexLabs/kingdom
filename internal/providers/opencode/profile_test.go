@@ -3,12 +3,14 @@ package opencode
 import (
 	"slices"
 	"testing"
+
+	"kingdom/internal/providers/provider"
 )
 
 func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) {
 	for _, agent := range []string{"planning-assistant", "architecture-advisor", "reviewer", "builder", "qa-validator", "security-validator", "resilience-validator"} {
 		t.Run(agent, func(t *testing.T) {
-			actions := profileActions(agent)
+			actions := provider.WorkspaceTools(agent)
 			for _, action := range []string{"read", "glob", "grep"} {
 				if !slices.Contains(actions, action) {
 					t.Errorf("%s cannot %s", agent, action)

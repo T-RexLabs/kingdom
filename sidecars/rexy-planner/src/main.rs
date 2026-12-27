@@ -2,6 +2,8 @@ use harness_runtime::model::{Content, Message, Provider, Request, Responses, SCH
 use serde::{Deserialize, Serialize};
 use std::{env, io, io::Write, process::ExitCode, time::Duration};
 
+mod workflow;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Turn {
@@ -83,15 +85,28 @@ fn run(turn: Turn, key: String, output: &mut impl Write) -> Result<(), &'static 
 }
 
 fn main() -> ExitCode {
-    let result = (|| {
-        let turn = serde_json::from_reader(io::stdin().lock()).map_err(|_| "invalid turn input")?;
-        let key =
-            env::var("HARNESS_OPENAI_API_KEY").map_err(|_| "Rexy API key is not configured")?;
-        run(turn, key, &mut io::stdout().lock())
-    })();
+    let result = dispatch();
     if let Err(message) = result {
         eprintln!("{message}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn dispatch() -> Result<(), &'static str> {
+    let mut args = env::args_os().skip(1);
+    let first = args.next();
+    let workflow = match first.as_deref() {
+        None => false,
+        Some(flag) if flag == "--workflow-turn-v1" && args.next().is_none() => true,
+        Some(_) => return Err("invalid Rexy sidecar mode"),
+    };
+    let key = env::var("HARNESS_OPENAI_API_KEY").map_err(|_| "Rexy API key is not configured")?;
+    let input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    if workflow {
+        return workflow::run(input, key, &mut output);
+    }
+    let turn = serde_json::from_reader(input).map_err(|_| "invalid turn input")?;
+    run(turn, key, &mut output)
 }

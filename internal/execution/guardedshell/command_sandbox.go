@@ -1,4 +1,4 @@
-package opencode
+package guardedshell
 
 import (
 	"context"
@@ -17,13 +17,14 @@ import (
 
 	"kingdom/internal/commandsandbox"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/execution/workspacepaths"
 	"kingdom/internal/javaagent"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
 )
 
-type commandSandboxConfig struct {
-	runtimeRoot string
+type SandboxConfig struct {
+	RuntimeRoot string
 	// toolchains are the operator's configured extra folders.
 	toolchains []string
 	// tools come from Kingdom's own PATH, read with home as the host home;
@@ -32,18 +33,18 @@ type commandSandboxConfig struct {
 	languages           []shelltools.Toolchain
 	home                string
 	protectedPaths      []string
-	trustedServicePaths []string
+	TrustedServicePaths []string
 }
 
-func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandboxConfig, error) {
-	cfg := commandSandboxConfig{}
+func NewSandboxConfig(toolchains, protectedPaths []string) (SandboxConfig, error) {
+	cfg := SandboxConfig{}
 	for _, path := range protectedPaths {
 		absolute, err := filepath.Abs(path)
 		if err != nil {
 			return cfg, fmt.Errorf("resolve protected shell path: %w", err)
 		}
 		cfg.protectedPaths = append(cfg.protectedPaths, absolute)
-		resolved, err := resolveSandboxPath(absolute)
+		resolved, err := ResolveSandboxPath(absolute)
 		if err != nil {
 			return cfg, fmt.Errorf("resolve protected shell path: %w", err)
 		}
@@ -64,7 +65,7 @@ func newCommandSandboxConfig(toolchains, protectedPaths []string) (commandSandbo
 			return cfg, fmt.Errorf("invalid shell toolchain directory: %q", resolved)
 		}
 		for _, protected := range cfg.protectedPaths {
-			overlaps, err := sandboxPathsOverlap(resolved, protected)
+			overlaps, err := SandboxPathsOverlap(resolved, protected)
 			if err != nil {
 				return cfg, fmt.Errorf("check protected toolchain paths: %w", err)
 			}
@@ -93,10 +94,10 @@ type shellAccess struct {
 // discovered folder that overlaps this command's workspace, or was removed
 // since Kingdom started, is left out for this command, with the PATH entries
 // inside it and a toolchain's variables.
-func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, error) {
+func (cfg SandboxConfig) shellAccess(workspace string) (shellAccess, error) {
 	var access shellAccess
 	for _, toolchain := range cfg.toolchains {
-		overlaps, err := sandboxPathsOverlap(workspace, toolchain)
+		overlaps, err := SandboxPathsOverlap(workspace, toolchain)
 		if err != nil {
 			return shellAccess{}, fmt.Errorf("check shell workspace and toolchain: %w", err)
 		}
@@ -107,7 +108,7 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, erro
 		access.path = append(access.path, filepath.Join(toolchain, "bin"), toolchain)
 	}
 	usable := func(root string) (bool, error) {
-		overlaps, err := sandboxPathsOverlap(workspace, root)
+		overlaps, err := SandboxPathsOverlap(workspace, root)
 		if err != nil {
 			return false, fmt.Errorf("check shell workspace and tool folder: %w", err)
 		}
@@ -162,46 +163,46 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, erro
 	return access, nil
 }
 
-// seedRunHome gives a new run's home what its toolchains need there, such
+// SeedRunHome gives a new run's home what its toolchains need there, such
 // as links to rustup's installed toolchains, before any command runs.
-func (cfg commandSandboxConfig) seedRunHome(home string) error {
+func (cfg SandboxConfig) SeedRunHome(home string) error {
 	for _, language := range cfg.languages {
 		for _, entry := range language.Seed {
 			path := filepath.Join(home, entry.Path)
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
+				return fmt.Errorf("Prepare %s in the run home: %w", language.Name, err)
 			}
 			if entry.Link != "" {
 				if err := os.Symlink(entry.Link, path); err != nil {
-					return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
+					return fmt.Errorf("Prepare %s in the run home: %w", language.Name, err)
 				}
 				continue
 			}
 			if err := os.WriteFile(path, entry.Content, 0o600); err != nil {
-				return fmt.Errorf("prepare %s in the run home: %w", language.Name, err)
+				return fmt.Errorf("Prepare %s in the run home: %w", language.Name, err)
 			}
 		}
 	}
 	return nil
 }
 
-type commandSandbox struct {
-	spec        processguardian.SandboxSpec
+type Sandbox struct {
+	Spec        processguardian.SandboxSpec
 	broker      *commandsandbox.Broker
-	runtimeRoot string
+	RuntimeRoot string
 	// mavenSettings is this command's Maven proxy settings file.
 	mavenSettings string
 }
 
-// prepare sets up one command's sandbox in the request's scratch and the
+// Prepare sets up one command's sandbox in the request's scratch and the
 // run's home, which the request holds and releases.
-func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim, scratch, home string) (*commandSandbox, error) {
-	root, err := resolveCommandDirectory(workspace, ".")
+func (cfg SandboxConfig) Prepare(ctx context.Context, workspace, directory string, claim providerrequest.CommandClaim, scratch, home string) (*Sandbox, error) {
+	root, err := workspacepaths.Directory(workspace, ".")
 	if err != nil {
 		return nil, err
 	}
-	for _, path := range cfg.trustedServicePaths {
-		overlaps, err := sandboxPathsOverlap(root, path)
+	for _, path := range cfg.TrustedServicePaths {
+		overlaps, err := SandboxPathsOverlap(root, path)
 		if err != nil {
 			return nil, fmt.Errorf("check trusted shell paths: %w", err)
 		}
@@ -227,13 +228,13 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 		}
 	}
 	for _, path := range protected {
-		if pathWithin(path, directory) {
+		if workspacepaths.Within(path, directory) {
 			return nil, fmt.Errorf("command working directory is reserved")
 		}
 	}
 	var configuredProtected []string
 	for _, path := range cfg.protectedPaths {
-		if pathWithin(root, path) {
+		if workspacepaths.Within(root, path) {
 			configuredProtected = append(configuredProtected, path)
 		}
 	}
@@ -242,12 +243,12 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 			return nil, fmt.Errorf("shell scratch and home directories must be outside the workspace")
 		}
 	}
-	sandbox := &commandSandbox{runtimeRoot: cfg.runtimeRoot, spec: processguardian.SandboxSpec{
+	sandbox := &Sandbox{RuntimeRoot: cfg.RuntimeRoot, Spec: processguardian.SandboxSpec{
 		Workspace: root, ScratchDir: scratch, HomeDir: home, TrackScratch: true,
 		ProtectedPaths: protected, ConfiguredProtectedPaths: configuredProtected, ToolchainRoots: access.roots, Path: access.path, HiddenPaths: access.hidden, Environment: access.env,
 	}}
 	if runtime.GOOS == "linux" {
-		sandbox.spec.ReservedNames = shellReservedNames
+		sandbox.Spec.ReservedNames = shellReservedNames
 	}
 	if len(claim.Network.AllowedDomains) == 0 {
 		return sandbox, nil
@@ -261,20 +262,20 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	}
 	sandbox.broker, err = commandsandbox.NewBroker(ctx, options)
 	if err != nil {
-		sandbox.close(processguardian.Result{Quiescent: true})
+		sandbox.Close(processguardian.Result{Quiescent: true})
 		return nil, fmt.Errorf("start shell HTTPS broker: %w", err)
 	}
-	sandbox.spec.ProxyURL, sandbox.spec.ProxySocket = sandbox.broker.ProxyURL, sandbox.broker.SocketPath
+	sandbox.Spec.ProxyURL, sandbox.Spec.ProxySocket = sandbox.broker.ProxyURL, sandbox.broker.SocketPath
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		sandbox.spec.BrokerReservation, sandbox.spec.BrokerPortHold, err = sandbox.broker.DuplicateReservation()
+		sandbox.Spec.BrokerReservation, sandbox.Spec.BrokerPortHold, err = sandbox.broker.DuplicateReservation()
 		if err != nil {
-			sandbox.close(processguardian.Result{Quiescent: true})
+			sandbox.Close(processguardian.Result{Quiescent: true})
 			return nil, fmt.Errorf("reserve shell HTTPS broker endpoint: %w", err)
 		}
 	}
 	if access.javaAgent != "" {
 		if err := sandbox.addJVMProxy(access.javaAgent, scratch); err != nil {
-			sandbox.close(processguardian.Result{Quiescent: true})
+			sandbox.Close(processguardian.Result{Quiescent: true})
 			return nil, err
 		}
 	}
@@ -285,8 +286,8 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 // from HTTPS_PROXY: the agent serves Java's own HTTP client and Gradle, and a
 // global settings file serves Maven, which reads proxies only from settings.
 // The file names the credential through variables, so it holds no secret.
-func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
-	endpoint, err := url.Parse(s.spec.ProxyURL)
+func (s *Sandbox) addJVMProxy(agent, scratch string) error {
+	endpoint, err := url.Parse(s.Spec.ProxyURL)
 	if err != nil || endpoint.User == nil {
 		return errors.New("read the shell HTTPS broker endpoint")
 	}
@@ -303,7 +304,7 @@ func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
 	if err != nil {
 		return fmt.Errorf("write Maven proxy settings: %w", err)
 	}
-	s.spec.Environment = append(s.spec.Environment,
+	s.Spec.Environment = append(s.Spec.Environment,
 		"JAVA_TOOL_OPTIONS="+processguardian.JavaAgentOptions(agent),
 		"MAVEN_ARGS="+processguardian.MavenSettingsArguments(scratch, filepath.Base(settings.Name())),
 		"KINGDOM_PROXY_USER="+endpoint.User.Username(), "KINGDOM_PROXY_PASSWORD="+password)
@@ -326,17 +327,17 @@ const mavenProxySettings = `<settings>
 </settings>
 `
 
-func (s *commandSandbox) close(result processguardian.Result) {
+func (s *Sandbox) Close(result processguardian.Result) {
 	if s.mavenSettings != "" {
 		_ = os.Remove(s.mavenSettings)
 	}
 	if s.broker != nil {
 		_ = s.broker.Close()
 	}
-	if s.spec.BrokerReservation != nil {
-		reservation := []*os.File{s.spec.BrokerReservation}
-		if s.spec.BrokerPortHold != nil {
-			reservation = append(reservation, s.spec.BrokerPortHold)
+	if s.Spec.BrokerReservation != nil {
+		reservation := []*os.File{s.Spec.BrokerReservation}
+		if s.Spec.BrokerPortHold != nil {
+			reservation = append(reservation, s.Spec.BrokerPortHold)
 		}
 		if result.Quiescent || result.ChildPID == 0 {
 			closeReservation(reservation)
@@ -356,7 +357,7 @@ func (s *commandSandbox) close(result processguardian.Result) {
 	// The request releases the directory; a proven stopped command only
 	// releases its own hold on it.
 	if result.Quiescent && result.GuardID != "" {
-		_ = processguardian.ReleaseCommandScratch(context.Background(), s.runtimeRoot, result.GuardID)
+		_ = processguardian.ReleaseCommandScratch(context.Background(), s.RuntimeRoot, result.GuardID)
 	}
 }
 
@@ -373,7 +374,7 @@ func pathWithin(root, path string) bool {
 
 // Resolve the existing part of an operator path even if the file or directory
 // has yet to be created.
-func resolveSandboxPath(path string) (string, error) {
+func ResolveSandboxPath(path string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if !os.IsNotExist(err) {
 		return resolved, err
@@ -382,15 +383,15 @@ func resolveSandboxPath(path string) (string, error) {
 	if parent == path {
 		return "", err
 	}
-	resolved, err = resolveSandboxPath(parent)
+	resolved, err = ResolveSandboxPath(parent)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(resolved, filepath.Base(path)), nil
 }
 
-func sandboxPathsOverlap(first, second string) (bool, error) {
-	if pathWithin(first, second) || pathWithin(second, first) {
+func SandboxPathsOverlap(first, second string) (bool, error) {
+	if workspacepaths.Within(first, second) || workspacepaths.Within(second, first) {
 		return true, nil
 	}
 	// Lexical comparison cannot recognize alternate spellings on volumes that
@@ -403,7 +404,7 @@ func sandboxPathsOverlap(first, second string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		path, err := resolveSandboxPath(pair[1])
+		path, err := ResolveSandboxPath(pair[1])
 		if err != nil {
 			return false, err
 		}
@@ -441,7 +442,7 @@ func sandboxProtectedPaths(ctx context.Context, workspace string, configured []s
 		}
 		// A prepared workspace can live in the Kingdom state directory. The
 		// sandbox grants its exact subtree while excluding the other state.
-		if !pathWithin(path, workspace) {
+		if !workspacepaths.Within(path, workspace) {
 			protected = append(protected, path)
 		}
 	}
@@ -511,17 +512,17 @@ func buildJavaAgent(jdk string, protected []string) (string, error) {
 // discoverShellTools reads the PATH Kingdom started with and the toolchains
 // its programs find outside PATH, and logs what is left out. Windows shells
 // get only the configured folders.
-func discoverShellTools(inherited, protected []string) (shelltools.Tools, []shelltools.Toolchain, string) {
+func DiscoverShellTools(inherited, protected []string) (shelltools.Tools, []shelltools.Toolchain, string) {
 	if runtime.GOOS == "windows" {
 		return shelltools.Tools{}, nil, ""
 	}
 	// The real home guards its folders even when HOME is unset.
-	home := serviceEnvValue(inherited, "HOME")
+	home := environmentValue(inherited, "HOME")
 	if account, err := user.Current(); home == "" && err == nil {
 		home = account.HomeDir
 	}
 	opts := shelltools.Options{
-		PathList:  serviceEnvValue(inherited, "PATH"),
+		PathList:  environmentValue(inherited, "PATH"),
 		System:    processguardian.SystemPath(),
 		Home:      home,
 		Protected: protected,
@@ -533,7 +534,7 @@ func discoverShellTools(inherited, protected []string) (shelltools.Tools, []shel
 			slog.Info("shell PATH folder left out", "folder", folder.Entry, "reason", folder.Reason)
 		}
 	}
-	languages := shelltools.DiscoverToolchains(opts, func(name string) string { return serviceEnvValue(inherited, name) })
+	languages := shelltools.DiscoverToolchains(opts, func(name string) string { return environmentValue(inherited, name) })
 	for i := range languages {
 		if languages[i].Name == shelltools.Java && languages[i].Status == shelltools.Available {
 			jar, err := buildJavaAgent(languages[i].Roots[0], protected)
@@ -552,4 +553,33 @@ func discoverShellTools(inherited, protected []string) (shelltools.Tools, []shel
 		home = filepath.Clean(home)
 	}
 	return tools, languages, home
+}
+
+// SetDiscoveredTools adds the host tool inventory for adapters that discover it.
+func (cfg *SandboxConfig) SetDiscoveredTools(tools shelltools.Tools, languages []shelltools.Toolchain) {
+	cfg.tools = tools
+	cfg.languages = languages
+}
+
+func (cfg SandboxConfig) ToolchainRoots() []string {
+	return slices.Clone(cfg.toolchains)
+}
+
+func (cfg SandboxConfig) CheckRunHomes(root string) error {
+	for _, protected := range cfg.protectedPaths {
+		if overlaps, err := SandboxPathsOverlap(root, protected); err != nil || overlaps {
+			return fmt.Errorf("the folder of runs' shell homes %q overlaps protected path %q", root, protected)
+		}
+	}
+	return nil
+}
+
+func environmentValue(env []string, name string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		key, value, ok := strings.Cut(env[i], "=")
+		if ok && (key == name || (runtime.GOOS == "windows" && strings.EqualFold(key, name))) {
+			return value
+		}
+	}
+	return ""
 }

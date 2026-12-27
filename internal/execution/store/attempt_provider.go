@@ -7,19 +7,19 @@ import (
 	"fmt"
 )
 
-// ActiveAttemptProviderInstance returns the durable request owner. An attempt
-// with no active binding has no provider that can be identified this way.
-func (s *Store) ActiveAttemptProviderInstance(ctx context.Context, attemptID string) (string, error) {
-	var instanceID string
-	err := s.db.QueryRowContext(ctx, `SELECT pr.instance_id
+// AttemptBackend returns the run owner and, when bound, the request instance.
+// The instance distinguishes the advisor pilot from the owning workflow.
+func (s *Store) AttemptBackend(ctx context.Context, attemptID string) (engine, instanceID string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT wr.backend_engine, COALESCE(pr.instance_id, '')
 		FROM attempt_executions ae
-		JOIN provider_requests pr ON pr.run_invocation_id = ae.active_provider_invocation_id
-		WHERE ae.attempt_id = ?`, attemptID).Scan(&instanceID)
+		JOIN workflow_runs wr ON wr.run_id = ae.run_id
+		LEFT JOIN provider_requests pr ON pr.run_invocation_id = ae.active_provider_invocation_id
+		WHERE ae.attempt_id = ?`, attemptID).Scan(&engine, &instanceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", "", nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("load active provider for attempt %q: %w", attemptID, err)
+		return "", "", fmt.Errorf("load workflow backend for attempt %q: %w", attemptID, err)
 	}
-	return instanceID, nil
+	return engine, instanceID, nil
 }

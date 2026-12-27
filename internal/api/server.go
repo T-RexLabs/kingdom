@@ -61,25 +61,26 @@ type ServerConfig struct {
 	ProviderEngine             string
 	// ProviderService runs planner requests. It is shared with run execution and
 	// model discovery, and is closed by the process that created it.
-	ProviderService         provider.Provider
-	ProviderModelCatalog    ProviderModelCatalog
-	ProviderPolicyPath      string
-	ProjectRoot             string
-	RuntimeRoot             string
-	DefaultPublishMode      string
-	Now                     func() time.Time
-	IDGenerator             func(prefix string) string
-	PlannerAgent            planning.Agent
-	FixedPlanningModel      string
-	RexyAdvisorModel        string
-	RetryEngine             *retryengine.Engine
-	ExternalAdapter         external.Adapter
-	GitHubKeyStore          *githubexternal.KeyStore
-	GitHubUserTokenStore    *githubexternal.UserTokenStore
-	GitHubSetupClient       *githubexternal.SetupClient
-	GitHubDeviceOAuthClient *githubexternal.DeviceOAuthClient
-	GitHubSharedAppSlug     string
-	GitHubSharedAppClientID string
+	ProviderService             provider.Provider
+	ProviderModelCatalog        ProviderModelCatalog
+	ProviderPolicyPath          string
+	ProjectRoot                 string
+	RuntimeRoot                 string
+	DefaultPublishMode          string
+	Now                         func() time.Time
+	IDGenerator                 func(prefix string) string
+	PlannerAgent                planning.Agent
+	FixedPlanningModel          string
+	RexyAdvisorModel            string
+	RexyAllBundledConsultations bool
+	RetryEngine                 *retryengine.Engine
+	ExternalAdapter             external.Adapter
+	GitHubKeyStore              *githubexternal.KeyStore
+	GitHubUserTokenStore        *githubexternal.UserTokenStore
+	GitHubSetupClient           *githubexternal.SetupClient
+	GitHubDeviceOAuthClient     *githubexternal.DeviceOAuthClient
+	GitHubSharedAppSlug         string
+	GitHubSharedAppClientID     string
 	// OperatorCredential is the local bearer credential read from a protected
 	// file by the process entrypoint. It is never persisted by the API.
 	OperatorCredential []byte
@@ -102,29 +103,30 @@ type Server struct {
 	lifecycleCtx    context.Context
 	lifecycleCancel context.CancelFunc
 
-	eventIngestor           *state.AttemptEventIngestor
-	transitionService       *state.TransitionService
-	artifactService         *state.ArtifactService
-	tokenUsageStore         *state.TokenUsageStore
-	planningStore           *state.PlanningStore
-	planningService         *planning.Service
-	fixedPlanningModel      string
-	rexyAdvisorModel        string
-	externalStore           *state.ExternalStore
-	externalRegistry        *external.Registry
-	githubKeys              *githubexternal.KeyStore
-	githubUserTokens        *githubexternal.UserTokenStore
-	appKeyLifecycle         connectionCredentialLifecycleStore
-	userTokenLifecycle      connectionCredentialLifecycleStore
-	githubSetup             *githubexternal.SetupClient
-	githubDeviceOAuth       *githubexternal.DeviceOAuthClient
-	githubSharedAppSlug     string
-	githubSharedAppClientID string
-	manifestFlows           *manifestFlowManager
-	deviceFlows             *deviceFlowManager
-	workflowCompiler        *workflow.Compiler
-	cursors                 *cursorSigner
-	auth                    *authManager
+	eventIngestor               *state.AttemptEventIngestor
+	transitionService           *state.TransitionService
+	artifactService             *state.ArtifactService
+	tokenUsageStore             *state.TokenUsageStore
+	planningStore               *state.PlanningStore
+	planningService             *planning.Service
+	fixedPlanningModel          string
+	rexyAdvisorModel            string
+	rexyAllBundledConsultations bool
+	externalStore               *state.ExternalStore
+	externalRegistry            *external.Registry
+	githubKeys                  *githubexternal.KeyStore
+	githubUserTokens            *githubexternal.UserTokenStore
+	appKeyLifecycle             connectionCredentialLifecycleStore
+	userTokenLifecycle          connectionCredentialLifecycleStore
+	githubSetup                 *githubexternal.SetupClient
+	githubDeviceOAuth           *githubexternal.DeviceOAuthClient
+	githubSharedAppSlug         string
+	githubSharedAppClientID     string
+	manifestFlows               *manifestFlowManager
+	deviceFlows                 *deviceFlowManager
+	workflowCompiler            *workflow.Compiler
+	cursors                     *cursorSigner
+	auth                        *authManager
 	// handler is the fully composed http handler tree (mux + middleware).
 	// We keep it on Server so *Server itself can satisfy http.Handler and
 	// callers can hold a single object that owns both serving and
@@ -251,8 +253,17 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 	if providerEngine == "" {
 		providerEngine = "opencode"
 	}
-	if providerEngine != "opencode" {
-		return nil, fmt.Errorf("unsupported provider engine %q (expected opencode)", cfg.ProviderEngine)
+	switch providerEngine {
+	case "opencode":
+	case "rexy":
+		if cfg.PlannerAgent == nil || strings.TrimSpace(cfg.FixedPlanningModel) == "" {
+			return nil, fmt.Errorf("Rexy requires a planning agent and fixed planning model")
+		}
+		if strings.TrimSpace(cfg.RexyAdvisorModel) != "" || cfg.RexyAllBundledConsultations {
+			return nil, fmt.Errorf("Rexy workflow mode cannot use the Rexy advisor pilot")
+		}
+	default:
+		return nil, fmt.Errorf("unsupported provider engine %q (expected opencode or rexy)", cfg.ProviderEngine)
 	}
 	if cfg.ProviderModelCatalog == nil {
 		return nil, fmt.Errorf("provider model catalog is required")
@@ -352,41 +363,42 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		themes:                     cfg.ThemeStore,
-		db:                         cfg.DB,
-		now:                        now,
-		idGenerator:                idGenerator,
-		basePath:                   basePath,
-		artifactDownloadURL:        artifactDownloadURL,
-		eventIngestor:              state.NewAttemptEventIngestor(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
-		transitionService:          state.NewTransitionService(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
-		artifactService:            state.NewArtifactService(cfg.DB),
-		tokenUsageStore:            state.NewTokenUsageStore(cfg.DB),
-		planningStore:              planningStore,
-		externalStore:              externalStore,
-		externalRegistry:           external.NewRegistry(adapters),
-		githubKeys:                 githubKeys,
-		githubUserTokens:           githubUserTokens,
-		appKeyLifecycle:            githubKeys,
-		userTokenLifecycle:         githubUserTokens,
-		githubSetup:                githubSetup,
-		githubDeviceOAuth:          githubDeviceOAuth,
-		githubSharedAppSlug:        sharedSlug,
-		githubSharedAppClientID:    sharedClientID,
-		manifestFlows:              newManifestFlowManager(now),
-		deviceFlows:                newDeviceFlowManager(now),
-		workflowCompiler:           workflowCompiler,
-		autonomousApprovalsDefault: autonomousApprovalsDefault,
-		providerEngine:             providerEngine,
-		providerModelCatalog:       cfg.ProviderModelCatalog,
-		fixedPlanningModel:         cfg.FixedPlanningModel,
-		rexyAdvisorModel:           cfg.RexyAdvisorModel,
-		projectRoot:                projectRoot,
-		defaultPublishMode:         defaultPublishMode,
-		lifecycleCtx:               lifecycleCtx,
-		lifecycleCancel:            lifecycleCancel,
-		cursors:                    cursorSigner,
-		auth:                       auth,
+		themes:                      cfg.ThemeStore,
+		db:                          cfg.DB,
+		now:                         now,
+		idGenerator:                 idGenerator,
+		basePath:                    basePath,
+		artifactDownloadURL:         artifactDownloadURL,
+		eventIngestor:               state.NewAttemptEventIngestor(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
+		transitionService:           state.NewTransitionService(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
+		artifactService:             state.NewArtifactService(cfg.DB),
+		tokenUsageStore:             state.NewTokenUsageStore(cfg.DB),
+		planningStore:               planningStore,
+		externalStore:               externalStore,
+		externalRegistry:            external.NewRegistry(adapters),
+		githubKeys:                  githubKeys,
+		githubUserTokens:            githubUserTokens,
+		appKeyLifecycle:             githubKeys,
+		userTokenLifecycle:          githubUserTokens,
+		githubSetup:                 githubSetup,
+		githubDeviceOAuth:           githubDeviceOAuth,
+		githubSharedAppSlug:         sharedSlug,
+		githubSharedAppClientID:     sharedClientID,
+		manifestFlows:               newManifestFlowManager(now),
+		deviceFlows:                 newDeviceFlowManager(now),
+		workflowCompiler:            workflowCompiler,
+		autonomousApprovalsDefault:  autonomousApprovalsDefault,
+		providerEngine:              providerEngine,
+		providerModelCatalog:        cfg.ProviderModelCatalog,
+		fixedPlanningModel:          cfg.FixedPlanningModel,
+		rexyAdvisorModel:            cfg.RexyAdvisorModel,
+		rexyAllBundledConsultations: cfg.RexyAdvisorModel != "" && cfg.RexyAllBundledConsultations,
+		projectRoot:                 projectRoot,
+		defaultPublishMode:          defaultPublishMode,
+		lifecycleCtx:                lifecycleCtx,
+		lifecycleCancel:             lifecycleCancel,
+		cursors:                     cursorSigner,
+		auth:                        auth,
 	}
 	if tools, ok := cfg.ProviderService.(interface{ AgentTools() opencode.AgentTools }); ok {
 		s.agentTools = tools.AgentTools()

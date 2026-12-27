@@ -51,10 +51,15 @@ func (c canonicalOwner) requireActive(b Binding, registering bool, now time.Time
 		if b.Owner.Kind == OwnerRun && c.runStatus != "running" {
 			return fmt.Errorf("terminal workflow run cannot admit provider work")
 		}
-		expiry, err := time.Parse(time.RFC3339Nano, c.expiry)
-		if err != nil || !now.Before(expiry) {
-			return fmt.Errorf("canonical provider lease expired")
-		}
+		return c.requireLeaseFresh(now)
+	}
+	return nil
+}
+
+func (c canonicalOwner) requireLeaseFresh(now time.Time) error {
+	expiry, err := time.Parse(time.RFC3339Nano, c.expiry)
+	if err != nil || !now.Before(expiry) {
+		return fmt.Errorf("canonical provider lease expired")
 	}
 	return nil
 }

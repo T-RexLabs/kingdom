@@ -14,3 +14,11 @@ func NewRexyAgent(binary, model string, authority *providerrequest.Authority) Ag
 	agent.backendEngine = "rexy"
 	return agent
 }
+
+// NewManagedRexyAgent submits a canonical transcript for each planning operation.
+func NewManagedRexyAgent(client *rexy.ManagedClient, model string, authority *providerrequest.Authority) Agent {
+	agent := NewOpenCodeAgent(rexy.NewManagedPlanner(client, model, authority), nil)
+	agent.replayTranscript = true
+	agent.backendEngine = "rexy"
+	return agent
+}

@@ -15,8 +15,16 @@ import (
 )
 
 type rexyPlannerConfig struct {
+	Provider   string `yaml:"provider,omitempty"`
+	Account    string `yaml:"account,omitempty"`
+	Effort     string `yaml:"effort,omitempty"`
 	BinaryPath string `yaml:"binary_path"`
 	Model      string `yaml:"model"`
+}
+
+type rexyAdvisorConfig struct {
+	rexyPlannerConfig       `yaml:",inline"`
+	AllBundledConsultations bool `yaml:"all_bundled_consultations,omitempty"`
 }
 
 func (c rexyPlannerConfig) normalized() (rexyPlannerConfig, error) {
@@ -27,6 +35,9 @@ func (c rexyPlannerConfig) normalizedFor(section string) (rexyPlannerConfig, err
 	c.BinaryPath = strings.TrimSpace(c.BinaryPath)
 	if !filepath.IsAbs(c.BinaryPath) {
 		return rexyPlannerConfig{}, fmt.Errorf("config %s.binary_path must be absolute", section)
+	}
+	if (c.Provider != "" && c.Provider != "openai" && c.Provider != "chatgpt") || (c.Provider != "chatgpt" && c.Account != "") || (c.Provider == "" && c.Effort != "") || (section != "rexy_planner" && c.Provider != "") {
+		return rexyPlannerConfig{}, fmt.Errorf("config %s has invalid managed provider settings", section)
 	}
 	c.Model = strings.TrimSpace(c.Model)
 	if c.Model == "" {
@@ -50,7 +61,7 @@ func configureRexyPlanner(cfg *rexyPlannerConfig, db *sql.DB) (planning.Agent, s
 	return agent, cfg.Model, nil
 }
 
-func configureRexyAdvisor(cfg *rexyPlannerConfig, db *sql.DB) (provider.Provider, string, error) {
+func configureRexyAdvisor(cfg *rexyAdvisorConfig, db *sql.DB) (provider.Provider, string, error) {
 	if cfg == nil {
 		return nil, "", nil
 	}

@@ -42,7 +42,11 @@ func (o *orchestrationLoop) captureResumeCheckpoint(ctx context.Context, result 
 		}
 	}
 	var boundary provider.SessionCheckpoint
-	switch checkpointer, supported := o.provider.(provider.SessionCheckpointer); {
+	executor, _, err := o.attemptExecutor(ctx, result.attemptID)
+	if err != nil {
+		return err
+	}
+	switch checkpointer, supported := executor.(provider.SessionCheckpointer); {
 	case !found:
 		request.UnavailableReason = "No provider conversation was saved for this attempt."
 	case binding.Identity.InstanceID == rexy.AdvisorInstanceID:
