@@ -339,12 +339,18 @@ func TestServerSandboxIsAnOfflineShellSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratch, home := t.TempDir(), t.TempDir()
-	spec, err := cfg.serverSandbox(context.Background(), workspace, scratch, home)
+	spec, err := cfg.serverSandbox(context.Background(), workspace, workspace, scratch, home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if spec.Workspace != workspace || spec.ScratchDir != scratch || spec.HomeDir != home || spec.TrackScratch || spec.ProxyURL != "" ||
 		!slices.Contains(spec.ToolchainRoots, toolchain) || !slices.Contains(spec.ProtectedPaths, filepath.Join(workspace, ".git")) {
 		t.Fatalf("server sandbox %+v", spec)
+	}
+	if err := os.Mkdir(filepath.Join(workspace, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.serverSandbox(context.Background(), workspace, filepath.Join(workspace, ".git"), t.TempDir(), t.TempDir()); err == nil {
+		t.Fatal("a server ran in Git's folder")
 	}
 }

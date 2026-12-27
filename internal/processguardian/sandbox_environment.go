@@ -117,3 +117,22 @@ func appendSandboxVariables(environment, variables []string) ([]string, error) {
 	}
 	return environment, nil
 }
+
+// sandboxVariableNames are the variables some sandbox sets for every command,
+// by their upper-case names: search path, folders, proxy and the Windows
+// system variables.
+var sandboxVariableNames = map[string]bool{
+	"PATH": true, "PWD": true, "GOFLAGS": true, "TMPDIR": true, "TMP": true, "TEMP": true, "HOME": true,
+	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true, "XDG_RUNTIME_DIR": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true,
+	"SYSTEMROOT": true, "WINDIR": true, "SYSTEMDRIVE": true, "COMSPEC": true, "PATHEXT": true,
+	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "GIT_TERMINAL_PROMPT": true,
+}
+
+// SandboxSetsVariable reports whether a sandbox may set name itself, on any
+// platform, so a command's own variable by that name would be refused at
+// launch. Toolchain variables, such as JAVA_HOME, count too.
+func SandboxSetsVariable(name string) bool {
+	_, toolchain := toolchainVariables[name]
+	return sandboxVariableNames[strings.ToUpper(name)] || toolchain
+}

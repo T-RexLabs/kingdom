@@ -286,13 +286,14 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 }
 
 // serverSandbox is the sandbox an agent's shell has in workspace, for a
-// server Kingdom runs there: the same toolchains and protected paths, its
-// own scratch and home, which it seeds as a run's home, and no network.
-func (cfg commandSandboxConfig) serverSandbox(ctx context.Context, workspace, scratch, home string) (processguardian.SandboxSpec, error) {
+// server Kingdom runs in directory there: the same toolchains, protected
+// paths and checks of its working directory, its own scratch and home, which
+// it seeds as a run's home, and no network.
+func (cfg commandSandboxConfig) serverSandbox(ctx context.Context, workspace, directory, scratch, home string) (processguardian.SandboxSpec, error) {
 	if err := cfg.seedRunHome(home); err != nil {
 		return processguardian.SandboxSpec{}, err
 	}
-	prepared, err := cfg.prepare(ctx, workspace, workspace, providerrequest.CommandClaim{}, scratch, home)
+	prepared, err := cfg.prepare(ctx, workspace, directory, providerrequest.CommandClaim{}, scratch, home)
 	if err != nil {
 		return processguardian.SandboxSpec{}, err
 	}

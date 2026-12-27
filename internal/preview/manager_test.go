@@ -5,6 +5,7 @@ package preview
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -69,7 +70,7 @@ func (r *testRuns) Ended(context.Context, string) (bool, error)    { return r.en
 
 type testSandboxes struct{}
 
-func (testSandboxes) ServerSandbox(_ context.Context, workspace, scratch, home string) (processguardian.SandboxSpec, error) {
+func (testSandboxes) ServerSandbox(_ context.Context, workspace, _, scratch, home string) (processguardian.SandboxSpec, error) {
 	return processguardian.SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home}, nil
 }
 
@@ -297,6 +298,10 @@ func TestPreviewPausesWithoutViewersAndResumesOnTheSamePort(t *testing.T) {
 
 func TestPreviewStopsWhenItsRunEnds(t *testing.T) {
 	f := newPreviewFixture(t, serveDeclaration("serve", ""))
+	_, _, unsubscribe, err := f.manager.Subscribe("run_1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.manager.Start(t.Context(), "run_1"); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +319,7 @@ func TestPreviewStopsWhenItsRunEnds(t *testing.T) {
 	if stopped := f.manager.Status("run_1"); stopped.State != StateStopped || stopped.Reason != "the run ended" {
 		t.Fatalf("after the run ended: %+v", stopped)
 	}
-	// A finished run's preview may be started; it stays until no one views it.
+	// A finished run's preview may be started; it runs until no one views it.
 	if _, err := f.manager.Start(t.Context(), "run_1"); err != nil {
 		t.Fatal(err)
 	}
@@ -324,6 +329,80 @@ func TestPreviewStopsWhenItsRunEnds(t *testing.T) {
 	}
 	if status := f.manager.Status("run_1"); status.State != StateReady {
 		t.Fatalf("a preview started after the run ended was stopped: %+v", status)
+	}
+	// Once it no longer runs and no one views it, the ended run's preview
+	// lets go of its port.
+	if _, err := f.manager.Stop(t.Context(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	unsubscribe()
+	if err := f.manager.StopEndedRuns(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.manager.mu.Lock()
+	_, kept := f.manager.previews["run_1"]
+	f.manager.mu.Unlock()
+	if kept {
+		t.Fatal("the ended run's idle preview was kept")
+	}
+}
+
+// insertUnchecked writes rows that refer to a run this test never creates.
+func insertUnchecked(t *testing.T, db *sql.DB, statement string, args ...any) {
+	t.Helper()
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(t.Context(), "PRAGMA foreign_keys = OFF"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON") }()
+	if _, err := conn.ExecContext(t.Context(), statement, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run's folder that is being removed or replaced gets no preview.
+func TestPreviewDoesNotStartWhileItsFolderGoes(t *testing.T) {
+	for name, statement := range map[string]string{
+		"worktree cleanup": `INSERT INTO run_worktrees(run_id,repo_common_dir,main_worktree_root,project_relpath,worktree_name,seed_commit_oid,state,created_at,last_used_at,cleanup_owner) VALUES('run_1','/r','/m','.','w','oid','cleanup_pending','t','t','sweeper')`,
+		"quarantine":       `INSERT INTO run_execution_targets(run_id,target_mode,source_root,execution_root,publish_root,state,created_at,updated_at) VALUES('run_1','direct','/s','/e','/p','unknown','t','t')`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPreviewFixture(t, serveDeclaration("serve", ""))
+			insertUnchecked(t, f.db, statement)
+			var cannotStart *StartError
+			if _, err := f.manager.Start(t.Context(), "run_1"); !errors.As(err, &cannotStart) || !errors.Is(err, errFolderUnavailable) {
+				t.Fatalf("start: %v", err)
+			}
+			if f.openRecords(t) != 0 {
+				t.Fatal("a preview was recorded")
+			}
+		})
+	}
+}
+
+// A pause the idle timer of an earlier server asked for leaves a restarted
+// server running.
+func TestPreviewStaleIdleTimerDoesNotPauseARestart(t *testing.T) {
+	f := newPreviewFixture(t, serveDeclaration("serve", ""))
+	if _, err := f.manager.Start(t.Context(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, StateReady)
+	p, _ := f.manager.preview("run_1")
+	p.mu.Lock()
+	stale := p.idle
+	p.mu.Unlock()
+	if _, err := f.manager.Restart(t.Context(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, StateReady)
+	f.manager.pause(p, stale)
+	if status := f.manager.Status("run_1"); status.State != StateReady {
+		t.Fatalf("a stale idle timer paused the restarted preview: %+v", status)
 	}
 }
 

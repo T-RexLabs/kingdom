@@ -3,6 +3,7 @@ package processguardian
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +36,20 @@ func TestSeatbeltEnvironmentBuildsPrivatePathsAndFiltersHostValues(t *testing.T)
 	for _, rejected := range []string{"PATH=/untrusted", "HOME=/host", "OPENAI_API_KEY=secret", "HTTPS_PROXY=http://host"} {
 		if slices.Contains(environment, rejected) {
 			t.Errorf("Seatbelt inherited a host environment entry %q", rejected)
+		}
+	}
+}
+
+// Every variable the macOS sandbox sets is one a command may not declare.
+func TestSandboxSetsVariableCoversSeatbelt(t *testing.T) {
+	env, err := seatbeltEnvironment(nil, nil, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range append(env, "HTTPS_PROXY=x", "https_proxy=x") {
+		name, _, _ := strings.Cut(entry, "=")
+		if !SandboxSetsVariable(name) {
+			t.Errorf("the sandbox sets %s, but SandboxSetsVariable does not know it", name)
 		}
 	}
 }

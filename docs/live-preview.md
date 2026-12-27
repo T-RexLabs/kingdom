@@ -18,7 +18,7 @@ preview:
 |---|---|
 | `command` | Shell command that starts the dev server. It must listen on `$PORT` (`%PORT%` on Windows) on `localhost`. Required. |
 | `cwd` | Folder to run the command in, inside the run's folder. Default: the run's folder. |
-| `env` | Variables the command gets. Kingdom sets `PORT` itself. |
+| `env` | Variables the command gets. Kingdom sets `PORT` itself, and the sandbox's own variables, such as `HOME` or `PATH`, can't be set. |
 | `ready` | Path Kingdom requests until the server answers. Default: `/`. |
 | `start_timeout` | Seconds the server has to answer, from 1 to 600. Default: 60. |
 
@@ -38,7 +38,7 @@ The dev server runs in the same sandbox as the crew's shell commands, with these
 - **Starting** until the server answers at `ready`, then **Ready**. A server that does not answer within `start_timeout` is stopped.
 - **Crashed** when it ends on its own. Its last output and the reason stay.
 - **Paused** when no one has viewed it for 10 minutes. Starting it again serves it on the same port.
-- **Stopped** when you stop it or the run ends. A finished run can still be previewed while its folder exists.
+- **Stopped** when you stop it, or when its run ends if it started before. A finished run can still be previewed while its folder exists; that preview pauses once no one views it.
 
 Kingdom records each server before it starts and closes the record only with proof that it stopped, so a preview never outlives Kingdom unnoticed and a run's folder is never removed under it.
 
@@ -47,4 +47,4 @@ Kingdom records each server before it starts and closes the record only with pro
 - **Vite**: `vite --port "$PORT" --strictPort` works as is.
 - **Next.js 16.5**: `next dev -H localhost -p "$PORT"`. `next dev` writes `AGENTS.md` unless `next.config` sets `agentRules: false` and `experimental.agentUpgrade: false`, and it stops when it can't. On macOS, Turbopack needs `watchOptions: { pollIntervalMs: 300 }`, or use `next dev --webpack`.
 
-On Windows, live previews are under construction; see [Windows Shell Sandbox](windows-sandbox.md).
+On Windows, live previews are under construction: each start may get a new port, and see [Windows Shell Sandbox](windows-sandbox.md).

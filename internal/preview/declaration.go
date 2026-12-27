@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kingdom/internal/core/schemas"
+	"kingdom/internal/processguardian"
 )
 
 // DeclarationFile is where a run's folder declares its preview. Agents may
@@ -86,6 +87,11 @@ func ReadDeclaration(workspace string) (Declaration, error) {
 	var file declarationFile
 	if err := decoder.Decode(&file); err != nil {
 		return Declaration{}, fmt.Errorf("read %s: %w", DeclarationFile, err)
+	}
+	for name := range file.Preview.Env {
+		if processguardian.SandboxSetsVariable(name) {
+			return Declaration{}, fmt.Errorf("%s: env %s is set by Kingdom's sandbox", DeclarationFile, name)
+		}
 	}
 	if cwd := file.Preview.Cwd; cwd != "" && !filepath.IsLocal(filepath.FromSlash(cwd)) {
 		return Declaration{}, fmt.Errorf("%s: cwd %q must be a folder inside the run's folder", DeclarationFile, cwd)
