@@ -9,6 +9,7 @@ import (
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/sqlitex"
 )
 
@@ -35,6 +36,34 @@ func (a *Authority) WithCommandNetworkPolicy(guard *policyguard.Guard) *Authorit
 	configured := *a
 	configured.commandNetwork = guard
 	return &configured
+}
+
+// RunSetupNetworkScope is the network a run's dependency install may use:
+// that of the run's building node, the node of its workflow that does the
+// delegated execution. Like a command's, it comes only from the canonical
+// run and its workflow definition. A run without such a node, or an
+// authority without a network policy, installs offline.
+func (a *Authority) RunSetupNetworkScope(ctx context.Context, runID string) (policyguard.NetworkScope, error) {
+	if a.commandNetwork == nil {
+		return policyguard.NetworkScope{}, nil
+	}
+	rows, err := a.db.QueryContext(ctx, `SELECT wn.required_role,wn.node_id,wn.node_class
+		FROM workflow_runs wr JOIN workflow_nodes wn ON wn.workflow_definition_id=wr.workflow_definition_id
+		WHERE wr.run_id=? ORDER BY wn.node_id`, runID)
+	if err != nil {
+		return policyguard.NetworkScope{}, fmt.Errorf("load the run's building node: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var role, node, class string
+		if err := rows.Scan(&role, &node, &class); err != nil {
+			return policyguard.NetworkScope{}, err
+		}
+		if resolved := workflow.ResolveNodeClass(node, class); resolved == workflow.NodeClassDelegatedExecution {
+			return a.commandNetwork.NetworkScope(role, resolved), nil
+		}
+	}
+	return policyguard.NetworkScope{}, rows.Err()
 }
 
 // CommandRequiresProxy selects the preflight mode from the attempt and its
