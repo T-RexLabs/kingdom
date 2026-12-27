@@ -53,7 +53,6 @@ func (m *Manager) beginInstall(p *preview, plan launchPlan, fingerprint string, 
 	p.install, p.out = running, out
 	p.state, p.reason = StateInstalling, ""
 	p.stopAtRunEnd = !plan.ended
-	p.armIdleLocked(m)
 	status := p.statusLocked()
 	p.mu.Unlock()
 	p.publish(Event{Status: &status})
@@ -109,7 +108,7 @@ func (m *Manager) runSetup(ctx context.Context, p *preview, plan launchPlan, out
 		if err != nil {
 			return processguardian.Command{}, nil, &StartError{err}
 		}
-		command, _, err := serverCommand(setup.Command, plan.directory, spec)
+		command, err := serverCommand(setup.Command, plan.directory, spec)
 		return command, done, err
 	})
 	if err != nil {
@@ -120,6 +119,7 @@ func (m *Manager) runSetup(ctx context.Context, p *preview, plan launchPlan, out
 		p.install.recordID = record.id
 	}
 	p.mu.Unlock()
+	m.endLaunch(record.id)
 	stopped := make(chan struct{})
 	go func() {
 		select {
@@ -157,20 +157,25 @@ func setupError(ctx context.Context, err error, timeout time.Duration) error {
 	return err
 }
 
-// setupFingerprint is a digest of the setup's command and its inputs'
-// contents, read through the run's folder without following links out of
-// it. A missing input counts as missing.
+// setupFingerprint is a digest of the run's folder's identity, the setup's
+// command and its inputs' contents, read through the folder without
+// following links out of it. A missing input counts as missing. A folder
+// created again, which has lost its installed packages, installs again.
 func setupFingerprint(folder string, setup Setup) (string, error) {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return "", fmt.Errorf("open the run's folder: %w", err)
 	}
 	defer root.Close()
+	identity, err := folderIdentity(folder)
+	if err != nil {
+		return "", fmt.Errorf("identify the run's folder: %w", err)
+	}
 	digest := sha256.New()
-	fmt.Fprintf(digest, "command\x00%s\x00", setup.Command)
+	fmt.Fprintf(digest, "folder\x00%s\x00command\x00%s\x00", identity, setup.Command)
 	for _, input := range setup.Inputs {
 		fmt.Fprintf(digest, "input\x00%s\x00", filepath.ToSlash(input))
-		file, err := root.Open(input)
+		file, err := openRegular(root, input)
 		if errors.Is(err, fs.ErrNotExist) {
 			digest.Write([]byte("missing\x00"))
 			continue
@@ -179,9 +184,6 @@ func setupFingerprint(folder string, setup Setup) (string, error) {
 			return "", fmt.Errorf("read setup input %s: %w", input, err)
 		}
 		info, err := file.Stat()
-		if err == nil && !info.Mode().IsRegular() {
-			err = fmt.Errorf("it is not a regular file")
-		}
 		if err == nil && info.Size() > maxSetupInputBytes {
 			err = fmt.Errorf("it is larger than %d MiB", maxSetupInputBytes>>20)
 		}

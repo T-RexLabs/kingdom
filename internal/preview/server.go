@@ -128,6 +128,10 @@ func (m *Manager) plan(ctx context.Context, p *preview) (launchPlan, error) {
 // launchServer starts the preview's server, writing to out.
 func (m *Manager) launchServer(ctx context.Context, p *preview, plan launchPlan, out *output) error {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return fmt.Errorf("Kingdom is shutting down")
+	}
 	if p.socket == nil {
 		port, socket, err := commandsandbox.ReserveInboundPort(ctx)
 		if err != nil {
@@ -146,7 +150,8 @@ func (m *Manager) launchServer(ctx context.Context, p *preview, plan launchPlan,
 		}
 		spec.InboundPort = &processguardian.InboundPort{Port: port, Socket: socket}
 		spec.Variables = serverVariables(declaration, port)
-		return serverCommand(declaration.Command, plan.directory, spec)
+		command, err := serverCommand(declaration.Command, plan.directory, spec)
+		return command, nil, err
 	})
 	if err != nil {
 		return startError(fmt.Errorf("start the preview server: %w", err))
@@ -160,6 +165,7 @@ func (m *Manager) launchServer(ctx context.Context, p *preview, plan launchPlan,
 	p.armIdleLocked(m)
 	status := p.statusLocked()
 	p.mu.Unlock()
+	m.endLaunch(record.id)
 	p.publish(Event{Status: &status})
 
 	var streams sync.WaitGroup
@@ -177,27 +183,34 @@ func (m *Manager) launchServer(ctx context.Context, p *preview, plan launchPlan,
 
 // serverCommand runs command in the shell on the read-only workspace whose
 // generated folders take writes.
-func serverCommand(command, directory string, spec processguardian.SandboxSpec) (processguardian.Command, func(processguardian.Result), error) {
+func serverCommand(command, directory string, spec processguardian.SandboxSpec) (processguardian.Command, error) {
 	path, args, err := shellCommand(command)
 	if err != nil {
-		return processguardian.Command{}, nil, err
+		return processguardian.Command{}, err
 	}
 	spec.ReadOnlyWorkspace = true
 	spec.WritableNames = trackedfs.GeneratedDirectoryNames()
-	return processguardian.Command{Path: path, Args: args, Dir: directory, Sandbox: &spec}, nil, nil
+	return processguardian.Command{Path: path, Args: args, Dir: directory, Sandbox: &spec}, nil
 }
 
 // startGuarded starts one of a preview's guarded processes, its install or
 // its server, with folders of its own that prepare fills into the command.
 // It is recorded before its guardian releases it. Its folders go once it is
 // proven stopped, never while it may run; done, if prepare returns one, is
-// given the process's result when it is known.
+// given the process's result when it is known. A started process stays
+// among the launching ones, which recovery leaves alone, until the caller
+// has published it and calls endLaunch.
 func (m *Manager) startGuarded(ctx context.Context, runID string, prepare func(scratch, home string) (processguardian.Command, func(processguardian.Result), error)) (processguardian.Handle, instance, func(processguardian.Result), error) {
 	id := m.cfg.NewID()
 	if !m.beginLaunch(id) {
 		return nil, instance{}, nil, fmt.Errorf("Kingdom is shutting down")
 	}
-	defer m.endLaunch(id)
+	started := false
+	defer func() {
+		if !started {
+			m.endLaunch(id)
+		}
+	}()
 	stateDir, home, scratch, err := createStateDir(m.cfg.StateRoot, id)
 	if err != nil {
 		return nil, instance{}, nil, err
@@ -210,6 +223,9 @@ func (m *Manager) startGuarded(ctx context.Context, runID string, prepare func(s
 	}()
 	command, done, err := prepare(scratch, home)
 	if err != nil {
+		if done != nil {
+			done(processguardian.Result{Quiescent: true})
+		}
 		return nil, instance{}, nil, err
 	}
 	if done == nil {
@@ -240,7 +256,7 @@ func (m *Manager) startGuarded(ctx context.Context, runID string, prepare func(s
 		done(result)
 		return nil, instance{}, nil, err
 	}
-	keepFolders = true
+	keepFolders, started = true, true
 	_ = handle.Stdin().Close()
 	return handle, record, done, nil
 }

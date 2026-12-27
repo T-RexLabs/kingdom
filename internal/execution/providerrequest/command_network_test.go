@@ -75,6 +75,7 @@ func testCommandNetworkPolicy(t *testing.T) *policyguard.Guard {
 				},
 			},
 			"forged-role": {DefaultAllowedDomains: []string{"other-role.example"}},
+			"other-role":  {NodeClassOverrides: map[string][]string{workflow.NodeClassDelegatedExecution: {"registry.example"}}},
 		},
 	})
 	if err != nil {
@@ -99,5 +100,13 @@ func TestRunSetupNetworkComesFromTheBuildingNode(t *testing.T) {
 	}
 	if scope, err := NewAuthority(db, nil).RunSetupNetworkScope(t.Context(), "run"); err != nil || len(scope.AllowedDomains) != 0 {
 		t.Fatalf("without a network policy: %#v, %v", scope, err)
+	}
+	// With several building nodes, the install reaches only what all of
+	// them may reach.
+	execSQL(t, db, `INSERT INTO roles(role_id,display_name,can_spawn,created_at) VALUES('other-role','Other Role',0,?)`, now.Format(time.RFC3339Nano))
+	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('rebuild','workflow','rebuild','other-role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
+	scope, err = authority.RunSetupNetworkScope(t.Context(), "run")
+	if err != nil || !slices.Equal(scope.AllowedDomains, []string{"registry.example"}) {
+		t.Fatalf("setup network over two building nodes %#v, %v", scope, err)
 	}
 }

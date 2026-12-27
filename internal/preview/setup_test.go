@@ -3,10 +3,12 @@
 package preview
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -114,6 +116,90 @@ func TestSetupWaitsForTheRunsCommands(t *testing.T) {
 	}
 	command()
 	f.waitFor(t, StateReady)
+	if f.installs(t) != 1 {
+		t.Fatalf("%d installs", f.installs(t))
+	}
+}
+
+// A FIFO an agent leaves as a setup input or kingdom.yaml cannot hold the
+// preview: the start is refused at once.
+func TestSetupInputThatIsAFIFOIsRefused(t *testing.T) {
+	f := newPreviewFixture(t, setupDeclaration("./server install"))
+	if err := syscall.Mkfifo(filepath.Join(f.runs.folder, "package-lock.json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := f.manager.Start(t.Context(), "run_1"); done <- err }()
+	select {
+	case err := <-done:
+		var cannotStart *StartError
+		if !errors.As(err, &cannotStart) || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("start: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a FIFO input held the start")
+	}
+	if err := os.Remove(filepath.Join(f.runs.folder, DeclarationFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(f.runs.folder, DeclarationFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDeclaration(f.runs.folder); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("a FIFO kingdom.yaml: %v", err)
+	}
+}
+
+// A folder created again with the same lockfile has lost its installed
+// packages, so its fingerprint differs.
+func TestSetupFingerprintChangesWithTheFolder(t *testing.T) {
+	parent := t.TempDir()
+	folder := filepath.Join(parent, "target")
+	setup := Setup{Command: "npm ci", Inputs: []string{"package-lock.json"}}
+	write := func() {
+		t.Helper()
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "package-lock.json"), []byte(`{"v":1}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	first, err := setupFingerprint(folder, setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := setupFingerprint(folder, setup); err != nil || again != first {
+		t.Fatalf("an unchanged folder's fingerprint changed: %v", err)
+	}
+	if err := os.Rename(folder, filepath.Join(parent, "old")); err != nil {
+		t.Fatal(err)
+	}
+	write()
+	if recreated, err := setupFingerprint(folder, setup); err != nil || recreated == first {
+		t.Fatalf("a folder created again kept its fingerprint: %v", err)
+	}
+}
+
+// An install runs to its end with no one viewing it; only the server it
+// leads to pauses.
+func TestSetupIsNotPausedWhileNoOneViews(t *testing.T) {
+	f := newPreviewFixture(t, setupDeclaration("./server install"))
+	f.manager.cfg.IdleTimeout = 200 * time.Millisecond
+	command, err := f.manager.cfg.Sandboxes.(testSandboxes).gates.Share(t.Context(), f.runs.folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.Start(t.Context(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if status := f.manager.Status("run_1"); status.State != StateInstalling {
+		t.Fatalf("an unviewed install was paused: %+v", status)
+	}
+	command()
+	f.waitFor(t, StatePaused)
 	if f.installs(t) != 1 {
 		t.Fatalf("%d installs", f.installs(t))
 	}

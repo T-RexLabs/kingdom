@@ -1982,7 +1982,7 @@ paths:
       tags: [runs]
       operationId: reinstallRunPreview
       summary: Reinstall the run's live preview's dependencies.
-      description: Stops the preview, runs its setup from kingdom.yaml whatever changed, and starts it again on the same port.
+      description: Stops the preview, runs its setup from kingdom.yaml whatever changed, and starts it again on the same port. Without a setup it restarts the preview.
       parameters:
         - $ref: "#/components/parameters/RunId"
         - $ref: "#/components/parameters/IdempotencyKey"
