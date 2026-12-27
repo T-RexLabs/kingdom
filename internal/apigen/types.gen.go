@@ -4640,6 +4640,33 @@ type ListRunPlanReviewsParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// RestartRunPreviewParams defines parameters for RestartRunPreview.
+type RestartRunPreviewParams struct {
+	// IdempotencyKey Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// XCSRFToken Required for cookie-authenticated mutations; bearer-authenticated calls omit it.
+	XCSRFToken *CSRFToken `json:"X-CSRF-Token,omitempty"`
+}
+
+// StartRunPreviewParams defines parameters for StartRunPreview.
+type StartRunPreviewParams struct {
+	// IdempotencyKey Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// XCSRFToken Required for cookie-authenticated mutations; bearer-authenticated calls omit it.
+	XCSRFToken *CSRFToken `json:"X-CSRF-Token,omitempty"`
+}
+
+// StopRunPreviewParams defines parameters for StopRunPreview.
+type StopRunPreviewParams struct {
+	// IdempotencyKey Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// XCSRFToken Required for cookie-authenticated mutations; bearer-authenticated calls omit it.
+	XCSRFToken *CSRFToken `json:"X-CSRF-Token,omitempty"`
+}
+
 // RerunFromNodeParams defines parameters for RerunFromNode.
 type RerunFromNodeParams struct {
 	// IdempotencyKey Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys.
@@ -5300,13 +5327,13 @@ type ClientInterface interface {
 	StreamRunPreviewEvents(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RestartRunPreview request
-	RestartRunPreview(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error)
+	RestartRunPreview(ctx context.Context, id RunId, params *RestartRunPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartRunPreview request
-	StartRunPreview(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error)
+	StartRunPreview(ctx context.Context, id RunId, params *StartRunPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StopRunPreview request
-	StopRunPreview(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error)
+	StopRunPreview(ctx context.Context, id RunId, params *StopRunPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RerunFromNodeWithBody request with any body
 	RerunFromNodeWithBody(ctx context.Context, id RunId, nodeKey NodeKey, params *RerunFromNodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6900,8 +6927,8 @@ func (c *Client) StreamRunPreviewEvents(ctx context.Context, id RunId, reqEditor
 	return c.Client.Do(req)
 }
 
-func (c *Client) RestartRunPreview(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRestartRunPreviewRequest(c.Server, id)
+func (c *Client) RestartRunPreview(ctx context.Context, id RunId, params *RestartRunPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestartRunPreviewRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6912,8 +6939,8 @@ func (c *Client) RestartRunPreview(ctx context.Context, id RunId, reqEditors ...
 	return c.Client.Do(req)
 }
 
-func (c *Client) StartRunPreview(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartRunPreviewRequest(c.Server, id)
+func (c *Client) StartRunPreview(ctx context.Context, id RunId, params *StartRunPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartRunPreviewRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6924,8 +6951,8 @@ func (c *Client) StartRunPreview(ctx context.Context, id RunId, reqEditors ...Re
 	return c.Client.Do(req)
 }
 
-func (c *Client) StopRunPreview(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStopRunPreviewRequest(c.Server, id)
+func (c *Client) StopRunPreview(ctx context.Context, id RunId, params *StopRunPreviewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStopRunPreviewRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -13292,7 +13319,7 @@ func NewStreamRunPreviewEventsRequest(server string, id RunId) (*http.Request, e
 }
 
 // NewRestartRunPreviewRequest generates requests for RestartRunPreview
-func NewRestartRunPreviewRequest(server string, id RunId) (*http.Request, error) {
+func NewRestartRunPreviewRequest(server string, id RunId, params *RestartRunPreviewParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -13322,11 +13349,35 @@ func NewRestartRunPreviewRequest(server string, id RunId) (*http.Request, error)
 		return nil, err
 	}
 
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "Idempotency-Key", runtime.ParamLocationHeader, params.IdempotencyKey)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		if params.XCSRFToken != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "X-CSRF-Token", runtime.ParamLocationHeader, *params.XCSRFToken)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-CSRF-Token", headerParam1)
+		}
+
+	}
+
 	return req, nil
 }
 
 // NewStartRunPreviewRequest generates requests for StartRunPreview
-func NewStartRunPreviewRequest(server string, id RunId) (*http.Request, error) {
+func NewStartRunPreviewRequest(server string, id RunId, params *StartRunPreviewParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -13356,11 +13407,35 @@ func NewStartRunPreviewRequest(server string, id RunId) (*http.Request, error) {
 		return nil, err
 	}
 
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "Idempotency-Key", runtime.ParamLocationHeader, params.IdempotencyKey)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		if params.XCSRFToken != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "X-CSRF-Token", runtime.ParamLocationHeader, *params.XCSRFToken)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-CSRF-Token", headerParam1)
+		}
+
+	}
+
 	return req, nil
 }
 
 // NewStopRunPreviewRequest generates requests for StopRunPreview
-func NewStopRunPreviewRequest(server string, id RunId) (*http.Request, error) {
+func NewStopRunPreviewRequest(server string, id RunId, params *StopRunPreviewParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -13388,6 +13463,30 @@ func NewStopRunPreviewRequest(server string, id RunId) (*http.Request, error) {
 	req, err := http.NewRequest("POST", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "Idempotency-Key", runtime.ParamLocationHeader, params.IdempotencyKey)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		if params.XCSRFToken != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "X-CSRF-Token", runtime.ParamLocationHeader, *params.XCSRFToken)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-CSRF-Token", headerParam1)
+		}
+
 	}
 
 	return req, nil
@@ -15045,13 +15144,13 @@ type ClientWithResponsesInterface interface {
 	StreamRunPreviewEventsWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*StreamRunPreviewEventsResponse, error)
 
 	// RestartRunPreviewWithResponse request
-	RestartRunPreviewWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*RestartRunPreviewResponse, error)
+	RestartRunPreviewWithResponse(ctx context.Context, id RunId, params *RestartRunPreviewParams, reqEditors ...RequestEditorFn) (*RestartRunPreviewResponse, error)
 
 	// StartRunPreviewWithResponse request
-	StartRunPreviewWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*StartRunPreviewResponse, error)
+	StartRunPreviewWithResponse(ctx context.Context, id RunId, params *StartRunPreviewParams, reqEditors ...RequestEditorFn) (*StartRunPreviewResponse, error)
 
 	// StopRunPreviewWithResponse request
-	StopRunPreviewWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*StopRunPreviewResponse, error)
+	StopRunPreviewWithResponse(ctx context.Context, id RunId, params *StopRunPreviewParams, reqEditors ...RequestEditorFn) (*StopRunPreviewResponse, error)
 
 	// RerunFromNodeWithBodyWithResponse request with any body
 	RerunFromNodeWithBodyWithResponse(ctx context.Context, id RunId, nodeKey NodeKey, params *RerunFromNodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RerunFromNodeResponse, error)
@@ -17806,6 +17905,7 @@ type GetRunPreviewResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *RunPreview
+	JSON400      *BadRequestError
 	JSON401      *UnauthorizedError
 	JSON404      *NotFoundError
 	JSON503      *ServiceUnavailableError
@@ -17831,6 +17931,7 @@ func (r GetRunPreviewResponse) StatusCode() int {
 type StreamRunPreviewEventsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON400      *BadRequestError
 	JSON401      *UnauthorizedError
 	JSON404      *NotFoundError
 	JSON503      *ServiceUnavailableError
@@ -17857,6 +17958,7 @@ type RestartRunPreviewResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *RunPreview
+	JSON400      *BadRequestError
 	JSON401      *UnauthorizedError
 	JSON404      *NotFoundError
 	JSON409      *ConflictError
@@ -17884,6 +17986,7 @@ type StartRunPreviewResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *RunPreview
+	JSON400      *BadRequestError
 	JSON401      *UnauthorizedError
 	JSON404      *NotFoundError
 	JSON409      *ConflictError
@@ -17911,6 +18014,7 @@ type StopRunPreviewResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *RunPreview
+	JSON400      *BadRequestError
 	JSON401      *UnauthorizedError
 	JSON404      *NotFoundError
 	JSON409      *ConflictError
@@ -19629,8 +19733,8 @@ func (c *ClientWithResponses) StreamRunPreviewEventsWithResponse(ctx context.Con
 }
 
 // RestartRunPreviewWithResponse request returning *RestartRunPreviewResponse
-func (c *ClientWithResponses) RestartRunPreviewWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*RestartRunPreviewResponse, error) {
-	rsp, err := c.RestartRunPreview(ctx, id, reqEditors...)
+func (c *ClientWithResponses) RestartRunPreviewWithResponse(ctx context.Context, id RunId, params *RestartRunPreviewParams, reqEditors ...RequestEditorFn) (*RestartRunPreviewResponse, error) {
+	rsp, err := c.RestartRunPreview(ctx, id, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -19638,8 +19742,8 @@ func (c *ClientWithResponses) RestartRunPreviewWithResponse(ctx context.Context,
 }
 
 // StartRunPreviewWithResponse request returning *StartRunPreviewResponse
-func (c *ClientWithResponses) StartRunPreviewWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*StartRunPreviewResponse, error) {
-	rsp, err := c.StartRunPreview(ctx, id, reqEditors...)
+func (c *ClientWithResponses) StartRunPreviewWithResponse(ctx context.Context, id RunId, params *StartRunPreviewParams, reqEditors ...RequestEditorFn) (*StartRunPreviewResponse, error) {
+	rsp, err := c.StartRunPreview(ctx, id, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -19647,8 +19751,8 @@ func (c *ClientWithResponses) StartRunPreviewWithResponse(ctx context.Context, i
 }
 
 // StopRunPreviewWithResponse request returning *StopRunPreviewResponse
-func (c *ClientWithResponses) StopRunPreviewWithResponse(ctx context.Context, id RunId, reqEditors ...RequestEditorFn) (*StopRunPreviewResponse, error) {
-	rsp, err := c.StopRunPreview(ctx, id, reqEditors...)
+func (c *ClientWithResponses) StopRunPreviewWithResponse(ctx context.Context, id RunId, params *StopRunPreviewParams, reqEditors ...RequestEditorFn) (*StopRunPreviewResponse, error) {
+	rsp, err := c.StopRunPreview(ctx, id, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25246,6 +25350,13 @@ func ParseGetRunPreviewResponse(rsp *http.Response) (*GetRunPreviewResponse, err
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequestError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest UnauthorizedError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -25293,6 +25404,13 @@ func ParseStreamRunPreviewEventsResponse(rsp *http.Response) (*StreamRunPreviewE
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequestError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest UnauthorizedError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -25346,6 +25464,13 @@ func ParseRestartRunPreviewResponse(rsp *http.Response) (*RestartRunPreviewRespo
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequestError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest UnauthorizedError
@@ -25408,6 +25533,13 @@ func ParseStartRunPreviewResponse(rsp *http.Response) (*StartRunPreviewResponse,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequestError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest UnauthorizedError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -25468,6 +25600,13 @@ func ParseStopRunPreviewResponse(rsp *http.Response) (*StopRunPreviewResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequestError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest UnauthorizedError
@@ -27192,47 +27331,47 @@ var swaggerSpec = []string{
 	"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",
-	"P9ieXfKDa/WJihBudS0OP6qAZM9uowcfQ578JBL2lVKGBUiGtYQ8VPqhicvi16pSPGUihTQUf2hDTaH/",
-	"cHnrQl1wN4zzXge1n81tp7bO1d3VJxPkD1mYvDB+BEBozMqN2kCDabwVBMXkigujD34Xx0QXC1jLgilw",
-	"P6WolmLqEaFhWiGtNy3m+rPi9p0jsuGiMExbLzwYakcRGLISOkwbmZKwNzVcNnGgW6aFnbb5Ah+Vh5JQ",
-	"hVleKSm3NC0hTsn/PX31C5ELSDBA/nj/+wSA/vvkEfl9cnBw8Pvkwx9fMBUh7rSQUUha2JueXFxHuxs4",
-	"+NnqGOFRVw59NOGQ9Qy04RgVcmZ9tg+2dJNNga6iyhWq0T8ah7nt3N2Dni4Nc4ZHe2sf3B6v4k8Csx0+",
-	"XPaG6MRnRF2YJGXnHqkxa1+MwISLaCFLmaVgTWBJRhXTU1KIjGkkAFhAWcRJiqRyO3CNiauptjFUEAIK",
-	"/fwF4IgkTq4K8VngBYIrYhhskVBBFgEQkPltzTOGAXJuYRgJ1xBmdfqVwL4SWC1j8qXJS+b7goZa6cAW",
-	"ibVRB03GTgz3+IqqX1F166N7RmKqYqoQMxBJrB3nv9j2wz6MlTkTIIsuKc9YiswXX68h6xn+5MPZXMhv",
-	"HC029XbNal6sMmODZsZkbINWbRSfXMUpvBg0WdNzhu4XW9cSA9WYIIpBtRUvfWUM4+6Dbh5TRByQF0uy",
-	"oYKu3CejGNxsbjUQP+dyxU9jfCTKESqEAhfC8IwkGaOiyP1emH7s0Nh9AIP8YgMiH9hVyAlAuUTvXeFO",
-	"FeK5khsw5txai+ovFn2uTetbgdIghe/d61pDm67XnvefBSs+omL3o+la/xv2TZCz2McO7Wcas4niW9UV",
-	"T5ni577gujBMqSJ3uTWE4UzZubzGzerV9QHBIH9tWE4E3bBKnJjN/LxmyRm6cIEnUrEBgx4E3gK+cFGw",
-	"KTC4i/UW5NeECiHNgW9oM32AJsNwg1oJakm9zTvJ9vuE7XvRAhvRGrf9Zdb+e8qsvgpSR2N4d3njxtgI",
-	"mIbx0e11D6b7X1v2yojjxa3OrRHnYbop0YylPssMvHQ0PUdvMXHOlKbB3Q+zZtMMUlrDuwx+cg8ud23i",
-	"2vExlbKcWYWfWbMNJtcJ1+Gm0MbHHUUZum1vGNTWMI8s5T4PRmwffUyoUyNG24lv2qCHjHs1akaKzc1X",
-	"0/nYNtCw7Y92E4b5229BZBdf6jXotr+PTXjC4Cq6hnT3RQncLQTqdfkJnEBrH6j2JToKVADwsapUVdfQ",
-	"SjLQ7KtzwMdxDgBKfeUMtd/o8hSsfXZFDbN3I6Z/gMTucNUiLWpSCHjo4kscbsBjfUZesp5OBP2q/ULm",
-	"8dEVfm9AehxS1dfyw68VfS9Z0Zc6QLpqOqGob+cFYviGgZmww5HgjW/2ZYR1Rzvei8Cuze3L4nWFngml",
-	"qyzaXxxIWhAPnhAd3O2NbXKNp4szPKGGZnK1v5qzXS7ycaA3ActJFLNVQnVOE1SvLpmyybNSJgwkBb3t",
-	"vkqna6pYShBO5MSnI5xEJ3jIN7ms2gurJ/kCv+MIt6a2KU1TjGmi2WsFuzGc6cmjJc00m07y6Kf3k6gq",
-	"T1nzZmtgrxv6zocV3Lt/9PDh3x48bIguiATOf4bRysAn68QxQDTdf+IuZDC15/Fx+NSd7wdj5hXhtMVF",
-	"Qh1Cv6bJmc0rXaJziQRtlyD2PbXNLsmbmvHMhqc0nH9N96no0pCjvxE7nhVBXX00ZY/ZOpuAaoewlBup",
-	"bn3Ga9hcWarCHqM7i/gUfXDrPrOVi53NFdNMGKsRS6mhIWWhpucuKBJOcQv/5g2Wmn+4uW4Xi+u8FhG9",
-	"Br2Mj76yn/0Y7DGFUPJa8XP4l2NEwSq+i8Kz6IZpRuVfva62rEzi04y6viU/qOG21crqqX8n+GyGyBen",
-	"FdS3vvGMKnivdlDB2NpzX+/7Qff9V4IbS3AeQWOC8xWn0fbPGshM+Me0pTbs9tjeHwpuErhibXUDa+tA",
-	"k8oBec2UBtRyHgg2xzmoihY0ObNFR626N+dCRFm/weenKP1DmqwcG3n+0a6druBoC2iFa0xvt9wBWyC0",
-	"8hiC0YdBHLuhwq2Gc4cOrZDBjxxy2vL4em2H/mxfX+xdjk49c0tyc5uOpDkBRcx3W/p9fXZdCxt2WEho",
-	"sz5hhwsfehaoD9/bk/nQ+SALg93SW/IqiwK9thdJHcqjOda0X9Onlog+vO0+zkOqNTP68D3+tyOhlhUp",
-	"oeGw97ZMDGuOvxlRndiLEinBJROQ+Vw2Ihpy6vjSxbaiT1IoyDOdy4wn28+g1tRT673vEcueyI1hVXN2",
-	"D4c/e9N75NQYpqDv//snnf31Fv7vaPbD7O37o+mD7z/8e8Px90Fh9s4rPhsR99m7WO95w7W0S2z1fjfW",
-	"hGzPL5OY9ANJ8Dbj5bN3zeq8j8boLLD3PSKe4u/2AVF/L/i3eSGi13hZO2lPNSA7qlVM2iV8lfWuR9Zr",
-	"eOg8qx2jPfr04IsT8ywWkgAPS5XP4RUMc+zXp7egbV1p61TAIV1gnYYw+BgZG1RDxOyHuxTUltBVlTJk",
-	"2+2xPJr98Pb9g3vNt8Z1myodlJqqudjtQ9wxwiBm8XHFxJTTlZDa8MRGT7vCPoS9g006gOpbL6y04eAl",
-	"3tdFA/ae0vNbyXW7EY2es+G6/xtBdHRjttT+2KuxU8m0rYrlXppSOT9irIAoXbmKoLz+0jgzAK2FJkCE",
-	"AR+GGeZ8012Oo79JdfYKWn4WuF7b00fNGBWtos0TNDQhNElY/rVgV28CsCAmNK6SgmUXY++kmAze1gkj",
-	"mAfaxJjxlBF6Xrc7ZpioPX93iWIuw/WX58z2d2aqiLLYkhdPuxEFYkp1RZm/TyX/m+vxWfDR2p4+Eh/d",
-	"WcU+PgotvBtx7CV7ewXfoGUX0ZPnorbVOhrDtxiJ0ZVxltCcYllzznQXz8MeT+IO18zBdidsOWJsSOK9",
-	"4JMnomyudYHFhTDsrRAkwSqlUtz6B5DD6NlGpg0gcKUClnxVKFsRFjNFKVktlWPLqgN2wAROn4086kdG",
-	"FVPHhVlPHv3zLfCgH23C+FMbmY+/vp1ObPaKpqf8U7tVknLFEjPLpMzRHq4KYfiGQTztRhpGFjgTCjxa",
-	"k8K7uvjkebNoGz+9efP6lNA0VUyjkqxQ2eTRZG1M/ujw8M7dvx0cHRwd3Hn08Ojh0SHN+eH5HdDh/f8H",
-	"ABo+bkZWeQMA",
+	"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",
+	"NOeH53dAh/f/HwBvADfni3sDAA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

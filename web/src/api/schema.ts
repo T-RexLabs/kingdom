@@ -7361,6 +7361,7 @@ export interface operations {
                     "application/json": components["schemas"]["RunPreview"];
                 };
             };
+            400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             503: components["responses"]["ServiceUnavailableError"];
@@ -7370,7 +7371,12 @@ export interface operations {
     startRunPreview: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Required for cookie-authenticated mutations; bearer-authenticated calls omit it. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
             path: {
                 id: components["parameters"]["RunId"];
             };
@@ -7387,6 +7393,7 @@ export interface operations {
                     "application/json": components["schemas"]["RunPreview"];
                 };
             };
+            400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             409: components["responses"]["ConflictError"];
@@ -7397,7 +7404,12 @@ export interface operations {
     stopRunPreview: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Required for cookie-authenticated mutations; bearer-authenticated calls omit it. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
             path: {
                 id: components["parameters"]["RunId"];
             };
@@ -7414,6 +7426,7 @@ export interface operations {
                     "application/json": components["schemas"]["RunPreview"];
                 };
             };
+            400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             409: components["responses"]["ConflictError"];
@@ -7424,7 +7437,12 @@ export interface operations {
     restartRunPreview: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Required for cookie-authenticated mutations; bearer-authenticated calls omit it. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
             path: {
                 id: components["parameters"]["RunId"];
             };
@@ -7441,6 +7459,7 @@ export interface operations {
                     "application/json": components["schemas"]["RunPreview"];
                 };
             };
+            400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             409: components["responses"]["ConflictError"];
@@ -7468,6 +7487,7 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
+            400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             503: components["responses"]["ServiceUnavailableError"];
