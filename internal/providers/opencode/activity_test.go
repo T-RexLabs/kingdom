@@ -3,6 +3,9 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +57,6 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":{"command":"false"}}}`,
 		`{"type":"session.tool.failed","created":1792359424002,"data":{"id":"call_1","content":[{"type":"text","text":"exit 1"}]}}`,
 		`{"type":"session.tool.failed","created":1792359424003,"data":{"id":"call_2"}}`,
-		`{"type":"session.tool.failed","created":1792359424004,"data":{"id":"call_3","error":{"type":"unknown","message":"Managed background commands are not supported"},"executed":false}}`,
 	)
 	var statuses []string
 	for _, o := range observed {
@@ -71,9 +73,31 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 	if observed[3].Output.Availability != "not_provided" {
 		t.Fatalf("an outcome without output claimed output: %#v", observed[3].Output)
 	}
-	// A call that failed before it ran has no output, only OpenCode's error.
-	if observed[4].Output.PreviewText() != "Managed background commands are not supported" {
-		t.Fatalf("a failed call's error is its output: %#v", observed[4].Output)
+}
+
+// A call that failed before it ran has no content, only OpenCode's error,
+// as in this recorded trace.
+func TestActivityShowsWhyAToolCallFailed(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("protocol", "testdata", "failed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trace struct{ Events []json.RawMessage }
+	if err := json.Unmarshal(raw, &trace); err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	for _, event := range trace.Events {
+		events = append(events, string(event))
+	}
+	var outputs []string
+	for _, o := range projectEvents(t, events...) {
+		if o.ToolStatus == "error" {
+			outputs = append(outputs, o.Output.PreviewText())
+		}
+	}
+	if !slices.Equal(outputs, []string{"Disposable lost receipt transport"}) {
+		t.Fatalf("failed calls' output %q", outputs)
 	}
 }
 

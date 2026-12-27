@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -372,14 +373,23 @@ func TestCommandRefusedAtGuardianAdmissionNeverRanAndClosesItsClaim(t *testing.T
 	bridge, _ := newTestBridge(t, bound)
 	// Cancellation closes admission in the database before the guardian's
 	// ownership is acknowledged, so the acknowledgement is refused.
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	bridge.registrations[bound.identity].ownership = func(ctx context.Context, _ CommandGuardianOwnership) error {
 		if err := bound.authority.CloseAdmission(ctx, bound.identity); err != nil {
 			return err
 		}
-		return fmt.Errorf("guardian admission closed")
+		// What recording ownership answers once admission is closed.
+		return fmt.Errorf("record command ownership: %w", providerrequest.ErrAdmissionClosed)
 	}
-	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "touch ran.txt")); err == nil {
-		t.Fatal("a refused command reported success")
+	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "touch ran.txt")); !errors.Is(err, providerrequest.ErrAdmissionClosed) {
+		t.Fatalf("a refused command reported %v", err)
+	}
+	// A request that stops or ends refuses its commands; that is no failure.
+	if logged.Len() != 0 {
+		t.Fatalf("a refused command was logged: %q", logged.String())
 	}
 	if _, err := os.Stat(filepath.Join(bound.workspace, "ran.txt")); err == nil {
 		t.Fatal("a command ran although its guardian was refused")

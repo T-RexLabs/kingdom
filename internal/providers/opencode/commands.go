@@ -323,9 +323,10 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 			} else {
 				call.resolved = true
 			}
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !errors.Is(err, providerrequest.ErrAdmissionClosed) {
 				// The agent sees the error as the tool's failure; a command
-				// Kingdom could not start is also Kingdom's to report.
+				// Kingdom could not start, other than one its request stopped
+				// or ended before it ran, is also Kingdom's to report.
 				slog.Warn("shell command could not start", "call", in.CallID, "error", err)
 			}
 			call.err = err
