@@ -322,3 +322,29 @@ func TestShellSandboxPointsJVMsAtTheCommandProxy(t *testing.T) {
 		t.Errorf("a command whose agent jar is gone got %v", extra)
 	}
 }
+
+// A server Kingdom runs in a workspace gets an agent shell's sandbox there,
+// without network access and with its own scratch and home.
+func TestServerSandboxIsAnOfflineShellSandbox(t *testing.T) {
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolchain, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := newCommandSandboxConfig([]string{toolchain}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scratch, home := t.TempDir(), t.TempDir()
+	spec, err := cfg.serverSandbox(context.Background(), workspace, scratch, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Workspace != workspace || spec.ScratchDir != scratch || spec.HomeDir != home || spec.TrackScratch || spec.ProxyURL != "" ||
+		!slices.Contains(spec.ToolchainRoots, toolchain) || !slices.Contains(spec.ProtectedPaths, filepath.Join(workspace, ".git")) {
+		t.Fatalf("server sandbox %+v", spec)
+	}
+}

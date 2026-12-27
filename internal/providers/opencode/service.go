@@ -236,6 +236,13 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	return s, nil
 }
 
+// ServerSandbox is the sandbox an agent's shell has in workspace, for a
+// server Kingdom runs there, such as a run's preview: the same toolchains
+// and protected paths, its own scratch and home, and no network.
+func (s *Service) ServerSandbox(ctx context.Context, workspace, scratch, home string) (processguardian.SandboxSpec, error) {
+	return s.requests.commands.sandbox.serverSandbox(ctx, workspace, scratch, home)
+}
+
 // ServiceRuntimeRoot is where the service keeps its plugin, spool and the
 // durable stop evidence of its guardians. The runtime must read evidence from
 // the same root, so both assemble it from here.
