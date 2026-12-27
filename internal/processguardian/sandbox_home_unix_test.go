@@ -100,6 +100,60 @@ func requireToolchainVariable(t *testing.T, runner *Runner, workspace string) {
 	}
 }
 
+// requireVersionManagerShim runs a pyenv-style shim from PATH: the shim names
+// its manager's root and runs the manager, which runs the version the
+// workspace pins from a version folder linked outside the root. The root
+// stays read-only.
+func requireVersionManagerShim(t *testing.T, runner *Runner, workspace string) {
+	t.Helper()
+	tools, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, python := filepath.Join(tools, "pyenv"), filepath.Join(tools, "python-1.0")
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "shims", "tool"), "#!/bin/sh\nprogram=\"${0##*/}\"\nexport PYENV_ROOT=\""+root+"\"\nexec \""+filepath.Join(root, "libexec", "pyenv")+"\" exec \"$program\" \"$@\"\n")
+	write(filepath.Join(root, "libexec", "pyenv"), "#!/bin/sh\nshift\nprogram=$1\nshift\nexec \"$PYENV_ROOT/versions/$(cat .python-version)/bin/$program\" \"$@\"\n")
+	write(filepath.Join(python, "bin", "tool"), "#!/bin/sh\necho tool 1.0\n")
+	if err := os.MkdirAll(filepath.Join(root, "versions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(python, filepath.Join(root, "versions", "1.0")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".python-version"), []byte("1.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	handle, err := runner.Start(ctx, Command{
+		Path: "/bin/sh", Args: []string{"-c", `tool && echo "$PYENV_ROOT" && ! touch "$PYENV_ROOT/versions/new" 2>/dev/null`}, Dir: workspace,
+		Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), Path: []string{filepath.Join(root, "shims")},
+			ToolchainRoots: []string{root, python}, Environment: []string{"PYENV_ROOT=" + root},
+		},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	output, err := io.ReadAll(handle.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := handle.Wait(ctx); err != nil || result.ExitCode != 0 || string(output) != "tool 1.0\n"+root+"\n" {
+		t.Fatalf("result %+v, error %v, output %q", result, err, output)
+	}
+}
+
 // requireJVMReachesBroker runs a JVM with the agent Kingdom builds, loaded
 // through the variable Kingdom sets. It must reach the command's broker and
 // pass its credential: the broker then refuses a host outside the policy

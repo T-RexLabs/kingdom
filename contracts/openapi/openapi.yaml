@@ -5012,12 +5012,14 @@ components:
         home: /Users/ada
         folders:
           - { path: /Users/ada/.nvm/versions/node/v22.14.0/bin, status: available }
-          - { path: /Users/ada/.pyenv/shims, status: left_out, reason: Version manager shims aren't supported yet. }
+          - { path: /Users/ada/.pyenv/shims, status: available }
+          - { path: /Users/ada/.asdf/shims, status: left_out, reason: "Only pyenv, rbenv, nodenv, goenv and jenv shims are supported." }
           - { path: /usr/bin, status: system }
         extra_folders: [/opt/toolchains/go]
         toolchains:
-          - { name: Java, path: /Users/ada/.sdkman/candidates/java/current, status: available }
-          - { name: Rust, path: /Users/ada/.rustup, status: available, detail: stable-aarch64-apple-darwin }
+          - { name: Java (JAVA_HOME), path: /Users/ada/.sdkman/candidates/java/current, status: available }
+          - { name: Rust (rustup), path: /Users/ada/.rustup, status: available, detail: stable-aarch64-apple-darwin }
+          - { name: Python (pyenv), path: /Users/ada/.pyenv, status: available, detail: 3.12.8, note: Only installed versions are used. }
 
     AgentToolFolder:
       type: object
@@ -5045,7 +5047,7 @@ components:
         name:
           type: string
           minLength: 1
-          description: The language, such as Java, Rust or Python.
+          description: The language and what provides it, such as "Rust (rustup)" or "Python (pyenv)".
         path:
           type: string
           minLength: 1
@@ -5061,7 +5063,7 @@ components:
         detail:
           type: string
           minLength: 1
-          description: What is used, such as rustup's default toolchain.
+          description: What is used, such as rustup's default toolchain or the installed versions.
         note:
           type: string
           minLength: 1

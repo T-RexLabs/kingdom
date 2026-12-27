@@ -179,12 +179,17 @@ func pathInside(root, path string) bool {
 }
 
 // toolchainVariables check the variables a command's toolchains may set:
-// where a toolchain is, fixed settings, and how its JVMs reach the
+// where a toolchain or version manager is, fixed settings, and how its JVMs reach the
 // command's proxy.
 var toolchainVariables = map[string]func(sandbox *SandboxSpec, value string) bool{
 	"JAVA_HOME":              inToolchainRoot,
 	"UV_PYTHON_INSTALL_DIR":  inToolchainRoot,
 	"UV_PYTHON_DOWNLOADS":    fixedValue("never"),
+	"PYENV_ROOT":             inToolchainRoot,
+	"RBENV_ROOT":             inToolchainRoot,
+	"NODENV_ROOT":            inToolchainRoot,
+	"GOENV_ROOT":             inToolchainRoot,
+	"JENV_ROOT":              inToolchainRoot,
 	"GRADLE_OPTS":            fixedValue("-Dorg.gradle.daemon=false"),
 	"JAVA_TOOL_OPTIONS":      javaAgentOptions,
 	"MAVEN_ARGS":             mavenProxySettings,

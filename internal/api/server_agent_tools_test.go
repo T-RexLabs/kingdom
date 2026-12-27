@@ -31,19 +31,27 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, tools, extra, project := filepath.Join(root, "home"), filepath.Join(root, "opt", "node", "bin"), filepath.Join(root, "extra"), filepath.Join(root, "project")
-	shims := filepath.Join(home, ".pyenv", "shims")
+	pyenv, asdf := filepath.Join(home, ".pyenv"), filepath.Join(home, ".asdf", "shims")
+	shims := filepath.Join(pyenv, "shims")
 	rustup := filepath.Join(home, ".rustup")
-	for _, directory := range []string{tools, extra, project, shims, filepath.Join(rustup, "toolchains", "stable-aarch64-apple-darwin")} {
+	for _, directory := range []string{tools, extra, project, shims, asdf, filepath.Join(pyenv, "versions", "3.12.8"), filepath.Join(rustup, "toolchains", "stable-aarch64-apple-darwin")} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
+	}
+	shim := "#!/usr/bin/env bash\nexport PYENV_ROOT=\"" + pyenv + "\"\nexec \"" + filepath.Join(pyenv, "libexec", "pyenv") + "\" exec \"$program\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shims, "python3"), []byte(shim), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(asdf, "node"), []byte("#!/usr/bin/env bash\nexec asdf exec node \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rustup, "settings.toml"), []byte("default_toolchain = \"stable-aarch64-apple-darwin\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	service, err := opencode.NewService(opencode.ServiceConfig{
 		WorkDir: project, RuntimeRoot: filepath.Join(root, "runtime"), RunHomesRoot: filepath.Join(root, "homes"), Requests: providerrequest.NewAuthority(nil, nil),
-		Env:                 []string{"HOME=" + home, "PATH=" + strings.Join([]string{tools, shims, "/usr/bin"}, string(os.PathListSeparator))},
+		Env:                 []string{"HOME=" + home, "PATH=" + strings.Join([]string{tools, shims, asdf, "/usr/bin"}, string(os.PathListSeparator))},
 		ShellToolchainRoots: []string{extra},
 	})
 	if err != nil {
@@ -60,10 +68,11 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	shimsReason := "Version manager shims aren't supported yet."
+	shimsReason := "Only pyenv, rbenv, nodenv, goenv and jenv shims are supported."
 	want := []gen.AgentToolFolder{
 		{Path: tools, Status: gen.AgentToolFolderStatus("available")},
-		{Path: shims, Status: gen.AgentToolFolderStatus("left_out"), Reason: &shimsReason},
+		{Path: shims, Status: gen.AgentToolFolderStatus("available")},
+		{Path: asdf, Status: gen.AgentToolFolderStatus("left_out"), Reason: &shimsReason},
 		{Path: "/usr/bin", Status: gen.AgentToolFolderStatus("system")},
 	}
 	if !slices.EqualFunc(payload.Folders, want, func(got, want gen.AgentToolFolder) bool {
@@ -74,9 +83,14 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 	if !slices.Equal(payload.ExtraFolders, []string{extra}) || payload.Home == nil || *payload.Home != home {
 		t.Errorf("extra folders %v, home %v", payload.ExtraFolders, payload.Home)
 	}
-	if len(payload.Toolchains) != 1 || payload.Toolchains[0].Name != "Rust" || payload.Toolchains[0].Path != rustup ||
+	if len(payload.Toolchains) != 2 || payload.Toolchains[0].Name != "Rust (rustup)" || payload.Toolchains[0].Path != rustup ||
 		payload.Toolchains[0].Status != gen.AgentToolchainStatusAvailable || payload.Toolchains[0].Detail == nil || *payload.Toolchains[0].Detail != "stable-aarch64-apple-darwin" {
 		t.Errorf("toolchains = %+v, want rustup's default toolchain", payload.Toolchains)
+	}
+	if python := payload.Toolchains[len(payload.Toolchains)-1]; python.Name != "Python (pyenv)" || python.Path != pyenv ||
+		python.Status != gen.AgentToolchainStatusAvailable || python.Detail == nil || *python.Detail != "3.12.8" ||
+		python.Note == nil || *python.Note != "Only installed versions are used." {
+		t.Errorf("toolchains = %+v, want pyenv's installed versions", payload.Toolchains)
 	}
 }
 

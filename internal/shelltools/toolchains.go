@@ -62,10 +62,11 @@ func noteJava() string {
 
 // Java names the Java toolchain, whose JVMs need Kingdom's agent to reach a
 // command's proxy.
-const Java = "Java"
+const Java = "Java (JAVA_HOME)"
 
-// DiscoverToolchains finds the toolchains of uv, rustup and SDKMAN or any
-// JDK named by JAVA_HOME, from the environment Kingdom started with. Their
+// DiscoverToolchains finds the toolchains of uv, rustup, any JDK named by
+// JAVA_HOME and the version managers whose shims are on PATH, from the
+// environment Kingdom started with. Their
 // folders follow the same rules as PATH folders. A toolchain that isn't
 // installed is not listed.
 func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
@@ -91,6 +92,17 @@ func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
 	}
 	if uv, ok := d.uv(python); ok {
 		toolchains = append(toolchains, uv)
+	}
+	seen := map[string]bool{}
+	for _, entry := range filepath.SplitList(opts.PathList) {
+		shims := resolve(entry)
+		if shims == "" || filepath.Base(shims) != "shims" || seen[shims] {
+			continue
+		}
+		seen[shims] = true
+		if manager := d.versionManager(shims); manager.Name != "" {
+			toolchains = append(toolchains, manager)
+		}
 	}
 	return toolchains
 }
@@ -132,7 +144,7 @@ func (d *discovery) rust(rustup string) (Toolchain, bool) {
 	if rustup == "" || err != nil {
 		return Toolchain{}, false
 	}
-	toolchain := Toolchain{Name: "Rust", Path: rustup, Status: LeftOut, Reason: reasonNoToolchain}
+	toolchain := Toolchain{Name: "Rust (rustup)", Path: rustup, Status: LeftOut, Reason: reasonNoToolchain}
 	refused := ""
 	var granted []string
 	for _, entry := range entries {
@@ -170,7 +182,7 @@ func (d *discovery) uv(path string) (Toolchain, bool) {
 	if info, err := os.Stat(path); path == "" || err != nil || !info.IsDir() {
 		return Toolchain{}, false
 	}
-	toolchain := Toolchain{Name: "Python", Path: path}
+	toolchain := Toolchain{Name: "Python (uv)", Path: path}
 	status, reason, resolved := d.classify(path)
 	toolchain.Status, toolchain.Reason = status, reason
 	if status == Available {

@@ -94,7 +94,7 @@ func TestDiscoverToolchainsReadsUvFolderFromItsSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		toolchains := DiscoverToolchains(Options{Home: filepath.Join(root, "home")}, func(name string) string { return test.env[name] })
-		if len(toolchains) != 1 || toolchains[0].Name != "Python" || !slices.Equal(toolchains[0].Roots, []string{test.want}) {
+		if len(toolchains) != 1 || toolchains[0].Name != "Python (uv)" || !slices.Equal(toolchains[0].Roots, []string{test.want}) {
 			t.Errorf("%s: toolchains = %+v", test.name, toolchains)
 		}
 	}
@@ -118,7 +118,7 @@ func TestDiscoverToolchainsLeavesOutWhatCannotBeShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	toolchains := DiscoverToolchains(Options{Home: home, Protected: []string{filepath.Join(root, "project")}}, func(name string) string { return env[name] })
-	want := map[string]string{"Java": reasonNoJava, "Rust": reasonNoToolchain, "Python": reasonProtected}
+	want := map[string]string{Java: reasonNoJava, "Rust (rustup)": reasonNoToolchain, "Python (uv)": reasonProtected}
 	if len(toolchains) != len(want) {
 		t.Fatalf("toolchains = %+v", toolchains)
 	}
@@ -159,12 +159,12 @@ func TestDiscoverToolchainsNamesOnlyAGrantedDefault(t *testing.T) {
 
 func TestJavaAgentIsSharedOrExplained(t *testing.T) {
 	jar := filepath.Join(t.TempDir(), "java-agent", "agent.jar")
-	java := Toolchain{Name: "Java", Status: Available, Roots: []string{"/jdk"}}
+	java := Toolchain{Name: Java, Status: Available, Roots: []string{"/jdk"}}
 	java.AddJavaAgent(jar, nil)
 	if java.Agent != jar || !slices.Equal(java.Roots, []string{"/jdk", filepath.Dir(jar)}) || java.Note != noteJava() {
 		t.Errorf("java with an agent = %+v", java)
 	}
-	failed := Toolchain{Name: "Java", Status: Available, Roots: []string{"/jdk"}}
+	failed := Toolchain{Name: Java, Status: Available, Roots: []string{"/jdk"}}
 	failed.AddJavaAgent("", errors.New("no javac"))
 	if failed.Agent != "" || len(failed.Roots) != 1 || failed.Note != noteJavaNoAgent {
 		t.Errorf("java without an agent = %+v", failed)

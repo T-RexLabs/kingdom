@@ -232,9 +232,9 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 		}
 	}
 	cfg := commandSandboxConfig{languages: []shelltools.Toolchain{
-		{Name: "Java", Status: shelltools.Available, Roots: []string{jdk}, Env: []string{"JAVA_HOME=" + jdk}},
-		{Name: "Python", Status: shelltools.Available, Roots: []string{removed}, Env: []string{"UV_PYTHON_INSTALL_DIR=" + removed}},
-		{Name: "Rust", Status: shelltools.Available, Roots: []string{rust}, Seed: []shelltools.SeedEntry{
+		{Name: shelltools.Java, Status: shelltools.Available, Roots: []string{jdk}, Env: []string{"JAVA_HOME=" + jdk}},
+		{Name: "Python (uv)", Status: shelltools.Available, Roots: []string{removed}, Env: []string{"UV_PYTHON_INSTALL_DIR=" + removed}},
+		{Name: "Rust (rustup)", Status: shelltools.Available, Roots: []string{rust}, Seed: []shelltools.SeedEntry{
 			{Path: filepath.Join(".rustup", "toolchains", "stable"), Link: rust},
 			{Path: filepath.Join(".rustup", "settings.toml"), Content: []byte("default_toolchain = \"stable\"\n")},
 		}},

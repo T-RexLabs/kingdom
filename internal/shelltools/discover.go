@@ -64,7 +64,6 @@ type Options struct {
 const (
 	reasonRelative  = "Relative folders are never searched."
 	reasonMissing   = "The folder doesn't exist."
-	reasonShims     = "Version manager shims aren't supported yet."
 	reasonProtected = "It overlaps the project or Kingdom's own files."
 	reasonShared    = "It holds your home folder or the whole system."
 	reasonReserved  = "Temporary and runtime system folders are never shared."
@@ -107,7 +106,7 @@ func Discover(opts Options) Tools {
 }
 
 func newDiscovery(opts Options) *discovery {
-	d := &discovery{home: resolve(opts.Home), system: map[string]bool{}, check: opts.Check}
+	d := &discovery{home: resolve(opts.Home), system: map[string]bool{}, managers: map[string]string{}, check: opts.Check}
 	for _, path := range opts.Protected {
 		if path = resolveExisting(path); path != "" {
 			d.protected = append(d.protected, path)
@@ -129,6 +128,9 @@ type discovery struct {
 	check     func(string) error
 	roots     []string
 	hidden    []string
+	// managers maps each shared version manager's root variable to its
+	// shims folder.
+	managers map[string]string
 }
 
 func (d *discovery) classify(entry string) (Status, string, string) {
@@ -151,7 +153,11 @@ func (d *discovery) classify(entry string) (Status, string, string) {
 	case strings.ContainsRune(resolved, filepath.ListSeparator):
 		return LeftOut, reasonSeparator, ""
 	case filepath.Base(resolved) == "shims":
-		return LeftOut, reasonShims, ""
+		// The manager's root, which holds the shims, passed these checks.
+		if manager := d.versionManager(resolved); manager.Status != Available {
+			return LeftOut, manager.Reason, ""
+		}
+		return Available, "", resolved
 	case d.holdsHome(resolved):
 		return LeftOut, reasonShared, ""
 	case slices.ContainsFunc(reserved, func(path string) bool { return within(path, resolved) || within(resolved, path) }):
