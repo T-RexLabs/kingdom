@@ -71,6 +71,14 @@ type Runs interface {
 // ErrNoFolder means the run's folder no longer exists, so it has no preview.
 var ErrNoFolder = errors.New("the run's folder no longer exists")
 
+// StartError is something in the run's folder that keeps its preview from
+// starting, such as a missing or invalid kingdom.yaml. The project can fix
+// it; Kingdom cannot.
+type StartError struct{ Err error }
+
+func (e *StartError) Error() string { return e.Err.Error() }
+func (e *StartError) Unwrap() error { return e.Err }
+
 // Config is what a Manager needs.
 type Config struct {
 	DB        *sql.DB

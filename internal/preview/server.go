@@ -54,16 +54,19 @@ var pollingVariables = map[string]string{"CHOKIDAR_USEPOLLING": "1", "CHOKIDAR_I
 // holds p.ops and no server runs.
 func (m *Manager) launch(ctx context.Context, p *preview) error {
 	folder, err := m.cfg.Runs.Folder(ctx, p.runID)
+	if errors.Is(err, ErrNoFolder) {
+		return &StartError{err}
+	}
 	if err != nil {
 		return err
 	}
 	declaration, err := ReadDeclaration(folder)
 	if err != nil {
-		return err
+		return &StartError{err}
 	}
 	directory, err := commandDirectory(folder, declaration.Dir)
 	if err != nil {
-		return err
+		return &StartError{err}
 	}
 	ended, err := m.cfg.Runs.Ended(ctx, p.runID)
 	if err != nil {
