@@ -90,6 +90,13 @@ type SandboxSpec struct {
 	// of the run, so package caches persist across its steps.
 	ScratchDir string
 	HomeDir    string
+	// ReadOnlyWorkspace lets the command read the workspace but write only
+	// in its scratch, its home and the folders named WritableNames, at any
+	// depth. Reserved and protected paths stay out of reach inside them.
+	// Linux and Windows grant the named folders that exist at launch, so the
+	// caller creates the ones the command needs first.
+	ReadOnlyWorkspace bool     `json:",omitempty"`
+	WritableNames     []string `json:",omitempty"`
 	// TrackScratch records the application-owned scratch and home before release.
 	TrackScratch bool `json:"-"`
 	ProxyURL     string

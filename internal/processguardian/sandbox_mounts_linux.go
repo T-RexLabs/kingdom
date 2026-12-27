@@ -102,7 +102,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		return nil, linuxSandboxPayload{}, nil, err
 	}
 	defer func() { closeFiles(workspaceFile) }()
-	maskArgs, pins, err := linuxWorkspaceMasks(workspaceFile, workspace, directory, spec)
+	layout, err := linuxWorkspaceMasks(workspaceFile, workspace, directory, spec)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
 	}
@@ -199,13 +199,13 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		payload.Relays = append(payload.Relays, grant.Port)
 		payload.targets = append(payload.targets, linuxRelayTarget{network: "tcp4", address: net.JoinHostPort("127.0.0.1", strconv.Itoa(grant.Port))})
 	}
-	mountArgs, binds, files, err := linuxSandboxWorkspaceBinds(workspaceFile, workspace, pins)
+	mountArgs, binds, files, err := linuxSandboxWorkspaceBinds(workspaceFile, workspace, spec.ReadOnlyWorkspace, layout.pins, layout.writable)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
 	}
 	payload.Binds = binds
 	args = append(args, mountArgs...)
-	args = append(args, maskArgs...)
+	args = append(args, layout.masks...)
 	args = append(args, "--ro-bind", executable, linuxSandboxInit, "--remount-ro", "/", "--", linuxSandboxInit, HiddenSandboxMode)
 	workspaceFile = nil // transferred to the caller in files
 	return args, payload, files, nil
@@ -237,7 +237,17 @@ func withinLinuxRoot(root, target string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, "../")
 }
 
-func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, spec *SandboxSpec) ([]string, []string, error) {
+// linuxWorkspaceLayout is how the workspace appears in the sandbox: masks
+// are Bubblewrap arguments applied after every bind, pins are the ancestors
+// of masked paths, and writable are the folders of a read-only workspace
+// that stay writable.
+type linuxWorkspaceLayout struct {
+	masks    []string
+	pins     []string
+	writable []string
+}
+
+func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, spec *SandboxSpec) (linuxWorkspaceLayout, error) {
 	protected := slices.Concat(spec.ProtectedPaths, spec.ConfiguredProtectedPaths)
 	required := make(map[string]bool, len(spec.ConfiguredProtectedPaths))
 	for _, path := range spec.ConfiguredProtectedPaths {
@@ -248,38 +258,38 @@ func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, sp
 	for _, path := range protected {
 		path = filepath.Clean(path)
 		if withinLinuxRoot(path, workspace) {
-			return nil, nil, fmt.Errorf("Bubblewrap workspace is inside protected path %q", path)
+			return linuxWorkspaceLayout{}, fmt.Errorf("Bubblewrap workspace is inside protected path %q", path)
 		}
 		if !withinLinuxRoot(workspace, path) || coveredByLinuxMask(masks, path) {
 			continue
 		}
 		relative, err := filepath.Rel(workspace, path)
 		if err != nil {
-			return nil, nil, err
+			return linuxWorkspaceLayout{}, err
 		}
 		mode, err := linuxProtectedPathMode(workspaceFile, relative)
 		if errors.Is(err, fs.ErrNotExist) {
 			if required[path] {
-				return nil, nil, fmt.Errorf("configured protected Bubblewrap path %q is missing inside the writable workspace", path)
+				return linuxWorkspaceLayout{}, fmt.Errorf("configured protected Bubblewrap path %q is missing inside the writable workspace", path)
 			}
 			// A missing project-only name contains no live host state. A
 			// Bubblewrap mask would create that name in the host workspace.
 			continue
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("inspect protected Bubblewrap path %q: %w", path, err)
+			return linuxWorkspaceLayout{}, fmt.Errorf("inspect protected Bubblewrap path %q: %w", path, err)
 		}
 		if mode == unix.S_IFLNK && !required[path] {
 			continue // scanLinuxWorkspace explains why a link needs no mask.
 		}
 		if mode != unix.S_IFDIR && mode != unix.S_IFREG {
-			return nil, nil, fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
+			return linuxWorkspaceLayout{}, fmt.Errorf("protected Bubblewrap path %q is not a regular file or directory", path)
 		}
 		masks[path] = mode
 	}
 	mounts, err := linuxMountBoundaries()
 	if err != nil {
-		return nil, nil, err
+		return linuxWorkspaceLayout{}, err
 	}
 	nestedMounts := make(map[string]bool)
 	for _, mount := range mounts {
@@ -287,16 +297,17 @@ func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, sp
 			nestedMounts[mount.path] = true
 		}
 	}
-	if err := scanLinuxWorkspace(workspaceFile, workspace, spec.ReservedNames, masks, nestedMounts); err != nil {
-		return nil, nil, err
+	writable, err := scanLinuxWorkspace(workspaceFile, workspace, spec.ReservedNames, spec.WritableNames, masks, nestedMounts)
+	if err != nil {
+		return linuxWorkspaceLayout{}, err
 	}
 	for path := range nestedMounts {
 		if !coveredByLinuxMask(masks, path) {
-			return nil, nil, linuxProjectionMountError(workspace, path)
+			return linuxWorkspaceLayout{}, linuxProjectionMountError(workspace, path)
 		}
 	}
 	if coveredByLinuxMask(masks, directory) {
-		return nil, nil, fmt.Errorf("Bubblewrap command directory %q is inside a protected workspace path", directory)
+		return linuxWorkspaceLayout{}, fmt.Errorf("Bubblewrap command directory %q is inside a protected workspace path", directory)
 	}
 	paths := slices.Sorted(maps.Keys(masks))
 	var args []string
@@ -316,7 +327,7 @@ func linuxWorkspaceMasks(workspaceFile *os.File, workspace, directory string, sp
 			set[ancestor] = true
 		}
 	}
-	return args, slices.Sorted(maps.Keys(set)), nil
+	return linuxWorkspaceLayout{masks: args, pins: slices.Sorted(maps.Keys(set)), writable: writable}, nil
 }
 
 func linuxProtectedPathMode(workspaceFile *os.File, relative string) (uint32, error) {
@@ -347,7 +358,10 @@ func coveredByLinuxMask(masks map[string]uint32, path string) bool {
 	}
 }
 
-func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved []string, masks map[string]uint32, nestedMounts map[string]bool) error {
+// scanLinuxWorkspace checks the workspace's entries, adds reserved names to
+// the masks, and returns the folders named writable that no mask covers and
+// no other writable folder holds.
+func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved, writableNames []string, masks map[string]uint32, nestedMounts map[string]bool) ([]string, error) {
 	type inode struct{ device, number uint64 }
 	type linkCount struct {
 		path  string
@@ -355,6 +369,7 @@ func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved []str
 		total uint64
 	}
 	links := map[inode]linkCount{}
+	var writable []string
 	// Walk through the pinned object even if the host names it differently
 	// during preparation. The trailing dot means the walk opens the directory
 	// itself rather than treating the proc descriptor link as a leaf.
@@ -397,7 +412,12 @@ func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved []str
 			return linuxProjectionMountError(workspace, path)
 		}
 		switch {
-		case entry.IsDir(), entry.Type()&os.ModeSymlink != 0:
+		case entry.IsDir():
+			if slices.Contains(writableNames, entry.Name()) && !slices.ContainsFunc(writable, func(folder string) bool { return withinLinuxRoot(folder, path) }) {
+				writable = append(writable, path)
+			}
+			return nil
+		case entry.Type()&os.ModeSymlink != 0:
 			return nil
 		case entry.Type().IsRegular():
 			info, err := entry.Info()
@@ -422,14 +442,14 @@ func scanLinuxWorkspace(workspaceFile *os.File, workspace string, reserved []str
 		}
 	})
 	if err != nil {
-		return fmt.Errorf("check Bubblewrap workspace inputs: %w", err)
+		return nil, fmt.Errorf("check Bubblewrap workspace inputs: %w", err)
 	}
 	for _, count := range links {
 		if count.seen != count.total {
-			return fmt.Errorf("Bubblewrap workspace file %q has a hard link outside the visible workspace", count.path)
+			return nil, fmt.Errorf("Bubblewrap workspace file %q has a hard link outside the visible workspace", count.path)
 		}
 	}
-	return nil
+	return writable, nil
 }
 
 func verifyLinuxReadMount(path string, protected []string) error {

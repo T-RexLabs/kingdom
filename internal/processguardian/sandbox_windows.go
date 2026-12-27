@@ -275,6 +275,17 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 	}
 	command.Dir = directory
 	policy.writable = []string{workspace, scratch, home}
+	if spec.ReadOnlyWorkspace {
+		// The narrower read-write grants inside the read-only workspace rely
+		// on ProcessContainer applying the most specific path. Untested on a
+		// Windows host.
+		folders, err := writableWorkspaceFolders(workspace, spec.WritableNames, spec.ProtectedPaths)
+		if err != nil {
+			return command, policy, fmt.Errorf("find the Windows sandbox's writable folders: %w", err)
+		}
+		policy.writable = append([]string{scratch, home}, folders...)
+		policy.readOnly = append(policy.readOnly, workspace)
+	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return command, policy, err

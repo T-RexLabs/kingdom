@@ -156,8 +156,16 @@ func validateSandboxSpec(command Command) error {
 		}
 	}
 	for _, name := range sandbox.ReservedNames {
-		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
+		if !singlePathComponent(name) {
 			return fmt.Errorf("sandbox reserved name must be a single path component")
+		}
+	}
+	if len(sandbox.WritableNames) > 0 && !sandbox.ReadOnlyWorkspace {
+		return fmt.Errorf("sandbox writable names need a read-only workspace")
+	}
+	for index, name := range sandbox.WritableNames {
+		if !singlePathComponent(name) || slices.Contains(sandbox.WritableNames[:index], name) {
+			return fmt.Errorf("sandbox writable name %q must be a distinct single path component", name)
 		}
 	}
 	if sandbox.ProxySocket != "" && (!filepath.IsAbs(sandbox.ProxySocket) || sandbox.ProxyURL == "") {
@@ -189,6 +197,10 @@ func validateSandboxSpec(command Command) error {
 		}
 	}
 	return nil
+}
+
+func singlePathComponent(name string) bool {
+	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && !strings.ContainsAny(name, "/\\")
 }
 
 // pathInside reports whether path is root or inside it.
