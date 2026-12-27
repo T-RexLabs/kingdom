@@ -24,6 +24,10 @@ type Toolchain struct {
 	// Roots are the read-only grants it adds; Env the variables it sets.
 	Roots []string
 	Env   []string
+	// PathFolders are the PATH folders whose programs need it, such as a
+	// version manager's shims; a command that can't get the toolchain
+	// doesn't get them either.
+	PathFolders []string
 	// Seed lists what each run's home needs before its commands start.
 	Seed []SeedEntry
 	// Agent is the Java agent jar that points a command's JVMs at its proxy.
@@ -93,13 +97,13 @@ func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
 	if uv, ok := d.uv(python); ok {
 		toolchains = append(toolchains, uv)
 	}
-	seen := map[string]bool{}
+	var seen []string
 	for _, entry := range filepath.SplitList(opts.PathList) {
 		shims := resolve(entry)
-		if shims == "" || filepath.Base(shims) != "shims" || seen[shims] {
+		if shims == "" || filepath.Base(shims) != "shims" || slices.ContainsFunc(seen, func(path string) bool { return samePath(path, shims) }) {
 			continue
 		}
-		seen[shims] = true
+		seen = append(seen, shims)
 		if manager := d.versionManager(shims); manager.Name != "" {
 			toolchains = append(toolchains, manager)
 		}

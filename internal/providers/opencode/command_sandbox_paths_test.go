@@ -261,3 +261,43 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 		t.Errorf("settings = %q, %v", data, err)
 	}
 }
+
+// A version manager whose linked version was removed since Kingdom started
+// is left out with its shims, so a command finds the next match on PATH
+// instead of a shim it can't run.
+func TestOpenCodeShellAccessDropsShimsWithTheirManager(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, pyenv, brew, version := filepath.Join(root, "workspace"), filepath.Join(root, "pyenv"), filepath.Join(root, "brew", "bin"), filepath.Join(root, "python-3.13")
+	shims := filepath.Join(pyenv, "shims")
+	for _, directory := range []string{workspace, shims, brew, version} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := commandSandboxConfig{
+		tools: shelltools.Tools{Path: []string{shims, brew}, Roots: []string{shims, brew}},
+		languages: []shelltools.Toolchain{{
+			Name: "Python (pyenv)", Status: shelltools.Available, Roots: []string{pyenv, version},
+			Env: []string{"PYENV_ROOT=" + pyenv}, PathFolders: []string{shims},
+		}},
+	}
+	access, err := cfg.shellAccess(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(access.path, []string{shims, brew}) || !slices.Equal(access.env, []string{"PYENV_ROOT=" + pyenv}) {
+		t.Fatalf("path %v, env %v: want the shims and the manager", access.path, access.env)
+	}
+	if err := os.Remove(version); err != nil {
+		t.Fatal(err)
+	}
+	if access, err = cfg.shellAccess(workspace); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(access.path, []string{brew}) || len(access.env) != 0 || slices.Contains(access.roots, pyenv) {
+		t.Errorf("path %v, env %v, roots %v: want the manager and its shims left out", access.path, access.env, access.roots)
+	}
+}

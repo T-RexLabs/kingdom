@@ -42,7 +42,8 @@ const (
 // and installed versions; the folders that linked versions really live in;
 // and the manager's own install folder when it lies outside the root. A
 // shims folder is a manager's only when its shims name the folder around it,
-// so no path read from a file is shared on its own. Only the first manager
+// and the folders beyond the root follow the rules for install folders, so
+// no path read from a file is shared on its own. Only the first manager
 // of each kind on PATH is shared, as a command gets one root variable per
 // manager; a later one is left out. Name is empty when the shims belong to
 // no supported manager. Callers ask in PATH order.
@@ -62,7 +63,7 @@ func (d *discovery) versionManager(shims string) Toolchain {
 		toolchain.Status, toolchain.Reason = LeftOut, reason
 		return toolchain
 	}
-	if first, found := d.managers[manager.variable]; found && first != shims {
+	if first, found := d.managers[manager.variable]; found && !samePath(first, shims) {
 		toolchain.Status, toolchain.Reason = LeftOut, fmt.Sprintf(reasonShadowed, manager.name)
 		return toolchain
 	}
@@ -70,6 +71,7 @@ func (d *discovery) versionManager(shims string) Toolchain {
 	toolchain.Status, toolchain.Note = Available, noteVersions
 	toolchain.Roots = []string{resolved}
 	toolchain.Env = []string{manager.variable + "=" + resolved}
+	toolchain.PathFolders = []string{shims}
 	if install := d.managerInstall(program, resolved); install != "" {
 		toolchain.Roots = append(toolchain.Roots, install)
 	}
@@ -82,7 +84,7 @@ func (d *discovery) versionManager(shims string) Toolchain {
 		}
 		if !within(resolved, version) {
 			// A version linked from elsewhere, such as a Homebrew Python.
-			if status, _, _ := d.classify(version); status != Available {
+			if !d.installFolder(version) {
 				continue
 			}
 			toolchain.Roots = append(toolchain.Roots, version)
@@ -95,21 +97,29 @@ func (d *discovery) versionManager(shims string) Toolchain {
 
 // managerInstall is the folder that the manager's program really lives in,
 // with the install folder around a bin or libexec folder (a Homebrew keg),
-// when it is outside root and the sharing rules allow it.
+// when it is outside root and may be shared.
 func (d *discovery) managerInstall(program, root string) string {
 	program = resolve(program)
 	if program == "" || within(root, program) {
 		return ""
 	}
 	location := filepath.Dir(program)
-	folder := location
-	if name := filepath.Base(location); (name == "bin" || name == "libexec") && !d.shared(filepath.Dir(location)) {
-		folder = filepath.Dir(location)
+	if name := filepath.Base(location); (name == "bin" || name == "libexec") && d.installFolder(filepath.Dir(location)) {
+		return filepath.Dir(location)
 	}
-	if status, _, resolved := d.classify(folder); status == Available {
-		return resolved
+	if d.installFolder(location) {
+		return location
 	}
 	return ""
+}
+
+// installFolder reports whether a resolved folder named by a manager's shims
+// or its versions may be shared outside the manager's root: never inside
+// home, where it may sit beside credentials, nor a folder directly inside
+// the filesystem root.
+func (d *discovery) installFolder(folder string) bool {
+	status, _, _ := d.classify(folder)
+	return status == Available && !d.inHome(folder) && !d.shared(folder)
 }
 
 // readShim reads the first shim in a shims folder for the manager's root

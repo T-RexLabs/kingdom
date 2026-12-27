@@ -95,7 +95,8 @@ func TestVersionManagerSharesHomebrewPyenvAndLinkedVersions(t *testing.T) {
 	pyenv := toolchains[0]
 	wantRoots := []string{root, keg, h.at("brew", "Cellar", "python", "3.13")}
 	if pyenv.Name != "Python (pyenv)" || pyenv.Path != root || pyenv.Status != Available || pyenv.Note != noteVersions ||
-		pyenv.Detail != "3.12.8, brew-3.13" || !slices.Equal(pyenv.Roots, wantRoots) || !slices.Equal(pyenv.Env, []string{"PYENV_ROOT=" + root}) {
+		pyenv.Detail != "3.12.8, brew-3.13" || !slices.Equal(pyenv.Roots, wantRoots) || !slices.Equal(pyenv.Env, []string{"PYENV_ROOT=" + root}) ||
+		!slices.Equal(pyenv.PathFolders, []string{filepath.Join(root, "shims")}) {
 		t.Errorf("pyenv = %+v, want roots %v", pyenv, wantRoots)
 	}
 }
@@ -145,6 +146,38 @@ func TestVersionManagerLeavesOutShimsItCannotTrust(t *testing.T) {
 		toolchains[1].Name != "Go (goenv)" || toolchains[1].Status != LeftOut || toolchains[1].Reason != reasonProtected ||
 		len(toolchains[0].Roots)+len(toolchains[1].Roots) != 0 {
 		t.Errorf("toolchains = %+v", toolchains)
+	}
+}
+
+// Folders a shim or a version link names beyond the root follow the rules
+// for install folders: nothing else in home, nothing directly under the
+// filesystem root. A crafted shims folder can't share credentials.
+func TestVersionManagerSharesNoHomeFolderBeyondItsRoot(t *testing.T) {
+	h := newManagerHost(t)
+	root := h.at("work", "x")
+	h.write(h.at("home", ".ssh", "id_ed25519"), "secret", 0o600)
+	h.write(h.at("home", ".ssh", "fake"), "#!/bin/sh\n", 0o755)
+	h.write(h.at("home", ".aws", "credentials"), "secret", 0o600)
+	h.mkdir(h.at("home", "miniconda3", "bin"))
+	h.mkdir(h.at("home", ".local", "share", "app", "python", "bin"))
+	h.write(filepath.Join(root, "shims", "python"), shimFor("PYENV_ROOT", root, h.at("home", ".ssh", "fake")), 0o755)
+	h.link(h.at("home", ".aws"), filepath.Join(root, "versions", "aws"))
+	h.link(h.at("home", "miniconda3"), filepath.Join(root, "versions", "conda"))
+	h.link(h.at("home", ".local", "share", "app", "python"), filepath.Join(root, "versions", "app"))
+	h.link(h.at("home"), filepath.Join(root, "versions", "home"))
+
+	_, toolchains := h.discover(nil, filepath.Join(root, "shims"))
+	if len(toolchains) != 1 || toolchains[0].Status != Available || !slices.Equal(toolchains[0].Roots, []string{root}) || toolchains[0].Detail != "" {
+		t.Errorf("toolchains = %+v, want only the root shared", toolchains)
+	}
+}
+
+// A shims folder with no shim yet names no manager.
+func TestVersionManagerNeedsAShim(t *testing.T) {
+	h := newManagerHost(t)
+	h.mkdir(h.at("home", ".pyenv", "shims"))
+	if tools, toolchains := h.discover(nil, h.at("home", ".pyenv", "shims")); len(toolchains) != 0 || tools.Folders[0].Reason != reasonShims {
+		t.Errorf("folders %+v toolchains %+v", tools.Folders, toolchains)
 	}
 }
 
