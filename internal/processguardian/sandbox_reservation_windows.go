@@ -20,6 +20,9 @@ func attachGuardianReservation(_ *exec.Cmd, sandbox *SandboxSpec) error {
 	if sandbox != nil && sandbox.Chromium {
 		return fmt.Errorf("sandboxed Chromium is unsupported on Windows")
 	}
+	if sandbox != nil && sandbox.InboundPort != nil && sandbox.InboundPort.Socket != nil {
+		return fmt.Errorf("a Windows inbound port has no socket: the command listens itself")
+	}
 	if sandbox == nil || sandbox.ProxyURL == "" {
 		return nil
 	}

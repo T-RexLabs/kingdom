@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -59,12 +60,15 @@ func runLinuxSandboxPayload() (int, error) {
 		return 0, err
 	}
 	defer closeFiles(extraFiles...)
-	if len(payload.Relays) > 0 {
+	if len(payload.Relays) > 0 || payload.Inbound != 0 {
 		stream, err := linuxRelayConn(relay)
 		if err != nil {
 			return 0, err
 		}
 		defer stream.Close()
+		if payload.Inbound != 0 {
+			go deliverLinuxInboundConnections(stream, payload.Inbound)
+		}
 		for index, port := range payload.Relays {
 			listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 			if err != nil {
@@ -224,21 +228,70 @@ func sendLinuxRelayConnections(listener *net.TCPListener, relay *net.UnixConn, t
 	}
 }
 
-// forwardLinuxSandboxRelay connects each relayed connection to its tagged
-// host target.
-func forwardLinuxSandboxRelay(file *os.File, targets []linuxRelayTarget) {
+// serveLinuxSandboxRelay runs the guardian's end of the relay. It connects
+// each namespace connection to its tagged host target and, with an inbound
+// listener, hands each host connection to the namespace.
+func serveLinuxSandboxRelay(file *os.File, targets []linuxRelayTarget, inbound *net.TCPListener) {
 	relay, err := linuxRelayConn(file)
 	_ = file.Close()
 	if err != nil {
 		return
 	}
 	defer relay.Close()
+	if inbound != nil {
+		go sendLinuxRelayConnections(inbound, relay, 0)
+	}
 	// Each target has its own limit, so connections to one granted port
 	// cannot starve the broker or another port.
-	active := make([]chan struct{}, len(targets))
+	active := make([]linuxRelaySlots, len(targets))
 	for index := range active {
-		active[index] = make(chan struct{}, 32)
+		active[index] = make(linuxRelaySlots, linuxRelayStreams)
 	}
+	receiveLinuxRelayConnections(relay, func(index byte, client *os.File) bool {
+		if int(index) >= len(targets) {
+			return false
+		}
+		target := targets[index]
+		return active[index].run(func() { forwardLinuxRelayStream(client, target) })
+	})
+}
+
+// deliverLinuxInboundConnections connects each host connection the guardian
+// passes to the command's listener on port, on either loopback address.
+func deliverLinuxInboundConnections(relay *net.UnixConn, port int) {
+	target := linuxRelayTarget{
+		network: "tcp", address: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		alternate: net.JoinHostPort("::1", strconv.Itoa(port)),
+	}
+	slots := make(linuxRelaySlots, linuxRelayStreams)
+	receiveLinuxRelayConnections(relay, func(index byte, client *os.File) bool {
+		return index == 0 && slots.run(func() { forwardLinuxRelayStream(client, target) })
+	})
+}
+
+// linuxRelayStreams bounds the connections one relay target carries at once.
+const linuxRelayStreams = 32
+
+type linuxRelaySlots chan struct{}
+
+// run starts forward if a slot is free.
+func (slots linuxRelaySlots) run(forward func()) bool {
+	select {
+	case slots <- struct{}{}:
+		go func() {
+			defer func() { <-slots }()
+			forward()
+		}()
+		return true
+	default:
+		return false
+	}
+}
+
+// receiveLinuxRelayConnections reads connections tagged with a target index
+// until the relay closes. accept takes ownership of a connection it accepts;
+// one it refuses is closed.
+func receiveLinuxRelayConnections(relay *net.UnixConn, accept func(byte, *os.File) bool) {
 	packet := make([]byte, 1)
 	control := make([]byte, unix.CmsgSpace(4))
 	for {
@@ -258,18 +311,7 @@ func forwardLinuxSandboxRelay(file *os.File, targets []linuxRelayTarget) {
 			for _, fd := range fds {
 				unix.CloseOnExec(fd)
 				client := os.NewFile(uintptr(fd), "sandbox-relay-connection")
-				if int(packet[0]) >= len(targets) || flags&(unix.MSG_TRUNC|unix.MSG_CTRUNC) != 0 {
-					_ = client.Close()
-					continue
-				}
-				target, slots := targets[packet[0]], active[packet[0]]
-				select {
-				case slots <- struct{}{}:
-					go func() {
-						defer func() { <-slots }()
-						forwardLinuxRelayStream(client, target)
-					}()
-				default:
+				if flags&(unix.MSG_TRUNC|unix.MSG_CTRUNC) != 0 || !accept(packet[0], client) {
 					_ = client.Close()
 				}
 			}
@@ -285,6 +327,9 @@ func forwardLinuxRelayStream(file *os.File, target linuxRelayTarget) {
 	}
 	defer conn.Close()
 	peer, err := net.DialTimeout(target.network, target.address, 2*time.Second)
+	if err != nil && target.alternate != "" {
+		peer, err = net.DialTimeout(target.network, target.alternate, 2*time.Second)
+	}
 	if err != nil {
 		return
 	}

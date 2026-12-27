@@ -47,6 +47,9 @@ const (
 	// FailureDescendantLeak means the command ended but left processes behind,
 	// which the guardian stopped.
 	FailureDescendantLeak = "provider_descendant_leak"
+	// FailureListenerExposed means the command listened on its inbound port
+	// beyond loopback, so the guardian stopped it.
+	FailureListenerExposed = "provider_listener_exposed"
 )
 
 // Command contains the guarded executable metadata supplied over private
@@ -117,6 +120,25 @@ type SandboxSpec struct {
 	// rendezvous service under its own process ID for its helpers. Linux
 	// needs nothing for it; Windows refuses it.
 	Chromium bool `json:",omitempty"`
+	// InboundPort is the one TCP port on which the command may serve the
+	// host, on loopback only.
+	InboundPort *InboundPort `json:",omitempty"`
+}
+
+// InboundPort lets the host connect to the command's listener on Port.
+type InboundPort struct {
+	Port int
+	// Socket owns Port for the command's life, as
+	// commandsandbox.ReserveInboundPort makes it, and the guardian keeps it
+	// until the command is proven stopped. The caller owns its copy.
+	//   - macOS: a hold on [::]:Port. The command listens on 127.0.0.1 or ::1
+	//     itself, and the guardian also holds Port on every other address of
+	//     this Mac, so the command cannot serve the network.
+	//   - Linux: a listener on 127.0.0.1:Port. The guardian relays each
+	//     connection to the command's listener on Port in its own network
+	//     namespace.
+	//   - Windows: none. The command listens itself; under construction.
+	Socket *os.File `json:"-"`
 }
 
 // LoopbackPort grants TCP connections to 127.0.0.1:Port.

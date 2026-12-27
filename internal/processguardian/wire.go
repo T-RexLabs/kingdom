@@ -204,6 +204,10 @@ func validateSandboxSpec(command Command) error {
 			return fmt.Errorf("sandbox loopback port %d must be a distinct unprivileged TCP port other than the broker's", grant.Port)
 		}
 	}
+	if inbound := sandbox.InboundPort; inbound != nil && (inbound.Port < 1024 || inbound.Port > 65535 || inbound.Port == brokerPort ||
+		slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Port == inbound.Port })) {
+		return fmt.Errorf("sandbox inbound port %d must be an unprivileged TCP port other than the broker's and the loopback ports", inbound.Port)
+	}
 	return nil
 }
 

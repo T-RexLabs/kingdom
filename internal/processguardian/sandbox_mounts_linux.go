@@ -202,6 +202,9 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		payload.Relays = append(payload.Relays, grant.Port)
 		payload.targets = append(payload.targets, linuxRelayTarget{network: "tcp4", address: net.JoinHostPort("127.0.0.1", strconv.Itoa(grant.Port))})
 	}
+	if spec.InboundPort != nil {
+		payload.Inbound = spec.InboundPort.Port
+	}
 	mountArgs, binds, files, err := linuxSandboxWorkspaceBinds(workspaceFile, workspace, spec.ReadOnlyWorkspace, layout.pins, layout.writable)
 	if err != nil {
 		return nil, linuxSandboxPayload{}, nil, err

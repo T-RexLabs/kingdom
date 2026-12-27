@@ -342,6 +342,7 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 	if spec.ProxySocket != "" {
 		return command, policy, fmt.Errorf("Windows sandbox requires a packaged TCP proxy")
 	}
+	policy.inbound = spec.InboundPort != nil
 	if spec.ProxyURL != "" {
 		policy.proxy, err = windowsSandboxProxyEndpoint(spec.ProxyURL)
 		if err != nil {
