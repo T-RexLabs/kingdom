@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -107,6 +108,29 @@ echo done`
 	for _, path := range []string{"node_modules/dep.js", "web/node_modules/pkg/index.js"} {
 		if content, err := os.ReadFile(filepath.Join(workspace, path)); err != nil || string(content) != "dep\n" {
 			t.Fatalf("%s = %q, %v", path, content, err)
+		}
+	}
+}
+
+// A command gets its own variables besides the sandbox's, and none of them
+// can replace one the sandbox sets.
+func TestSandboxVariablesReachTheCommandWithoutReplacingTheSandboxs(t *testing.T) {
+	runner := serveTestRunner(t)
+	workspace := serveTestDirectory(t)
+	output, result := runServeTestCommand(t, runner, workspace, &SandboxSpec{Variables: []string{"PORT=4173", "GREETING=hello world"}}, `printf '%s %s' "$PORT" "$GREETING"`)
+	if output != "4173 hello world" || result.ExitCode != 0 {
+		t.Fatalf("output %q, result %+v", output, result)
+	}
+	for _, variable := range []string{"HOME=/tmp", "PATH=/tmp", "TMPDIR=/tmp"} {
+		handle, err := runner.Start(t.Context(), Command{
+			Path: "/bin/sh", Args: []string{"-c", "echo ran"}, Dir: workspace,
+			Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: serveTestDirectory(t), HomeDir: serveTestDirectory(t), Variables: []string{variable}},
+		}, func(context.Context, Ownership) error { return nil })
+		if err == nil {
+			_, _ = handle.Wait(t.Context())
+		}
+		if err == nil || !strings.Contains(err.Error(), "set by the sandbox") {
+			t.Errorf("%s: launch error %v, want a refusal", variable, err)
 		}
 	}
 }

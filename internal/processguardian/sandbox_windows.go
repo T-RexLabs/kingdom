@@ -353,6 +353,9 @@ func windowsSandboxCommand(command Command) (Command, windowsSandboxPolicy, erro
 		}
 	}
 	command.Env = append(windowsSandboxEnvironment(command.Env, spec.Path, spec.ProxyURL, windowsRoot, system, scratch, home), spec.Environment...)
+	if command.Env, err = appendSandboxVariables(command.Env, spec.Variables); err != nil {
+		return command, policy, err
+	}
 	return command, policy, nil
 }
 

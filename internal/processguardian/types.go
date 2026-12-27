@@ -97,6 +97,9 @@ type SandboxSpec struct {
 	// caller creates the ones the command needs first.
 	ReadOnlyWorkspace bool     `json:",omitempty"`
 	WritableNames     []string `json:",omitempty"`
+	// Variables are NAME=value entries the command gets besides the ones the
+	// sandbox sets, which they cannot replace.
+	Variables []string `json:",omitempty"`
 	// TrackScratch records the application-owned scratch and home before release.
 	TrackScratch bool `json:"-"`
 	ProxyURL     string

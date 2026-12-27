@@ -1,6 +1,7 @@
 package processguardian
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -89,4 +90,30 @@ func sandboxHomeEnvironment(visible string) []string {
 		env = append(env, folder.name+"="+visible+"/"+folder.leaf)
 	}
 	return env
+}
+
+// appendSandboxVariables adds a command's own variables to the environment
+// its sandbox built. None may replace a variable the sandbox set. Windows
+// names ignore case.
+func appendSandboxVariables(environment, variables []string) ([]string, error) {
+	key := func(name string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(name)
+		}
+		return name
+	}
+	set := make(map[string]bool, len(environment))
+	for _, entry := range environment {
+		name, _, _ := strings.Cut(entry, "=")
+		set[key(name)] = true
+	}
+	for _, entry := range variables {
+		name, _, _ := strings.Cut(entry, "=")
+		if set[key(name)] {
+			return nil, fmt.Errorf("sandbox variable %s is set by the sandbox", name)
+		}
+		set[key(name)] = true
+		environment = append(environment, entry)
+	}
+	return environment, nil
 }

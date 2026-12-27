@@ -144,6 +144,14 @@ func validateSandboxSpec(command Command) error {
 	if err := validateToolchainEnvironment(sandbox); err != nil {
 		return err
 	}
+	seenVariables := map[string]bool{}
+	for _, variable := range sandbox.Variables {
+		name, _, found := strings.Cut(variable, "=")
+		if !found || !variableName(name) || strings.ContainsRune(variable, 0) || seenVariables[strings.ToUpper(name)] {
+			return fmt.Errorf("sandbox variable %q must be a distinct NAME=value entry", name)
+		}
+		seenVariables[strings.ToUpper(name)] = true
+	}
 	for _, hidden := range sandbox.HiddenPaths {
 		inside := false
 		for _, root := range sandbox.ToolchainRoots {
@@ -197,6 +205,15 @@ func validateSandboxSpec(command Command) error {
 		}
 	}
 	return nil
+}
+
+// variableName is a portable environment variable name: letters, digits and
+// underscores, not starting with a digit.
+func variableName(name string) bool {
+	if name == "" || (name[0] >= '0' && name[0] <= '9') {
+		return false
+	}
+	return strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") == ""
 }
 
 func singlePathComponent(name string) bool {
