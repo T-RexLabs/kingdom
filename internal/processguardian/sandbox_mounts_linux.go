@@ -193,6 +193,9 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 			payload.Env = append(payload.Env, name+"="+spec.ProxyURL)
 		}
 	}
+	if payload.Env, err = appendSandboxVariables(payload.Env, spec.Variables); err != nil {
+		return nil, linuxSandboxPayload{}, nil, err
+	}
 	// The namespace has its own loopback. Each granted host port is served
 	// there by a relay to exactly that port on the host's IPv4 loopback.
 	for _, grant := range spec.LoopbackPorts {

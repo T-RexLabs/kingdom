@@ -258,6 +258,9 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		}
 		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
 	}
+	if env, err = appendSandboxVariables(env, spec.Command.Sandbox.Variables); err != nil {
+		return err
+	}
 	if err := prepareSeatbeltExecDescriptors(execStatus.Fd(), spec.ExtraFiles); err != nil {
 		return err
 	}
