@@ -89,7 +89,7 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 make verify
 ```
 
-`make verify` runs the main Go and web checks, race tests, vet, coverage, and contract checks. Its Go checks run Kingdom against a real OpenCode server, using the pinned release it downloads. Use `make help` to see the available targets, including the frontend development server.
+`make verify` runs the main Go and web checks, race tests, vet, Go formatting, coverage, and contract checks. Its Go checks run Kingdom against a real OpenCode server, using the pinned release it downloads. Use `make help` to see the available targets, including the frontend development server.
 
 ## For Maintainers
 

@@ -23,7 +23,7 @@ On Linux, stop any running Kingdom instance with its installed version before re
 
 | Command | What it checks |
 | --- | --- |
-| `make verify` | Go and web checks, race checks, vet, coverage, and generated contracts. The Go checks include the stock OpenCode tests, which run Kingdom's plugin in a real OpenCode server. |
+| `make verify` | Go and web checks, race checks, vet, Go formatting (`make fmt-check`), coverage, and generated contracts. The Go checks include the stock OpenCode tests, which run Kingdom's plugin in a real OpenCode server. |
 | `make test-web` | Web app unit tests. |
 | `make lint-web` | Web app lint rules. |
 | `make contracts-check` | Generated API types and theme contracts. |

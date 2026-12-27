@@ -17,8 +17,8 @@ PNPM_VERSION ?= 12.3.4
 OAPI_CODEGEN_VERSION ?= v2.4.1
 GOLANG_MIGRATE_VERSION ?= v4.18.2
 # The OpenCode release the stock tests run against: each platform's archive and
-# its SHA-256, from opencode-v2.rb in github.com/anomalyco/homebrew-tap at
-# 3bc3117. The version and checksums change together.
+# its SHA-256, as GitHub publishes them for the release's assets in
+# github.com/anomalyco/opencode. The version and checksums change together.
 OPENCODE_VERSION := 2.6.7
 OPENCODE_ARCHIVE_Darwin_arm64 := darwin-arm64.zip d9e33dc8611784f98bfdf290a43fa3cd08c6c3da81e241bea583fe09c728ce51
 OPENCODE_ARCHIVE_Darwin_x86_64 := darwin-x64-baseline.zip f903b6fc3554c1531b8425da925681b14f29a489ca35858851731ed85d7754f1
@@ -110,7 +110,7 @@ vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...
 
 fmt-check: ## Check that every Go file is gofmt-formatted
-	@unformatted="$$($(GOFMT) -l $$(git ls-files '*.go'))"; \
+	@unformatted="$$($(GOFMT) -l $$(git ls-files '*.go'))" || exit 1; \
 	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
 
 coverage-core: test ## Check the core coverage gate
