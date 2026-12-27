@@ -35,13 +35,13 @@ The file must match Kingdom's schema exactly: an unknown field, `PORT` in `env`,
 The dev server runs in the same sandbox as the crew's shell commands, with these differences:
 
 - It reads the project but writes only in generated folders, such as `node_modules`, `.venv`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo` and `.parcel-cache`, at any depth. Kingdom creates the build caches before it starts, so it never changes your source files.
-- It has no network access. Its `setup` reaches the package registries the crew's builder may reach, and also writes only generated folders.
+- It has no network access. Its `setup` reaches the package registries the run's builder may reach (with several building steps, only what all of them may reach), and also writes only generated folders.
 - It serves only this computer, at `http://localhost:<port>/`. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
 - On macOS its file watcher polls every 0.3 s, because the sandbox keeps FSEvents out of reach.
 
 ## Setup
 
-Before the server starts, Kingdom runs `setup` if it never succeeded for this run, if its command or the contents of its inputs changed since, or when you ask it to reinstall. It waits for the crew's shell commands running in the folder to finish, and theirs wait for it, so neither sees the other's half-written packages. The preview shows **Installing** meanwhile, with the install's output. A failed install crashes the preview with its output, and the server doesn't start.
+Before the server starts, Kingdom runs `setup` if it never succeeded for this run's folder, if its command or the contents of its inputs changed since, or when you ask it to reinstall; without a `setup`, reinstalling just restarts the preview. If the crew removes the installed packages themselves, reinstall. It waits for the crew's shell commands running in the folder to finish, and theirs wait for it, so neither sees the other's half-written packages. The preview shows **Installing** meanwhile, with the install's output. A failed install crashes the preview with its output, and the server doesn't start.
 
 ## Its Life
 

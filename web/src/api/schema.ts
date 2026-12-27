@@ -1436,7 +1436,7 @@ export interface paths {
         put?: never;
         /**
          * Reinstall the run's live preview's dependencies.
-         * @description Stops the preview, runs its setup from kingdom.yaml whatever changed, and starts it again on the same port.
+         * @description Stops the preview, runs its setup from kingdom.yaml whatever changed, and starts it again on the same port. Without a setup it restarts the preview.
          */
         post: operations["reinstallRunPreview"];
         delete?: never;

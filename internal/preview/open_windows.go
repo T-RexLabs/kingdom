@@ -11,3 +11,8 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 	}
 	return regularOnly(file, name)
 }
+
+// folderIdentity is not known on Windows: a folder that was created again
+// gets its setup again only on Reinstall. Windows support is under
+// construction.
+func folderIdentity(string) (string, error) { return "", nil }

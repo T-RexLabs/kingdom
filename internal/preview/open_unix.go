@@ -3,6 +3,7 @@
 package preview
 
 import (
+	"fmt"
 	"os"
 	"syscall"
 )
@@ -16,4 +17,18 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 		return nil, err
 	}
 	return regularOnly(file, name)
+}
+
+// folderIdentity names the folder object itself, so a folder that was
+// removed and created again, without its installed packages, is told apart.
+func folderIdentity(folder string) (string, error) {
+	info, err := os.Stat(folder)
+	if err != nil {
+		return "", err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "", nil
+	}
+	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino), nil
 }

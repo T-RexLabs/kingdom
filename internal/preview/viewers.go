@@ -69,10 +69,11 @@ func (p *preview) publish(event Event) {
 	}
 }
 
-// armIdleLocked starts the idle timer of a running preview that no one
-// views. The caller holds p.mu.
+// armIdleLocked starts the idle timer of a running server that no one
+// views. An install is work in progress, not an idle server, so it never
+// pauses. The caller holds p.mu.
 func (p *preview) armIdleLocked(m *Manager) {
-	if p.server == nil && p.install == nil || len(p.viewers) > 0 || p.idle != nil {
+	if p.server == nil || len(p.viewers) > 0 || p.idle != nil {
 		return
 	}
 	idle := &idleTimer{}
