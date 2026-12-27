@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"kingdom/internal/securefs"
@@ -31,7 +33,8 @@ var protectedRootSegments = map[string]struct{}{
 
 // Generated directories are excluded from project content, not reserved paths.
 // Regular files with these names remain eligible, and links remain visible to
-// identity-checked restore cleanup without following their targets.
+// identity-checked restore cleanup without following their targets. They are
+// installed packages, virtual environments and build caches.
 var generatedDirectoryNames = map[string]struct{}{
 	"node_modules":  {},
 	".venv":         {},
@@ -42,6 +45,16 @@ var generatedDirectoryNames = map[string]struct{}{
 	".tox":          {},
 	".nox":          {},
 	".terraform":    {},
+	".next":         {},
+	".nuxt":         {},
+	".svelte-kit":   {},
+	".turbo":        {},
+	".parcel-cache": {},
+}
+
+// GeneratedDirectoryNames lists the generated directory names, sorted.
+func GeneratedDirectoryNames() []string {
+	return slices.Sorted(maps.Keys(generatedDirectoryNames))
 }
 
 // How Kingdom records what is at a path. A link is project content of its own:
