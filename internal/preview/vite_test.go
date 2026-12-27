@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/foldergate"
 	"kingdom/internal/processguardian"
 )
 
@@ -22,7 +23,10 @@ const viteAppEnv = "KINGDOM_TEST_PREVIEW_VITE"
 
 // toolchainSandboxes give the server the Node toolchain, as an agent's
 // shell has it.
-type toolchainSandboxes struct{ roots, path []string }
+type toolchainSandboxes struct {
+	testSandboxes
+	roots, path []string
+}
 
 func (s toolchainSandboxes) ServerSandbox(_ context.Context, workspace, _, scratch, home string) (processguardian.SandboxSpec, error) {
 	return processguardian.SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home, ToolchainRoots: s.roots, Path: s.path}, nil
@@ -44,7 +48,7 @@ func TestViteServesEditsAsAPreview(t *testing.T) {
 	}
 	bin := filepath.Dir(node)
 	f := newPreviewFixture(t, "preview:\n  command: exec node_modules/.bin/vite --port \"$PORT\" --strictPort\n  start_timeout: 60\n")
-	f.manager.cfg.Sandboxes = toolchainSandboxes{roots: []string{filepath.Dir(bin)}, path: []string{bin}}
+	f.manager.cfg.Sandboxes = toolchainSandboxes{testSandboxes: testSandboxes{gates: foldergate.New()}, roots: []string{filepath.Dir(bin)}, path: []string{bin}}
 	if output, err := exec.Command("cp", "-R", app+"/.", f.runs.folder).CombinedOutput(); err != nil {
 		t.Fatalf("copy the app: %v %s", err, output)
 	}

@@ -34,6 +34,32 @@
           "type": "string",
           "pattern": "^/"
         },
+        "setup": {
+          "description": "Installs the server's dependencies before it starts, when its inputs changed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {
+            "command": {
+              "description": "Shell command that installs the dependencies, such as npm ci.",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "inputs": {
+              "description": "Files, inside and relative to the run's folder, whose contents decide when setup runs again, such as lockfiles.",
+              "type": "array",
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {"type": "string", "minLength": 1}
+            },
+            "timeout": {
+              "description": "Seconds the install may take.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            }
+          }
+        },
         "start_timeout": {
           "description": "Seconds the server has to answer before Kingdom stops it.",
           "type": "integer",

@@ -72,7 +72,7 @@ func (p *preview) publish(event Event) {
 // armIdleLocked starts the idle timer of a running preview that no one
 // views. The caller holds p.mu.
 func (p *preview) armIdleLocked(m *Manager) {
-	if p.server == nil || len(p.viewers) > 0 || p.idle != nil {
+	if p.server == nil && p.install == nil || len(p.viewers) > 0 || p.idle != nil {
 		return
 	}
 	idle := &idleTimer{}
