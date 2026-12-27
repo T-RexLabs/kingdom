@@ -29,7 +29,6 @@ import (
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
-	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/external"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/localauth"
@@ -135,7 +134,9 @@ type installConfig struct {
 			ToolchainRoots []string `yaml:"toolchain_roots,omitempty"`
 		} `yaml:"sandbox,omitempty"`
 	} `yaml:"provider"`
-	GitHub struct {
+	RexyPlanner *rexyPlannerConfig `yaml:"rexy_planner,omitempty"`
+	RexyAdvisor *rexyAdvisorConfig `yaml:"rexy_architecture_advisor,omitempty"`
+	GitHub      struct {
 		SharedApp struct {
 			Slug     string `yaml:"slug"`
 			ClientID string `yaml:"client_id"`
@@ -337,6 +338,10 @@ func runInitCommand(stdout io.Writer, args []string) error {
 	}
 
 	kingdomHome := filepath.Join(absProjectPath, defaultInstallDirName)
+	cfg, err := initInstallConfig(kingdomHome, opts, autonomousApprovals)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(kingdomHome, 0o755); err != nil {
 		return fmt.Errorf("create kingdom home: %w", err)
 	}
@@ -355,22 +360,6 @@ func runInitCommand(stdout io.Writer, args []string) error {
 		return fmt.Errorf("create logs directory: %w", err)
 	}
 
-	cfg := defaultInstallConfig(kingdomHome)
-	cfg.Publish.Mode = strings.ToLower(strings.TrimSpace(opts.publishMode))
-	cfg.Governance.AutonomousApprovals = boolPtr(autonomousApprovals)
-	cfg.Provider.Engine = strings.ToLower(strings.TrimSpace(opts.providerEngine))
-	cfg.Server.Listen = strings.TrimSpace(opts.listen)
-	cfg.Server.BasePath = strings.TrimSpace(opts.basePath)
-	// Capture the validator's normalized return back into cfg before
-	// writing — otherwise `kd init --base-path v1` would persist
-	// `server.base_path: v1` to disk even though the validator on
-	// read normalizes to `/v1`. Read-time normalization saves
-	// runtime correctness; capturing the canonicalized form here is
-	// what keeps the config file itself canonical.
-	cfg, err = readInstallConfigFromStruct(cfg)
-	if err != nil {
-		return err
-	}
 	if err := writeInstallConfig(filepath.Join(kingdomHome, defaultConfigFileName), cfg, true); err != nil {
 		return err
 	}
@@ -381,6 +370,22 @@ func runInitCommand(stdout io.Writer, args []string) error {
 
 	_, err = fmt.Fprintf(stdout, "initialized kingdom scaffold at %s\n", kingdomHome)
 	return err
+}
+
+func initInstallConfig(kingdomHome string, opts initCommandOptions, autonomousApprovals bool) (installConfig, error) {
+	cfg := defaultInstallConfig(kingdomHome)
+	cfg.Publish.Mode = opts.publishMode
+	cfg.Governance.AutonomousApprovals = boolPtr(autonomousApprovals)
+	cfg.Provider.Engine = opts.providerEngine
+	cfg.Server.Listen = opts.listen
+	cfg.Server.BasePath = opts.basePath
+	if opts.rexyBinaryPath != "" || opts.rexyModel != "" || opts.rexyProvider != "" || opts.rexyAccount != "" || opts.rexyEffort != "" {
+		if !strings.EqualFold(strings.TrimSpace(opts.providerEngine), "rexy") {
+			return installConfig{}, fmt.Errorf("--rexy-binary-path and --rexy-model require --provider-engine rexy")
+		}
+		cfg.RexyPlanner = &rexyPlannerConfig{BinaryPath: opts.rexyBinaryPath, Model: opts.rexyModel, Provider: opts.rexyProvider, Account: opts.rexyAccount, Effort: opts.rexyEffort}
+	}
+	return readInstallConfigFromStruct(cfg)
 }
 
 func runCleanCommand(stdout io.Writer, args []string) error {
@@ -604,45 +609,44 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	if err != nil {
 		return fmt.Errorf("load shell network policy: %w", err)
 	}
-	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(cfg.KingdomHome, "runtime"))
-	runHomes, err := runHomesRootFunc()
+	providers, err := configureWorkflowProvider(cfg, db, shellPolicy, resolvedConfigPath, credentialPath)
 	if err != nil {
-		return err
-	}
-	providerService, err := opencode.NewService(opencode.ServiceConfig{
-		BinaryPath:          cfg.Provider.BinaryPath,
-		WorkDir:             filepath.Dir(cfg.KingdomHome),
-		RuntimeRoot:         providerServiceRoot,
-		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
-		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
-		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(cfg.KingdomHome, cfg.DBPath, resolvedConfigPath, credentialPath),
-		RunHomesRoot:        runHomes,
-	})
-	if err != nil {
-		return fmt.Errorf("configure OpenCode service: %w", err)
+		return fmt.Errorf("configure %s workflow provider: %w", cfg.Provider.Engine, err)
 	}
 	// Registered before the consumers' cleanup: the shared provider must stay
 	// available until both planning and run consumers have finished draining.
 	defer func() {
-		if closeErr := providerService.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close OpenCode service: %w", closeErr))
+		if closeErr := providers.close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close provider service: %w", closeErr))
 		}
 	}()
 
+	plannerAgent, fixedPlanningModel, err := providers.planner(cfg.RexyPlanner, db)
+	if err != nil {
+		return err
+	}
+	advisor, advisorModel, err := configureRexyAdvisor(cfg.RexyAdvisor, db)
+	if err != nil {
+		return err
+	}
 	runtimeInstance, err := kingdom.NewRuntime(kingdom.Config{
-		DB:                  db,
-		StartupContext:      startupCtx,
-		Paths:               bootstrapPaths,
-		PolicyGuard:         shellPolicy,
-		ProviderEngine:      cfg.Provider.Engine,
-		GovernanceMode:      cfg.Provider.GovernanceMode,
-		AutonomousApprovals: cfg.Governance.AutonomousApprovals,
-		PublishMode:         cfg.Publish.Mode,
-		WorkspaceRoot:       filepath.Join(cfg.KingdomHome, "runtime"),
-		GuardianRuntimeRoot: providerServiceRoot,
-		YoloOutputRoot:      publishOutputRootFromConfig(cfg),
-		WorktreeRetention:   worktreeRetention,
-		Provider:            providerService,
+		DB:                      db,
+		StartupContext:          startupCtx,
+		Paths:                   bootstrapPaths,
+		PolicyGuard:             shellPolicy,
+		ProviderEngine:          cfg.Provider.Engine,
+		GovernanceMode:          cfg.Provider.GovernanceMode,
+		AutonomousApprovals:     cfg.Governance.AutonomousApprovals,
+		PublishMode:             cfg.Publish.Mode,
+		WorkspaceRoot:           filepath.Join(cfg.KingdomHome, "runtime"),
+		GuardianRuntimeRoot:     providers.openCodeRoot,
+		RexyGuardianRuntimeRoot: providers.rexyRoot,
+		YoloOutputRoot:          publishOutputRootFromConfig(cfg),
+		WorktreeRetention:       worktreeRetention,
+		Provider:                providers.openCode,
+		RexyWorkflow:            providers.rexy,
+		RexyAdvisor:             advisor,
+		RexyAdvisorModel:        advisorModel,
 	})
 	if err != nil {
 		if startupStopWasRequested() {
@@ -675,23 +679,27 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	}
 	defer themeStore.Close()
 	apiHandler, err := api.NewHandler(api.ServerConfig{
-		ThemeStore:                 themeStore,
-		DB:                         db,
-		StartupContext:             startupCtx,
-		BasePath:                   cfg.Server.BasePath,
-		AutonomousApprovalsDefault: cfg.Governance.AutonomousApprovals,
-		ProviderEngine:             cfg.Provider.Engine,
-		ProviderService:            providerService,
-		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
-		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
-		ProjectRoot:                filepath.Dir(cfg.KingdomHome),
-		RuntimeRoot:                filepath.Join(cfg.KingdomHome, "runtime"),
-		RetryEngine:                runtimeInstance.RetryEngine(),
-		DefaultPublishMode:         cfg.Publish.Mode,
-		OperatorCredential:         operatorCredential,
-		ExternalAdapter:            deps.externalAdapter,
-		GitHubSharedAppSlug:        cfg.GitHub.SharedApp.Slug,
-		GitHubSharedAppClientID:    cfg.GitHub.SharedApp.ClientID,
+		PlannerAgent:                plannerAgent,
+		FixedPlanningModel:          fixedPlanningModel,
+		RexyAdvisorModel:            advisorModel,
+		RexyAllBundledConsultations: cfg.RexyAdvisor != nil && cfg.RexyAdvisor.AllBundledConsultations,
+		ThemeStore:                  themeStore,
+		DB:                          db,
+		StartupContext:              startupCtx,
+		BasePath:                    cfg.Server.BasePath,
+		AutonomousApprovalsDefault:  cfg.Governance.AutonomousApprovals,
+		ProviderEngine:              cfg.Provider.Engine,
+		ProviderService:             providers.openCode,
+		ProviderModelCatalog:        providers.models,
+		ProviderPolicyPath:          bootstrapPaths.ProviderPolicyPath,
+		ProjectRoot:                 filepath.Dir(cfg.KingdomHome),
+		RuntimeRoot:                 filepath.Join(cfg.KingdomHome, "runtime"),
+		RetryEngine:                 runtimeInstance.RetryEngine(),
+		DefaultPublishMode:          cfg.Publish.Mode,
+		OperatorCredential:          operatorCredential,
+		ExternalAdapter:             deps.externalAdapter,
+		GitHubSharedAppSlug:         cfg.GitHub.SharedApp.Slug,
+		GitHubSharedAppClientID:     cfg.GitHub.SharedApp.ClientID,
 	})
 	if err != nil {
 		if startupStopWasRequested() {
@@ -837,7 +845,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 			skipGracefulSafetyNet = true
 			skipDBClose = true
 			forceErr := forceCloseSummon(runtimeInstance, apiHandler, server, stderr)
-			return errors.Join(forceErr, providerService.Close())
+			return errors.Join(forceErr, providers.close())
 		},
 	)
 	return err
@@ -2222,12 +2230,40 @@ func readInstallConfigFromStruct(cfg installConfig) (installConfig, error) {
 		return installConfig{}, fmt.Errorf("config server.base_path: %w", err)
 	}
 	cfg.Server.BasePath = basePath
-	if strings.TrimSpace(cfg.Provider.Engine) == "" {
-		cfg.Provider.Engine = "opencode"
+	if cfg.RexyPlanner != nil {
+		planner, err := cfg.RexyPlanner.normalized()
+		if err != nil {
+			return installConfig{}, err
+		}
+		cfg.RexyPlanner = &planner
 	}
-
-	if strings.TrimSpace(cfg.Provider.Engine) != "opencode" {
-		return installConfig{}, fmt.Errorf("config provider.engine must be: opencode")
+	if cfg.RexyAdvisor != nil {
+		advisor, err := cfg.RexyAdvisor.normalizedFor("rexy_architecture_advisor")
+		if err != nil {
+			return installConfig{}, err
+		}
+		cfg.RexyAdvisor = &rexyAdvisorConfig{
+			rexyPlannerConfig:       advisor,
+			AllBundledConsultations: cfg.RexyAdvisor.AllBundledConsultations,
+		}
+	}
+	cfg.Provider.Engine = strings.ToLower(strings.TrimSpace(cfg.Provider.Engine))
+	if cfg.RexyPlanner != nil && cfg.RexyPlanner.Provider != "" && cfg.Provider.Engine != "rexy" {
+		return installConfig{}, fmt.Errorf("managed Rexy requires provider.engine=rexy")
+	}
+	switch cfg.Provider.Engine {
+	case "":
+		cfg.Provider.Engine = "opencode"
+	case "opencode":
+	case "rexy":
+		if cfg.RexyPlanner == nil {
+			return installConfig{}, fmt.Errorf("config provider.engine=rexy requires rexy_planner.binary_path and rexy_planner.model for planning and workflows")
+		}
+		if cfg.RexyAdvisor != nil {
+			return installConfig{}, fmt.Errorf("config provider.engine=rexy cannot use rexy_architecture_advisor")
+		}
+	default:
+		return installConfig{}, fmt.Errorf("config provider.engine must be: opencode or rexy")
 	}
 	cfg.GitHub.SharedApp.Slug = strings.TrimSpace(cfg.GitHub.SharedApp.Slug)
 	cfg.GitHub.SharedApp.ClientID = strings.TrimSpace(cfg.GitHub.SharedApp.ClientID)

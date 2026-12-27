@@ -451,6 +451,9 @@ func (r *operationRunner) executeClaimed(ctx context.Context, operation state.Pl
 	if !ok {
 		return r.failOperation(ctx, operation, cursor, fmt.Errorf("planning session not found"))
 	}
+	if err := r.deps.requirePlanningBackend(session); err != nil {
+		return r.failOperation(ctx, operation, cursor, err)
+	}
 	request, err := decodeOperationRequest(operation.RequestPayloadJSON)
 	if err != nil {
 		return r.failOperation(ctx, operation, cursor, err)

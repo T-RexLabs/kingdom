@@ -68,6 +68,13 @@ func openRoot(path string) (*Root, error) {
 	}
 	return &Root{name: absolute, platformRoot: root, rootFile: rootFile}, nil
 }
+func statRoot(root *Root) (fs.FileInfo, error) {
+	if root.rootFile == nil {
+		return nil, fs.ErrClosed
+	}
+	return root.rootFile.Stat()
+}
+
 func closeRoot(root *Root) error {
 	if root == nil {
 		return nil

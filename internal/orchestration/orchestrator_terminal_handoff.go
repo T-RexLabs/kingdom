@@ -13,7 +13,7 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	executionstore "kingdom/internal/execution/store"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/runtimefs"
 )
 
@@ -44,7 +44,7 @@ type providerTerminalHandoffWire struct {
 	NodeRunID            string                               `json:"node_run_id"`
 	ExpectedLeaseOwner   string                               `json:"expected_lease_owner"`
 	ExpectedLeaseVersion int64                                `json:"expected_lease_version"`
-	StreamObservation    opencode.InvocationStreamObservation `json:"stream_observation"`
+	StreamObservation    provider.InvocationStreamObservation `json:"stream_observation"`
 	ExecutionPayloadJSON string                               `json:"execution_payload_json"`
 	CreatedAt            string                               `json:"created_at"`
 }
@@ -55,7 +55,7 @@ type providerTerminalHandoffStreamEnvelope struct {
 	CompletionMode       executionstore.ProviderCompletionMode `json:"completion_mode"`
 	LeaseOwner           string                                `json:"lease_owner"`
 	LeaseVersion         int64                                 `json:"lease_version"`
-	Observation          opencode.InvocationStreamObservation  `json:"observation"`
+	Observation          provider.InvocationStreamObservation  `json:"observation"`
 }
 
 type providerTerminalHandoffInfrastructureError struct {
@@ -442,7 +442,7 @@ func validateProviderTerminalHandoffWireForResult(wire providerTerminalHandoffWi
 	return nil
 }
 
-func validateProviderTerminalHandoffResult(handoff executionstore.ProviderTerminalHandoff, result asyncExecutionResult, observation opencode.InvocationStreamObservation) error {
+func validateProviderTerminalHandoffResult(handoff executionstore.ProviderTerminalHandoff, result asyncExecutionResult, observation provider.InvocationStreamObservation) error {
 	if result.attemptID != handoff.AttemptID || result.run.RunID != handoff.RunID || result.attempt.NodeRunID != handoff.NodeRunID || result.providerInvocationID != handoff.ProviderInvocationID || result.expectedLeaseOwner != handoff.ExpectedLeaseOwner || result.expectedLeaseVersion != handoff.ExpectedLeaseVersion {
 		return fmt.Errorf("terminal handoff payload lineage does not match durable handoff")
 	}

@@ -13,14 +13,16 @@ import (
 	"time"
 
 	"kingdom/internal/core/providerexecution"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
 type OpenCodeAgent struct {
-	executor    plannerExecutor
-	idGenerator func(prefix string) string
-	limits      requestLimits
+	executor         plannerExecutor
+	idGenerator      func(prefix string) string
+	limits           requestLimits
+	replayTranscript bool
+	backendEngine    string
 }
 
 type requestLimits struct{ firstEvent, inactivity time.Duration }
@@ -38,8 +40,8 @@ func WithRequestLimits(first, inactivity time.Duration) AgentOption {
 // identity without sending work, and Execute sends it only after the caller has
 // bound that identity to the canonical invocation.
 type plannerExecutor interface {
-	Prepare(context.Context, opencode.ExecuteRequest) (opencode.Prepared, error)
-	Execute(context.Context, opencode.ExecuteRequest) (opencode.ExecuteResponse, error)
+	Prepare(context.Context, provider.ExecuteRequest) (provider.Prepared, error)
+	Execute(context.Context, provider.ExecuteRequest) (provider.ExecuteResponse, error)
 	Discard(context.Context, string) error
 }
 
@@ -47,11 +49,15 @@ type plannerExecutor interface {
 // model discovery. The assembly that created it closes it after all consumers
 // have drained.
 func NewOpenCodeAgent(executor plannerExecutor, idGenerator func(prefix string) string, options ...AgentOption) *OpenCodeAgent {
-	agent := &OpenCodeAgent{executor: executor, idGenerator: idGenerator}
+	agent := &OpenCodeAgent{executor: executor, idGenerator: idGenerator, backendEngine: "opencode"}
 	for _, option := range options {
 		option(agent)
 	}
 	return agent
+}
+
+func (a *OpenCodeAgent) planningBackend() string {
+	return a.backendEngine
 }
 
 func (a *OpenCodeAgent) ContinueTurnStream(ctx context.Context, input AgentContext, onChunk func(text string)) (AgentTurn, error) {
@@ -167,7 +173,7 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 		return ProviderExecutionMetadata{}, fmt.Errorf("external planner context requires matching immutable snapshot bindings")
 	}
 	reusable := strings.TrimSpace(providerInvocation.ReusableProviderSessionID)
-	if forceNew {
+	if forceNew || a.replayTranscript {
 		reusable = ""
 	}
 	// Complete and verify immutable inputs before provider dispatch. Prompt
@@ -177,7 +183,7 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 		return ProviderExecutionMetadata{}, fmt.Errorf("stage planner prompt: %w", err)
 	}
 	defer bootstrap.Close()
-	request := opencode.ExecuteRequest{
+	request := provider.ExecuteRequest{
 		AttemptID:               attemptID,
 		InvocationID:            invocationID,
 		Model:                   input.ModelSelection.Model,
@@ -192,7 +198,7 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 		StreamInactivityTimeout: a.limits.inactivity,
 		OpenPrompt:              bootstrap.Open,
 		OnProgress:              onChunk,
-		OnActivity: func(observation opencode.ExecuteActivityObservation) {
+		OnActivity: func(observation provider.ExecuteActivityObservation) {
 			if providerInvocation.OnActivity != nil {
 				providerInvocation.OnActivity(observation)
 			}
@@ -209,7 +215,7 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 
 	prepared, err := a.executor.Prepare(ctx, request)
 	if err != nil {
-		return ProviderExecutionMetadata{}, fmt.Errorf("prepare opencode request: %w", err)
+		return ProviderExecutionMetadata{}, fmt.Errorf("prepare planner request: %w", err)
 	}
 	if err := providerInvocation.Activate(ctx, prepared); err != nil {
 		discardCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -229,7 +235,7 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 		metadata.FinalText = ""
 	}
 	if err != nil {
-		return metadata, executionError(metadata, fmt.Errorf("opencode execute: %w", err))
+		return metadata, executionError(metadata, fmt.Errorf("execute planner request: %w", err))
 	}
 	// A request the provider failed carries its own reason; the structural
 	// checks below would only report what a failed answer lacks.

@@ -119,20 +119,36 @@ func CreateShellScratch(runtimeRoot, owner string) (string, error) {
 	if runtimeRoot == "" || owner == "" {
 		return "", fmt.Errorf("runtime root and scratch owner are required")
 	}
-	created, err := os.MkdirTemp("", shellScratchPrefix)
+	return createRequestDirectory(runtimeRoot, shellScratchHoldPath(owner), shellScratchPrefix, nil)
+}
+
+// CreateRequestHome gives a request a private home distinct from its scratch.
+// ReleaseShellScratch ends both holds; live commands retain their own holds.
+func CreateRequestHome(runtimeRoot, owner string) (string, error) {
+	if runtimeRoot == "" || owner == "" {
+		return "", fmt.Errorf("runtime root and home owner are required")
+	}
+	return createRequestDirectory(runtimeRoot, requestHomeHoldPath(owner), runHomePrefix, createHomeFolders)
+}
+
+func createRequestDirectory(runtimeRoot, hold, prefix string, prepare func(string) error) (string, error) {
+	created, err := os.MkdirTemp("", prefix)
 	if err != nil {
-		return "", fmt.Errorf("create shell scratch directory: %w", err)
+		return "", fmt.Errorf("create private shell directory: %w", err)
 	}
 	path, err := filepath.EvalSymlinks(created)
 	if err == nil {
 		err = securefs.ProtectCurrentUserOnlyPath(path)
 	}
+	if err == nil && prepare != nil {
+		err = prepare(path)
+	}
 	if err == nil {
-		err = writeScratchRecord(runtimeRoot, shellScratchHoldPath(owner), "", path)
+		err = writeScratchRecord(runtimeRoot, hold, "", path)
 	}
 	if err != nil {
-		_ = os.Remove(created)
-		return "", fmt.Errorf("prepare shell scratch directory: %w", err)
+		_ = os.RemoveAll(created)
+		return "", fmt.Errorf("prepare private shell directory: %w", err)
 	}
 	return path, nil
 }

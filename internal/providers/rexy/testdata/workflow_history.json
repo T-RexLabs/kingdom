@@ -1,0 +1,18 @@
+{
+  "invocation": "fixture-turn",
+  "model": "fixture-model",
+  "system": "Follow Kingdom's workflow instructions.",
+  "messages": [
+    {"sequence":1,"kind":"request","text":"Inspect the workspace.","truncated":false},
+    {"sequence":2,"kind":"tool_intent","text":"{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"README.md\\\"}\",\"turn_input_sequence\":1}","truncated":false,"action_id":"turn-1-call-1"},
+    {"sequence":3,"kind":"tool_intent","text":"{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"go.mod\\\"}\",\"turn_input_sequence\":1}","truncated":false,"action_id":"turn-1-call-2"},
+    {"sequence":4,"kind":"tool_result","text":"Project overview","truncated":true,"action_id":"turn-1-call-1"},
+    {"sequence":5,"kind":"tool_result","text":"module kingdom","truncated":false,"action_id":"turn-1-call-2"},
+    {"sequence":6,"kind":"tool_intent","text":"{\"name\":\"glob\",\"arguments\":\"{\\\"pattern\\\":\\\"*.go\\\"}\",\"turn_input_sequence\":5}","truncated":false,"action_id":"turn-5-call-1"},
+    {"sequence":7,"kind":"tool_result","text":"main.go","truncated":false,"action_id":"turn-5-call-1"}
+  ],
+  "tools": [
+    {"name":"read","version":"1","description":"Read a file.","arguments":{"type":"object"}},
+    {"name":"glob","version":"1","description":"List matching files.","arguments":{"type":"object"}}
+  ]
+}

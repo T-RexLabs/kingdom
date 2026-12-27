@@ -55,6 +55,51 @@ func TestDispatchPreparationDoesNotWaitForBusyWorkspace(t *testing.T) {
 	}
 }
 
+func TestRexyWorkspaceReservationTransfersToWorker(t *testing.T) {
+	loop := &orchestrationLoop{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	unlock, acquired := loop.tryLockRunWorkspace("run")
+	if !acquired {
+		t.Fatal("could not reserve workspace for preparation")
+	}
+	prep := &providerAttemptPreparation{cancel: cancel, transferred: true, unlockWorkspace: unlock}
+	release := prep.transferWorkspace()
+	defer release()
+	loop.finishPreparation("attempt", prep)
+	if unlock, acquired := loop.tryLockRunWorkspace("run"); acquired {
+		unlock()
+		t.Fatal("preparation released the workspace before the provider worker finished")
+	}
+	if ctx.Err() != nil {
+		t.Fatal("preparation cancelled the provider worker context")
+	}
+}
+
+func TestRexyWorkspaceReservationWaitsForDurableDisposal(t *testing.T) {
+	h := newTerminalHandoffHarness(t)
+	run := runSnapshot{RunID: "run_terminal_handoff", BackendEngine: "rexy"}
+	unlock, acquired, err := h.loop.tryReservePreparationWorkspace(t.Context(), run)
+	if err != nil || !acquired {
+		t.Fatalf("clean workspace reservation: acquired=%t, err=%v", acquired, err)
+	}
+	unlock()
+
+	h.addPendingGuardEvidence(t, 1)
+	unlock, acquired, err = h.loop.tryReservePreparationWorkspace(t.Context(), run)
+	if acquired {
+		unlock()
+	}
+	if err != nil || acquired {
+		t.Fatalf("open durable request must block reservation without a local worker: acquired=%t, err=%v", acquired, err)
+	}
+	unlock, acquired = h.loop.tryLockRunWorkspace(run.RunID)
+	if !acquired {
+		t.Fatal("durable gate leaked the local reservation")
+	}
+	unlock()
+}
+
 func TestDispatchPreparationRenewsQueuedLeaseAndUsesFreshLaunchTime(t *testing.T) {
 	rt, adapter, run, node, attempt, entered, release := newBlockedPreparation(t)
 	base := time.Now().UTC().Add(-20 * time.Second)

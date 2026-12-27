@@ -20,7 +20,7 @@ import (
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/processguardian"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/workspace"
@@ -52,7 +52,10 @@ type orchestrationLoop struct {
 	scheduler                          *workflow.Scheduler
 	sessions                           *state.SessionManager
 	events                             *state.AttemptEventIngestor
-	provider                           opencode.Provider
+	provider                           provider.Provider
+	rexyWorkflow                       provider.Provider
+	rexyAdvisor                        provider.Provider
+	rexyAdvisorModel                   string
 	fsStore                            *runtimefs.Store
 	schemas                            *schemas.Set
 	validator                          *state.WorkerOutputValidator
@@ -102,6 +105,7 @@ type orchestrationLoop struct {
 	notifyCompletionReady              func()
 	closeMode                          *runtimeCloseMode
 	guardianRuntimeRoot                string
+	rexyGuardianRuntimeRoot            string
 	// runHomeReleases names the runs whose homes are being removed, and
 	// runHomeReleaseWork counts those removals.
 	runHomeReleases    sync.Map
@@ -234,16 +238,19 @@ func (o *orchestrationLoop) hasInflightRunExecutionExcept(runID, attemptID strin
 }
 
 type runSnapshot struct {
-	RunID                 string
-	RunStatus             string
-	PlanState             string
-	AutonomousApprovals   bool
-	PublishMode           string
-	ModelSelection        *gen.RunModelSelection
-	WorkflowDefinitionID  string
-	CorrelationID         string
-	TransitionActorID     string
-	TransitionAuthorityID string
+	RunID                       string
+	BackendEngine               string
+	RexyAdvisorModel            string
+	RexyAllBundledConsultations bool
+	RunStatus                   string
+	PlanState                   string
+	AutonomousApprovals         bool
+	PublishMode                 string
+	ModelSelection              *gen.RunModelSelection
+	WorkflowDefinitionID        string
+	CorrelationID               string
+	TransitionActorID           string
+	TransitionAuthorityID       string
 }
 
 type nodeDefinition struct {
@@ -299,10 +306,11 @@ type asyncExecutionResult struct {
 	expectedLeaseExpiresAt               string
 	providerLeaseDuration                time.Duration
 	providerDiagnosticsJSON              string
-	providerStreamObservation            opencode.InvocationStreamObservation
+	providerStreamObservation            provider.InvocationStreamObservation
 	baseSnapshotID                       string
 	resultSnapshotID                     string
 	workspacePath                        string
+	workspaceAccess                      *provider.WorkspaceAccess
 	ephemeralWorkspace                   bool
 	responseOnlyWorkspaceCleanupMarkedAt string
 	delegator                            string
@@ -314,8 +322,8 @@ type asyncExecutionResult struct {
 	agent                                string
 	occurredAt                           string
 	outputText                           string
-	tokens                               opencode.TokenUsage
-	outcome                              opencode.ExecutionOutcome
+	tokens                               provider.TokenUsage
+	outcome                              provider.ExecutionOutcome
 	launchObserved                       bool
 	err                                  error
 }
@@ -366,7 +374,7 @@ func marshalAsyncExecutionAttemptEventPayload(result asyncExecutionResult, reaso
 	return marshalExecutionAttemptEventPayload(result.attemptID, result.node.NodeID, result.attempt.NodeRunID, result.attempt.Attempt, reasonCode, extra)
 }
 
-func newOrchestrationLoop(db *sql.DB, provider opencode.Provider, sessionManager *state.SessionManager, fsStore *runtimefs.Store, outputValidator *state.WorkerOutputValidator, eventSchemas *schemas.Set, nodeTimeouts map[string]time.Duration, streamInactivity time.Duration, cancelGrace time.Duration, cancelForce time.Duration, yoloOutputRoot string, policy rolecomm.Policy, providerPolicy providerpolicy.Policy, retryEngine *retryengine.Engine, governanceMode string, autonomousApprovals bool, publishMode string, worktreeRetention time.Duration, closeMode *runtimeCloseMode) *orchestrationLoop {
+func newOrchestrationLoop(db *sql.DB, provider provider.Provider, sessionManager *state.SessionManager, fsStore *runtimefs.Store, outputValidator *state.WorkerOutputValidator, eventSchemas *schemas.Set, nodeTimeouts map[string]time.Duration, streamInactivity time.Duration, cancelGrace time.Duration, cancelForce time.Duration, yoloOutputRoot string, policy rolecomm.Policy, providerPolicy providerpolicy.Policy, retryEngine *retryengine.Engine, governanceMode string, autonomousApprovals bool, publishMode string, worktreeRetention time.Duration, closeMode *runtimeCloseMode) *orchestrationLoop {
 	registry := state.NewAgentRegistry(db)
 	mailbox := state.NewMailboxStore(db, eventSchemas)
 	return &orchestrationLoop{
@@ -721,7 +729,7 @@ func delegatorRoleForNode(nodeID, roleID string) string {
 
 func (o *orchestrationLoop) loadActiveRuns(ctx context.Context) ([]runSnapshot, error) {
 	rows, err := o.db.QueryContext(ctx,
-		`SELECT run_id, run_status, plan_state, COALESCE(autonomous_approvals, 1), COALESCE(publish_mode, 'direct'), COALESCE(model_selection_json, '{}'), workflow_definition_id
+		`SELECT run_id, backend_engine, run_status, plan_state, COALESCE(autonomous_approvals, 1), COALESCE(publish_mode, 'direct'), COALESCE(model_selection_json, '{}'), workflow_definition_id, rexy_advisor_model, rexy_all_bundled_consultations
 		 FROM workflow_runs
 		 WHERE run_status IN ('pending', 'running')
 		 ORDER BY created_at ASC, run_id ASC`,
@@ -737,7 +745,7 @@ func (o *orchestrationLoop) loadActiveRuns(ctx context.Context) ([]runSnapshot, 
 		var autonomousApprovalsInt int
 		var publishMode string
 		var modelSelectionRaw string
-		if err := rows.Scan(&run.RunID, &run.RunStatus, &run.PlanState, &autonomousApprovalsInt, &publishMode, &modelSelectionRaw, &run.WorkflowDefinitionID); err != nil {
+		if err := rows.Scan(&run.RunID, &run.BackendEngine, &run.RunStatus, &run.PlanState, &autonomousApprovalsInt, &publishMode, &modelSelectionRaw, &run.WorkflowDefinitionID, &run.RexyAdvisorModel, &run.RexyAllBundledConsultations); err != nil {
 			return nil, err
 		}
 		run.AutonomousApprovals = autonomousApprovalsInt != 0

@@ -14,7 +14,7 @@ import (
 	"kingdom/internal/execution/providerrequest"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providerlimits"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -69,16 +69,25 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 	}
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
 	sessionID := ""
+	useRexy := usesRexyAdvisor(run, node)
+	var executor provider.Provider
 	var resume *state.AttemptResumeInput
 	if executionSpec.Mode == executionstore.ExecutionModeProviderBacked {
-		sessionID = sessionIDForAttempt(attemptID)
 		var err error
+		executor, err = o.workflowExecutor(run, node)
+		if err != nil {
+			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "select workflow backend", err)
+		}
+		sessionID = sessionIDForAttempt(attemptID)
 		if resume, err = o.loadDispatchResume(ctx, attempt.NodeRunID); err != nil {
 			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "load resume checkpoint", err)
 		}
 		if resume != nil {
 			// The continued conversation keeps its logical session; the
 			// provider request, profile, lease and invocation are all new.
+			if useRexy {
+				return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "load resume checkpoint", fmt.Errorf("Rexy advisor does not support exact resume"))
+			}
 			sessionID = resume.Binding.LogicalSessionID
 		}
 	}
@@ -188,7 +197,17 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		providerPromptOpen = func(ctx context.Context) (io.ReadCloser, error) {
 			return state.OpenExecutionPrompt(ctx, o.db, attemptID, ref)
 		}
-		agentForRole = strings.TrimSpace(o.providerPolicy.AgentForRole(node.RequiredRole))
+		if run.BackendEngine == "rexy" || useRexy {
+			// Rexy authorizes tools using the canonical workflow role, not an OpenCode agent alias.
+			agentForRole = node.RequiredRole
+		} else {
+			agentForRole = strings.TrimSpace(o.providerPolicy.AgentForRole(node.RequiredRole))
+		}
+		if useRexy {
+			resolvedModel = run.RexyAdvisorModel
+			resolvedVariant = ""
+			modelSource = "rexy_advisor"
+		}
 	}
 	startPayloadRaw, payloadErr := marshalExecutionAttemptEventPayload(attemptID, attempt.NodeID, attempt.NodeRunID, attempt.Attempt, "orchestration_progress", map[string]any{
 		"execution_mode":           string(executionSpec.Mode),
@@ -317,10 +336,17 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		agent:                                agentForRole,
 		occurredAt:                           now,
 	}
+	if run.BackendEngine == "rexy" {
+		access, err := preparedWorkflowAccess(o.providerRequest(job), node, executionSpec, preparedWorkspace)
+		if err != nil {
+			return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "bind prepared workflow access", err)
+		}
+		job.workspaceAccess = access
+	}
 	// The provider fixes the request's session and profile without sending any
 	// work. Activation then binds exactly that identity to the canonical
 	// invocation, and only after it commits may the request be dispatched.
-	prepared, prepareErr := o.provider.Prepare(ctx, o.providerRequest(job))
+	prepared, prepareErr := executor.Prepare(ctx, o.providerRequest(job))
 	if prepareErr != nil {
 		return o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "prepare provider request", prepareErr)
 	}
@@ -329,7 +355,7 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 		if errors.As(invocationErr, &outcomeUnknown) {
 			return fmt.Errorf("provider invocation activation outcome is unresolved for attempt %q: %w", attemptID, invocationErr)
 		}
-		return errors.Join(o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "create provider invocation", invocationErr), o.discardProviderRequest(ctx, providerInvocationID))
+		return errors.Join(o.failNodeAttemptSetup(ctx, run, node, attempt, attemptID, "create provider invocation", invocationErr), discardProviderRequest(ctx, executor, providerInvocationID))
 	}
 
 	_ = o.emitCommunicationMessage(ctx, communicationMessageRequest{
@@ -363,7 +389,7 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 			ExpectedLeaseVersion: attempt.LeaseVersion,
 		})
 		cancelRollback()
-		rollbackErr = errors.Join(rollbackErr, o.discardProviderRequest(ctx, providerInvocationID))
+		rollbackErr = errors.Join(rollbackErr, discardProviderRequest(ctx, executor, providerInvocationID))
 		if rollbackErr != nil {
 			return errors.Join(
 				fmt.Errorf("record provider execution start: %w", err),
@@ -375,10 +401,14 @@ func (o *orchestrationLoop) prepareNodeAttempt(ctx context.Context, run runSnaps
 	attempt.NodeStatus = "starting"
 
 	if err := o.preparationMayLaunch(ctx, &job); err != nil {
-		return errors.Join(err, o.discardProviderRequest(ctx, providerInvocationID))
+		return errors.Join(err, discardProviderRequest(ctx, executor, providerInvocationID))
 	}
 	preparation.transferred = true
-	o.startOwnedAsyncExecution(preparation.ctx, job, preparation.cancel)
+	releasePreparation := preparation.cancel
+	if run.BackendEngine == "rexy" && executionSpec.WorkspaceKind == workspaceCanonical {
+		releasePreparation = preparation.transferWorkspace()
+	}
+	o.startOwnedAsyncExecution(preparation.ctx, job, releasePreparation)
 
 	return nil
 }
@@ -541,7 +571,7 @@ func (o *orchestrationLoop) settleWithoutRunning(ctx context.Context, run runSna
 		delegator:  delegatorID,
 		occurredAt: now,
 		outputText: responseText,
-		outcome: opencode.ExecutionOutcome{
+		outcome: provider.ExecutionOutcome{
 			State:      "success",
 			ReasonCode: reasonCode,
 		},
@@ -805,12 +835,12 @@ func (o *orchestrationLoop) failNodeAttemptSetup(ctx context.Context, run runSna
 	})
 }
 
-func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job asyncExecutionResult, releasePreparationContext context.CancelFunc) {
+func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job asyncExecutionResult, releasePreparation func()) {
 	go func() {
-		if releasePreparationContext != nil {
-			defer releasePreparationContext()
-		}
 		defer o.clearExecutionInflight(job.attemptID)
+		if releasePreparation != nil {
+			defer releasePreparation()
+		}
 		executionCtx, cancelExecution := context.WithCancel(firstNonNilContext(ctx))
 		defer cancelExecution()
 		heartbeat := o.startProviderLeaseHeartbeat(executionCtx, cancelExecution, job)
@@ -827,11 +857,13 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 			startPayloadRaw = "{}"
 		}
 		request := o.providerRequest(job)
-		request.OnCommandGuardianOwnership = func(callbackCtx context.Context, guard opencode.CommandGuardianOwnership) error {
-			return o.acknowledgeProviderCommandGuardian(callbackCtx, job, guard)
-		}
-		request.OnCommandGuardianQuiescence = func(callbackCtx context.Context, guard opencode.CommandGuardianQuiescence) error {
-			return o.ingestProviderCommandGuardianQuiescence(callbackCtx, job, guard)
+		if !usesRexyAdvisor(job.run, job.node) {
+			request.OnCommandGuardianOwnership = func(callbackCtx context.Context, guard provider.CommandGuardianOwnership) error {
+				return o.acknowledgeProviderCommandGuardian(callbackCtx, job, guard)
+			}
+			request.OnCommandGuardianQuiescence = func(callbackCtx context.Context, guard provider.CommandGuardianQuiescence) error {
+				return o.ingestProviderCommandGuardianQuiescence(callbackCtx, job, guard)
+			}
 		}
 		request.OnInvocationStarted = func() {
 			launchObserved = true
@@ -878,7 +910,7 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 					err = errors.Join(err, fmt.Errorf("mark terminal handoff recovery required: %w", recoveryMarkerErr))
 				}
 				o.recordProviderTerminalHandoffError(job, err)
-				job.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be fenced for recovery.", EvidenceSource: "request"}
+				job.outcome = provider.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be fenced for recovery.", EvidenceSource: "request"}
 				job.err = err
 				if recoveryMarkerErr != nil {
 					return
@@ -906,7 +938,7 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 					err = errors.Join(err, fmt.Errorf("mark terminal handoff recovery required: %w", recoveryMarkerErr))
 				}
 				o.recordProviderTerminalHandoffError(job, err)
-				job.outcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be persisted.", EvidenceSource: "request"}
+				job.outcome = provider.ExecutionOutcome{State: "failed", ReasonCode: "provider_terminal_handoff_lost", FailureText: "Provider execution ended, but its terminal observation could not be persisted.", EvidenceSource: "request"}
 				job.err = err
 				if recoveryMarkerErr != nil {
 					return
@@ -1296,16 +1328,18 @@ func (o *orchestrationLoop) awaitExecutionResult(ctx context.Context, attemptID 
 // providerRequest describes a job's request to the provider. Prepare and
 // Execute receive the same description, and the provider holds the prepared
 // identity between them.
-func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) opencode.ExecuteRequest {
-	request := opencode.ExecuteRequest{
+func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) provider.ExecuteRequest {
+	request := provider.ExecuteRequest{
 		AttemptID:               job.attemptID,
 		InvocationID:            job.providerInvocationID,
 		RunID:                   job.run.RunID,
 		Model:                   job.model,
 		Variant:                 job.variant,
 		Agent:                   job.agent,
+		ForceNewSession:         job.resume == nil && (job.run.BackendEngine == "rexy" || usesRexyAdvisor(job.run, job.node)),
 		System:                  job.system,
 		WorkspacePath:           job.workspacePath,
+		WorkspaceAccess:         job.workspaceAccess,
 		OpenPrompt:              job.openPrompt,
 		FirstEventTimeout:       o.firstEventTimeout,
 		StreamInactivityTimeout: o.streamInactivity,
@@ -1318,8 +1352,8 @@ func (o *orchestrationLoop) providerRequest(job asyncExecutionResult) opencode.E
 }
 
 // discardProviderRequest releases a prepared request that will not run.
-func (o *orchestrationLoop) discardProviderRequest(ctx context.Context, providerInvocationID string) error {
+func discardProviderRequest(ctx context.Context, executor provider.Provider, providerInvocationID string) error {
 	discardCtx, cancel := detachedTimeoutContext(ctx, 5*time.Second)
 	defer cancel()
-	return o.provider.Discard(discardCtx, providerInvocationID)
+	return executor.Discard(discardCtx, providerInvocationID)
 }

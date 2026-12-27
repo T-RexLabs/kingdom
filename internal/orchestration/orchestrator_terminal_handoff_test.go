@@ -22,6 +22,7 @@ import (
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/testutil"
@@ -242,13 +243,18 @@ type terminalHandoffHarness struct {
 
 func newTerminalHandoffHarness(t *testing.T) terminalHandoffHarness {
 	t.Helper()
+	return newOwnedTerminalHandoffHarness(t, "opencode")
+}
+
+func newOwnedTerminalHandoffHarness(t *testing.T, engine string) terminalHandoffHarness {
+	t.Helper()
 	db := testdb.Open(t)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('builder', 'Builder', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_terminal_handoff', 'builder', 'busy', NULL, 0, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_terminal_handoff', 'Terminal handoff', 'text', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_terminal_handoff', 'terminal-handoff', 'v1', '{}', '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_terminal_handoff', 'wfdef_terminal_handoff', 'implementation', 'builder', 'delegated_execution', '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_terminal_handoff', NULL, 'work_order_terminal_handoff', 'wfdef_terminal_handoff', 'running', 'approved', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z')`)
+	mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at, backend_engine) VALUES ('run_terminal_handoff', NULL, 'work_order_terminal_handoff', 'wfdef_terminal_handoff', 'running', 'approved', 1, '2026-03-01T12:00:00Z', '2026-03-01T12:00:00Z', ?)`, engine)
 
 	runtimeDir := t.TempDir()
 	fsStore, err := runtimefs.NewStore(db, runtimeDir)
@@ -304,10 +310,23 @@ func newTerminalHandoffHarness(t *testing.T) terminalHandoffHarness {
 
 func (h terminalHandoffHarness) addInvocation(t *testing.T, index int) executionstore.ProviderInvocation {
 	t.Helper()
+	return h.addInvocationWithProvider(t, index, func(attemptID, invocationID string) provider.Prepared {
+		return h.requests.prepare(t, attemptID, invocationID)
+	})
+}
+
+func (h terminalHandoffHarness) addInvocationWithProvider(t *testing.T, index int, prepare func(attemptID, invocationID string) provider.Prepared) executionstore.ProviderInvocation {
+	t.Helper()
+	return h.addInvocationInSession(t, index, fmt.Sprintf("session_terminal_handoff_%03d", index), func(claim executionstore.AttemptExecution, invocationID string) provider.Prepared {
+		return prepare(claim.AttemptID, invocationID)
+	})
+}
+
+func (h terminalHandoffHarness) addInvocationInSession(t *testing.T, index int, sessionID string, prepare func(claim executionstore.AttemptExecution, invocationID string) provider.Prepared) executionstore.ProviderInvocation {
+	t.Helper()
 	nodeRunID := fmt.Sprintf("nr_terminal_handoff_%03d", index)
 	attemptID := fmt.Sprintf("run_terminal_handoff:implementation:%d", index)
 	invocationID := fmt.Sprintf("pinv_terminal_handoff_%03d", index)
-	sessionID := fmt.Sprintf("session_terminal_handoff_%03d", index)
 	owner := fmt.Sprintf("handoff-worker-%03d", index)
 	mustExec(t, h.db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES (%q, 'run_terminal_handoff', 'implementation', %d, 1, 'running', 'builder', 'agent_terminal_handoff', 1, %q, NULL)`, nodeRunID, index, terminalHandoffFixtureNow))
 	if err := h.store.EnqueueAttempt(context.Background(), executionstore.EnqueueAttemptRequest{
@@ -334,7 +353,7 @@ func (h terminalHandoffHarness) addInvocation(t *testing.T, index int) execution
 	if err != nil || !acquired {
 		t.Fatalf("claim provider attempt %d: claim=%#v acquired=%t err=%v", index, claim, acquired, err)
 	}
-	prepared := h.requests.prepare(t, attemptID, invocationID)
+	prepared := prepare(claim, invocationID)
 	invocation, err := h.store.ActivateProviderInvocation(context.Background(), executionstore.ActivateProviderInvocationRequest{
 		RequestIdentity:      prepared.Identity,
 		ProviderInvocationID: invocationID,
@@ -1122,7 +1141,7 @@ func TestProviderCommandGuardianCleanupAcceptsConcurrentEvidenceRemoval(t *testi
 		t.Fatalf("remove evidence after replay read: %v", err)
 	}
 
-	h.loop.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, guardID, evidence)
+	h.loop.removeAndMarkProviderCommandGuardianEvidenceCleaned(ctx, h.runtimeDir, guardID, evidence)
 	assertProviderGuardCleanupState(t, h, guardID, "quiescent", false)
 }
 

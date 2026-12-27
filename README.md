@@ -65,6 +65,8 @@ kd init
 kd summon
 ```
 
+OpenCode is the default for planning and workflow execution. For a new project with a saved ChatGPT account or an OpenAI API key, use [managed Rexy](docs/rexy-workflow.md). The managed mode uses the Rexy server for planning and workflow requests. To try Rexy for planning without changing workflow execution, see the [Rexy planning pilot](docs/rexy-planning-pilot.md).
+
 > [!WARNING]
 > Managed shell commands require a native sandbox. OpenCode's file tools are limited to the agent's project folder, and Kingdom approves the plan and finished work by default. See [Shell Sandbox Setup](docs/config-reference.md#shell-sandbox).
 

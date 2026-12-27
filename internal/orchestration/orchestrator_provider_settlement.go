@@ -16,7 +16,7 @@ import (
 	"kingdom/internal/core/executionoutput"
 	"kingdom/internal/core/providerexecution"
 	executionstore "kingdom/internal/execution/store"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/sqlitex"
 )
 
@@ -45,7 +45,7 @@ func generateRunWorktreeCleanupOwner() (string, error) {
 // activateProviderInvocationForExecution creates the canonical invocation for a
 // prepared provider request and binds the request's identity to it in the same
 // transaction, so nothing is dispatched before that binding exists.
-func (o *orchestrationLoop) activateProviderInvocationForExecution(ctx context.Context, run runSnapshot, attempt nodeAttempt, attemptID, sessionID, providerInvocationID string, prepared opencode.Prepared, completionMode executionstore.ProviderCompletionMode, issuedAt string) error {
+func (o *orchestrationLoop) activateProviderInvocationForExecution(ctx context.Context, run runSnapshot, attempt nodeAttempt, attemptID, sessionID, providerInvocationID string, prepared provider.Prepared, completionMode executionstore.ProviderCompletionMode, issuedAt string) error {
 	if o == nil || o.executionStore == nil {
 		return fmt.Errorf("execution store is required for provider invocation activation")
 	}
@@ -141,14 +141,14 @@ func (o *orchestrationLoop) commitProviderExecutionCompletionWithRecovery(ctx co
 			result.outputText = strings.TrimSpace(result.providerStreamObservation.CanonicalTerminalText)
 		}
 		if strings.TrimSpace(result.providerStreamObservation.ProviderSessionID) == "" {
-			currentOutcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: "provider_unknown_failure", FailureText: "provider terminal response is missing session lineage", EvidenceSource: "stream"}
+			currentOutcome = provider.ExecutionOutcome{State: "failed", ReasonCode: "provider_unknown_failure", FailureText: "provider terminal response is missing session lineage", EvidenceSource: "stream"}
 		} else if err := providerexecution.ValidateServerResponseSuccess(result.providerStreamObservation); err != nil {
 			var observationErr *providerexecution.InvalidServerResponseObservationError
 			reasonCode := "provider_incomplete_turn"
 			if errors.As(err, &observationErr) {
 				reasonCode = observationErr.ReasonCode
 			}
-			currentOutcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: reasonCode, FailureText: err.Error(), EvidenceSource: "stream"}
+			currentOutcome = provider.ExecutionOutcome{State: "failed", ReasonCode: reasonCode, FailureText: err.Error(), EvidenceSource: "stream"}
 		}
 	}
 
@@ -165,12 +165,12 @@ func (o *orchestrationLoop) commitProviderExecutionCompletionWithRecovery(ctx co
 			if errors.As(err, &validationErr) {
 				reasonCode = validationErr.ReasonCode
 			}
-			currentOutcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: reasonCode, FailureText: err.Error(), EvidenceSource: firstNonEmptyString(currentOutcome.EvidenceSource, "stream")}
+			currentOutcome = provider.ExecutionOutcome{State: "failed", ReasonCode: reasonCode, FailureText: err.Error(), EvidenceSource: firstNonEmptyString(currentOutcome.EvidenceSource, "stream")}
 		} else {
 			settlementOutcome = executionstore.ProviderCompletionOutcomeSuccess
 			structuredPayloadJSON = validated.StructuredPayloadJSON
 			if validated.WorkflowFailureCode != "" {
-				currentOutcome = opencode.ExecutionOutcome{State: "failed", ReasonCode: validated.WorkflowFailureCode, FailureText: validated.WorkflowFailureText, EvidenceSource: firstNonEmptyString(currentOutcome.EvidenceSource, "stream")}
+				currentOutcome = provider.ExecutionOutcome{State: "failed", ReasonCode: validated.WorkflowFailureCode, FailureText: validated.WorkflowFailureText, EvidenceSource: firstNonEmptyString(currentOutcome.EvidenceSource, "stream")}
 			}
 		}
 	}

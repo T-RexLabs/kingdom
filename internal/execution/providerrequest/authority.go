@@ -8,6 +8,7 @@ import (
 
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/core/workflow"
 	"kingdom/internal/sqlitex"
 )
 
@@ -65,8 +66,58 @@ func (a *Authority) IssueDispatch(ctx context.Context, identity providerexecutio
 	})
 }
 
+type WorkflowDispatchScope struct {
+	Role      string
+	NodeClass string
+}
+
+// IssueWorkflowDispatch returns the canonical role and node class only after
+// dispatch is committed for the exact workflow, invocation and attempt.
+func (a *Authority) IssueWorkflowDispatch(ctx context.Context, identity providerexecution.RequestIdentity, attemptID, engine, expectedRole, expectedClass string) (WorkflowDispatchScope, error) {
+	var scope WorkflowDispatchScope
+	err := a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
+		if b.Owner.Kind != OwnerRun || b.Owner.InvocationID != identity.RequestID {
+			return fmt.Errorf("workflow dispatch requires its canonical run invocation")
+		}
+		var boundAttempt, boundEngine, nodeID, nodeClass string
+		err := tx.QueryRowContext(ctx, `SELECT ae.attempt_id,wr.backend_engine,wn.required_role,wn.node_id,wn.node_class
+			FROM provider_invocations pi
+			JOIN attempt_executions ae ON ae.attempt_id=pi.attempt_id AND ae.run_id=pi.run_id AND ae.node_run_id=pi.node_run_id
+			JOIN node_runs nr ON nr.node_run_id=ae.node_run_id AND nr.run_id=ae.run_id
+			JOIN workflow_runs wr ON wr.run_id=nr.run_id
+			JOIN workflow_nodes wn ON wn.workflow_definition_id=wr.workflow_definition_id AND wn.node_id=nr.node_id AND wn.required_role=nr.required_role
+			WHERE pi.provider_invocation_id=? AND ae.execution_mode='provider_backed'`, b.Owner.InvocationID).
+			Scan(&boundAttempt, &boundEngine, &scope.Role, &nodeID, &nodeClass)
+		if err != nil {
+			return fmt.Errorf("load canonical workflow dispatch scope: %w", err)
+		}
+		if attemptID != boundAttempt || engine != boundEngine || expectedRole != scope.Role {
+			return fmt.Errorf("workflow dispatch does not match its bound attempt, engine, and role")
+		}
+		scope.NodeClass = workflow.ResolveNodeClass(nodeID, nodeClass)
+		if scope.NodeClass != expectedClass {
+			return fmt.Errorf("workflow dispatch does not match its prepared node class")
+		}
+		behavior, err := workflow.BehaviorForNodeContract(scope.NodeClass, scope.Role)
+		if err != nil {
+			return err
+		}
+		if behavior.ExecutionOwnership != workflow.NodeExecutionOwnershipProviderBacked {
+			return fmt.Errorf("workflow node class %q does not permit provider dispatch", scope.NodeClass)
+		}
+		return IssueDispatchTx(ctx, tx, b.ID, identity, b.Lease, now)
+	})
+	if err != nil {
+		return WorkflowDispatchScope{}, err
+	}
+	return scope, nil
+}
+
 func (a *Authority) CloseAdmission(ctx context.Context, identity providerexecution.RequestIdentity) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
+		if err := requireRexyWorkerLease(ctx, tx, b, now); err != nil {
+			return err
+		}
 		return CloseAdmissionTx(ctx, tx, b.ID, identity, b.Lease, now)
 	})
 }
@@ -129,8 +180,19 @@ func (a *Authority) CompleteCommand(ctx context.Context, identity providerexecut
 // CheckTerminal refuses a terminal that settlement would refuse. It records
 // nothing: the terminal becomes the request's evidence when it settles.
 func (a *Authority) CheckTerminal(ctx context.Context, identity providerexecution.RequestIdentity, terminal providerexecution.RequestTerminal) error {
-	return a.transact(ctx, identity, func(b Binding, _ time.Time, tx *sql.Tx) error {
+	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
+		if err := requireRexyWorkerLease(ctx, tx, b, now); err != nil {
+			return err
+		}
 		return CheckTerminalTx(ctx, tx, b.ID, b.Lease, terminal)
+	})
+}
+
+// RequireResourcesClosed checks durable resource closure separately from the
+// provider response. A returned worker is not proof of command quiescence.
+func (a *Authority) RequireResourcesClosed(ctx context.Context, identity providerexecution.RequestIdentity) error {
+	return a.transact(ctx, identity, func(b Binding, _ time.Time, tx *sql.Tx) error {
+		return RequireResourcesClosedTx(ctx, tx, b.ID)
 	})
 }
 

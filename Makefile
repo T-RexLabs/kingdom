@@ -61,7 +61,7 @@ help: ## Show supported make targets
 
 install: $(WEB_DIST_INDEX) ## Install `kd` with the embedded web UI
 	$(GO) install ./cmd/kd
-	@printf 'Installed kd to %s\nNext steps:\n  export PATH="$$PATH:%s"\n  kd init\n  kd summon\nPrerequisite: ensure opencode is installed and authenticated.\n' "$(GOBIN)" "$(GOBIN)"
+	@printf 'Installed kd to %s\nNext steps:\n  export PATH="$$PATH:%s"\n  kd init\n  kd summon\nThe default setup needs OpenCode installed and authenticated. For the Rexy workflow preview, see docs/rexy-workflow.md.\n' "$(GOBIN)" "$(GOBIN)"
 
 build: $(KD_BINARY) ## Build the local `kd` binary into `bin/`
 

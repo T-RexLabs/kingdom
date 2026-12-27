@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 
 	gen "kingdom/internal/apigen"
 
@@ -50,18 +50,13 @@ type ProviderModelCatalogSnapshot struct {
 	UnavailableErr error
 }
 
-// OpenCodeModelSource lists the models the shared OpenCode server can use.
-type OpenCodeModelSource interface {
-	Models(context.Context) ([]opencode.Model, error)
-}
-
 // ProviderModelCatalogTTL is how long a listed catalog stays fresh. Models
 // change only when the operator changes their OpenCode installation, so a long
 // window keeps listing off the request path; the explicit refresh bypasses it.
 const ProviderModelCatalogTTL = 10 * time.Minute
 
 type openCodeProviderModelCatalog struct {
-	source       OpenCodeModelSource
+	source       provider.ModelSource
 	now          func() time.Time
 	ttl          time.Duration
 	fetchTimeout time.Duration
@@ -113,7 +108,7 @@ func isProviderModelCatalogUnavailable(err error) bool {
 	return errors.As(err, &unavailableErr)
 }
 
-func NewOpenCodeProviderModelCatalog(source OpenCodeModelSource, now func() time.Time, ttl time.Duration) ProviderModelCatalog {
+func NewOpenCodeProviderModelCatalog(source provider.ModelSource, now func() time.Time, ttl time.Duration) ProviderModelCatalog {
 	if now == nil {
 		now = time.Now
 	}
@@ -331,12 +326,10 @@ func classifyProviderModelCatalogError(err error) *providerModelCatalogUnavailab
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &providerModelCatalogUnavailableError{reason: ProviderModelCatalogFailureReasonTimeout, cause: err}
 	}
-	var configurationErr *opencode.ConfigurationError
-	if errors.As(err, &configurationErr) {
+	if errors.Is(err, provider.ErrInvalidConfiguration) {
 		return &providerModelCatalogUnavailableError{reason: ProviderModelCatalogFailureReasonConfigurationInvalid, cause: err}
 	}
-	var protocolErr *opencode.ProtocolError
-	if errors.As(err, &protocolErr) {
+	if errors.Is(err, provider.ErrInvalidResponse) {
 		return &providerModelCatalogUnavailableError{reason: ProviderModelCatalogFailureReasonParseFailed, cause: err}
 	}
 	if errors.Is(err, exec.ErrNotFound) {
@@ -347,7 +340,7 @@ func classifyProviderModelCatalogError(err error) *providerModelCatalogUnavailab
 
 // providerModels projects the provider's configured catalog without interpreting
 // account entitlement or maintaining a second model allowlist.
-func providerModels(models []opencode.Model) []gen.ProviderModel {
+func providerModels(models []provider.Model) []gen.ProviderModel {
 	rows := make([]gen.ProviderModel, 0, len(models))
 	seen := make(map[string]struct{}, len(models))
 	for _, model := range models {
@@ -385,7 +378,7 @@ func providerModels(models []opencode.Model) []gen.ProviderModel {
 	return rows
 }
 
-func modelVariantOptions(variants []opencode.ModelVariant) []gen.ThinkingEffortOption {
+func modelVariantOptions(variants []provider.ModelVariant) []gen.ThinkingEffortOption {
 	ids := make([]string, 0, len(variants))
 	seen := make(map[string]bool, len(variants))
 	for _, variant := range variants {

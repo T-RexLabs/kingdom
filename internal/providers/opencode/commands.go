@@ -5,24 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"kingdom/internal/core/providerexecution"
+	"kingdom/internal/execution/guardedshell"
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/processguardian"
+	"kingdom/internal/execution/workspacepaths"
 )
 
-const (
-	defaultCommandTimeoutMillis = 120_000
-	commandOutputLimit          = 64 << 10
-	commandCancelLimit          = 10 * time.Second
-)
+const defaultCommandTimeoutMillis = 120_000
 
 // commandInput is the plugin's report of one managed shell tool call.
 type commandInput struct {
@@ -76,18 +69,19 @@ type commandCall struct {
 // is unknown after a restart is never run again.
 type commandBridge struct {
 	authority *providerrequest.Authority
-	runner    GuardianRunner
-	env       []string
-	sandbox   commandSandboxConfig
+	runner    guardedshell.Runner
+	sandbox   guardedshell.SandboxConfig
 
 	mu            sync.Mutex
 	registrations map[providerexecution.RequestIdentity]*commandRegistration
 }
 
-func newCommandBridge(authority *providerrequest.Authority, runner GuardianRunner, env []string, sandbox commandSandboxConfig) *commandBridge {
+func newCommandBridge(authority *providerrequest.Authority, runner GuardianRunner, env []string, sandbox guardedshell.SandboxConfig) *commandBridge {
 	return &commandBridge{
-		authority: authority, runner: runner, env: processguardian.ShellLocaleEnvironment(env),
-		sandbox: sandbox, registrations: map[providerexecution.RequestIdentity]*commandRegistration{},
+		authority:     authority,
+		runner:        guardedshell.NewRunner(authority, runner, env, sandbox),
+		sandbox:       sandbox,
+		registrations: map[providerexecution.RequestIdentity]*commandRegistration{},
 	}
 }
 
@@ -179,7 +173,7 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 			registration.turns.leave()
 		}
 	}()
-	directory, err := resolveCommandDirectory(registration.workspace, in.Cwd)
+	directory, err := workspacepaths.Directory(registration.workspace, in.Cwd)
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -233,7 +227,7 @@ func requireShellInput(in commandInput, workspace, directory string) error {
 	if input.Timeout != nil {
 		timeout = *input.Timeout
 	}
-	workdir, err := resolveCommandDirectory(workspace, input.Workdir)
+	workdir, err := workspacepaths.Directory(workspace, input.Workdir)
 	if err != nil {
 		return err
 	}
@@ -241,23 +235,6 @@ func requireShellInput(in commandInput, workspace, directory string) error {
 		return fmt.Errorf("managed command differs from its tool input")
 	}
 	return nil
-}
-
-// resolveCommandDirectory permits existing directories inside the workspace,
-// including aliases that resolve there.
-func resolveCommandDirectory(workspace, directory string) (string, error) {
-	_, resolved, err := resolveWorkspacePath(workspace, directory)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", fmt.Errorf("inspect managed command directory: %w", err)
-	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("managed command directory is not a directory: %s", directory)
-	}
-	return resolved, nil
 }
 
 func awaitCommand(ctx context.Context, call *commandCall) (commandResult, error) {
@@ -272,149 +249,33 @@ func awaitCommand(ctx context.Context, call *commandCall) (commandResult, error)
 func (b *commandBridge) execute(ctx context.Context, in commandInput, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall) {
 	defer close(call.done)
 	defer call.cancel()
-	timeout := time.Duration(in.Timeout) * time.Millisecond
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
+	out, err := b.runner.Run(ctx, guardedshell.ClaimedCommand{
+		Identity:   in.Identity,
+		Claim:      claim,
+		Line:       in.Command,
+		Directory:  in.Cwd,
+		Workspace:  registration.workspace,
+		Scratch:    registration.scratch,
+		Home:       registration.home,
+		Timeout:    time.Duration(in.Timeout) * time.Millisecond,
+		Ownership:  registration.ownership,
+		Quiescence: registration.quiescence,
+	})
+	call.result = commandResult{
+		Output:    out.Output,
+		Notice:    out.Notice,
+		Exit:      out.Exit,
+		GuardID:   out.GuardID,
+		Quiescent: out.Quiescent,
+		Truncated: out.Truncated,
 	}
-	ordinal := int(claim.Ordinal)
-	started := time.Now().UTC().Format(time.RFC3339Nano)
-	var handle processguardian.Handle
-	var result processguardian.Result
-	defer func() {
-		if result.Quiescent {
-			registration.turns.leave()
-		} else {
-			registration.turns.abandon()
-		}
-	}()
-	sandbox, err := b.sandbox.prepare(ctx, registration.workspace, in.Cwd, claim, registration.scratch, registration.home)
-	if err == nil {
-		defer func() { sandbox.close(result) }()
-		command := shellCommand(in.Command, in.Cwd, b.env)
-		command.Sandbox = &sandbox.spec
-		handle, err = b.runner.Start(ctx, command, func(ctx context.Context, ownership processguardian.Ownership) error {
-			return registration.ownership(ctx, CommandGuardianOwnership{CommandOrdinal: ordinal, StartedAt: started, AcknowledgedAt: time.Now().UTC().Format(time.RFC3339Nano), Ownership: ownership})
-		})
-	}
-	if err == nil {
-		call.result.Output, call.result.Truncated, result, err = superviseCommand(ctx, handle)
-	} else {
-		var launch *processguardian.LaunchError
-		if errors.As(err, &launch) {
-			result = launch.Result
-		} else {
-			// Any setup failure before the guardian acknowledges ownership
-			// leaves the sandbox payload gated.
-			result.Quiescent = true
-		}
-		if result.Quiescent && errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
-			err = errors.New(timeoutNotice(timeout))
-		}
-		if launch == nil || !launch.OwnershipPersisted {
-			// The guardian stops its tree before releasing the command whenever
-			// its ownership was not acknowledged and persisted, so the command
-			// never ran. The claim closes only if no guardian row exists, which
-			// excludes a commit whose outcome was merely reported as an error.
-			if abortErr := b.authority.AbortCommand(context.Background(), in.Identity, claim.ID, claim.Digest); abortErr != nil {
-				err = errors.Join(err, fmt.Errorf("abort command claim: %w", abortErr))
-			} else {
-				call.resolved = true
-			}
-			call.err = err
-			return
-		}
-	}
-	call.result.Exit, call.result.GuardID, call.result.Quiescent = result.ExitCode, result.GuardID, result.Quiescent
-	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), timeout, call.result.Truncated)
-	if result.GuardID == "" || !result.Quiescent {
-		call.err = errors.Join(err, fmt.Errorf("command quiescence is unproved"))
-		return
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if ingestErr := registration.quiescence(context.Background(), CommandGuardianQuiescence{CommandOrdinal: ordinal, ExitedAt: now, QuiescentAt: now, Result: result}); ingestErr != nil {
-		err = errors.Join(err, fmt.Errorf("record command quiescence: %w", ingestErr))
-	} else if completeErr := b.authority.CompleteCommand(context.Background(), in.Identity, claim.ID, claim.Digest, result.GuardID); completeErr != nil {
-		err = errors.Join(err, fmt.Errorf("complete command claim: %w", completeErr))
-	} else {
-		call.resolved = true
-	}
+	call.resolved = out.Resolved
 	call.err = err
-}
-
-// commandNotice describes how a command ended. The agent decides what to do
-// about a timeout, a failure, or incomplete output, so it must be told. A
-// command that succeeded with its whole output needs no notice.
-func commandNotice(result processguardian.Result, deadlinePassed bool, timeout time.Duration, truncated bool) string {
-	ending := fmt.Sprintf("Exited with code %d.", result.ExitCode)
-	if result.ExitSignal != 0 {
-		ending = fmt.Sprintf("Killed by signal %d.", result.ExitSignal)
+	if out.SafeToReleaseTurn {
+		registration.turns.leave()
+	} else {
+		registration.turns.abandon()
 	}
-	var notices []string
-	switch {
-	case result.FailureCode == processguardian.FailureCancelled && deadlinePassed:
-		notices = append(notices, timeoutNotice(timeout))
-	case result.FailureCode == processguardian.FailureDescendantLeak:
-		notices = append(notices, ending, "Processes it left running were stopped.")
-	case result.FailureCode != "":
-		notices = append(notices, "Stopped before it finished: "+result.FailureText)
-	case result.ExitCode != 0 || result.ExitSignal != 0:
-		notices = append(notices, ending)
-	}
-	if truncated {
-		notices = append(notices, "The output was too long and was cut off.")
-	}
-	return strings.Join(notices, " ")
-}
-
-func timeoutNotice(timeout time.Duration) string {
-	return fmt.Sprintf("Timed out after %g s and was stopped. The output may be incomplete. Use a larger timeout if the command needs more time.", timeout.Seconds())
-}
-
-// shellCommand runs the model's command line with the platform shell.
-func shellCommand(line, directory string, env []string) processguardian.Command {
-	if runtime.GOOS == "windows" {
-		systemRoot := os.Getenv("SystemRoot")
-		if !filepath.IsAbs(systemRoot) {
-			systemRoot = `C:\Windows`
-		}
-		return processguardian.Command{Path: filepath.Join(systemRoot, "System32", "cmd.exe"), Args: []string{"/D", "/C", line}, Dir: directory, Env: env}
-	}
-	return processguardian.Command{Path: "/bin/sh", Args: []string{"-c", line}, Dir: directory, Env: env}
-}
-
-// superviseCommand drains bounded output and cancels the command tree when its
-// context ends, returning only after the guardian reports a result.
-func superviseCommand(ctx context.Context, handle processguardian.Handle) (string, bool, processguardian.Result, error) {
-	_ = handle.Stdin().Close()
-	finished := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			cancelCtx, cancel := context.WithTimeout(context.Background(), commandCancelLimit)
-			defer cancel()
-			_ = handle.Cancel(cancelCtx)
-		case <-finished:
-		}
-	}()
-	var stdout, stderr []byte
-	var stdoutTruncated, stderrTruncated bool
-	var drains sync.WaitGroup
-	drains.Add(2)
-	drain := func(reader io.ReadCloser, target *[]byte, truncated *bool) {
-		defer drains.Done()
-		defer reader.Close()
-		*target, _ = io.ReadAll(io.LimitReader(reader, commandOutputLimit))
-		discarded, _ := io.Copy(io.Discard, reader)
-		*truncated = discarded > 0
-	}
-	go drain(handle.Stdout(), &stdout, &stdoutTruncated)
-	go drain(handle.Stderr(), &stderr, &stderrTruncated)
-	result, err := handle.Wait(context.Background())
-	close(finished)
-	drains.Wait()
-	return string(stdout) + string(stderr), stdoutTruncated || stderrTruncated, result, err
 }
 
 // cancel closes the request's admission, then stops and joins every command it

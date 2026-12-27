@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"kingdom/internal/core/agenttools"
+	"kingdom/internal/execution/guardedshell"
 	"kingdom/internal/execution/providerrequest"
 )
 
 // The plugin learns which tools exist only from Kingdom's tool registry, so it
 // keeps and wraps exactly the tools Kingdom admits.
 func TestPluginEnvironmentNamesEveryRegisteredTool(t *testing.T) {
-	runtime, err := newRequestRuntime(providerrequest.NewAuthority(nil, nil), nil, nil, t.TempDir(), commandSandboxConfig{})
+	runtime, err := newRequestRuntime(providerrequest.NewAuthority(nil, nil), nil, nil, t.TempDir(), guardedshell.SandboxConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}

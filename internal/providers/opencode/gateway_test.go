@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"kingdom/internal/execution/guardedshell"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 func newTestGateway(t *testing.T, bound *boundRun) *gateway {
 	t.Helper()
-	g, err := newGateway(bound.authority, newCommandBridge(bound.authority, nil, nil, commandSandboxConfig{}))
+	g, err := newGateway(bound.authority, newCommandBridge(bound.authority, nil, nil, guardedshell.SandboxConfig{}))
 	if err != nil {
 		t.Fatal(err)
 	}

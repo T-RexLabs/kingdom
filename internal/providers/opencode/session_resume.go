@@ -7,16 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-
-	"kingdom/internal/core/providerexecution"
 )
-
-// SessionResume links an explicit continuation to its closed predecessor and
-// the exact projected history saved alongside the partial workspace.
-type SessionResume struct {
-	Source     providerexecution.RequestIdentity
-	Checkpoint SessionCheckpoint
-}
 
 func (s *Service) verifyResumeCheckpoint(ctx context.Context, req ExecuteRequest) error {
 	resume := req.ResumeFrom

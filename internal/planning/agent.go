@@ -8,7 +8,7 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/prompts"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -30,7 +30,7 @@ type ProviderInvocationContext struct {
 	ReusableProviderSessionID string
 	// Activate binds the prepared provider request to this canonical invocation
 	// before any work is dispatched, and fails if the binding cannot be made.
-	Activate                func(context.Context, opencode.Prepared) error
+	Activate                func(context.Context, provider.Prepared) error
 	OnProviderSessionOpened func(sessionID string)
 	OnActivity              func(activity ProviderActivity)
 
@@ -75,7 +75,7 @@ type ProviderExecutionMetadata struct {
 	OutcomeState                    string
 	FailureReasonCode               string
 	FailureReasonText               string
-	StreamObservation               opencode.InvocationStreamObservation
+	StreamObservation               provider.InvocationStreamObservation
 }
 
 type AgentExecutionError struct {

@@ -27,6 +27,7 @@ const (
 )
 
 type ProviderCommandGuardian struct {
+	BackendEngine            string
 	GuardID                  string
 	ProviderInvocationID     string
 	AttemptID                string
@@ -202,6 +203,9 @@ func (s *Store) acknowledgeProviderCommandGuardianOnce(ctx context.Context, req 
 		return result, err
 	}
 	guard := providerCommandGuardianFromAcknowledgement(normalized)
+	if err := tx.QueryRowContext(ctx, `SELECT backend_engine FROM workflow_runs WHERE run_id = ?`, guard.RunID).Scan(&guard.BackendEngine); err != nil {
+		return result, fmt.Errorf("load command guardian backend for run %q: %w", guard.RunID, err)
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO provider_process_guards (
 		guard_id, provider_invocation_id, attempt_id, run_id, node_run_id,
 		command_ordinal, lifecycle, platform, guardian_pid, guardian_identity_token, child_pid,
@@ -527,7 +531,8 @@ const providerCommandGuardianSelect = `SELECT guard_id, provider_invocation_id, 
 	command_ordinal, lifecycle, platform, guardian_pid, guardian_identity_token, child_pid, child_identity_token,
 	tree_id, tree_identity_token, quiescence_capability_hash, lease_owner, lease_version, started_at, acknowledged_at,
 	COALESCE(termination_requested_at, ''), COALESCE(exited_at, ''), COALESCE(quiescent_at, ''), exit_code, exit_signal,
-	termination_forced, failure_code, failure_text, quiescence_evidence_sha256, quiescence_evidence_json, created_at, updated_at
+	termination_forced, failure_code, failure_text, quiescence_evidence_sha256, quiescence_evidence_json, created_at, updated_at,
+	(SELECT backend_engine FROM workflow_runs WHERE workflow_runs.run_id = provider_process_guards.run_id)
 FROM provider_process_guards`
 
 type providerCommandGuardianScanner interface {
@@ -544,6 +549,7 @@ func scanProviderCommandGuardian(scanner providerCommandGuardianScanner) (Provid
 		&guard.TreeID, &guard.TreeIdentityToken, &guard.QuiescenceCapabilityHash, &guard.LeaseOwner, &guard.LeaseVersion, &guard.StartedAt, &guard.AcknowledgedAt,
 		&guard.TerminationRequestedAt, &guard.ExitedAt, &guard.QuiescentAt, &guard.ExitCode, &guard.ExitSignal, &forced, &guard.FailureCode, &guard.FailureText,
 		&guard.QuiescenceEvidenceSHA256, &guard.QuiescenceEvidenceJSON, &guard.CreatedAt, &guard.UpdatedAt,
+		&guard.BackendEngine,
 	); err != nil {
 		return ProviderCommandGuardian{}, err
 	}

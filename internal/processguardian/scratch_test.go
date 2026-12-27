@@ -124,6 +124,33 @@ func TestShellScratchWithoutCommandsIsRemovedWithItsRequest(t *testing.T) {
 	requireScratch(t, path, false)
 }
 
+func TestRequestHomeStaysUntilItsCommandStops(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	runtimeRoot := t.TempDir()
+	scratch, err := CreateShellScratch(runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := CreateRequestHome(runtimeRoot, "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home == scratch {
+		t.Fatal("request home must be separate from scratch")
+	}
+	if err := recordCommandScratch(runtimeRoot, "command", scratch, home); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseShellScratch(t.Context(), runtimeRoot, "request"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, home, true)
+	if err := ReleaseCommandScratch(t.Context(), runtimeRoot, "command"); err != nil {
+		t.Fatal(err)
+	}
+	requireScratch(t, home, false)
+}
+
 func TestStaleShellScratchIsReleasedExceptWhatCommandsStillHold(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	runtimeRoot := t.TempDir()

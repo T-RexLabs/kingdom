@@ -398,12 +398,22 @@ func TestRuntimeForceCloseReturnsPromptlyAndCancelsInflightAttempts(t *testing.T
 	closeMode := newRuntimeCloseMode()
 	periodicCanceled := make(chan struct{}, 1)
 	dispatchCanceled := make(chan struct{}, 1)
-	db := testdb.Empty(t)
+	db := testdb.Open(t)
+	seedMinimumGraph(t, db)
+	store := executionstore.New(db)
+	if err := store.EnqueueAttempt(t.Context(), executionstore.EnqueueAttemptRequest{
+		AttemptID: "run_1:work_intake:1", RunID: "run_1", NodeRunID: "nr_1",
+		ExecutionMode: executionstore.ExecutionModeProviderBacked, CompletionMode: executionstore.ProviderCompletionModeServerResponse,
+		CreatedAt: "2026-03-01T12:00:01Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	rt := &Runtime{
 		orchestrator: &orchestrationLoop{
-			provider:     fixtureProvider(db, adapter),
-			inflightExec: map[string]struct{}{"run_1:work_intake:1": {}},
-			closeMode:    closeMode,
+			provider:       fixtureProvider(db, adapter),
+			executionStore: store,
+			inflightExec:   map[string]struct{}{"run_1:work_intake:1": {}},
+			closeMode:      closeMode,
 		},
 		closeMode:    closeMode,
 		started:      true,
@@ -11898,16 +11908,18 @@ type readyDispatchAgentSeed struct {
 }
 
 type readyDispatchNodeRunSeed struct {
-	RunID        string
-	WorkOrderID  string
-	WorkflowID   string
-	NodeRunID    string
-	NodeID       string
-	NodeClass    string
-	RequiredRole string
-	AgentID      string
-	RoleIDs      []string
-	ExtraAgents  []readyDispatchAgentSeed
+	RunID                       string
+	WorkOrderID                 string
+	WorkflowID                  string
+	NodeRunID                   string
+	NodeID                      string
+	NodeClass                   string
+	RequiredRole                string
+	AgentID                     string
+	RoleIDs                     []string
+	ExtraAgents                 []readyDispatchAgentSeed
+	RexyAdvisorModel            string
+	RexyAllBundledConsultations bool
 }
 
 func seedReadyDispatchNodeRun(t *testing.T, db *sql.DB, seed readyDispatchNodeRunSeed) {
@@ -11924,7 +11936,11 @@ func seedReadyDispatchNodeRun(t *testing.T, db *sql.DB, seed readyDispatchNodeRu
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES (%q, %q, 'dispatch run', '{}', %q)`, seed.WorkOrderID, seed.WorkOrderID, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES (%q, %q, 'v1', '{}', %q)`, seed.WorkflowID, seed.WorkflowID, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES (%q, %q, %q, %q, %q, %q)`, seed.WorkflowID+"_node", seed.WorkflowID, seed.NodeID, seed.RequiredRole, seed.NodeClass, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES (%q, NULL, %q, %q, 'running', 'approved', 1, %q, %q)`, seed.RunID, seed.WorkOrderID, seed.WorkflowID, now, now))
+	scope := 0
+	if seed.RexyAllBundledConsultations {
+		scope = 1
+	}
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at, rexy_advisor_model, rexy_all_bundled_consultations) VALUES (%q, NULL, %q, %q, 'running', 'approved', 1, %q, %q, %q, %d)`, seed.RunID, seed.WorkOrderID, seed.WorkflowID, now, now, seed.RexyAdvisorModel, scope))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES (%q, %q, %q, 1, 1, 'ready', %q, %q, 1, NULL, NULL)`, seed.NodeRunID, seed.RunID, seed.NodeID, seed.RequiredRole, seed.AgentID))
 }
 

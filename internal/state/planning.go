@@ -61,6 +61,7 @@ const (
 )
 
 type PlanningSession struct {
+	BackendEngine           string
 	PlanningSessionID       string
 	Title                   string
 	TitleState              string
@@ -179,6 +180,7 @@ type PlanningOperationTelemetrySample struct {
 }
 
 type CreatePlanningSessionRequest struct {
+	BackendEngine           string
 	TitleSource             *PlanningTextSource
 	PlanningSessionID       string
 	Title                   string

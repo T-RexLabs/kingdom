@@ -33,6 +33,20 @@ func openRoot(path string) (*Root, error) {
 	return &Root{fd: fd, name: path}, nil
 }
 
+func statRoot(root *Root) (fs.FileInfo, error) {
+	fd, err := unix.FcntlInt(uintptr(root.fd), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), root.name)
+	if file == nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("stat secure root: invalid descriptor")
+	}
+	defer file.Close()
+	return file.Stat()
+}
+
 func closeRoot(root *Root) error {
 	if root == nil || root.fd < 0 {
 		return nil

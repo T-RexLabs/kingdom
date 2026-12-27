@@ -1,6 +1,6 @@
 //go:build !darwin && !linux && !windows
 
-package opencode
+package guardedshell
 
 import (
 	"fmt"

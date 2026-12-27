@@ -10,7 +10,7 @@ import (
 	"time"
 
 	executionstore "kingdom/internal/execution/store"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -59,9 +59,9 @@ func (o *orchestrationLoop) dispatchNodeAttempt(ctx context.Context, run runSnap
 	unlock := func() {}
 	if spec.WorkspaceKind == workspaceCanonical {
 		var acquired bool
-		unlock, acquired = o.tryLockRunWorkspace(run.RunID)
-		if !acquired {
-			return nil
+		unlock, acquired, err = o.tryReservePreparationWorkspace(ctx, run)
+		if err != nil || !acquired {
+			return err
 		}
 	}
 	attemptID := composeAttemptID(run.RunID, attempt.NodeID, attempt.Attempt)
@@ -197,7 +197,7 @@ func (o *orchestrationLoop) emitPreparationProgress(ctx context.Context, run run
 	// same durable activity stream so live and reopened conversations agree.
 	o.emitProviderActivityObservation(ctx, asyncExecutionResult{
 		run: run, node: node, attempt: attempt, attemptID: attemptID,
-	}, opencode.ExecuteActivityObservation{Kind: "phase", Label: phase})
+	}, provider.ExecuteActivityObservation{Kind: "phase", Label: phase})
 }
 
 // Admission persists only execution metadata. Prompt and filesystem work belong
@@ -234,6 +234,22 @@ func (o *orchestrationLoop) enqueueDispatchAttempt(ctx context.Context, run runS
 	return attempt, nil
 }
 
+func (o *orchestrationLoop) tryReservePreparationWorkspace(ctx context.Context, run runSnapshot) (func(), bool, error) {
+	unlock, acquired := o.tryLockRunWorkspace(run.RunID)
+	if !acquired || run.BackendEngine != "rexy" {
+		return unlock, acquired, nil
+	}
+
+	// The local lock can disappear on restart. A Rexy request with open durable
+	// obligations still prevents the next attempt from replacing its workspace.
+	quiescent, err := o.executionStore.RunProviderCommandGuardiansQuiescent(ctx, run.RunID)
+	if err != nil || !quiescent {
+		unlock()
+		return nil, false, err
+	}
+	return unlock, true, nil
+}
+
 func (o *orchestrationLoop) finishPreparation(attemptID string, prep *providerAttemptPreparation) {
 	if !prep.transferred {
 		prep.cancel()
@@ -249,10 +265,23 @@ func (o *orchestrationLoop) finishPreparation(attemptID string, prep *providerAt
 			slog.Warn("failed to release unlaunched preparation lease", "attempt_id", attemptID, "error", err)
 		}
 	}
-	prep.unlockWorkspace()
+	if prep.unlockWorkspace != nil {
+		prep.unlockWorkspace()
+	}
 	o.execMu.Lock()
 	delete(o.preparations, attemptID)
 	o.execMu.Unlock()
+}
+
+// transferWorkspace keeps the local reservation with the provider worker.
+// Durable request disposal separately gates later setup after it exits.
+func (prep *providerAttemptPreparation) transferWorkspace() func() {
+	unlock := prep.unlockWorkspace
+	prep.unlockWorkspace = nil
+	return func() {
+		prep.cancel()
+		unlock()
+	}
 }
 
 // Cancellation does not need a provider session in order to stop queued work.

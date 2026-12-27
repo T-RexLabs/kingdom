@@ -1,4 +1,4 @@
-package opencode
+package guardedshell
 
 import (
 	"fmt"

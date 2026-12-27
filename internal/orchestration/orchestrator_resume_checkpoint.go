@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
+	"kingdom/internal/providers/rexy"
 	"kingdom/internal/state"
 )
 
@@ -40,10 +41,16 @@ func (o *orchestrationLoop) captureResumeCheckpoint(ctx context.Context, result 
 			return err
 		}
 	}
-	var boundary opencode.SessionCheckpoint
-	switch checkpointer, supported := o.provider.(opencode.SessionCheckpointer); {
+	var boundary provider.SessionCheckpoint
+	executor, _, err := o.attemptExecutor(ctx, result.attemptID)
+	if err != nil {
+		return err
+	}
+	switch checkpointer, supported := executor.(provider.SessionCheckpointer); {
 	case !found:
 		request.UnavailableReason = "No provider conversation was saved for this attempt."
+	case binding.Identity.InstanceID == rexy.AdvisorInstanceID:
+		request.UnavailableReason = "The Rexy advisor cannot capture a resumable conversation."
 	case !supported:
 		request.UnavailableReason = "The provider cannot capture a resumable conversation."
 	default:

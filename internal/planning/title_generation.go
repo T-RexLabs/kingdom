@@ -85,7 +85,7 @@ func enqueueGeneratedTitleForSession(
 	source titleTriggerSource,
 	startRecovered bool,
 ) (state.PlanningSession, *state.PlanningOperation, bool, error) {
-	if !generatedTitleEligibleSession(session) {
+	if !generatedTitleEligibleSession(session) || deps.requirePlanningBackend(session) != nil {
 		return session, nil, false, nil
 	}
 	if runner == nil {

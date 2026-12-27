@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"kingdom/internal/providers/opencode"
+	"kingdom/internal/providers/provider"
 	"kingdom/internal/state"
 )
 
@@ -65,12 +65,12 @@ func (o *orchestrationLoop) seedResumeWorkspace(ctx context.Context, workspace e
 	return nil
 }
 
-func sessionResumeRequest(resume *state.AttemptResumeInput) *opencode.SessionResume {
+func sessionResumeRequest(resume *state.AttemptResumeInput) *provider.SessionResume {
 	if resume == nil {
 		return nil
 	}
-	return &opencode.SessionResume{
+	return &provider.SessionResume{
 		Source:     resume.Binding.Identity,
-		Checkpoint: opencode.SessionCheckpoint{MessageID: resume.Boundary.MessageID, MessagesSHA256: resume.Boundary.MessagesSHA256},
+		Checkpoint: provider.SessionCheckpoint{MessageID: resume.Boundary.MessageID, MessagesSHA256: resume.Boundary.MessagesSHA256},
 	}
 }
