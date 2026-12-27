@@ -27,6 +27,7 @@ const DeclarationFile = "kingdom.yaml"
 
 const (
 	defaultStartTimeout = 60 * time.Second
+	defaultSetupTimeout = 10 * time.Minute
 	maxDeclarationBytes = 64 << 10
 )
 
@@ -40,6 +41,18 @@ type Declaration struct {
 	// Ready is the path that answers once the server is up.
 	Ready        string
 	StartTimeout time.Duration
+	// Setup, if set, installs the server's dependencies first.
+	Setup *Setup
+}
+
+// Setup installs a server's dependencies, with the network of the run's
+// building node, whenever its command or the contents of its inputs
+// changed since it last succeeded.
+type Setup struct {
+	Command string
+	// Inputs are files relative to the run's folder, such as lockfiles.
+	Inputs  []string
+	Timeout time.Duration
 }
 
 type declarationFile struct {
@@ -49,6 +62,11 @@ type declarationFile struct {
 		Env          map[string]string `yaml:"env"`
 		Ready        string            `yaml:"ready"`
 		StartTimeout int               `yaml:"start_timeout"`
+		Setup        *struct {
+			Command string   `yaml:"command"`
+			Inputs  []string `yaml:"inputs"`
+			Timeout int      `yaml:"timeout"`
+		} `yaml:"setup"`
 	} `yaml:"preview"`
 }
 
@@ -99,6 +117,19 @@ func ReadDeclaration(workspace string) (Declaration, error) {
 	declaration := Declaration{
 		Command: strings.TrimSpace(file.Preview.Command), Dir: filepath.Clean(filepath.FromSlash(file.Preview.Cwd)),
 		Env: file.Preview.Env, Ready: file.Preview.Ready, StartTimeout: time.Duration(file.Preview.StartTimeout) * time.Second,
+	}
+	if setup := file.Preview.Setup; setup != nil {
+		declaration.Setup = &Setup{Command: strings.TrimSpace(setup.Command), Timeout: time.Duration(setup.Timeout) * time.Second}
+		if declaration.Setup.Timeout == 0 {
+			declaration.Setup.Timeout = defaultSetupTimeout
+		}
+		for _, input := range setup.Inputs {
+			path := filepath.Clean(filepath.FromSlash(input))
+			if !filepath.IsLocal(path) {
+				return Declaration{}, fmt.Errorf("%s: setup input %q must be a file inside the run's folder", DeclarationFile, input)
+			}
+			declaration.Setup.Inputs = append(declaration.Setup.Inputs, path)
+		}
 	}
 	if declaration.Ready == "" {
 		declaration.Ready = "/"

@@ -20,6 +20,8 @@ const (
 	// StateStopped means no server runs: never started, or stopped on
 	// request or because its run ended.
 	StateStopped State = "stopped"
+	// StateInstalling means the setup installs the server's dependencies.
+	StateInstalling State = "installing"
 	// StateStarting means the server runs and has not answered yet.
 	StateStarting State = "starting"
 	// StateReady means the server answers at the preview's URL.
@@ -59,6 +61,12 @@ type Runner interface {
 // access.
 type Sandboxes interface {
 	ServerSandbox(ctx context.Context, workspace, directory, scratch, home string) (processguardian.SandboxSpec, error)
+	// SetupSandbox is the same with the network of the run's building node,
+	// for its setup; done ends its network once the setup's result is known.
+	SetupSandbox(ctx context.Context, runID, workspace, directory, scratch, home string) (processguardian.SandboxSpec, func(processguardian.Result), error)
+	// HoldFolder keeps agent commands out of folder until release, once the
+	// running ones end.
+	HoldFolder(ctx context.Context, folder string) (func(), error)
 }
 
 // Runs tells the manager about the runs whose previews it serves.
@@ -135,6 +143,7 @@ type preview struct {
 	port    int
 	socket  *os.File
 	server  *server
+	install *install
 	out     *output
 	viewers map[chan Event]struct{}
 	idle    *idleTimer
@@ -218,7 +227,24 @@ func (m *Manager) Start(ctx context.Context, runID string) (Status, error) {
 	if running := p.running(); running {
 		return m.Status(runID), nil
 	}
-	if err := m.launch(ctx, p); err != nil {
+	if err := m.launch(ctx, p, false); err != nil {
+		return Status{}, err
+	}
+	return m.Status(runID), nil
+}
+
+// Reinstall stops the run's preview, runs its setup again whatever changed,
+// and starts it.
+func (m *Manager) Reinstall(ctx context.Context, runID string) (Status, error) {
+	p, err := m.operate(runID)
+	if err != nil {
+		return Status{}, err
+	}
+	defer p.ops.Unlock()
+	if err := m.stop(ctx, p, StateStopped, ""); err != nil {
+		return Status{}, err
+	}
+	if err := m.launch(ctx, p, true); err != nil {
 		return Status{}, err
 	}
 	return m.Status(runID), nil
@@ -248,7 +274,7 @@ func (m *Manager) Restart(ctx context.Context, runID string) (Status, error) {
 	if err := m.stop(ctx, p, StateStopped, ""); err != nil {
 		return Status{}, err
 	}
-	if err := m.launch(ctx, p); err != nil {
+	if err := m.launch(ctx, p, false); err != nil {
 		return Status{}, err
 	}
 	return m.Status(runID), nil
@@ -257,13 +283,23 @@ func (m *Manager) Restart(ctx context.Context, runID string) (Status, error) {
 func (p *preview) running() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.server != nil
+	return p.server != nil || p.install != nil
 }
 
-// stop asks the running server, if any, to stop and waits for its proven end.
-// The caller holds p.ops.
+// stop ends a running install, if any, and asks the running server to stop
+// and waits for its proven end. The caller holds p.ops.
 func (m *Manager) stop(ctx context.Context, p *preview, state State, reason string) error {
 	p.mu.Lock()
+	if installing := p.install; installing != nil {
+		installing.stopAs(state, reason)
+		p.mu.Unlock()
+		select {
+		case <-installing.done:
+		case <-ctx.Done():
+			return fmt.Errorf("the preview's setup is still stopping: %w", ctx.Err())
+		}
+		p.mu.Lock()
+	}
 	running := p.server
 	if running == nil {
 		// Only a running server pauses; any other stop clears a crash.

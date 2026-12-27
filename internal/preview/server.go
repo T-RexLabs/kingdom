@@ -54,36 +54,79 @@ var pollingVariables = map[string]string{"CHOKIDAR_USEPOLLING": "1", "CHOKIDAR_I
 // asked for it ends: an abandoned launch would leave its record to recovery.
 const launchTimeout = 30 * time.Second
 
-// launch starts the preview's server from the run's kingdom.yaml. The caller
-// holds p.ops and no server runs.
-func (m *Manager) launch(ctx context.Context, p *preview) error {
+// launchPlan is what a start found in the run's folder.
+type launchPlan struct {
+	folder      string
+	directory   string
+	declaration Declaration
+	ended       bool
+}
+
+// launch starts the preview from the run's kingdom.yaml: its setup first, in
+// the background, when it is due or reinstall asks for it, then its server.
+// The caller holds p.ops and nothing runs.
+func (m *Manager) launch(ctx context.Context, p *preview, reinstall bool) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
 	defer cancel()
-	folder, err := m.cfg.Runs.Folder(ctx, p.runID)
-	if errors.Is(err, ErrNoFolder) {
-		return &StartError{err}
-	}
+	plan, err := m.plan(ctx, p)
 	if err != nil {
 		return err
 	}
+	log, err := m.openLog(p.runID)
+	if err != nil {
+		return err
+	}
+	out := newOutput(log)
+	if setup := plan.declaration.Setup; setup != nil {
+		fingerprint, err := setupFingerprint(plan.folder, *setup)
+		if err != nil {
+			out.close()
+			return &StartError{err}
+		}
+		if reinstall || fingerprint != m.installedFingerprint(p.runID) {
+			m.beginInstall(p, plan, fingerprint, out)
+			return nil
+		}
+	}
+	if err := m.launchServer(ctx, p, plan, out); err != nil {
+		out.close()
+		return err
+	}
+	return nil
+}
+
+// plan checks the run's folder and its kingdom.yaml.
+func (m *Manager) plan(ctx context.Context, p *preview) (launchPlan, error) {
+	folder, err := m.cfg.Runs.Folder(ctx, p.runID)
+	if errors.Is(err, ErrNoFolder) {
+		return launchPlan{}, &StartError{err}
+	}
+	if err != nil {
+		return launchPlan{}, err
+	}
 	if err := folderAvailable(ctx, m.cfg.DB, p.runID); err != nil {
-		return startError(err)
+		return launchPlan{}, startError(err)
 	}
 	declaration, err := ReadDeclaration(folder)
 	if err != nil {
-		return &StartError{err}
+		return launchPlan{}, &StartError{err}
 	}
 	directory, err := commandDirectory(folder, declaration.Dir)
 	if err != nil {
-		return &StartError{err}
+		return launchPlan{}, &StartError{err}
 	}
 	ended, err := m.cfg.Runs.Ended(ctx, p.runID)
 	if err != nil {
-		return err
+		return launchPlan{}, err
 	}
 	if err := createBuildCaches(folder, declaration.Dir); err != nil {
-		return &StartError{err}
+		return launchPlan{}, &StartError{err}
 	}
+	return launchPlan{folder: folder, directory: directory, declaration: declaration, ended: ended}, nil
+}
+
+// launchServer starts the preview's server, writing to out.
+func (m *Manager) launchServer(ctx context.Context, p *preview, plan launchPlan, out *output) error {
 	p.mu.Lock()
 	if p.socket == nil {
 		port, socket, err := commandsandbox.ReserveInboundPort(ctx)
@@ -95,73 +138,25 @@ func (m *Manager) launch(ctx context.Context, p *preview) error {
 	}
 	port, socket := p.port, p.socket
 	p.mu.Unlock()
-
-	id := m.cfg.NewID()
-	if !m.beginLaunch(id) {
-		return fmt.Errorf("Kingdom is shutting down")
-	}
-	defer m.endLaunch(id)
-	stateDir, home, scratch, err := createStateDir(m.cfg.StateRoot, id)
-	if err != nil {
-		return err
-	}
-	// The folders go once the server is proven stopped, by the server's end
-	// or by recovery, never while it may run.
-	keepFolders := false
-	defer func() {
-		if !keepFolders {
-			_ = os.RemoveAll(stateDir)
+	declaration := plan.declaration
+	handle, record, _, err := m.startGuarded(ctx, p.runID, func(scratch, home string) (processguardian.Command, func(processguardian.Result), error) {
+		spec, err := m.cfg.Sandboxes.ServerSandbox(ctx, plan.folder, plan.directory, scratch, home)
+		if err != nil {
+			return processguardian.Command{}, nil, &StartError{err}
 		}
-	}()
-	spec, err := m.cfg.Sandboxes.ServerSandbox(ctx, folder, directory, scratch, home)
+		spec.InboundPort = &processguardian.InboundPort{Port: port, Socket: socket}
+		spec.Variables = serverVariables(declaration, port)
+		return serverCommand(declaration.Command, plan.directory, spec)
+	})
 	if err != nil {
-		return &StartError{err}
-	}
-	spec.ReadOnlyWorkspace = true
-	spec.WritableNames = trackedfs.GeneratedDirectoryNames()
-	spec.InboundPort = &processguardian.InboundPort{Port: port, Socket: socket}
-	spec.Variables = serverVariables(declaration, port)
-	path, args, err := shellCommand(declaration.Command)
-	if err != nil {
-		return err
-	}
-	log, err := m.openLog(p.runID)
-	if err != nil {
-		return err
-	}
-	out := newOutput(log)
-	record := instance{id: id, runID: p.runID, stateDir: stateDir}
-	handle, err := m.cfg.Runner.Start(ctx, processguardian.Command{Path: path, Args: args, Dir: directory, Sandbox: &spec},
-		func(ctx context.Context, ownership processguardian.Ownership) error {
-			ownership.QuiescenceCapability = ""
-			encoded, err := json.Marshal(ownership)
-			if err != nil {
-				return err
-			}
-			record.guardID, record.ownershipJSON = ownership.GuardID, string(encoded)
-			return registerInstance(ctx, m.cfg.DB, record, m.cfg.Now())
-		})
-	if err != nil {
-		out.close()
-		var failed *processguardian.LaunchError
-		if errors.As(err, &failed) {
-			if failed.Result.Quiescent {
-				record.guardID = failed.Result.GuardID
-				m.closeIfProven(record, failed.Result)
-			} else {
-				keepFolders = true
-			}
-		}
 		return startError(fmt.Errorf("start the preview server: %w", err))
 	}
-	keepFolders = true
-	_ = handle.Stdin().Close()
 	running := &server{handle: handle, record: record, exited: make(chan struct{})}
 
 	p.mu.Lock()
 	p.server, p.out = running, out
 	p.state, p.reason = StateStarting, ""
-	p.stopAtRunEnd = !ended
+	p.stopAtRunEnd = !plan.ended
 	p.armIdleLocked(m)
 	status := p.statusLocked()
 	p.mu.Unlock()
@@ -178,6 +173,76 @@ func (m *Manager) launch(ctx context.Context, p *preview) error {
 	}()
 	go m.awaitReady(p, running, previewURL(port)+trimLeadingSlash(declaration.Ready), declaration.StartTimeout)
 	return nil
+}
+
+// serverCommand runs command in the shell on the read-only workspace whose
+// generated folders take writes.
+func serverCommand(command, directory string, spec processguardian.SandboxSpec) (processguardian.Command, func(processguardian.Result), error) {
+	path, args, err := shellCommand(command)
+	if err != nil {
+		return processguardian.Command{}, nil, err
+	}
+	spec.ReadOnlyWorkspace = true
+	spec.WritableNames = trackedfs.GeneratedDirectoryNames()
+	return processguardian.Command{Path: path, Args: args, Dir: directory, Sandbox: &spec}, nil, nil
+}
+
+// startGuarded starts one of a preview's guarded processes, its install or
+// its server, with folders of its own that prepare fills into the command.
+// It is recorded before its guardian releases it. Its folders go once it is
+// proven stopped, never while it may run; done, if prepare returns one, is
+// given the process's result when it is known.
+func (m *Manager) startGuarded(ctx context.Context, runID string, prepare func(scratch, home string) (processguardian.Command, func(processguardian.Result), error)) (processguardian.Handle, instance, func(processguardian.Result), error) {
+	id := m.cfg.NewID()
+	if !m.beginLaunch(id) {
+		return nil, instance{}, nil, fmt.Errorf("Kingdom is shutting down")
+	}
+	defer m.endLaunch(id)
+	stateDir, home, scratch, err := createStateDir(m.cfg.StateRoot, id)
+	if err != nil {
+		return nil, instance{}, nil, err
+	}
+	keepFolders := false
+	defer func() {
+		if !keepFolders {
+			_ = os.RemoveAll(stateDir)
+		}
+	}()
+	command, done, err := prepare(scratch, home)
+	if err != nil {
+		return nil, instance{}, nil, err
+	}
+	if done == nil {
+		done = func(processguardian.Result) {}
+	}
+	record := instance{id: id, runID: runID, stateDir: stateDir}
+	handle, err := m.cfg.Runner.Start(ctx, command, func(ctx context.Context, ownership processguardian.Ownership) error {
+		ownership.QuiescenceCapability = ""
+		encoded, err := json.Marshal(ownership)
+		if err != nil {
+			return err
+		}
+		record.guardID, record.ownershipJSON = ownership.GuardID, string(encoded)
+		return registerInstance(ctx, m.cfg.DB, record, m.cfg.Now())
+	})
+	if err != nil {
+		var failed *processguardian.LaunchError
+		result := processguardian.Result{Quiescent: true}
+		if errors.As(err, &failed) {
+			result = failed.Result
+			if result.Quiescent {
+				record.guardID = result.GuardID
+				m.closeIfProven(record, result)
+			} else {
+				keepFolders = true
+			}
+		}
+		done(result)
+		return nil, instance{}, nil, err
+	}
+	keepFolders = true
+	_ = handle.Stdin().Close()
+	return handle, record, done, nil
 }
 
 // startError marks a folder that is being removed or replaced as the run's

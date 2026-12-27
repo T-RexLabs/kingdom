@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/foldergate"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/testutil/testdb"
 )
@@ -43,6 +44,23 @@ import (
 
 func main() {
 	switch os.Args[1] {
+	case "install":
+		if err := os.WriteFile("source.txt", []byte("changed"), 0o644); err == nil {
+			fmt.Println("wrote a source file")
+		}
+		os.MkdirAll("node_modules", 0o755)
+		log, err := os.OpenFile("node_modules/installs.txt", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			fmt.Println("install:", err)
+			os.Exit(1)
+		}
+		fmt.Fprintln(log, "installed")
+		log.Close()
+		fmt.Println("installed")
+		return
+	case "install-fail":
+		fmt.Println("no registry")
+		os.Exit(2)
 	case "exit":
 		fmt.Println("boom")
 		os.Exit(3)
@@ -68,10 +86,20 @@ type testRuns struct {
 func (r *testRuns) Folder(context.Context, string) (string, error) { return r.folder, nil }
 func (r *testRuns) Ended(context.Context, string) (bool, error)    { return r.ended.Load(), nil }
 
-type testSandboxes struct{}
+// testSandboxes give servers and installs the bare sandbox, offline, and
+// keep installs apart from commands through real gates.
+type testSandboxes struct{ gates *foldergate.Gates }
 
 func (testSandboxes) ServerSandbox(_ context.Context, workspace, _, scratch, home string) (processguardian.SandboxSpec, error) {
 	return processguardian.SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home}, nil
+}
+
+func (testSandboxes) SetupSandbox(_ context.Context, _, workspace, _, scratch, home string) (processguardian.SandboxSpec, func(processguardian.Result), error) {
+	return processguardian.SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home}, nil, nil
+}
+
+func (s testSandboxes) HoldFolder(ctx context.Context, folder string) (func(), error) {
+	return s.gates.Hold(ctx, folder)
 }
 
 type previewFixture struct {
@@ -122,7 +150,7 @@ func newPreviewFixture(t *testing.T, declaration string) *previewFixture {
 	var ids atomic.Int64
 	state := resolvedTempDir(t)
 	manager, err := NewManager(Config{
-		DB: db, Runner: runner, Sandboxes: testSandboxes{}, Runs: runs,
+		DB: db, Runner: runner, Sandboxes: testSandboxes{gates: foldergate.New()}, Runs: runs,
 		StateRoot: state, LogRoot: resolvedTempDir(t), GuardianRuntimeRoot: guardians,
 		IdleTimeout: time.Hour, Now: time.Now, NewID: func() string { return fmt.Sprintf("preview_%d", ids.Add(1)) },
 	})

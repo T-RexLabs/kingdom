@@ -1977,6 +1977,36 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /runs/{id}/preview/reinstall:
+    post:
+      tags: [runs]
+      operationId: reinstallRunPreview
+      summary: Reinstall the run's live preview's dependencies.
+      description: Stops the preview, runs its setup from kingdom.yaml whatever changed, and starts it again on the same port.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200":
+          description: The preview after the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPreview"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs/{id}/preview/events:
     get:
       tags: [runs]
@@ -6535,8 +6565,8 @@ components:
       properties:
         state:
           type: string
-          enum: [stopped, starting, ready, crashed, paused]
-          description: stopped means no server runs; crashed means it ended on its own or never answered; paused means no one viewed it for 10 minutes.
+          enum: [stopped, installing, starting, ready, crashed, paused]
+          description: stopped means no server runs; installing means its setup installs dependencies; crashed means the setup failed, or the server ended on its own or never answered; paused means no one viewed it for 10 minutes.
         url:
           type: string
           description: Where the server answers, on localhost, while it runs.

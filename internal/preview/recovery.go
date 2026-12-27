@@ -56,6 +56,9 @@ func (m *Manager) liveInstances() map[string]bool {
 		if p.server != nil {
 			live[p.server.record.id] = true
 		}
+		if p.install != nil && p.install.recordID != "" {
+			live[p.install.recordID] = true
+		}
 		p.mu.Unlock()
 	}
 	return live
@@ -120,7 +123,8 @@ func (m *Manager) StopEndedRuns(ctx context.Context) error {
 	var sweepErr error
 	for _, p := range previews {
 		p.mu.Lock()
-		due := p.server != nil && p.stopAtRunEnd || p.server == nil && len(p.viewers) == 0
+		busy := p.server != nil || p.install != nil
+		due := busy && p.stopAtRunEnd || !busy && len(p.viewers) == 0
 		p.mu.Unlock()
 		if !due {
 			continue
@@ -145,7 +149,7 @@ func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 		return err
 	}
 	p.mu.Lock()
-	stop := p.server != nil && p.stopAtRunEnd
+	stop := (p.server != nil || p.install != nil) && p.stopAtRunEnd
 	p.mu.Unlock()
 	if stop {
 		stopCtx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -157,8 +161,8 @@ func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 	// The manager's lock comes first, as everywhere both are held.
 	m.mu.Lock()
 	p.mu.Lock()
-	forget := p.server == nil && len(p.viewers) == 0
-	if p.server == nil {
+	forget := p.server == nil && p.install == nil && len(p.viewers) == 0
+	if p.server == nil && p.install == nil {
 		p.releasePortLocked()
 	}
 	if forget && m.previews[p.runID] == p {

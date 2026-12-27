@@ -88,3 +88,35 @@ func TestReadDeclarationReadsOnlyARegularFileInTheWorkspace(t *testing.T) {
 		t.Fatalf("large file: %v", err)
 	}
 }
+
+func TestReadDeclarationTakesTheSetup(t *testing.T) {
+	declaration, err := ReadDeclaration(writeDeclaration(t, `preview:
+  command: vite
+  setup:
+    command: npm ci
+    inputs: [package-lock.json, web/package-lock.json]
+    timeout: 900
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup := declaration.Setup
+	if setup == nil || setup.Command != "npm ci" || len(setup.Inputs) != 2 || setup.Inputs[1] != filepath.Join("web", "package-lock.json") || setup.Timeout != 900*time.Second {
+		t.Fatalf("setup %+v", setup)
+	}
+	plain, err := ReadDeclaration(writeDeclaration(t, "preview:\n  command: vite\n  setup:\n    command: npm ci\n"))
+	if err != nil || plain.Setup == nil || plain.Setup.Timeout != defaultSetupTimeout || len(plain.Setup.Inputs) != 0 {
+		t.Fatalf("defaults %+v, %v", plain.Setup, err)
+	}
+	for name, content := range map[string]string{
+		"escaping input":  "preview:\n  command: vite\n  setup:\n    command: npm ci\n    inputs: [../package-lock.json]\n",
+		"absolute input":  "preview:\n  command: vite\n  setup:\n    command: npm ci\n    inputs: [/etc/passwd]\n",
+		"no command":      "preview:\n  command: vite\n  setup:\n    inputs: [package-lock.json]\n",
+		"unknown field":   "preview:\n  command: vite\n  setup:\n    command: npm ci\n    cache: true\n",
+		"timeout too big": "preview:\n  command: vite\n  setup:\n    command: npm ci\n    timeout: 7200\n",
+	} {
+		if _, err := ReadDeclaration(writeDeclaration(t, content)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

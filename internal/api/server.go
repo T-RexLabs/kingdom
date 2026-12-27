@@ -628,6 +628,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /runs/{id}/preview/start", s.handleStartRunPreview)
 	mux.HandleFunc("POST /runs/{id}/preview/stop", s.handleStopRunPreview)
 	mux.HandleFunc("POST /runs/{id}/preview/restart", s.handleRestartRunPreview)
+	mux.HandleFunc("POST /runs/{id}/preview/reinstall", s.handleReinstallRunPreview)
 	mux.HandleFunc("GET /runs/{id}/preview/events", s.handleStreamRunPreviewEvents)
 	mux.HandleFunc("GET /runs/{id}/executions/{attemptId}/activity", s.handleGetActivity)
 	mux.HandleFunc("GET /runs/{id}/executions/{attemptId}/activity/{eventId}/content/{field}", s.handleGetActivityContent)

@@ -1425,6 +1425,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{id}/preview/reinstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reinstall the run's live preview's dependencies.
+         * @description Stops the preview, runs its setup from kingdom.yaml whatever changed, and starts it again on the same port.
+         */
+        post: operations["reinstallRunPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{id}/preview/events": {
         parameters: {
             query?: never;
@@ -3802,10 +3822,10 @@ export interface components {
         };
         RunPreview: {
             /**
-             * @description stopped means no server runs; crashed means it ended on its own or never answered; paused means no one viewed it for 10 minutes.
+             * @description stopped means no server runs; installing means its setup installs dependencies; crashed means the setup failed, or the server ended on its own or never answered; paused means no one viewed it for 10 minutes.
              * @enum {string}
              */
-            state: "stopped" | "starting" | "ready" | "crashed" | "paused";
+            state: "stopped" | "installing" | "starting" | "ready" | "crashed" | "paused";
             /** @description Where the server answers, on localhost, while it runs. */
             url?: string;
             /** @description Why the server stopped or crashed. */
@@ -7435,6 +7455,39 @@ export interface operations {
         };
     };
     restartRunPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versioned mutation key carrying its issue time, bounded TTL, operation scope, and cryptographic nonce. Bundled clients use a 24-hour TTL; servers reject TTLs above seven days and permanently reject expired keys. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Required for cookie-authenticated mutations; bearer-authenticated calls omit it. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview after the request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPreview"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
+            503: components["responses"]["ServiceUnavailableError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    reinstallRunPreview: {
         parameters: {
             query?: never;
             header: {
