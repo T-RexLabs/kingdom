@@ -117,18 +117,11 @@ func readWorkspaceFile(workspace, name string) ([]byte, error) {
 		return nil, fmt.Errorf("open the run's folder: %w", err)
 	}
 	defer root.Close()
-	file, err := root.Open(name)
+	file, err := openRegular(root, name)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", name)
-	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxDeclarationBytes+1))
 	if err != nil {
 		return nil, err
@@ -137,4 +130,17 @@ func readWorkspaceFile(workspace, name string) ([]byte, error) {
 		return nil, fmt.Errorf("%s is larger than %d KiB", name, maxDeclarationBytes>>10)
 	}
 	return raw, nil
+}
+
+// regularOnly keeps file if it is a regular file and closes it otherwise.
+func regularOnly(file *os.File, name string) (*os.File, error) {
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s is not a regular file", name)
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
