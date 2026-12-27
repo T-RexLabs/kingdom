@@ -1,4 +1,5 @@
 GO ?= go
+GOFMT ?= $(shell $(GO) env GOROOT)/bin/gofmt
 COREPACK ?= corepack
 PNPM ?= $(COREPACK) pnpm
 WEB_PNPM = cd web && $(PNPM)
@@ -11,19 +12,19 @@ endif
 .DEFAULT_GOAL := help
 
 GO_VERSION ?= 1.27.0
-NODE_VERSION ?= 26.2.0
+NODE_VERSION ?= 26.15.1
 PNPM_VERSION ?= 12.3.4
 OAPI_CODEGEN_VERSION ?= v2.4.1
 GOLANG_MIGRATE_VERSION ?= v4.18.2
 # The OpenCode release the stock tests run against: each platform's archive and
 # its SHA-256, from opencode-v2.rb in github.com/anomalyco/homebrew-tap at
 # 3bc3117. The version and checksums change together.
-OPENCODE_VERSION := 2.5.1
-OPENCODE_ARCHIVE_Darwin_arm64 := darwin-arm64.zip f24bb17c7176a9064827b5098d953583aed4df89b01432ae99abfe3e6068e5ca
-OPENCODE_ARCHIVE_Darwin_x86_64 := darwin-x64-baseline.zip 7229c7d222331360dd647ec8adb158866a53f7ee8918dfecff12e72f1ca4b437
-OPENCODE_ARCHIVE_Linux_aarch64 := linux-arm64.tar.gz 6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372
+OPENCODE_VERSION := 2.6.7
+OPENCODE_ARCHIVE_Darwin_arm64 := darwin-arm64.zip d9e33dc8611784f98bfdf290a43fa3cd08c6c3da81e241bea583fe09c728ce51
+OPENCODE_ARCHIVE_Darwin_x86_64 := darwin-x64-baseline.zip f903b6fc3554c1531b8425da925681b14f29a489ca35858851731ed85d7754f1
+OPENCODE_ARCHIVE_Linux_aarch64 := linux-arm64.tar.gz 0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184
 OPENCODE_ARCHIVE_Linux_arm64 := $(OPENCODE_ARCHIVE_Linux_aarch64)
-OPENCODE_ARCHIVE_Linux_x86_64 := linux-x64-baseline.tar.gz 44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def
+OPENCODE_ARCHIVE_Linux_x86_64 := linux-x64-baseline.tar.gz 528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217
 # On a platform without a pinned archive these stay empty and the stock tests skip.
 OPENCODE_ARCHIVE := $(OPENCODE_ARCHIVE_$(shell uname -s)_$(shell uname -m))
 OPENCODE_BINARY := $(if $(OPENCODE_ARCHIVE),.tmp/opencode/$(OPENCODE_VERSION)/opencode)
@@ -53,7 +54,7 @@ KD_GO_SOURCES := $(shell find cmd internal web contracts policies -type f -name 
 EMBEDDED_ASSETS := $(shell find internal/bootstrapassets/files -type f) $(wildcard contracts/schemas/*.json policies/*.yaml)
 DB_MIGRATIONS := $(shell find internal/dbmigrations -maxdepth 1 -type f -name '*.sql')
 
-.PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
+.PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet fmt-check coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
 
 ##@ Setup and Build
 help: ## Show supported make targets
@@ -108,6 +109,10 @@ test-sandbox: $(OPENCODE_BINARY) ## Run the shell sandbox tests and require nati
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...
 
+fmt-check: ## Check that every Go file is gofmt-formatted
+	@unformatted="$$($(GOFMT) -l $$(git ls-files '*.go'))"; \
+	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
+
 coverage-core: test ## Check the core coverage gate
 	@$(GO) tool cover -func=$(CORE_COVERAGE_PROFILE) | awk -v min=$(CORE_COVERAGE_MIN) ' \
 		/^total:/ { total = $$3; sub(/%/, "", total) } \
@@ -121,7 +126,7 @@ scripts-check: ## Run lightweight script verification checks
 	bash -n scripts/*.sh
 	python3 -m unittest discover -s scripts/tests -p "test_*.py"
 
-verify: test test-web lint-web test-race vet coverage-core contracts-check ## Run the main verification sweep
+verify: test test-web lint-web test-race vet fmt-check coverage-core contracts-check ## Run the main verification sweep
 
 ##@ Contracts
 contracts-check: $(WEB_NODE_MODULES_STAMP) ## Verify generated contracts are up to date

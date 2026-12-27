@@ -32,7 +32,9 @@ func TestCorepackLinksItsInstalledVersionsIntoEachRunsHome(t *testing.T) {
 	}
 	if corepack.Name != "pnpm and Yarn (corepack)" || corepack.Path != cache || corepack.Status != Available ||
 		corepack.Detail != "pnpm 10.12.1, 12.3.4; yarn 1.22.22" || corepack.Note != noteCorepack || len(corepack.Env) != 0 ||
-		!slices.Equal(corepack.Roots, wantRoots) || !slices.EqualFunc(corepack.Seed, wantSeed, func(a, b SeedEntry) bool { return a.Path == b.Path && a.Link == b.Link && string(a.Content) == string(b.Content) }) {
+		!slices.Equal(corepack.Roots, wantRoots) || !slices.EqualFunc(corepack.Seed, wantSeed, func(a, b SeedEntry) bool {
+		return a.Path == b.Path && a.Link == b.Link && string(a.Content) == string(b.Content)
+	}) {
 		t.Errorf("corepack = %+v\nwant roots %v seed %v", corepack, wantRoots, wantSeed)
 	}
 }

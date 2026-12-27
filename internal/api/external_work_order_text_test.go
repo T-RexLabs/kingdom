@@ -106,8 +106,8 @@ func TestLargeExternalWorkOrderPreservesCompleteJSONContent(t *testing.T) {
 	}
 	workOrderText := renderWorkOrderText(snapshot, comments)
 	body, err := json.Marshal(map[string]any{
-		"work_order_title":                snapshot.Issue.Title,
-		"work_order_text":                 workOrderText,
+		"work_order_title":            snapshot.Issue.Title,
+		"work_order_text":             workOrderText,
 		"external_source_snapshot_id": snapshot.SnapshotID,
 	})
 	if err != nil {

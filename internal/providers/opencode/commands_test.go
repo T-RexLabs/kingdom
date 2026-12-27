@@ -26,7 +26,9 @@ func newTestBridge(t *testing.T, bound *boundRun) (*commandBridge, *[]int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = processguardian.ReleaseShellScratch(context.Background(), runtimeRoot, bound.identity.ProfileID) })
+	t.Cleanup(func() {
+		_ = processguardian.ReleaseShellScratch(context.Background(), runtimeRoot, bound.identity.ProfileID)
+	})
 	bridge := newCommandBridge(bound.authority, testCommandGuardian{t, runner}, os.Environ(), commandSandboxConfig{runtimeRoot: runtimeRoot})
 	req := ExecuteRequest{}
 	ordinals := bound.guardianRecorder(&req, bound.attempt, bound.invoke)
