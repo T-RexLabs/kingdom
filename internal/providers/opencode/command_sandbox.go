@@ -285,6 +285,22 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	return sandbox, nil
 }
 
+// serverSandbox is the sandbox an agent's shell has in workspace, for a
+// server Kingdom runs there: the same toolchains and protected paths, its
+// own scratch and home, which it seeds as a run's home, and no network.
+func (cfg commandSandboxConfig) serverSandbox(ctx context.Context, workspace, scratch, home string) (processguardian.SandboxSpec, error) {
+	if err := cfg.seedRunHome(home); err != nil {
+		return processguardian.SandboxSpec{}, err
+	}
+	prepared, err := cfg.prepare(ctx, workspace, workspace, providerrequest.CommandClaim{}, scratch, home)
+	if err != nil {
+		return processguardian.SandboxSpec{}, err
+	}
+	spec := prepared.spec
+	spec.TrackScratch = false
+	return spec, nil
+}
+
 // addJVMProxy points the command's JVMs at its proxy, which they can't read
 // from HTTPS_PROXY: the agent serves Java's own HTTP client and Gradle, and a
 // global settings file serves Maven, which reads proxies only from settings.
