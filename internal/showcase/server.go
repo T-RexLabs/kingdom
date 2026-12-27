@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"kingdom/internal/loopback"
 )
 
 // contentPolicy is sent with every response of the content listener. A page
@@ -75,7 +77,7 @@ type Server struct {
 
 // Serve starts the content listener on a free loopback port.
 func Serve(pages contentReader) (*Server, error) {
-	listeners, port, err := listenLoopback()
+	listeners, port, err := loopback.Listen()
 	if err != nil {
 		return nil, err
 	}
