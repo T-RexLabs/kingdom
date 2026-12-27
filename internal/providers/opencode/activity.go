@@ -35,6 +35,10 @@ type activityEvent struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
+		// Error is why a call failed; a call that never ran has no content.
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
 		Tokens *struct {
 			Input     int64 `json:"input"`
 			Output    int64 `json:"output"`
@@ -95,6 +99,9 @@ func (p *activityProjector) project(raw json.RawMessage) {
 	case "session.tool.failed":
 		p.tool(&observation, event, "error")
 		observation.Output = toolOutput(event)
+		if observation.Output.Availability == "not_provided" && event.Data.Error != nil && strings.TrimSpace(event.Data.Error.Message) != "" {
+			observation.Output = providerexecution.ActivityText(event.Data.Error.Message)
+		}
 	default:
 		return
 	}

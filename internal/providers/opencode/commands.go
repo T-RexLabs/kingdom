@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -321,6 +322,11 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, claim prov
 				err = errors.Join(err, fmt.Errorf("abort command claim: %w", abortErr))
 			} else {
 				call.resolved = true
+			}
+			if ctx.Err() == nil {
+				// The agent sees the error as the tool's failure; a command
+				// Kingdom could not start is also Kingdom's to report.
+				slog.Warn("shell command could not start", "call", in.CallID, "error", err)
 			}
 			call.err = err
 			return

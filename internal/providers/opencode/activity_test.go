@@ -54,6 +54,7 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":{"command":"false"}}}`,
 		`{"type":"session.tool.failed","created":1792359424002,"data":{"id":"call_1","content":[{"type":"text","text":"exit 1"}]}}`,
 		`{"type":"session.tool.failed","created":1792359424003,"data":{"id":"call_2"}}`,
+		`{"type":"session.tool.failed","created":1792359424004,"data":{"id":"call_3","error":{"type":"unknown","message":"Managed background commands are not supported"},"executed":false}}`,
 	)
 	var statuses []string
 	for _, o := range observed {
@@ -69,6 +70,10 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 	}
 	if observed[3].Output.Availability != "not_provided" {
 		t.Fatalf("an outcome without output claimed output: %#v", observed[3].Output)
+	}
+	// A call that failed before it ran has no output, only OpenCode's error.
+	if observed[4].Output.PreviewText() != "Managed background commands are not supported" {
+		t.Fatalf("a failed call's error is its output: %#v", observed[4].Output)
 	}
 }
 
