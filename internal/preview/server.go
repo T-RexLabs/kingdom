@@ -35,6 +35,9 @@ type server struct {
 	stopping    State
 	stopReason  string
 	notAnswered string
+	// address is where the server answered its readiness check, set once
+	// it is ready; the front connects there. Guarded by the preview's mu.
+	address string
 }
 
 func (s *server) stopAs(state State, reason string) {
@@ -72,6 +75,9 @@ func (m *Manager) launch(ctx context.Context, p *preview, reinstall bool) error 
 	if err != nil {
 		return err
 	}
+	if err := m.ensureFront(p); err != nil {
+		return err
+	}
 	log, err := m.openLog(p.runID)
 	if err != nil {
 		return err
@@ -92,6 +98,24 @@ func (m *Manager) launch(ctx context.Context, p *preview, reinstall bool) error 
 		out.close()
 		return err
 	}
+	return nil
+}
+
+// ensureFront opens p's front unless it has one. The caller holds p.ops.
+func (m *Manager) ensureFront(p *preview) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return fmt.Errorf("Kingdom is shutting down")
+	}
+	if p.front != nil {
+		return nil
+	}
+	front, err := m.openFront(p)
+	if err != nil {
+		return err
+	}
+	p.front = front
 	return nil
 }
 
@@ -177,7 +201,7 @@ func (m *Manager) launchServer(ctx context.Context, p *preview, plan launchPlan,
 		streams.Wait()
 		m.exited(p, running, result, waitErr)
 	}()
-	go m.awaitReady(p, running, previewURL(port)+trimLeadingSlash(declaration.Ready), declaration.StartTimeout)
+	go m.awaitReady(p, running, port, declaration.Ready, declaration.StartTimeout)
 	return nil
 }
 
@@ -314,18 +338,19 @@ func serverVariables(declaration Declaration, port int) []string {
 	return entries
 }
 
-// awaitReady marks the server ready once it answers, or stops it if it does
-// not within its start timeout.
-func (m *Manager) awaitReady(p *preview, running *server, url string, timeout time.Duration) {
+// awaitReady marks the server ready once it answers at path on port, or
+// stops it if it does not within its start timeout.
+func (m *Manager) awaitReady(p *preview, running *server, port int, path string, timeout time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	err := waitReady(ctx, url, running.exited)
+	path = "/" + trimLeadingSlash(path)
+	address, err := waitReady(ctx, fmt.Sprintf("http://localhost:%d%s", port, path), running.exited)
 	if errors.Is(err, errServerExited) {
 		return
 	}
 	if err != nil {
 		running.mu.Lock()
-		running.notAnswered = fmt.Sprintf("the server did not answer at %s within %s", url, timeout)
+		running.notAnswered = fmt.Sprintf("the server did not answer at %s within %s", path, timeout)
 		running.mu.Unlock()
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Minute)
 		defer stopCancel()
@@ -338,6 +363,7 @@ func (m *Manager) awaitReady(p *preview, running *server, url string, timeout ti
 		return
 	}
 	p.state = StateReady
+	running.address = address
 	status := p.statusLocked()
 	p.mu.Unlock()
 	p.publish(Event{Status: &status})
@@ -358,6 +384,9 @@ func (m *Manager) exited(p *preview, running *server, result processguardian.Res
 		p.server = nil
 		p.state, p.reason = state, reason
 		p.stopIdleLocked()
+		if p.front != nil {
+			p.front.transport.CloseIdleConnections()
+		}
 	}
 	if p.out != nil {
 		p.out.close()

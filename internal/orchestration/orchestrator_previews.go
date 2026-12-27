@@ -28,7 +28,7 @@ const (
 // folder, out of the sandbox's reach, and each server's home and scratch in
 // the user's cache folder, like runs' homes, in a folder of this project's
 // own so one project's recovery never touches another's.
-func newPreviewManager(db *sql.DB, runtimeRoot string, sandboxes preview.Sandboxes, o *orchestrationLoop) (*preview.Manager, error) {
+func newPreviewManager(db *sql.DB, runtimeRoot string, sandboxes preview.Sandboxes, uiOrigin string, o *orchestrationLoop) (*preview.Manager, error) {
 	root, err := filepath.Abs(filepath.Join(runtimeRoot, "previews"))
 	if err != nil {
 		return nil, err
@@ -49,6 +49,7 @@ func newPreviewManager(db *sql.DB, runtimeRoot string, sandboxes preview.Sandbox
 		LogRoot:             filepath.Join(root, "logs"),
 		GuardianRuntimeRoot: guardians,
 		IdleTimeout:         previewIdleTimeout,
+		UIOrigin:            uiOrigin,
 		Now:                 time.Now,
 		NewID:               newPreviewID,
 	})

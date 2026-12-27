@@ -5,7 +5,8 @@ import "testing"
 // A viewer that fell behind misses lines but never the preview's status.
 func TestPublishKeepsTheStatusForASlowViewer(t *testing.T) {
 	viewer := make(chan Event, viewerBuffer)
-	p := &preview{viewers: map[chan Event]struct{}{viewer: {}}}
+	p := newPreview("run_1")
+	p.viewers[viewer] = struct{}{}
 	for range viewerBuffer + 10 {
 		p.publish(Event{Line: "busy"})
 	}

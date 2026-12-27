@@ -196,6 +196,7 @@ func run() (exitCode int) {
 		WorkspaceRoot:       filepath.Join(filepath.Dir(dbPath), "runtime"),
 		GuardianRuntimeRoot: providerServiceRoot,
 		PreviewSandboxes:    providerService,
+		UIOrigin:            "http://" + listen,
 		Provider:            providerService,
 	})
 	if err != nil {

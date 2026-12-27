@@ -637,6 +637,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		WorkspaceRoot:       filepath.Join(cfg.KingdomHome, "runtime"),
 		GuardianRuntimeRoot: providerServiceRoot,
 		PreviewSandboxes:    providerService,
+		UIOrigin:            "http://" + cfg.Server.Listen,
 		YoloOutputRoot:      publishOutputRootFromConfig(cfg),
 		WorktreeRetention:   worktreeRetention,
 		Provider:            providerService,
