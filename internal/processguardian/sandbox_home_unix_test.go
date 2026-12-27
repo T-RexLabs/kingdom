@@ -25,7 +25,7 @@ func requireRunHomeSharedAndTempPrivate(t *testing.T, runner *Runner, workspace 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createHomeFolders(home); err != nil {
+	if err := CreateHomeFolders(home); err != nil {
 		t.Fatal(err)
 	}
 	run := func(script string) string {
@@ -168,7 +168,7 @@ func requireRunHomeLinkToToolchain(t *testing.T, runner *Runner, workspace strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createHomeFolders(home); err != nil {
+	if err := CreateHomeFolders(home); err != nil {
 		t.Fatal(err)
 	}
 	version := filepath.Join(tools, "pnpm-1.0")
