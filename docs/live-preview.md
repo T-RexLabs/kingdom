@@ -1,0 +1,50 @@
+# Live Preview
+
+A run's live preview is its project's dev server, which Kingdom runs while you watch the work. Kingdom starts it when you ask, from `kingdom.yaml` in the run's folder, and reads that file again at every start, so the crew can write or change it as they build.
+
+## kingdom.yaml
+
+```yaml
+preview:
+  command: npm run dev -- --port "$PORT" --strictPort
+  cwd: web
+  env:
+    NODE_ENV: development
+  ready: /
+  start_timeout: 60
+```
+
+| Field | Meaning |
+|---|---|
+| `command` | Shell command that starts the dev server. It must listen on `$PORT` (`%PORT%` on Windows) on `localhost`. Required. |
+| `cwd` | Folder to run the command in, inside the run's folder. Default: the run's folder. |
+| `env` | Variables the command gets. Kingdom sets `PORT` itself. |
+| `ready` | Path Kingdom requests until the server answers. Default: `/`. |
+| `start_timeout` | Seconds the server has to answer, from 1 to 600. Default: 60. |
+
+The file must match Kingdom's schema exactly: an unknown field, `PORT` in `env`, or a `cwd` outside the run's folder keeps the preview from starting, and the reason is shown.
+
+## What the Server May Do
+
+The dev server runs in the same sandbox as the crew's shell commands, with these differences:
+
+- It reads the project but writes only in generated folders, such as `node_modules`, `.venv`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo` and `.parcel-cache`, at any depth. Kingdom creates the build caches before it starts, so it never changes your source files.
+- It has no network access. Install dependencies before you start the preview.
+- It serves only this computer, at `http://localhost:<port>/`. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
+- On macOS its file watcher polls every 0.3 s, because the sandbox keeps FSEvents out of reach.
+
+## Its Life
+
+- **Starting** until the server answers at `ready`, then **Ready**. A server that does not answer within `start_timeout` is stopped.
+- **Crashed** when it ends on its own. Its last output and the reason stay.
+- **Paused** when no one has viewed it for 10 minutes. Starting it again serves it on the same port.
+- **Stopped** when you stop it or the run ends. A finished run can still be previewed while its folder exists.
+
+Kingdom records each server before it starts and closes the record only with proof that it stopped, so a preview never outlives Kingdom unnoticed and a run's folder is never removed under it.
+
+## Frameworks
+
+- **Vite**: `vite --port "$PORT" --strictPort` works as is.
+- **Next.js 16.5**: `next dev -H localhost -p "$PORT"`. `next dev` writes `AGENTS.md` unless `next.config` sets `agentRules: false` and `experimental.agentUpgrade: false`, and it stops when it can't. On macOS, Turbopack needs `watchOptions: { pollIntervalMs: 300 }`, or use `next dev --webpack`.
+
+On Windows, live previews are under construction; see [Windows Shell Sandbox](windows-sandbox.md).
