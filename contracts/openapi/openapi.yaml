@@ -1862,6 +1862,133 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /runs/{id}/preview:
+    get:
+      tags: [runs]
+      operationId: getRunPreview
+      summary: Fetch the run's live preview.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The run's preview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPreview"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /runs/{id}/preview/start:
+    post:
+      tags: [runs]
+      operationId: startRunPreview
+      summary: Start the run's live preview.
+      description: Starts the dev server that kingdom.yaml in the run's folder declares, unless it runs. Returns once the server is released; readiness follows on the event stream. A run that ended can be previewed while its folder exists.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The preview after the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPreview"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /runs/{id}/preview/stop:
+    post:
+      tags: [runs]
+      operationId: stopRunPreview
+      summary: Stop the run's live preview.
+      description: Returns once the server is proven stopped.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The preview after the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPreview"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /runs/{id}/preview/restart:
+    post:
+      tags: [runs]
+      operationId: restartRunPreview
+      summary: Restart the run's live preview.
+      description: Stops the server and starts it again from kingdom.yaml, on the same port.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The preview after the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPreview"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /runs/{id}/preview/events:
+    get:
+      tags: [runs]
+      operationId: streamRunPreviewEvents
+      summary: Follow the run's live preview over SSE.
+      description: |
+        Sends a `status` event with the preview first and on every change, and an `output` event for each line the server prints.
+        A subscriber is a viewer: a preview no one follows for 10 minutes pauses.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: 'Preview events (SSE): `status` carries a RunPreview, `output` a JSON object `{"line": "..."}`.'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs/{id}/executions:
     get:
       tags: [runs]
@@ -6385,6 +6512,26 @@ components:
           type: string
           minLength: 1
 
+    RunPreview:
+      type: object
+      additionalProperties: false
+      required: [state, output]
+      properties:
+        state:
+          type: string
+          enum: [stopped, starting, ready, crashed, paused]
+          description: stopped means no server runs; crashed means it ended on its own or never answered; paused means no one viewed it for 10 minutes.
+        url:
+          type: string
+          description: Where the server answers, on localhost, while it runs.
+        reason:
+          type: string
+          description: Why the server stopped or crashed.
+        output:
+          type: array
+          description: The server's latest output lines, oldest first.
+          items:
+            type: string
     RunGraphResponse:
       type: object
       additionalProperties: false

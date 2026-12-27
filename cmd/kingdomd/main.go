@@ -193,6 +193,7 @@ func run() (exitCode int) {
 		AutonomousApprovals: &autonomousApprovals,
 		WorkspaceRoot:       filepath.Join(filepath.Dir(dbPath), "runtime"),
 		GuardianRuntimeRoot: providerServiceRoot,
+		PreviewSandboxes:    providerService,
 		Provider:            providerService,
 	})
 	if err != nil {
@@ -227,6 +228,7 @@ func run() (exitCode int) {
 		ShowcaseOrigin:             showcaseContent.Origin(),
 		AutonomousApprovalsDefault: &autonomousApprovals,
 		ProviderService:            providerService,
+		Previews:                   runtime.Previews(),
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
 		ProjectRoot:                repoRoot,

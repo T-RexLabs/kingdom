@@ -22,6 +22,7 @@ import (
 	"kingdom/internal/core/retryengine"
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
+	"kingdom/internal/preview"
 	"kingdom/internal/providerlimits"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
@@ -69,8 +70,11 @@ type Config struct {
 	// GuardianRuntimeRoot is where the guardians Kingdom starts publish their
 	// durable stop evidence. It must be the root the provider's runner uses.
 	GuardianRuntimeRoot string
-	YoloOutputRoot      string
-	WorktreeRetention   time.Duration
+	// PreviewSandboxes give a run's preview the sandbox an agent's shell has
+	// in the run's folder. Without them, runs have no previews.
+	PreviewSandboxes  preview.Sandboxes
+	YoloOutputRoot    string
+	WorktreeRetention time.Duration
 }
 
 type startupRecoveryStage uint8
@@ -130,6 +134,15 @@ type Runtime struct {
 	startupLostHandoffCursor string
 	started                  bool
 	preDispatchRecovery      func(context.Context) error
+}
+
+// Previews runs the runs' live previews, or is nil without preview
+// sandboxes.
+func (r *Runtime) Previews() *preview.Manager {
+	if r == nil || r.orchestrator == nil {
+		return nil
+	}
+	return r.orchestrator.previews
 }
 
 func (r *Runtime) SetPreDispatchRecovery(recover func(context.Context) error) {
@@ -247,6 +260,11 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 
 	orchestrator := newOrchestrationLoop(cfg.DB, cfg.Provider, sessionManager, fsStore, outputValidator, schemaSet, nodeTimeouts, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, cfg.YoloOutputRoot, roleCommPolicy, providerCfg, retryPlanEngine, cfg.GovernanceMode, autonomousApprovals, cfg.PublishMode, cfg.WorktreeRetention, closeMode)
 	orchestrator.guardianRuntimeRoot = strings.TrimSpace(cfg.GuardianRuntimeRoot)
+	if cfg.PreviewSandboxes != nil {
+		if orchestrator.previews, err = newPreviewManager(cfg.DB, cfg.WorkspaceRoot, cfg.PreviewSandboxes, orchestrator); err != nil {
+			return nil, err
+		}
+	}
 	orchestrator.firstEventTimeout = firstEventTimeout
 	runtimeInstance := &Runtime{
 		db:              cfg.DB,
@@ -312,6 +330,9 @@ func (r *Runtime) Start(ctx context.Context) (startErr error) {
 	}
 	for _, instance := range unproven {
 		slog.Warn("OpenCode server from an earlier process is not yet proven stopped", "instance_id", instance)
+	}
+	if err := r.orchestrator.recoverPreviews(ctx); err != nil {
+		return fmt.Errorf("startup preview recovery: %w", err)
 	}
 	if r.orchestrator != nil && r.orchestrator.executionStore != nil {
 		expiredAt := time.Now().UTC()
@@ -428,6 +449,7 @@ func (r *Runtime) runDispatchLoop(ctx context.Context, interval time.Duration) e
 	defer ticker.Stop()
 	// No removal of a run's home outlives the loop that started it.
 	defer r.orchestrator.runHomeReleaseWork.Wait()
+	defer r.orchestrator.previewSweepWork.Wait()
 
 	for {
 		if err := r.orchestrator.Tick(ctx); err != nil {
@@ -478,6 +500,9 @@ func (r *Runtime) runCompletionLoop(ctx context.Context, interval time.Duration)
 		} else {
 			if _, serverErr := r.orchestrator.recoverServerInstances(ctx); serverErr != nil && !errors.Is(serverErr, context.Canceled) {
 				slog.Warn("OpenCode server instance recovery failed", "error", serverErr)
+			}
+			if previewErr := r.orchestrator.recoverPreviews(ctx); previewErr != nil && !errors.Is(previewErr, context.Canceled) {
+				slog.Warn("preview recovery failed", "error", previewErr)
 			}
 			if guardErr := r.orchestrator.ingestPendingProviderCommandGuardians(ctx); guardErr != nil {
 				if errors.Is(guardErr, context.Canceled) {
@@ -766,6 +791,13 @@ func (r *Runtime) GracefulClose(ctx context.Context) error {
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if previews := r.Previews(); previews != nil {
+		// Servers that outlast ctx are stopped by their guardians once
+		// Kingdom is gone, and closed by recovery at the next start.
+		if err := previews.Close(ctx); err != nil {
+			slog.Warn("previews still stopping at shutdown", "error", err)
+		}
 	}
 	defer r.stopMaintenance()
 	cancel, cancelDispatch, cancelCompletion, done, dispatchDone, completionDone, ok := r.stopHandles(false)
