@@ -25,7 +25,7 @@ preview:
 | `ready` | Path Kingdom requests until the server answers. Default: `/`. |
 | `start_timeout` | Seconds the server has to answer, from 1 to 600. Default: 60. |
 | `setup.command` | Shell command that installs the server's dependencies, such as `npm ci`. |
-| `setup.inputs` | Files inside the run's folder, such as lockfiles. Setup runs again when the command or one of these changes. |
+| `setup.inputs` | Files inside the run's folder, such as lockfiles. Setup runs again when the command or one of these changes. Kingdom creates the folder a lockfile installs into next to it, `node_modules` for npm, pnpm, Yarn and Bun, `.venv` for uv, Poetry, PDM and Pipenv, because Linux and Windows let the install write only folders that exist. |
 | `setup.timeout` | Seconds the install may take, up to 3600. Default: 600. |
 
 The file must match Kingdom's schema exactly: an unknown field, `PORT` in `env`, or a `cwd` outside the run's folder keeps the preview from starting, and the reason is shown.
