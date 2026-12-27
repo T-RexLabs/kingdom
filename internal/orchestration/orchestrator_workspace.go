@@ -200,7 +200,7 @@ func (o *orchestrationLoop) recoverQuarantinedExecutionTargetForManualReplay(ctx
 	if !o.manualTargetRecoveryAuthorized(ctx, runID, nodeRunID, record.UpdatedAt) {
 		return runtimefs.RunExecutionTarget{}, fmt.Errorf("execution target is quarantined and requires an explicit rerun")
 	}
-	quiescent, err := o.executionStore.RunProviderCommandGuardiansQuiescent(ctx, runID)
+	quiescent, err := o.executionStore.RunGuardiansQuiescent(ctx, runID)
 	if err != nil {
 		return runtimefs.RunExecutionTarget{}, err
 	}
