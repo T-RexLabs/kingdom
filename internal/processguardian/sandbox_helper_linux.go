@@ -207,9 +207,13 @@ func linuxRelayConn(file *os.File) (*net.UnixConn, error) {
 	return unixConn, nil
 }
 
-// sendLinuxRelayConnections passes each accepted connection to the guardian,
-// tagged with the index of its host target.
+// sendLinuxRelayConnections passes each accepted connection to the other end
+// of the relay, tagged with the index of its target: the init passes the
+// command's outbound connections to the guardian, and the guardian passes
+// inbound ones to the init. Once the relay is gone it closes the listener,
+// so later connections are refused rather than left waiting.
 func sendLinuxRelayConnections(listener *net.TCPListener, relay *net.UnixConn, target byte) {
+	defer listener.Close()
 	for {
 		conn, err := listener.AcceptTCP()
 		if err != nil {

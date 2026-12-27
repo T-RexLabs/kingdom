@@ -6,6 +6,6 @@ type inboundAddressHolds struct{}
 
 func holdInboundAddresses(wireSpec) (*inboundAddressHolds, error) { return nil, nil }
 
-func (*inboundAddressHolds) exposed() <-chan string { return nil }
+func (*inboundAddressHolds) failed() <-chan string { return nil }
 
 func (*inboundAddressHolds) close() {}

@@ -184,9 +184,9 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	failureText := ""
 	stopped := false
 	select {
-	case detail := <-inbound.exposed():
+	case detail := <-inbound.failed():
 		forced = true
-		failureCode = FailureListenerExposed
+		failureCode = FailureInboundPortExposed
 		failureText = detail
 		stopped = stopGuardedTree(ownership, spec) == nil
 		waitErr = <-waitDone

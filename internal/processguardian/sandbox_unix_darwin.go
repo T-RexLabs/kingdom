@@ -76,7 +76,7 @@ func seatbeltDescriptorTable(descriptors []seatbeltDescriptor) (int, error) {
 
 // attachGuardianReservation passes the guardian what keeps the command's
 // Seatbelt port grants safe: the broker's listener and port hold, then one
-// hold per loopback port. Seatbelt grants a port on every address of this
+// hold per loopback port, then the inbound port's hold. Seatbelt grants a port on every address of this
 // Mac, so each granted port is held on every address for the command's life.
 func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 	if sandbox == nil {

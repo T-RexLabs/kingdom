@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"kingdom/internal/commandsandbox"
@@ -39,46 +40,82 @@ func TestSeatbeltServerCanListenOnlyOnLoopback(t *testing.T) {
 }
 
 // An address that appears while the command runs is held at once; if its
-// port is already taken there, something listens beyond loopback.
-func TestInboundAddressHoldsFindATakenPort(t *testing.T) {
+// port is already taken there, the holds fail. An address that goes away
+// loses its hold.
+func TestInboundAddressHoldsFollowTheMacsAddresses(t *testing.T) {
 	network := seatbeltNonloopbackAddress(t)
 	if network == nil {
 		t.Skip("this Mac has no network address")
 	}
-	address, _ := netip.AddrFromSlice(network)
+	ip, _ := netip.AddrFromSlice(network)
+	address := networkAddress{ip: ip}
 	port, socket, err := commandsandbox.ReserveInboundPort(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer socket.Close()
-	var current []netip.Addr
-	holds, err := startInboundAddressHolds(port, func() ([]netip.Addr, error) { return current, nil })
+	var mu sync.Mutex
+	var current []networkAddress
+	list := func() ([]networkAddress, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(current), nil
+	}
+	set := func(addresses ...networkAddress) {
+		mu.Lock()
+		defer mu.Unlock()
+		current = addresses
+	}
+	holds, err := startInboundAddressHolds(port, list)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer holds.close()
 	// The address appears with its port already taken, as by the command.
-	listener, err := holdAddressPort(address, port)
+	taker, err := holdAddressPort(address, port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	current = []netip.Addr{address}
-	if taken, err := holds.refresh(); err != nil || taken != address {
+	set(address)
+	if taken, err := holds.refresh(); err != nil || taken == nil || *taken != address {
 		t.Fatalf("refresh found %v, %v, want %v taken", taken, err, address)
 	}
-	// Once held, the address refuses everyone else.
-	_ = listener.Close()
-	if taken, err := holds.refresh(); err != nil || taken.IsValid() {
+	// Once held, the address refuses everyone else, and a launch that finds
+	// it taken is refused.
+	_ = taker.Close()
+	if taken, err := holds.refresh(); err != nil || taken != nil {
 		t.Fatalf("refresh found %v, %v", taken, err)
 	}
 	if other, err := holdAddressPort(address, port); err == nil {
 		_ = other.Close()
 		t.Fatal("a held address was bound again")
 	}
-	// A port taken before launch refuses the launch.
-	if _, err := startInboundAddressHolds(port, func() ([]netip.Addr, error) { return current, nil }); err == nil || !strings.Contains(err.Error(), "already in use") {
+	if _, err := startInboundAddressHolds(port, list); err == nil || !strings.Contains(err.Error(), "already in use") {
 		t.Fatalf("start with a taken address: %v", err)
+	}
+	// The address goes away: its hold is released.
+	set()
+	if taken, err := holds.refresh(); err != nil || taken != nil {
+		t.Fatalf("refresh found %v, %v", taken, err)
+	}
+	other, err := holdAddressPort(address, port)
+	if err != nil {
+		t.Fatalf("the hold of a gone address was kept: %v", err)
+	}
+	_ = other.Close()
+}
+
+// The holds take loopback-interface aliases too, which the network can
+// reach, and leave only loopback addresses.
+func TestNetworkAddressesLeaveOnlyLoopback(t *testing.T) {
+	addresses, err := networkAddresses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range addresses {
+		if address.ip.IsLoopback() || address.index == 0 {
+			t.Errorf("listed %v", address)
+		}
 	}
 }
 
