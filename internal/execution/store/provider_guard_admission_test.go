@@ -222,7 +222,7 @@ func TestBoundRunQuiescenceCannotDiscardUnsettledRequestResources(t *testing.T) 
 			}
 			for name, check := range map[string]func() (bool, error){
 				"attempt": func() (bool, error) { return s.AttemptCommandGuardiansQuiescent(ctx, ack.AttemptID) },
-				"run":     func() (bool, error) { return s.RunProviderCommandGuardiansQuiescent(ctx, ack.RunID) },
+				"run":     func() (bool, error) { return s.RunGuardiansQuiescent(ctx, ack.RunID) },
 			} {
 				quiescent, err := check()
 				if err != nil || quiescent != (mode == "abandoned") {

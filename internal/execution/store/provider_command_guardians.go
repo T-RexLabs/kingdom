@@ -291,9 +291,10 @@ func (s *Store) AttemptCommandGuardiansQuiescent(ctx context.Context, attemptID 
 	return true, nil
 }
 
-// RunProviderCommandGuardiansQuiescent requires all bound requests to be disposed
-// and every durable command guardian quiescent before workspace replacement.
-func (s *Store) RunProviderCommandGuardiansQuiescent(ctx context.Context, runID string) (bool, error) {
+// RunGuardiansQuiescent requires all bound requests to be disposed, every
+// durable command guardian quiescent and the run's preview proven stopped
+// before its workspace is replaced or removed.
+func (s *Store) RunGuardiansQuiescent(ctx context.Context, runID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("store database is required")
 	}
@@ -309,8 +310,8 @@ func (s *Store) RunProviderCommandGuardiansQuiescent(ctx context.Context, runID 
 		FROM provider_process_guards ppg
 		JOIN attempt_executions ae ON ae.attempt_id = ppg.attempt_id
 		WHERE ae.run_id = ? AND ppg.lifecycle <> 'quiescent'
-	)`, strings.TrimSpace(runID)).Scan(&pending); err != nil {
-		return false, fmt.Errorf("load run provider command guardian quiescence: %w", err)
+	) OR EXISTS(SELECT 1 FROM preview_service_instances WHERE run_id = ? AND quiescent_at IS NULL)`, strings.TrimSpace(runID), strings.TrimSpace(runID)).Scan(&pending); err != nil {
+		return false, fmt.Errorf("load run guardian quiescence: %w", err)
 	}
 	return pending == 0, nil
 }
