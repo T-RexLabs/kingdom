@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"kingdom/internal/commandsandbox"
+	"kingdom/internal/core/policyguard"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/javaagent"
 	"kingdom/internal/processguardian"
@@ -290,16 +291,26 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 // paths and checks of its working directory, its own scratch and home, which
 // it seeds as a run's home, and no network.
 func (cfg commandSandboxConfig) serverSandbox(ctx context.Context, workspace, directory, scratch, home string) (processguardian.SandboxSpec, error) {
-	if err := cfg.seedRunHome(home); err != nil {
-		return processguardian.SandboxSpec{}, err
-	}
-	prepared, err := cfg.prepare(ctx, workspace, directory, providerrequest.CommandClaim{}, scratch, home)
+	sandbox, err := cfg.kingdomCommandSandbox(ctx, policyguard.NetworkScope{}, workspace, directory, scratch, home)
 	if err != nil {
 		return processguardian.SandboxSpec{}, err
 	}
-	spec := prepared.spec
-	spec.TrackScratch = false
-	return spec, nil
+	return sandbox.spec, nil
+}
+
+// kingdomCommandSandbox prepares the sandbox for a command Kingdom itself
+// runs in workspace, with network: an agent shell's, with its own seeded
+// home and scratch. Its close releases the broker once the command ends.
+func (cfg commandSandboxConfig) kingdomCommandSandbox(ctx context.Context, network policyguard.NetworkScope, workspace, directory, scratch, home string) (*commandSandbox, error) {
+	if err := cfg.seedRunHome(home); err != nil {
+		return nil, err
+	}
+	sandbox, err := cfg.prepare(ctx, workspace, directory, providerrequest.CommandClaim{Network: network}, scratch, home)
+	if err != nil {
+		return nil, err
+	}
+	sandbox.spec.TrackScratch = false
+	return sandbox, nil
 }
 
 // addJVMProxy points the command's JVMs at its proxy, which they can't read

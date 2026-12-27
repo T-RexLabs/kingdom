@@ -82,3 +82,22 @@ func testCommandNetworkPolicy(t *testing.T) *policyguard.Guard {
 	}
 	return guard
 }
+
+// A run's dependency install gets its building node's network, from the
+// run's own workflow definition.
+func TestRunSetupNetworkComesFromTheBuildingNode(t *testing.T) {
+	db, _, now := fixture(t, OwnerRun)
+	authority := NewAuthority(db, nil).WithCommandNetworkPolicy(testCommandNetworkPolicy(t))
+	if scope, err := authority.RunSetupNetworkScope(t.Context(), "run"); err != nil || len(scope.AllowedDomains) != 0 {
+		t.Fatalf("without a building node: %#v, %v", scope, err)
+	}
+	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('a-review','workflow','a-review','role',?,?)`, workflow.NodeClassValidationGates, now.Format(time.RFC3339Nano))
+	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('build','workflow','build','role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
+	scope, err := authority.RunSetupNetworkScope(t.Context(), "run")
+	if err != nil || !slices.Equal(scope.AllowedDomains, []string{"default.example", "registry.example"}) {
+		t.Fatalf("setup network %#v, %v", scope, err)
+	}
+	if scope, err := NewAuthority(db, nil).RunSetupNetworkScope(t.Context(), "run"); err != nil || len(scope.AllowedDomains) != 0 {
+		t.Fatalf("without a network policy: %#v, %v", scope, err)
+	}
+}

@@ -386,3 +386,37 @@ func TestCommandRefusedAtGuardianAdmissionNeverRanAndClosesItsClaim(t *testing.T
 		t.Fatalf("the unlaunched claim stayed open: %v", err)
 	}
 }
+
+// A command waits while its folder's dependencies are installed, and the
+// install waits for running commands.
+func TestCommandWaitsWhileItsFolderIsHeld(t *testing.T) {
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	release, err := bridge.gates.Hold(t.Context(), bound.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan commandResult, 1)
+	go func() {
+		result, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "echo ran"))
+		if err != nil {
+			t.Error(err)
+		}
+		done <- result
+	}()
+	select {
+	case <-done:
+		t.Fatal("a command ran while its folder was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	if result := <-done; strings.TrimSpace(result.Output) != "ran" {
+		t.Fatalf("result %#v", result)
+	}
+	// Once the command is proven stopped, the folder can be held again.
+	again, err := bridge.gates.Hold(t.Context(), bound.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
+}

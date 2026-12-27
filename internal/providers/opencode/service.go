@@ -235,6 +235,28 @@ func (s *Service) ServerSandbox(ctx context.Context, workspace, directory, scrat
 	return s.requests.commands.sandbox.serverSandbox(ctx, workspace, directory, scratch, home)
 }
 
+// SetupSandbox is the sandbox for installing a run's dependencies in
+// workspace: an agent shell's, running in directory, with the network of the
+// run's building node, its own scratch and home. close ends the command's
+// broker once the install's result is known.
+func (s *Service) SetupSandbox(ctx context.Context, runID, workspace, directory, scratch, home string) (processguardian.SandboxSpec, func(processguardian.Result), error) {
+	network, err := s.requests.authority.RunSetupNetworkScope(ctx, runID)
+	if err != nil {
+		return processguardian.SandboxSpec{}, nil, err
+	}
+	sandbox, err := s.requests.commands.sandbox.kingdomCommandSandbox(ctx, network, workspace, directory, scratch, home)
+	if err != nil {
+		return processguardian.SandboxSpec{}, nil, err
+	}
+	return sandbox.spec, sandbox.close, nil
+}
+
+// HoldFolder takes folder's gate alone: it waits for the agent commands that
+// run there and keeps new ones waiting until release.
+func (s *Service) HoldFolder(ctx context.Context, folder string) (func(), error) {
+	return s.requests.commands.gates.Hold(ctx, folder)
+}
+
 // ServiceRuntimeRoot is where the service keeps its plugin, spool and the
 // durable stop evidence of its guardians. The runtime must read evidence from
 // the same root, so both assemble it from here.
