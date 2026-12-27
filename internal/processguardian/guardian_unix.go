@@ -42,16 +42,21 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	// Only the command keeps its extra files. The guardian's copies close as
 	// soon as a launcher holds them.
 	defer closeFiles(extraFiles...)
-	if spec.Command.Sandbox != nil {
-		if handled, err := runNativeUnixGuardian(spec, control, status, stdout, stderr, childStdin, extraFiles); handled {
-			return err
-		}
-	}
 	reservation, err := guardianReservation(spec)
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
 	}
 	defer closeFiles(reservation...)
+	inbound, err := holdInboundAddresses(spec)
+	if err != nil {
+		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
+	}
+	defer inbound.close()
+	if spec.Command.Sandbox != nil {
+		if handled, err := runNativeUnixGuardian(spec, control, status, stdout, stderr, childStdin, extraFiles, reservation); handled {
+			return err
+		}
+	}
 
 	releaseRead, releaseWrite, err := os.Pipe()
 	if err != nil {
@@ -179,6 +184,12 @@ func runGuardian(specFile, control, status, stdout, stderr, childStdin *os.File)
 	failureText := ""
 	stopped := false
 	select {
+	case detail := <-inbound.exposed():
+		forced = true
+		failureCode = FailureListenerExposed
+		failureText = detail
+		stopped = stopGuardedTree(ownership, spec) == nil
+		waitErr = <-waitDone
 	case waitErr = <-waitDone:
 		if stopped, _ = acknowledgedTreeAbsent(ownership); !stopped {
 			forced = true

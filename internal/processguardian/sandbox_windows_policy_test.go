@@ -55,3 +55,16 @@ func TestWindowsSandboxPolicyEncoding(t *testing.T) {
 		})
 	}
 }
+
+// A command with an inbound port takes connections from this host only.
+func TestWindowsSandboxPolicyAdmitsHostConnectionsForAnInboundPort(t *testing.T) {
+	encoded := encodeWindowsSandboxPolicy(windowsSandboxPolicy{writable: []string{`C:\scratch`}, readOnly: []string{`C:\workspace`}, inbound: true})
+	spec := psecwire.GetRootAsProcessSecurityEnvironment(encoded, 0).UnPack()
+	ingress := spec.NetworkPolicy.Ingress
+	if ingress.HostLoopback != psecwire.FilterActionallow || ingress.DefaultAction != psecwire.FilterActiondeny {
+		t.Fatalf("ingress %+v, want this host only", ingress)
+	}
+	if spec.Capabilities != "privateNetworkClientServer" || spec.NetworkPolicy.Egress == nil || spec.NetworkPolicy.Egress.DefaultAction != psecwire.FilterActiondeny {
+		t.Fatalf("capabilities %q, egress %+v, want a server capability and no egress", spec.Capabilities, spec.NetworkPolicy.Egress)
+	}
+}

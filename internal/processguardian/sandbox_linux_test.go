@@ -273,10 +273,10 @@ func TestLinuxSandboxRelayTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer relay.Close()
-	go forwardLinuxSandboxRelay(host, []linuxRelayTarget{
+	go serveLinuxSandboxRelay(host, []linuxRelayTarget{
 		{network: "unix", address: broker.Addr().String()},
 		{network: "tcp4", address: port.Addr().String()},
-	})
+	}, nil)
 	for index, want := range []string{"broker ping", "port ping"} {
 		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		if err != nil {

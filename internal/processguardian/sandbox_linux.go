@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,10 @@ type linuxSandboxPayload struct {
 	// Relays are the namespace loopback ports the init serves. The guardian
 	// connects each to the host endpoint in targets with the same index.
 	Relays []int
-	Binds  []linuxSandboxBind
+	// Inbound is the namespace port where the init delivers each connection
+	// the guardian accepts on the same host port.
+	Inbound int `json:",omitempty"`
+	Binds   []linuxSandboxBind
 	// ExtraFiles counts the command's extra files, which Bubblewrap passes on
 	// right after the bind descriptors.
 	ExtraFiles int
@@ -44,10 +48,13 @@ type linuxSandboxPayload struct {
 	targets []linuxRelayTarget
 }
 
-// linuxRelayTarget is the host endpoint behind a relayed namespace port.
+// linuxRelayTarget is the endpoint behind a relayed connection. alternate,
+// if set, is dialed when address refuses: a server may listen on either
+// loopback address.
 type linuxRelayTarget struct {
-	network string
-	address string
+	network   string
+	address   string
+	alternate string
 }
 
 type linuxSandboxProcess struct {
@@ -77,16 +84,25 @@ func execSandboxedUnixGate(wireSpec, *os.File) error {
 	return fmt.Errorf("Linux sandbox requires a namespace guardian")
 }
 
-func runNativeUnixGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File, extraFiles []*os.File) (bool, error) {
-	return true, runLinuxSandboxGuardian(spec, control, status, stdout, stderr, stdin, extraFiles)
+func runNativeUnixGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File, extraFiles, reservation []*os.File) (bool, error) {
+	return true, runLinuxSandboxGuardian(spec, control, status, stdout, stderr, stdin, extraFiles, reservation)
 }
 
-func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File, extraFiles []*os.File) error {
+func runLinuxSandboxGuardian(spec wireSpec, control, status, stdout, stderr, stdin *os.File, extraFiles, reservation []*os.File) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: fmt.Sprintf("resolve Bubblewrap supervisor executable: %v", err)})
 	}
-	process, err := startLinuxSandbox(executable, spec.Command, extraFiles, stdin, stdout, stderr)
+	var inbound *net.TCPListener
+	if len(reservation) > 0 {
+		listener, err := net.FileListener(reservation[0])
+		if err != nil {
+			return writeFrame(status, wireStatus{Type: "error", Error: fmt.Sprintf("serve the inbound port: %v", err)})
+		}
+		defer listener.Close()
+		inbound = listener.(*net.TCPListener)
+	}
+	process, err := startLinuxSandbox(executable, spec.Command, extraFiles, inbound, stdin, stdout, stderr)
 	if err != nil {
 		return writeFrame(status, wireStatus{Type: "error", Error: err.Error()})
 	}
@@ -168,7 +184,10 @@ func cancelLinuxSandbox(status *os.File, spec wireSpec, process *linuxSandboxPro
 	return publishLinuxSandboxResult(status, spec, process, ownership, true, FailureCancelled, detail)
 }
 
-func startLinuxSandbox(executable string, command Command, extraFiles []*os.File, stdin, stdout, stderr *os.File) (*linuxSandboxProcess, error) {
+// startLinuxSandbox starts the command's namespace. With an inbound
+// listener, the guardian relays each host connection it accepts to the
+// command's port until the listener closes.
+func startLinuxSandbox(executable string, command Command, extraFiles []*os.File, inbound *net.TCPListener, stdin, stdout, stderr *os.File) (*linuxSandboxProcess, error) {
 	bwrap, err := bubblewrapExecutable()
 	if err != nil {
 		return nil, err
@@ -234,8 +253,8 @@ func startLinuxSandbox(executable string, command Command, extraFiles []*os.File
 			_ = controlWrite.Close()
 		}
 	}()
-	if len(payload.targets) > 0 {
-		go forwardLinuxSandboxRelay(relayHost, payload.targets)
+	if len(payload.targets) > 0 || inbound != nil {
+		go serveLinuxSandboxRelay(relayHost, payload.targets, inbound)
 	} else {
 		_ = relayHost.Close()
 	}
@@ -379,7 +398,7 @@ func runLinuxSandboxProbe(ctx context.Context, executable string, command Comman
 		return err
 	}
 	defer devNull.Close()
-	process, err := startLinuxSandbox(executable, command, nil, devNull, devNull, devNull)
+	process, err := startLinuxSandbox(executable, command, nil, nil, devNull, devNull, devNull)
 	if err != nil {
 		return err
 	}

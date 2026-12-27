@@ -100,6 +100,12 @@ func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 		}
 		cmd.ExtraFiles = append(cmd.ExtraFiles, grant.Hold)
 	}
+	if inbound := sandbox.InboundPort; inbound != nil {
+		if err := validatePortHold(inbound.Socket, inbound.Port); err != nil {
+			return fmt.Errorf("Seatbelt inbound %w", err)
+		}
+		cmd.ExtraFiles = append(cmd.ExtraFiles, inbound.Socket)
+	}
 	return nil
 }
 
@@ -113,6 +119,9 @@ func guardianReservationDescriptors(spec wireSpec) int {
 	count := len(sandbox.LoopbackPorts)
 	if sandbox.ProxyURL != "" {
 		count += 2
+	}
+	if sandbox.InboundPort != nil {
+		count++
 	}
 	return count
 }
@@ -144,6 +153,12 @@ func guardianReservation(spec wireSpec) ([]*os.File, error) {
 		if err := validatePortHold(open("guardian-loopback-port-hold"), grant.Port); err != nil {
 			closeFiles(files...)
 			return nil, fmt.Errorf("Seatbelt loopback %w", err)
+		}
+	}
+	if inbound := sandbox.InboundPort; inbound != nil {
+		if err := validatePortHold(open("guardian-inbound-port-hold"), inbound.Port); err != nil {
+			closeFiles(files...)
+			return nil, fmt.Errorf("Seatbelt inbound %w", err)
 		}
 	}
 	return files, nil
@@ -207,6 +222,6 @@ func seatbeltSocketListening(socket *os.File) (bool, error) {
 }
 
 // The Darwin backend uses the shared, gated launch.
-func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File, []*os.File) (bool, error) {
+func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File, []*os.File, []*os.File) (bool, error) {
 	return false, nil
 }

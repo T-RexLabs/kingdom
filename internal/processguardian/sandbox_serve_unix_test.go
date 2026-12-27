@@ -3,14 +3,22 @@
 package processguardian
 
 import (
+	"bufio"
 	"context"
 	"io"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"kingdom/internal/commandsandbox"
 )
 
 // serveTestRunner is a runner whose native sandbox works, or the test is
@@ -131,6 +139,162 @@ func TestSandboxVariablesReachTheCommandWithoutReplacingTheSandboxs(t *testing.T
 		}
 		if err == nil || !strings.Contains(err.Error(), "set by the sandbox") {
 			t.Errorf("%s: launch error %v, want a refusal", variable, err)
+		}
+	}
+}
+
+// serveTestServer is a sandboxed program that reports which addresses it
+// may listen on, then serves "hello" over HTTP on the last address given
+// until it is stopped.
+const serveTestServer = `package main
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+)
+
+func main() {
+	addresses := os.Args[1:]
+	for _, address := range addresses[:len(addresses)-1] {
+		listener, err := net.Listen("tcp", address)
+		if err != nil {
+			fmt.Println(address, "refused")
+			continue
+		}
+		listener.Close()
+		fmt.Println(address, "bound")
+	}
+	listener, err := net.Listen("tcp", addresses[len(addresses)-1])
+	if err != nil {
+		fmt.Println("serve:", err)
+		os.Exit(1)
+	}
+	fmt.Println("serving")
+	http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "hello") }))
+}
+`
+
+// buildServeTestServer compiles serveTestServer into folder.
+func buildServeTestServer(t *testing.T, folder string) string {
+	t.Helper()
+	source := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(source, []byte(serveTestServer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := filepath.Join(folder, "serve-test-server")
+	build := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", server, source)
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the test server: %v\n%s", err, output)
+	}
+	return server
+}
+
+// startServeTestServer starts the test server in the sandbox with an inbound
+// port and returns once it serves, with the lines it printed before.
+func startServeTestServer(t *testing.T, runner *Runner, workspace string, port InboundPort, addresses ...string) (Handle, []string) {
+	t.Helper()
+	server := buildServeTestServer(t, workspace)
+	handle, err := runner.Start(t.Context(), Command{
+		Path: server, Args: addresses, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: serveTestDirectory(t), HomeDir: serveTestDirectory(t), InboundPort: &port},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	go func() { _, _ = io.Copy(io.Discard, handle.Stderr()) }()
+	lines := bufio.NewScanner(handle.Stdout())
+	var printed []string
+	for lines.Scan() {
+		if lines.Text() == "serving" {
+			go func() { _, _ = io.Copy(io.Discard, handle.Stdout()) }()
+			return handle, printed
+		}
+		printed = append(printed, lines.Text())
+	}
+	result, err := handle.Wait(t.Context())
+	t.Fatalf("server stopped before serving: printed %q, result %+v, %v", printed, result, err)
+	return nil, nil
+}
+
+func stopServeTestServer(t *testing.T, handle Handle) {
+	t.Helper()
+	if err := handle.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := handle.Wait(t.Context()); err != nil || !result.Quiescent {
+		t.Fatalf("stop: result %+v, %v", result, err)
+	}
+}
+
+// The host reaches a sandboxed server on its inbound port at localhost, as a
+// browser does, and on no other port.
+func TestSandboxedServerIsReachableOnItsInboundPort(t *testing.T) {
+	runner := serveTestRunner(t)
+	workspace := serveTestDirectory(t)
+	port, socket, err := commandsandbox.ReserveInboundPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	other, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPort := other.Addr().(*net.TCPAddr).Port
+	_ = other.Close()
+	// Vite on current Node listens on ::1 for localhost.
+	handle, printed := startServeTestServer(t, runner, workspace, InboundPort{Port: port, Socket: socket},
+		net.JoinHostPort("127.0.0.1", strconv.Itoa(otherPort)), net.JoinHostPort("::1", strconv.Itoa(port)))
+	defer stopServeTestServer(t, handle)
+	if runtime.GOOS == "darwin" && !slices.Equal(printed, []string{"127.0.0.1:" + strconv.Itoa(otherPort) + " refused"}) {
+		t.Fatalf("server could listen beyond its port: %q", printed)
+	}
+	// The host reaches the server as a browser does, at localhost. A
+	// client of 127.0.0.1 alone gets no answer on macOS from a server on
+	// ::1: the port's hold drops its connection attempt.
+	hosts := []string{"localhost"}
+	if runtime.GOOS == "linux" {
+		hosts = append(hosts, "127.0.0.1")
+	}
+	client := http.Client{Timeout: 5 * time.Second}
+	for _, host := range hosts {
+		response, err := client.Get("http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/")
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if string(body) != "hello" {
+			t.Fatalf("%s answered %q", host, body)
+		}
+	}
+	if conn, err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(otherPort)), time.Second); err == nil {
+		_ = conn.Close()
+		t.Fatalf("the host reached the server's other port %d", otherPort)
+	}
+}
+
+// An inbound port without the socket that owns it refuses the launch: the
+// port would be unheld while the command serves it.
+func TestSandboxedServerRequiresItsInboundSocket(t *testing.T) {
+	runner := serveTestRunner(t)
+	workspace := serveTestDirectory(t)
+	port, socket, err := commandsandbox.ReserveInboundPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	for name, inbound := range map[string]InboundPort{"missing": {Port: port}, "another port's": {Port: port + 1, Socket: socket}} {
+		handle, err := runner.Start(t.Context(), Command{
+			Path: "/bin/sh", Args: []string{"-c", "true"}, Dir: workspace,
+			Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: serveTestDirectory(t), HomeDir: serveTestDirectory(t), InboundPort: &inbound},
+		}, func(context.Context, Ownership) error { return nil })
+		if err == nil {
+			_, _ = handle.Wait(t.Context())
+			t.Errorf("%s socket: the launch was accepted", name)
 		}
 	}
 }
