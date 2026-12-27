@@ -36,8 +36,14 @@ The dev server runs in the same sandbox as the crew's shell commands, with these
 
 - It reads the project but writes only in generated folders, such as `node_modules`, `.venv`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo` and `.parcel-cache`, at any depth. Kingdom creates the build caches before it starts, so it never changes your source files.
 - It has no network access. Its `setup` reaches the package registries the run's builder may reach (with several building steps, only what all of them may reach), and also writes only generated folders.
-- It serves only this computer, at `http://localhost:<port>/`. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
+- It serves only this computer. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
 - On macOS its file watcher polls every 0.3 s, because the sandbox keeps FSEvents out of reach.
+
+## Its Address
+
+You open a preview at its own address on `localhost`, which the run's Preview pane frames and **Open in New Tab** opens. Kingdom answers there and forwards each request, websockets for hot reload included, to the dev server on the port it gave it in `$PORT`. The address stays the same while Kingdom runs, across pauses, restarts and reinstalls.
+
+Kingdom adds one script, `/__kingdom/preview-bridge.js`, to the server's HTML pages. It tells the Preview pane which page the app shows and steps the pane's Back and Forward through the app's own history; in a tab of its own it does nothing. The path is the preview's, so the app can't serve it. An app whose content security policy allows only its own scripts still runs it. One that allows only scripts with a nonce blocks it; the app works, but the pane shows only the path you typed and has no Back or Forward. WebKit, the engine behind Safari, refuses to step a framed page's history, so there the pane has no Back or Forward either.
 
 ## Setup
 
@@ -47,8 +53,8 @@ Before the server starts, Kingdom runs `setup` if it never succeeded for this ru
 
 - **Starting** until the server answers at `ready`, then **Ready**. A server that does not answer within `start_timeout` is stopped.
 - **Crashed** when it ends on its own. Its last output and the reason stay.
-- **Paused** when no one has viewed it for 10 minutes. Starting it again serves it on the same port.
-- **Stopped** when you stop it, or when its run ends if it started before. A finished run can still be previewed while its folder exists; that preview pauses once no one views it.
+- **Paused** when no one has viewed it in the Preview pane or opened it at its address for 10 minutes. Opening its address, or showing it in the pane, starts it again; a hot-reload socket that reconnects does not, so a tab left open lets it pause. Once it runs again, that tab reloads itself.
+- **Stopped** when you stop it, or when its run ends if it started before. A finished run can still be previewed while its folder exists; that preview pauses once no one views it. A stopped or crashed preview's address shows a short page saying so; start it again from the run's Preview.
 
 Kingdom records each server before it starts and closes the record only with proof that it stopped, so a preview never outlives Kingdom unnoticed and a run's folder is never removed under it.
 
