@@ -57,7 +57,7 @@ function ToolchainList({ items, home }: { items: Toolchain[]; home?: string }) {
   return (
     <ul aria-label="Toolchains" className="ui-card ui-paper divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
       {items.map((toolchain) => (
-        <li key={toolchain.name} className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1 px-5 py-4 sm:px-6">
+        <li key={`${toolchain.name} ${toolchain.path}`} className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1 px-5 py-4 sm:px-6">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{toolchain.name}</p>
             <p className="mt-0.5 break-all font-mono text-sm">

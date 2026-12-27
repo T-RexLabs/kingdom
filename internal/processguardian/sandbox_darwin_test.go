@@ -805,3 +805,11 @@ func TestSeatbeltRunsAProgramItsToolchainVariableNames(t *testing.T) {
 	}
 	requireToolchainVariable(t, runner, seatbeltTestDirectory(t))
 }
+
+func TestSeatbeltRunsAVersionManagerShim(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireVersionManagerShim(t, runner, seatbeltTestDirectory(t))
+}

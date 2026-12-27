@@ -26,6 +26,8 @@ func TestSandboxSpecValidatesPathAndHiddenFolders(t *testing.T) {
 		{name: "toolchain folder outside every root", spec: SandboxSpec{ToolchainRoots: []string{tools}, Environment: []string{"JAVA_HOME=" + filepath.Dir(tools)}}, reject: "unsupported value"},
 		{name: "Gradle daemon", spec: SandboxSpec{ToolchainRoots: []string{tools}, Environment: []string{"GRADLE_OPTS=-Dorg.gradle.daemon=false"}}},
 		{name: "other Gradle options", spec: SandboxSpec{ToolchainRoots: []string{tools}, Environment: []string{"GRADLE_OPTS=-javaagent:/tmp/x.jar"}}, reject: "unsupported value"},
+		{name: "version manager roots pass", spec: SandboxSpec{ToolchainRoots: []string{tools}, Environment: []string{"PYENV_ROOT=" + tools, "RBENV_ROOT=" + tools, "NODENV_ROOT=" + tools, "GOENV_ROOT=" + tools, "JENV_ROOT=" + tools}}},
+		{name: "version manager root outside every root", spec: SandboxSpec{ToolchainRoots: []string{tools}, Environment: []string{"PYENV_ROOT=" + filepath.Dir(tools)}}, reject: "unsupported value"},
 		{name: "downloads enabled", spec: SandboxSpec{ToolchainRoots: []string{tools}, Environment: []string{"UV_PYTHON_DOWNLOADS=automatic"}}, reject: "unsupported value"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

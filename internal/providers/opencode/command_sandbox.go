@@ -127,18 +127,9 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, erro
 		kept = append(kept, root)
 	}
 	access.roots = append(access.roots, kept...)
-	for _, folder := range cfg.tools.Path {
-		if slices.Contains(access.path, folder) || pathWithin(workspace, folder) ||
-			slices.ContainsFunc(dropped, func(root string) bool { return pathWithin(root, folder) }) {
-			continue
-		}
-		access.path = append(access.path, folder)
-	}
-	for _, folder := range cfg.tools.Hidden {
-		if slices.ContainsFunc(kept, func(root string) bool { return pathWithin(root, folder) }) {
-			access.hidden = append(access.hidden, folder)
-		}
-	}
+	// A toolchain whose roots were removed is left out, and so are the PATH
+	// folders whose programs need it, so a command finds the next match.
+	var needless []string
 	for _, language := range cfg.languages {
 		all := len(language.Roots) > 0
 		for _, root := range language.Roots {
@@ -149,6 +140,7 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, erro
 			all = all && ok
 		}
 		if !all {
+			needless = append(needless, language.PathFolders...)
 			continue
 		}
 		access.roots = append(access.roots, language.Roots...)
@@ -157,6 +149,18 @@ func (cfg commandSandboxConfig) shellAccess(workspace string) (shellAccess, erro
 		// since Kingdom started is left out.
 		if info, err := os.Stat(language.Agent); language.Agent != "" && err == nil && info.Mode().IsRegular() {
 			access.javaAgent = language.Agent
+		}
+	}
+	for _, folder := range cfg.tools.Path {
+		if slices.Contains(access.path, folder) || slices.Contains(needless, folder) || pathWithin(workspace, folder) ||
+			slices.ContainsFunc(dropped, func(root string) bool { return pathWithin(root, folder) }) {
+			continue
+		}
+		access.path = append(access.path, folder)
+	}
+	for _, folder := range cfg.tools.Hidden {
+		if slices.ContainsFunc(kept, func(root string) bool { return pathWithin(root, folder) }) {
+			access.hidden = append(access.hidden, folder)
 		}
 	}
 	return access, nil

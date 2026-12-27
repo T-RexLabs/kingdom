@@ -66,18 +66,22 @@ describe("tools page", () => {
         folders: [],
         extra_folders: [],
         toolchains: [
-          { name: "Java", path: "/Users/ada/.sdkman/candidates/java/current", status: "available" },
-          { name: "Rust", path: "/Users/ada/.rustup", status: "available", detail: "stable-aarch64-apple-darwin", note: "Toolchains a project pins that aren't installed are downloaded for each run." },
-          { name: "Python", path: "/Users/ada/work/pythons", status: "left_out", reason: "It overlaps the project or Kingdom's own files." },
+          { name: "Java (JAVA_HOME)", path: "/Users/ada/.sdkman/candidates/java/current", status: "available" },
+          { name: "Rust (rustup)", path: "/Users/ada/.rustup", status: "available", detail: "stable-aarch64-apple-darwin", note: "Toolchains a project pins that aren't installed are downloaded for each run." },
+          { name: "Python (uv)", path: "/Users/ada/work/pythons", status: "left_out", reason: "It overlaps the project or Kingdom's own files." },
+          { name: "Python (pyenv)", path: "/Users/ada/.pyenv", status: "available", detail: "3.11.10, 3.12.8", note: "Only installed versions are used." },
+          { name: "Python (pyenv)", path: "/opt/pyenv", status: "left_out", reason: "Another pyenv comes first on PATH." },
         ],
       },
     });
     render(<ToolsPage />);
     const rows = within(screen.getByRole("list", { name: "Toolchains" })).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
-      "Java~/.sdkman/candidates/java/currentAvailable",
-      "Rust~/.rustup (stable-aarch64-apple-darwin)Toolchains a project pins that aren't installed are downloaded for each run.Available",
-      "Python~/work/pythonsIt overlaps the project or Kingdom's own files.Left Out",
+      "Java (JAVA_HOME)~/.sdkman/candidates/java/currentAvailable",
+      "Rust (rustup)~/.rustup (stable-aarch64-apple-darwin)Toolchains a project pins that aren't installed are downloaded for each run.Available",
+      "Python (uv)~/work/pythonsIt overlaps the project or Kingdom's own files.Left Out",
+      "Python (pyenv)~/.pyenv (3.11.10, 3.12.8)Only installed versions are used.Available",
+      "Python (pyenv)/opt/pyenvAnother pyenv comes first on PATH.Left Out",
     ]);
     expect(screen.getByText("Package caches are shared by a run's agents and deleted when the run ends.")).toBeInTheDocument();
   });

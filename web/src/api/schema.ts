@@ -2931,8 +2931,12 @@ export interface components {
          *         },
          *         {
          *           "path": "/Users/ada/.pyenv/shims",
+         *           "status": "available"
+         *         },
+         *         {
+         *           "path": "/Users/ada/.asdf/shims",
          *           "status": "left_out",
-         *           "reason": "Version manager shims aren't supported yet."
+         *           "reason": "Only pyenv, rbenv, nodenv, goenv and jenv shims are supported."
          *         },
          *         {
          *           "path": "/usr/bin",
@@ -2944,15 +2948,22 @@ export interface components {
          *       ],
          *       "toolchains": [
          *         {
-         *           "name": "Java",
+         *           "name": "Java (JAVA_HOME)",
          *           "path": "/Users/ada/.sdkman/candidates/java/current",
          *           "status": "available"
          *         },
          *         {
-         *           "name": "Rust",
+         *           "name": "Rust (rustup)",
          *           "path": "/Users/ada/.rustup",
          *           "status": "available",
          *           "detail": "stable-aarch64-apple-darwin"
+         *         },
+         *         {
+         *           "name": "Python (pyenv)",
+         *           "path": "/Users/ada/.pyenv",
+         *           "status": "available",
+         *           "detail": "3.12.8",
+         *           "note": "Only installed versions are used."
          *         }
          *       ]
          *     }
@@ -2979,7 +2990,7 @@ export interface components {
             reason?: string;
         };
         AgentToolchain: {
-            /** @description The language, such as Java, Rust or Python. */
+            /** @description The language and what provides it, such as "Rust (rustup)" or "Python (pyenv)". */
             name: string;
             /** @description The folder Kingdom found, as configured. */
             path: string;
@@ -2990,7 +3001,7 @@ export interface components {
             status: "available" | "left_out";
             /** @description Why a left_out toolchain is not shared. */
             reason?: string;
-            /** @description What is used, such as rustup's default toolchain. */
+            /** @description What is used, such as rustup's default toolchain or the installed versions. */
             detail?: string;
             /** @description What commands may not do with an available toolchain. */
             note?: string;
