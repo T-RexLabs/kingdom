@@ -713,3 +713,12 @@ func TestLinuxRunsAVersionManagerShim(t *testing.T) {
 	requireLinuxSandbox(t, t.Context(), runner)
 	requireVersionManagerShim(t, runner, t.TempDir())
 }
+
+func TestLinuxRunsAProgramLinkedIntoTheRunHome(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, t.Context(), runner)
+	requireRunHomeLinkToToolchain(t, runner, t.TempDir())
+}

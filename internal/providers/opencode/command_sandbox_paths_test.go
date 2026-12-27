@@ -226,7 +226,8 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace, jdk, rust, removed := filepath.Join(root, "workspace"), filepath.Join(root, "jdk"), filepath.Join(root, "rust", "stable"), filepath.Join(root, "uninstalled")
-	for _, directory := range []string{workspace, jdk, rust} {
+	pnpm := filepath.Join(root, "corepack", "pnpm-10")
+	for _, directory := range []string{workspace, jdk, rust, pnpm} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -238,13 +239,17 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 			{Path: filepath.Join(".rustup", "toolchains", "stable"), Link: rust},
 			{Path: filepath.Join(".rustup", "settings.toml"), Content: []byte("default_toolchain = \"stable\"\n")},
 		}},
+		{Name: "pnpm and Yarn (corepack)", Status: shelltools.Available, Roots: []string{pnpm}, Seed: []shelltools.SeedEntry{
+			{Path: filepath.Join(".cache", "node", "corepack", "v1", "pnpm", "10.0.0"), Link: pnpm},
+			{Path: filepath.Join(".cache", "node", "corepack", "lastKnownGood.json"), Content: []byte(`{"pnpm":"10.0.0"}`)},
+		}},
 		{Name: "Inside", Status: shelltools.Available, Roots: []string{workspace}, Env: []string{"JAVA_HOME=" + workspace}},
 	}}
 	access, err := cfg.shellAccess(workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{jdk, rust}; !slices.Equal(access.roots, want) {
+	if want := []string{jdk, rust, pnpm}; !slices.Equal(access.roots, want) {
 		t.Errorf("roots = %v, want %v: a removed toolchain or one in the workspace is left out", access.roots, want)
 	}
 	if want := []string{"JAVA_HOME=" + jdk}; !slices.Equal(access.env, want) {
@@ -259,6 +264,13 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(home, ".rustup", "settings.toml")); err != nil || !strings.Contains(string(data), "stable") {
 		t.Errorf("settings = %q, %v", data, err)
+	}
+	// Nested seeds get their folders, as corepack's versions do.
+	if target, err := os.Readlink(filepath.Join(home, ".cache", "node", "corepack", "v1", "pnpm", "10.0.0")); err != nil || target != pnpm {
+		t.Errorf("corepack link = %q, %v", target, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".cache", "node", "corepack", "lastKnownGood.json")); err != nil || string(data) != `{"pnpm":"10.0.0"}` {
+		t.Errorf("corepack defaults = %q, %v", data, err)
 	}
 }
 
