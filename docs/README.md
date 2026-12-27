@@ -8,6 +8,7 @@ The root [README](../README.md) is the best place to meet Kingdom and get it run
 2. [Config Reference](config-reference.md) explains the settings in `.kingdom/config.yaml`.
 3. [GitHub Connections](github-connections-runbook.md) covers setup, access, and removal.
 4. [Themes and Appearance](themes.md) shows how to choose or make a theme.
+5. [Live Preview](live-preview.md) explains how a run's dev server is declared in `kingdom.yaml` and runs.
 
 ## Contribute to Kingdom
 
