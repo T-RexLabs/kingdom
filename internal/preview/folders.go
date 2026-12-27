@@ -1,7 +1,9 @@
 package preview
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -14,14 +16,23 @@ import (
 // empty folder and snapshots skip them, so an unused one is invisible.
 var buildCaches = []string{".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache"}
 
-func createBuildCaches(directory string) error {
+// createBuildCaches creates the build caches in relative, a folder inside the
+// run's folder. Kingdom does this outside the sandbox, in a folder agents
+// can change, so it goes through the folder itself and never follows a link
+// out of it.
+func createBuildCaches(folder, relative string) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return fmt.Errorf("open the run's folder: %w", err)
+	}
+	defer root.Close()
 	for _, name := range buildCaches {
-		path := filepath.Join(directory, name)
-		if _, err := os.Lstat(path); err == nil {
+		path := filepath.Join(relative, name)
+		if _, err := root.Lstat(path); err == nil {
 			continue // The project has it, or a file by that name.
 		}
-		if err := os.Mkdir(path, 0o755); err != nil && !os.IsExist(err) {
-			return fmt.Errorf("create %s for the preview: %w", name, err)
+		if err := root.Mkdir(path, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("create %s for the preview: %w", path, err)
 		}
 	}
 	return nil

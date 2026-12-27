@@ -54,10 +54,11 @@ type Runner interface {
 	Start(ctx context.Context, command processguardian.Command, persist processguardian.PersistOwnership) (processguardian.Handle, error)
 }
 
-// Sandboxes give a server the sandbox an agent's shell has in workspace:
-// its toolchains and protected paths, without network access.
+// Sandboxes give a server the sandbox an agent's shell has in workspace,
+// running in directory: its toolchains and protected paths, without network
+// access.
 type Sandboxes interface {
-	ServerSandbox(ctx context.Context, workspace, scratch, home string) (processguardian.SandboxSpec, error)
+	ServerSandbox(ctx context.Context, workspace, directory, scratch, home string) (processguardian.SandboxSpec, error)
 }
 
 // Runs tells the manager about the runs whose previews it serves.
@@ -136,9 +137,11 @@ type preview struct {
 	server  *server
 	out     *output
 	viewers map[chan Event]struct{}
-	idle    *time.Timer
+	idle    *idleTimer
 	// stopAtRunEnd is set for a server started while its run was active.
 	stopAtRunEnd bool
+	// closed is set once Kingdom stops, so no viewer subscribes after.
+	closed bool
 }
 
 func (m *Manager) preview(runID string) (*preview, error) {
@@ -281,6 +284,7 @@ func (m *Manager) Close(ctx context.Context) error {
 		p.ops.Lock()
 		stopErr = errors.Join(stopErr, m.stop(ctx, p, StateStopped, "Kingdom stopped"))
 		p.mu.Lock()
+		p.closed = true
 		p.releasePortLocked()
 		for viewer := range p.viewers {
 			delete(p.viewers, viewer)

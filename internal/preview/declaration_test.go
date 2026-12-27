@@ -51,6 +51,8 @@ func TestReadDeclarationRefusesWhatItCannotRun(t *testing.T) {
 		"unknown top":      "preview:\n  command: vite\nextra: 1\n",
 		"empty command":    "preview:\n  command: \"  \"\n",
 		"PORT in env":      "preview:\n  command: vite\n  env:\n    PORT: \"3000\"\n",
+		"HOME in env":      "preview:\n  command: vite\n  env:\n    HOME: /tmp\n",
+		"proxy in env":     "preview:\n  command: vite\n  env:\n    https_proxy: http://example.com\n",
 		"bad env name":     "preview:\n  command: vite\n  env:\n    BAD-NAME: x\n",
 		"env not string":   "preview:\n  command: vite\n  env:\n    DEBUG: true\n",
 		"absolute cwd":     "preview:\n  command: vite\n  cwd: /etc\n",

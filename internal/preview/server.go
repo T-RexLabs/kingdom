@@ -50,15 +50,24 @@ func (s *server) stopAs(state State, reason string) {
 // others, Watchpack's for webpack.
 var pollingVariables = map[string]string{"CHOKIDAR_USEPOLLING": "1", "CHOKIDAR_INTERVAL": "300", "WATCHPACK_POLLING": "true"}
 
+// launchTimeout bounds a server's launch, which goes on if the request that
+// asked for it ends: an abandoned launch would leave its record to recovery.
+const launchTimeout = 30 * time.Second
+
 // launch starts the preview's server from the run's kingdom.yaml. The caller
 // holds p.ops and no server runs.
 func (m *Manager) launch(ctx context.Context, p *preview) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
+	defer cancel()
 	folder, err := m.cfg.Runs.Folder(ctx, p.runID)
 	if errors.Is(err, ErrNoFolder) {
 		return &StartError{err}
 	}
 	if err != nil {
 		return err
+	}
+	if err := folderAvailable(ctx, m.cfg.DB, p.runID); err != nil {
+		return startError(err)
 	}
 	declaration, err := ReadDeclaration(folder)
 	if err != nil {
@@ -72,8 +81,8 @@ func (m *Manager) launch(ctx context.Context, p *preview) error {
 	if err != nil {
 		return err
 	}
-	if err := createBuildCaches(directory); err != nil {
-		return err
+	if err := createBuildCaches(folder, declaration.Dir); err != nil {
+		return &StartError{err}
 	}
 	p.mu.Lock()
 	if p.socket == nil {
@@ -96,15 +105,17 @@ func (m *Manager) launch(ctx context.Context, p *preview) error {
 	if err != nil {
 		return err
 	}
-	launched := false
+	// The folders go once the server is proven stopped, by the server's end
+	// or by recovery, never while it may run.
+	keepFolders := false
 	defer func() {
-		if !launched {
+		if !keepFolders {
 			_ = os.RemoveAll(stateDir)
 		}
 	}()
-	spec, err := m.cfg.Sandboxes.ServerSandbox(ctx, folder, scratch, home)
+	spec, err := m.cfg.Sandboxes.ServerSandbox(ctx, folder, directory, scratch, home)
 	if err != nil {
-		return err
+		return &StartError{err}
 	}
 	spec.ReadOnlyWorkspace = true
 	spec.WritableNames = trackedfs.GeneratedDirectoryNames()
@@ -132,9 +143,18 @@ func (m *Manager) launch(ctx context.Context, p *preview) error {
 		})
 	if err != nil {
 		out.close()
-		return fmt.Errorf("start the preview server: %w", err)
+		var failed *processguardian.LaunchError
+		if errors.As(err, &failed) {
+			if failed.Result.Quiescent {
+				record.guardID = failed.Result.GuardID
+				m.closeIfProven(record, failed.Result)
+			} else {
+				keepFolders = true
+			}
+		}
+		return startError(fmt.Errorf("start the preview server: %w", err))
 	}
-	launched = true
+	keepFolders = true
 	_ = handle.Stdin().Close()
 	running := &server{handle: handle, record: record, exited: make(chan struct{})}
 
@@ -158,6 +178,15 @@ func (m *Manager) launch(ctx context.Context, p *preview) error {
 	}()
 	go m.awaitReady(p, running, previewURL(port)+trimLeadingSlash(declaration.Ready), declaration.StartTimeout)
 	return nil
+}
+
+// startError marks a folder that is being removed or replaced as the run's
+// to fix, by waiting; other errors are Kingdom's.
+func startError(err error) error {
+	if errors.Is(err, errFolderUnavailable) {
+		return &StartError{err}
+	}
+	return err
 }
 
 func trimLeadingSlash(path string) string {
@@ -281,6 +310,7 @@ func (m *Manager) closeIfProven(record instance, result processguardian.Result) 
 	if !result.Quiescent || result.EvidenceJSON == "" || record.guardID == "" {
 		return
 	}
+	// A record that was never written is closed already.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := closeInstance(ctx, m.cfg.DB, record.id, closedByGuardian, m.cfg.Now()); err != nil {
@@ -303,19 +333,23 @@ func (m *Manager) removeClosed(record instance, evidence string) {
 	}
 }
 
-// openLog opens the run's preview log for appending, marking where this
-// server's output starts.
+// openLog opens the run's preview log for this server, replacing the last
+// server's: the log holds what the preview shows, in full.
 func (m *Manager) openLog(runID string) (*os.File, error) {
-	folder := filepath.Join(m.cfg.LogRoot, fmt.Sprintf("%x", sha256.Sum256([]byte(runID))))
+	folder := m.logFolder(runID)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, fmt.Errorf("create the preview log folder: %w", err)
 	}
-	log, err := os.OpenFile(filepath.Join(folder, "preview.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	log, err := os.OpenFile(filepath.Join(folder, "preview.log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open the preview log: %w", err)
 	}
 	_, _ = fmt.Fprintf(log, "--- preview of run %s started at %s\n", runID, m.cfg.Now().UTC().Format(time.RFC3339))
 	return log, nil
+}
+
+func (m *Manager) logFolder(runID string) string {
+	return filepath.Join(m.cfg.LogRoot, fmt.Sprintf("%x", sha256.Sum256([]byte(runID))))
 }
 
 func (m *Manager) beginLaunch(id string) bool {

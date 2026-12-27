@@ -27,7 +27,7 @@ func (previewTestRuns) Ended(context.Context, string) (bool, error) { return fal
 
 type previewTestSandboxes struct{}
 
-func (previewTestSandboxes) ServerSandbox(context.Context, string, string, string) (processguardian.SandboxSpec, error) {
+func (previewTestSandboxes) ServerSandbox(context.Context, string, string, string, string) (processguardian.SandboxSpec, error) {
 	return processguardian.SandboxSpec{}, nil
 }
 

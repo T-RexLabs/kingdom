@@ -24,7 +24,7 @@ const viteAppEnv = "KINGDOM_TEST_PREVIEW_VITE"
 // shell has it.
 type toolchainSandboxes struct{ roots, path []string }
 
-func (s toolchainSandboxes) ServerSandbox(_ context.Context, workspace, scratch, home string) (processguardian.SandboxSpec, error) {
+func (s toolchainSandboxes) ServerSandbox(_ context.Context, workspace, _, scratch, home string) (processguardian.SandboxSpec, error) {
 	return processguardian.SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: home, ToolchainRoots: s.roots, Path: s.path}, nil
 }
 

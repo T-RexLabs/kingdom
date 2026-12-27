@@ -24,16 +24,13 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	live := m.liveInstances()
-	open := map[string]bool{}
 	unproven := 0
 	for _, record := range records {
 		if live[record.id] {
-			open[record.id] = true
 			continue
 		}
 		basis, evidence, stopped := m.stopped(record)
 		if !stopped {
-			open[record.id] = true
 			unproven++
 			continue
 		}
@@ -42,7 +39,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		}
 		m.removeClosed(record, evidence)
 	}
-	m.removeUnrecordedFolders(open)
+	m.removeUnrecordedFolders(ctx)
 	return unproven, nil
 }
 
@@ -81,8 +78,10 @@ func (m *Manager) stopped(record instance) (closure, string, bool) {
 }
 
 // removeUnrecordedFolders removes server folders that belong to no open
-// record: left by a crash between a server's end and the removal.
-func (m *Manager) removeUnrecordedFolders(open map[string]bool) {
+// record and no server starting now: left by a crash between a server's end
+// and the removal. The records are read after the servers, so a server that
+// ends meanwhile keeps its folder.
+func (m *Manager) removeUnrecordedFolders(ctx context.Context) {
 	entries, err := os.ReadDir(m.cfg.StateRoot)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -91,6 +90,11 @@ func (m *Manager) removeUnrecordedFolders(open map[string]bool) {
 		return
 	}
 	live := m.liveInstances()
+	open, err := openInstanceIDs(ctx, m.cfg.DB)
+	if err != nil {
+		slog.Warn("preview folder cleanup deferred", "error", err)
+		return
+	}
 	for _, entry := range entries {
 		if open[entry.Name()] || live[entry.Name()] {
 			continue
@@ -102,51 +106,70 @@ func (m *Manager) removeUnrecordedFolders(open map[string]bool) {
 }
 
 // StopEndedRuns stops the previews whose runs ended since they started, and
-// releases their ports. One sweep covers every way a run ends. A preview
-// started on a run that had already ended stays until no one views it.
+// lets go of every unviewed preview of an ended run that no longer runs:
+// its port, its entry and its log. One sweep covers every way a run ends. A
+// preview started on a run that had already ended runs until no one views
+// it.
 func (m *Manager) StopEndedRuns(ctx context.Context) error {
 	m.mu.Lock()
-	var candidates []*preview
+	previews := make([]*preview, 0, len(m.previews))
 	for _, p := range m.previews {
-		p.mu.Lock()
-		if p.server != nil && p.stopAtRunEnd {
-			candidates = append(candidates, p)
-		}
-		p.mu.Unlock()
+		previews = append(previews, p)
 	}
 	m.mu.Unlock()
-	var stopErr error
-	for _, p := range candidates {
-		ended, err := m.cfg.Runs.Ended(ctx, p.runID)
-		if err != nil || !ended {
-			stopErr = errors.Join(stopErr, err)
+	var sweepErr error
+	for _, p := range previews {
+		p.mu.Lock()
+		due := p.server != nil && p.stopAtRunEnd || p.server == nil && len(p.viewers) == 0
+		p.mu.Unlock()
+		if !due {
 			continue
 		}
-		stopErr = errors.Join(stopErr, m.stopEnded(ctx, p))
+		ended, err := m.cfg.Runs.Ended(ctx, p.runID)
+		if err != nil || !ended {
+			sweepErr = errors.Join(sweepErr, err)
+			continue
+		}
+		sweepErr = errors.Join(sweepErr, m.releaseEnded(ctx, p))
 	}
-	return stopErr
+	return sweepErr
 }
 
-func (m *Manager) stopEnded(ctx context.Context, p *preview) error {
+// releaseEnded stops the preview of an ended run if it runs since before the
+// end, and forgets it once nothing runs and no one views it.
+func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 	p.ops.Lock()
 	defer p.ops.Unlock()
 	// The run may have been reopened, or the preview restarted, meanwhile.
-	p.mu.Lock()
-	still := p.server != nil && p.stopAtRunEnd
-	p.mu.Unlock()
-	if !still {
-		return nil
-	}
 	if ended, err := m.cfg.Runs.Ended(ctx, p.runID); err != nil || !ended {
 		return err
 	}
-	stopCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	if err := m.stop(stopCtx, p, StateStopped, "the run ended"); err != nil {
-		return fmt.Errorf("stop the preview of ended run %s: %w", p.runID, err)
+	p.mu.Lock()
+	stop := p.server != nil && p.stopAtRunEnd
+	p.mu.Unlock()
+	if stop {
+		stopCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		if err := m.stop(stopCtx, p, StateStopped, "the run ended"); err != nil {
+			return fmt.Errorf("stop the preview of ended run %s: %w", p.runID, err)
+		}
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.server != nil || len(p.viewers) > 0 {
+		if p.server == nil {
+			p.releasePortLocked()
+		}
+		return nil
+	}
 	p.releasePortLocked()
-	p.mu.Unlock()
+	m.mu.Lock()
+	if m.previews[p.runID] == p {
+		delete(m.previews, p.runID)
+	}
+	m.mu.Unlock()
+	if err := os.RemoveAll(m.logFolder(p.runID)); err != nil {
+		slog.Warn("preview log cleanup deferred", "run_id", p.runID, "error", err)
+	}
 	return nil
 }
