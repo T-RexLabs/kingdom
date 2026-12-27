@@ -263,6 +263,8 @@ func crashReason(result processguardian.Result, waitErr error, notAnswered strin
 		return notAnswered
 	case waitErr != nil:
 		return fmt.Sprintf("the server's guardian failed: %v", waitErr)
+	case result.FailureCode == processguardian.FailureDescendantLeak:
+		return fmt.Sprintf("the server exited with status %d and left processes running, which were stopped", result.ExitCode)
 	case result.FailureText != "" && result.FailureCode != processguardian.FailureCancelled:
 		return result.FailureText
 	case result.ExitSignal != 0:
