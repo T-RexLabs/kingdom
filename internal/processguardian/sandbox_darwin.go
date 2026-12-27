@@ -138,6 +138,12 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	reserved := `/(\.[Gg][Ii][Tt]|\.[Kk][Ii][Nn][Gg][Dd][Oo][Mm]|\.[Oo][Pp][Ee][Nn][Cc][Oo][Dd][Ee]|[Oo][Pp][Ee][Nn][Cc][Oo][Dd][Ee]\.[Jj][Ss][Oo][Nn][Cc]?)(/|$)`
 	parameters = append(parameters, "-D", "RESERVED_PATHS=^"+regexp.QuoteMeta(workspace)+`(/[^/]+)*`+reserved)
 	profile.WriteString("(deny file-read* file-write* file-map-executable process-exec (regex (param \"RESERVED_PATHS\")))\n")
+	if spec.InboundPort != nil {
+		// FSEvents is out of reach: it reports changes anywhere on this Mac.
+		// Node's fsevents module would leave a server's file watcher silently
+		// dead, so it is hidden and the watcher polls.
+		profile.WriteString("(deny file-read* file-map-executable (regex #\"/node_modules/fsevents(/|$)\"))\n")
+	}
 	pinned := make(map[string]bool)
 	protectAncestors := func(path string) {
 		for ancestor := filepath.Dir(path); withinSeatbeltRoot(workspace, ancestor); ancestor = filepath.Dir(ancestor) {

@@ -3,6 +3,8 @@ package processguardian
 import (
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,5 +79,32 @@ func TestInboundAddressHoldsFindATakenPort(t *testing.T) {
 	// A port taken before launch refuses the launch.
 	if _, err := startInboundAddressHolds(port, func() ([]netip.Addr, error) { return current, nil }); err == nil || !strings.Contains(err.Error(), "already in use") {
 		t.Fatalf("start with a taken address: %v", err)
+	}
+}
+
+// FSEvents is out of reach, so Node's fsevents module would leave a server's
+// file watcher silently dead. A serving command can't see the module and
+// its watcher polls; other commands, such as installs, see it.
+func TestSeatbeltHidesFSEventsFromServers(t *testing.T) {
+	runner := serveTestRunner(t)
+	workspace := serveTestDirectory(t)
+	module := filepath.Join(workspace, "web", "node_modules", "fsevents")
+	if err := os.MkdirAll(module, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const script = `cat web/node_modules/fsevents/package.json >/dev/null 2>&1 && echo visible || echo hidden`
+	if output, _ := runServeTestCommand(t, runner, workspace, &SandboxSpec{}, script); output != "visible\n" {
+		t.Fatalf("a command without an inbound port saw fsevents as %q", output)
+	}
+	port, socket, err := commandsandbox.ReserveInboundPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	if output, _ := runServeTestCommand(t, runner, workspace, &SandboxSpec{InboundPort: &InboundPort{Port: port, Socket: socket}}, script); output != "hidden\n" {
+		t.Fatalf("a serving command saw fsevents as %q", output)
 	}
 }
