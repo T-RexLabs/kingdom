@@ -157,6 +157,11 @@ func run() (exitCode int) {
 		return exitFatalStartup
 	}
 	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(filepath.Dir(dbPath), "runtime"))
+	runHomes, err := processguardian.RunHomesRoot()
+	if err != nil {
+		log.Printf("find the run homes folder: %v", err)
+		return exitFatalStartup
+	}
 	providerService, err := opencode.NewService(opencode.ServiceConfig{
 		BinaryPath:          providerBinary,
 		WorkDir:             repoRoot,
@@ -164,6 +169,7 @@ func run() (exitCode int) {
 		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
 		ShellToolchainRoots: shellToolchainRoots,
 		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(filepath.Join(repoRoot, ".kingdom"), dbPath, "", credentialFile),
+		RunHomesRoot:        runHomes,
 	})
 	if err != nil {
 		log.Printf("configure OpenCode service: %v", err)

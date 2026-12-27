@@ -42,7 +42,7 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := opencode.NewService(opencode.ServiceConfig{
-		WorkDir: project, RuntimeRoot: filepath.Join(root, "runtime"), Requests: providerrequest.NewAuthority(nil, nil),
+		WorkDir: project, RuntimeRoot: filepath.Join(root, "runtime"), RunHomesRoot: filepath.Join(root, "homes"), Requests: providerrequest.NewAuthority(nil, nil),
 		Env:                 []string{"HOME=" + home, "PATH=" + strings.Join([]string{tools, shims, "/usr/bin"}, string(os.PathListSeparator))},
 		ShellToolchainRoots: []string{extra},
 	})

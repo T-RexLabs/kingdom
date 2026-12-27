@@ -50,5 +50,8 @@ func runPackageTests(m *testing.M) int {
 	summonRegistryPathFunc = func() (string, error) {
 		return filepath.Join(root, "kingdom", defaultSummonRegistryFileName), nil
 	}
+	runHomesRootFunc = func() (string, error) {
+		return filepath.Join(root, "kingdom", "homes"), nil
+	}
 	return m.Run()
 }

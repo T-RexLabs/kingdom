@@ -21,21 +21,11 @@ func runHomeHoldPath(runID string) string {
 	return fmt.Sprintf("%s/%x.json", runHomeHolds, sha256.Sum256([]byte(runID)))
 }
 
-// RunHomesDirectory is where run homes live: in the user's cache folder, on
-// disk and usually on the same volume as projects, so package managers can
-// link from their caches instead of copying.
-func RunHomesDirectory() (string, error) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", fmt.Errorf("find the user cache folder for run homes: %w", err)
-	}
-	return filepath.Join(cache, "kingdom", "homes"), nil
-}
-
 // HoldRunHome returns the home directory that every request of runID shares,
-// creating it in homes on the run's first request, and holds it for owner
-// until ReleaseShellScratch. The run holds it until ReleaseRunHome. prepare,
-// if set, fills a new home before any command can change it.
+// creating it in homes, the project's folder from ProjectRunHomes, on the
+// run's first request, and holds it for owner until ReleaseShellScratch. The
+// run holds it until ReleaseRunHome. prepare, if set, fills a new home before
+// any command can change it.
 func HoldRunHome(runtimeRoot, homes, runID, owner string, prepare func(home string) error) (string, error) {
 	if runtimeRoot == "" || !filepath.IsAbs(homes) || runID == "" || owner == "" {
 		return "", fmt.Errorf("runtime root, homes folder, run and home owner are required")
@@ -90,8 +80,8 @@ func existingRunHome(runtimeRoot, hold string) (string, error) {
 }
 
 func createRunHome(runtimeRoot, homes, hold, runID string, prepare func(string) error) (string, error) {
-	if err := os.MkdirAll(homes, 0o700); err != nil {
-		return "", fmt.Errorf("create run homes folder: %w", err)
+	if err := ensureRunHomesGroup(runtimeRoot, homes); err != nil {
+		return "", err
 	}
 	created, err := os.MkdirTemp(homes, runHomePrefix)
 	if err != nil {

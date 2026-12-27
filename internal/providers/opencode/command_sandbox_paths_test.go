@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
 )
 
@@ -51,7 +50,7 @@ func TestOpenCodeRejectsToolchainContainingProtectedPaths(t *testing.T) {
 			if err := os.Mkdir(toolchain, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			_, err := NewService(ServiceConfig{
+			_, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t),
 				WorkDir:             root,
 				RuntimeRoot:         filepath.Join(root, "runtime"),
 				Requests:            providerrequest.NewAuthority(nil, nil),
@@ -138,7 +137,7 @@ func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewService(ServiceConfig{
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t),
 		WorkDir:     project,
 		RuntimeRoot: filepath.Join(root, "runtime"),
 		Requests:    providerrequest.NewAuthority(nil, nil),
@@ -208,12 +207,9 @@ func TestOpenCodeShellAccessLeavesOutOverlappingAndRemovedPathFolders(t *testing
 }
 
 func TestOpenCodeRejectsProtectedPathOverRunHomes(t *testing.T) {
-	homes, err := processguardian.RunHomesDirectory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	homes := testRunHomesRoot(t)
 	root := t.TempDir()
-	_, err = NewService(ServiceConfig{
+	_, err := NewService(ServiceConfig{RunHomesRoot: homes,
 		WorkDir:             root,
 		RuntimeRoot:         filepath.Join(root, "runtime"),
 		Requests:            providerrequest.NewAuthority(nil, nil),

@@ -358,20 +358,25 @@ func removeRecordedScratch(ctx context.Context, record heldDirectory) error {
 }
 
 // removeUnusedTree removes a scratch or home directory that nothing uses any
-// more: every command that used it is proven stopped and only the current
-// user can reach it, so nothing changes it during removal. Links inside are
-// removed, never followed. Folders a tool left read-only, such as Go's module
-// cache, are made writable first.
+// more. Links inside are removed, never followed. Folders a tool left
+// read-only, such as Go's module cache, are made writable first, through a
+// root that keeps every change inside path even if a command a crash left
+// running swaps a folder for a link.
 func removeUnusedTree(path string) error {
 	err := os.RemoveAll(path)
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	_ = filepath.WalkDir(path, func(folder string, entry fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	_ = fs.WalkDir(root.FS(), ".", func(folder string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
-			_ = os.Chmod(folder, 0o700)
+			_ = root.Chmod(folder, 0o700)
 		}
 		return nil
 	})
+	root.Close()
 	return os.RemoveAll(path)
 }

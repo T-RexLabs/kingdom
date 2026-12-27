@@ -403,9 +403,29 @@ func runCleanCommand(stdout io.Writer, args []string) error {
 	if err := os.RemoveAll(kingdomHome); err != nil {
 		return fmt.Errorf("remove kingdom home: %w", err)
 	}
+	if _, err := fmt.Fprintf(stdout, "cleaned kingdom scaffold at %s (including local secrets; API access must be reprovisioned and existing browser sessions are invalid)\n", kingdomHome); err != nil {
+		return err
+	}
+	// The project's run homes live outside it, and its state no longer names
+	// them. A failure leaves them to the next start of any Kingdom.
+	if err := sweepRunHomes(); err != nil {
+		_, err = fmt.Fprintf(stdout, "run homes not removed yet (Kingdom removes them at its next start): %v\n", err)
+		return err
+	}
+	return nil
+}
 
-	_, err = fmt.Fprintf(stdout, "cleaned kingdom scaffold at %s (including local secrets; API access must be reprovisioned and existing browser sessions are invalid)\n", kingdomHome)
-	return err
+// runHomesRootFunc is the one seam through which the run homes folder is
+// resolved. Tests redirect it package-wide in TestMain so that no test can
+// reach the operator's real cache directory by forgetting to.
+var runHomesRootFunc = processguardian.RunHomesRoot
+
+func sweepRunHomes() error {
+	root, err := runHomesRootFunc()
+	if err != nil {
+		return err
+	}
+	return processguardian.SweepRunHomes(context.Background(), root)
 }
 
 func runSummonCommand(ctx context.Context, stdout io.Writer, stderr io.Writer, args []string) error {
@@ -585,6 +605,10 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return fmt.Errorf("load shell network policy: %w", err)
 	}
 	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(cfg.KingdomHome, "runtime"))
+	runHomes, err := runHomesRootFunc()
+	if err != nil {
+		return err
+	}
 	providerService, err := opencode.NewService(opencode.ServiceConfig{
 		BinaryPath:          cfg.Provider.BinaryPath,
 		WorkDir:             filepath.Dir(cfg.KingdomHome),
@@ -592,6 +616,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
 		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
 		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(cfg.KingdomHome, cfg.DBPath, resolvedConfigPath, credentialPath),
+		RunHomesRoot:        runHomes,
 	})
 	if err != nil {
 		return fmt.Errorf("configure OpenCode service: %w", err)
