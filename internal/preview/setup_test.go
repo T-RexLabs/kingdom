@@ -204,3 +204,20 @@ func TestSetupIsNotPausedWhileNoOneViews(t *testing.T) {
 		t.Fatalf("%d installs", f.installs(t))
 	}
 }
+
+// The install folder each lockfile implies exists before the install, as
+// Linux and Windows need; no other folder is created.
+func TestCreateInstallFoldersMakesOnlyWhatTheInputsImply(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.Mkdir(filepath.Join(folder, "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := createInstallFolders(folder, []string{"package-lock.json", filepath.Join("api", "uv.lock"), "go.sum"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(folder)
+	api, _ := os.ReadDir(filepath.Join(folder, "api"))
+	if len(entries) != 2 || entries[1].Name() != "node_modules" || len(api) != 1 || api[0].Name() != ".venv" {
+		t.Fatalf("created %v and api/%v", entries, api)
+	}
+}

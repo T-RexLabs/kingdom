@@ -102,6 +102,9 @@ func (m *Manager) runSetup(ctx context.Context, p *preview, plan launchPlan, out
 		return setupError(ctx, err, setup.Timeout)
 	}
 	defer release()
+	if err := createInstallFolders(plan.folder, setup.Inputs); err != nil {
+		return err
+	}
 	say("Installing: " + setup.Command)
 	handle, record, done, err := m.startGuarded(ctx, p.runID, func(scratch, home string) (processguardian.Command, func(processguardian.Result), error) {
 		spec, done, err := m.cfg.Sandboxes.SetupSandbox(ctx, p.runID, plan.folder, plan.directory, scratch, home)
@@ -155,6 +158,39 @@ func setupError(ctx context.Context, err error, timeout time.Duration) error {
 		return fmt.Errorf("the install did not finish within %s", timeout)
 	}
 	return err
+}
+
+// installFolders are the folders a setup input's ecosystem installs into,
+// next to the input. Linux and Windows make only existing folders writable,
+// so these are created before the install; nothing else is.
+var installFolders = map[string]string{
+	"package-lock.json": "node_modules", "npm-shrinkwrap.json": "node_modules", "pnpm-lock.yaml": "node_modules",
+	"yarn.lock": "node_modules", "bun.lock": "node_modules", "bun.lockb": "node_modules",
+	"uv.lock": ".venv", "poetry.lock": ".venv", "pdm.lock": ".venv", "Pipfile.lock": ".venv",
+}
+
+// createInstallFolders creates the install folder each input implies,
+// through the run's folder without following links out of it.
+func createInstallFolders(folder string, inputs []string) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return fmt.Errorf("open the run's folder: %w", err)
+	}
+	defer root.Close()
+	for _, input := range inputs {
+		name, ok := installFolders[filepath.Base(input)]
+		if !ok {
+			continue
+		}
+		path := filepath.Join(filepath.Dir(input), name)
+		if _, err := root.Lstat(path); err == nil {
+			continue
+		}
+		if err := root.Mkdir(path, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("create %s for the install: %w", path, err)
+		}
+	}
+	return nil
 }
 
 // setupFingerprint is a digest of the run's folder's identity, the setup's
