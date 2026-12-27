@@ -19,6 +19,14 @@ In an administrator PowerShell session for the same Windows account, run `.\scri
 
 Launch Kingdom through the package's `kd.exe` or `kingdomd.exe` execution alias. Use `Get-Command kd.exe` to check that the alias in `%LOCALAPPDATA%\Microsoft\WindowsApps` takes precedence over a previously installed binary. Kingdom tests packaged broker access before dispatching shell-capable work with approved HTTPS destinations. Before releasing each shell, the guardian verifies that its sandbox can reach the exact broker endpoint and that another host loopback port remains blocked. Missing package identity or a blocked broker prevents the shell from running. Commands whose role and node class have an empty allowlist use the offline policy.
 
+## Serving Commands: Under Construction
+
+Commands that serve the host, such as a run's dev server, are built from Microsoft's documentation and have not been tested on a Windows host. Nothing about them is guaranteed yet:
+
+- A read-only workspace grants writes to its existing named folders, such as `node_modules`, through nested read-write paths. Whether ProcessContainer applies the narrower grant has not been checked.
+- The container admits connections from this host to every port the command listens on, not only its own, because ProcessContainer's ingress policy has no port rules. Connections from the network stay refused.
+- Kingdom chooses the port before the command listens, and another program could take it in between.
+
 ## pnpm Workspaces
 
 Windows shell setup blocks when a workspace file has multiple hard links. pnpm can create these links when it imports dependencies from its shared store.
