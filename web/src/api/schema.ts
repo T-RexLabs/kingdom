@@ -3820,12 +3820,14 @@ export interface components {
             on?: string;
         };
         RunPreview: {
+            /** @description Whether the run's folder holds a kingdom.yaml, so the run has a preview to offer. Whether the file is valid shows when the preview starts. */
+            declared: boolean;
             /**
              * @description stopped means no server runs; installing means its setup installs dependencies; crashed means the setup failed, or the server ended on its own or never answered; paused means no one viewed it for 10 minutes.
              * @enum {string}
              */
             state: "stopped" | "installing" | "starting" | "ready" | "crashed" | "paused";
-            /** @description Where the server answers, on localhost, while it runs. */
+            /** @description The preview's address on localhost, from its first start until Kingdom lets go of its port. Kingdom answers there and forwards to the dev server, adding a script to its pages that tells Kingdom's Preview pane which page is shown. It stays the same across pauses, restarts and reinstalls, and opening it starts a paused preview again. */
             url?: string;
             /** @description Why the server stopped or crashed. */
             reason?: string;

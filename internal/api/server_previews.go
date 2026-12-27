@@ -23,7 +23,7 @@ func (s *Server) handleGetRunPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, runPreview(s.previews.Status(runID)))
+	s.writePreview(w, r, runID, s.previews.Status(runID))
 }
 
 func (s *Server) handleStartRunPreview(w http.ResponseWriter, r *http.Request) {
@@ -55,8 +55,17 @@ func (s *Server) changeRunPreview(w http.ResponseWriter, r *http.Request, change
 	case err != nil:
 		s.writeInternalError(w, fmt.Sprintf("change the run's preview: %v", err))
 	default:
-		writeJSON(w, http.StatusOK, runPreview(status))
+		s.writePreview(w, r, runID, status)
 	}
+}
+
+func (s *Server) writePreview(w http.ResponseWriter, r *http.Request, runID string, status preview.Status) {
+	result, err := s.runPreview(r.Context(), runID, status)
+	if err != nil {
+		s.writeInternalError(w, fmt.Sprintf("read the run's preview: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 // handleStreamRunPreviewEvents makes the caller a viewer of the run's
@@ -88,7 +97,11 @@ func (s *Server) handleStreamRunPreviewEvents(w http.ResponseWriter, r *http.Req
 		}
 		return rc.Flush() == nil
 	}
-	if !write("status", runPreview(status)) {
+	writeStatus := func(status preview.Status) bool {
+		result, err := s.runPreview(r.Context(), runID, status)
+		return err == nil && write("status", result)
+	}
+	if !writeStatus(status) {
 		return
 	}
 	keepAlive := time.NewTicker(previewKeepAlive)
@@ -107,7 +120,7 @@ func (s *Server) handleStreamRunPreviewEvents(w http.ResponseWriter, r *http.Req
 			}
 			sent := false
 			if event.Status != nil {
-				sent = write("status", runPreview(*event.Status))
+				sent = writeStatus(*event.Status)
 			} else {
 				sent = write("output", previewOutputLine{Line: event.Line})
 			}
@@ -144,8 +157,14 @@ type previewOutputLine struct {
 	Line string `json:"line"`
 }
 
-func runPreview(status preview.Status) gen.RunPreview {
-	result := gen.RunPreview{State: gen.RunPreviewState(status.State), Output: status.Output}
+// runPreview is the run's preview as the API shows it, with whether the
+// run's folder declares one.
+func (s *Server) runPreview(ctx context.Context, runID string, status preview.Status) (gen.RunPreview, error) {
+	declared, err := s.previews.Declared(ctx, runID)
+	if err != nil {
+		return gen.RunPreview{}, err
+	}
+	result := gen.RunPreview{State: gen.RunPreviewState(status.State), Output: status.Output, Declared: declared}
 	if result.Output == nil {
 		result.Output = []string{}
 	}
@@ -155,5 +174,5 @@ func runPreview(status preview.Status) gen.RunPreview {
 	if status.Reason != "" {
 		result.Reason = &status.Reason
 	}
-	return result
+	return result, nil
 }
