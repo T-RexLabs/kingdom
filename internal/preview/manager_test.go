@@ -74,9 +74,40 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("listening as", os.Getenv("GREETING"))
-	http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, os.Getenv("GREETING")) }))
+	http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/page":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, "<!doctype html><html><head><title>App</title></head><body>"+os.Getenv("GREETING")+"</body></html>")
+		case "/stream":
+			fmt.Fprintln(w, "first")
+			w.(http.Flusher).Flush()
+			time.Sleep(3 * time.Second)
+			fmt.Fprintln(w, "second")
+		case "/socket":
+			// An echoing upgrade, as a dev server's HMR socket is.
+			conn, buffered, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			fmt.Fprint(buffered, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: echo\r\nConnection: Upgrade\r\n\r\n")
+			buffered.Flush()
+			line, err := buffered.ReadString('\n')
+			for err == nil {
+				fmt.Fprint(buffered, line)
+				buffered.Flush()
+				line, err = buffered.ReadString('\n')
+			}
+		default:
+			fmt.Fprint(w, os.Getenv("GREETING"))
+		}
+	}))
 }
 `
+
+// testUIOrigin is the Kingdom UI the tests' previews report to.
+const testUIOrigin = "http://127.0.0.1:47100"
 
 type testRuns struct {
 	folder string
@@ -152,7 +183,7 @@ func newPreviewFixture(t *testing.T, declaration string) *previewFixture {
 	manager, err := NewManager(Config{
 		DB: db, Runner: runner, Sandboxes: testSandboxes{gates: foldergate.New()}, Runs: runs,
 		StateRoot: state, LogRoot: resolvedTempDir(t), GuardianRuntimeRoot: guardians,
-		IdleTimeout: time.Hour, Now: time.Now, NewID: func() string { return fmt.Sprintf("preview_%d", ids.Add(1)) },
+		IdleTimeout: time.Hour, UIOrigin: testUIOrigin, Now: time.Now, NewID: func() string { return fmt.Sprintf("preview_%d", ids.Add(1)) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +258,7 @@ func TestPreviewServesUntilStoppedWithProof(t *testing.T) {
 		t.Fatal("the running server is not recorded")
 	}
 	stopped, err := f.manager.Stop(t.Context(), "run_1")
-	if err != nil || stopped.State != StateStopped || stopped.URL != "" {
+	if err != nil || stopped.State != StateStopped || stopped.URL != ready.URL {
 		t.Fatalf("stop: %+v, %v", stopped, err)
 	}
 	var basis string

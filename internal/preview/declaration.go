@@ -5,6 +5,7 @@ package preview
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -174,4 +175,33 @@ func regularOnly(file *os.File, name string) (*os.File, error) {
 		return nil, err
 	}
 	return file, nil
+}
+
+// Declared reports whether the run's folder holds a kingdom.yaml, so the
+// run has a preview to offer. Whether the file is valid shows when the
+// preview starts. A run whose folder is gone declares nothing.
+func (m *Manager) Declared(ctx context.Context, runID string) (bool, error) {
+	folder, err := m.cfg.Runs.Folder(ctx, runID)
+	if errors.Is(err, ErrNoFolder) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	root, err := os.OpenRoot(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(DeclarationFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
 }
