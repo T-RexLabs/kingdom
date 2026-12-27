@@ -156,7 +156,8 @@ func requireVersionManagerShim(t *testing.T, runner *Runner, workspace string) {
 
 // requireRunHomeLinkToToolchain runs a program through a link in the run's
 // home to a toolchain root, as corepack finds the versions linked into its
-// cache and rustup its toolchains. The linked folder stays read-only.
+// cache and rustup its toolchains. The linked folder stays read-only, and a
+// version that isn't installed can still go beside the link.
 func requireRunHomeLinkToToolchain(t *testing.T, runner *Runner, workspace string) {
 	t.Helper()
 	tools, err := filepath.EvalSymlinks(t.TempDir())
@@ -187,8 +188,8 @@ func requireRunHomeLinkToToolchain(t *testing.T, runner *Runner, workspace strin
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	handle, err := runner.Start(ctx, Command{
-		Path: "/bin/sh", Args: []string{"-c", `v="$XDG_CACHE_HOME/node/corepack/v1/pnpm/1.0" && "$v/bin/pnpm" && ! touch "$v/new" 2>/dev/null`}, Dir: workspace,
-		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: home, ToolchainRoots: []string{tools}},
+		Path: "/bin/sh", Args: []string{"-c", `v="$XDG_CACHE_HOME/node/corepack/v1/pnpm/1.0" && "$v/bin/pnpm" && ! touch "$v/new" 2>/dev/null && mkdir "${v%/*}/2.0"`}, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: home, ToolchainRoots: []string{version}},
 	}, func(context.Context, Ownership) error { return nil })
 	if err != nil {
 		t.Fatal(err)

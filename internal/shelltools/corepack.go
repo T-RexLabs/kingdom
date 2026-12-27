@@ -29,21 +29,31 @@ func corepackCache(opts Options, getenv func(string) string) string {
 // corepackHome is where corepack looks in a command: the run home's cache.
 var corepackHome = filepath.Join(".cache", "node", "corepack")
 
+// lastKnownGood names the versions corepack uses where no project pins one.
+const lastKnownGood = "lastKnownGood.json"
+
 // corepack shares the pnpm and Yarn versions corepack installed. In a command
 // corepack looks in the run home's cache, so each run's home gets a link to
-// each installed version; a version a project pins that isn't installed
-// downloads into the run's home, never into the host's cache.
+// each installed version and a copy of the host's default versions, which
+// corepack rewrites; a version a project pins that isn't installed downloads
+// into the run's home, never into the host's cache.
 func (d *discovery) corepack(cache string) (Toolchain, bool) {
+	if cache == "" {
+		return Toolchain{}, false
+	}
 	managers, err := os.ReadDir(filepath.Join(cache, "v1"))
-	if cache == "" || err != nil {
+	if err != nil {
 		return Toolchain{}, false
 	}
 	toolchain := Toolchain{Name: "pnpm and Yarn (corepack)", Path: cache}
 	refused := ""
 	var installed []string
 	for _, manager := range managers {
+		if !manager.IsDir() {
+			continue
+		}
 		versions, err := os.ReadDir(filepath.Join(cache, "v1", manager.Name()))
-		if !manager.IsDir() || err != nil {
+		if err != nil {
 			continue
 		}
 		var names []string
@@ -72,6 +82,9 @@ func (d *discovery) corepack(cache string) (Toolchain, bool) {
 			toolchain.Reason = refused
 		}
 		return Toolchain{Name: toolchain.Name, Path: cache, Status: toolchain.Status, Reason: toolchain.Reason}, true
+	}
+	if defaults, err := os.ReadFile(filepath.Join(cache, lastKnownGood)); err == nil {
+		toolchain.Seed = append(toolchain.Seed, SeedEntry{Path: filepath.Join(corepackHome, lastKnownGood), Content: defaults})
 	}
 	toolchain.Status, toolchain.Detail, toolchain.Note = Available, strings.Join(installed, "; "), noteCorepack
 	return toolchain, true

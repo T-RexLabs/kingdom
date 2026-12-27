@@ -11,11 +11,11 @@ func TestCorepackLinksItsInstalledVersionsIntoEachRunsHome(t *testing.T) {
 	cache := h.at("home", ".cache", "node", "corepack")
 	h.mkdir(filepath.Join(cache, "v1", "pnpm", "10.12.1", "bin"))
 	h.mkdir(filepath.Join(cache, "v1", "yarn", "1.22.22", "bin"))
-	// A version linked from elsewhere, a stray file and corepack's own state.
+	// A version linked from elsewhere, a stray file, and the host's defaults.
 	h.mkdir(h.at("store", "pnpm-12.3.4", "bin"))
 	h.link(h.at("store", "pnpm-12.3.4"), filepath.Join(cache, "v1", "pnpm", "12.3.4"))
 	h.write(filepath.Join(cache, "v1", "pnpm", "notes"), "", 0o644)
-	h.write(filepath.Join(cache, "lastKnownGood.json"), "{}", 0o644)
+	h.write(filepath.Join(cache, "lastKnownGood.json"), `{"pnpm":"12.3.4"}`, 0o644)
 
 	_, toolchains := h.discover(nil)
 	if len(toolchains) != 1 {
@@ -27,10 +27,12 @@ func TestCorepackLinksItsInstalledVersionsIntoEachRunsHome(t *testing.T) {
 		{Path: filepath.Join(".cache", "node", "corepack", "v1", "pnpm", "10.12.1"), Link: wantRoots[0]},
 		{Path: filepath.Join(".cache", "node", "corepack", "v1", "pnpm", "12.3.4"), Link: wantRoots[1]},
 		{Path: filepath.Join(".cache", "node", "corepack", "v1", "yarn", "1.22.22"), Link: wantRoots[2]},
+		// A copy: corepack rewrites it when it activates another version.
+		{Path: filepath.Join(".cache", "node", "corepack", "lastKnownGood.json"), Content: []byte(`{"pnpm":"12.3.4"}`)},
 	}
 	if corepack.Name != "pnpm and Yarn (corepack)" || corepack.Path != cache || corepack.Status != Available ||
 		corepack.Detail != "pnpm 10.12.1, 12.3.4; yarn 1.22.22" || corepack.Note != noteCorepack || len(corepack.Env) != 0 ||
-		!slices.Equal(corepack.Roots, wantRoots) || !slices.EqualFunc(corepack.Seed, wantSeed, func(a, b SeedEntry) bool { return a.Path == b.Path && a.Link == b.Link }) {
+		!slices.Equal(corepack.Roots, wantRoots) || !slices.EqualFunc(corepack.Seed, wantSeed, func(a, b SeedEntry) bool { return a.Path == b.Path && a.Link == b.Link && string(a.Content) == string(b.Content) }) {
 		t.Errorf("corepack = %+v\nwant roots %v seed %v", corepack, wantRoots, wantSeed)
 	}
 }
