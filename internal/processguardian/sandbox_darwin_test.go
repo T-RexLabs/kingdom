@@ -813,3 +813,11 @@ func TestSeatbeltRunsAVersionManagerShim(t *testing.T) {
 	}
 	requireVersionManagerShim(t, runner, seatbeltTestDirectory(t))
 }
+
+func TestSeatbeltRunsAProgramLinkedIntoTheRunHome(t *testing.T) {
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireRunHomeLinkToToolchain(t, runner, seatbeltTestDirectory(t))
+}

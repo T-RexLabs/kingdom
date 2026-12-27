@@ -68,9 +68,9 @@ func noteJava() string {
 // command's proxy.
 const Java = "Java (JAVA_HOME)"
 
-// DiscoverToolchains finds the toolchains of uv, rustup, any JDK named by
-// JAVA_HOME and the version managers whose shims are on PATH, from the
-// environment Kingdom started with. Their
+// DiscoverToolchains finds the toolchains of uv, rustup, corepack, any JDK
+// named by JAVA_HOME and the version managers whose shims are on PATH, from
+// the environment Kingdom started with. Their
 // folders follow the same rules as PATH folders. A toolchain that isn't
 // installed is not listed.
 func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
@@ -96,6 +96,9 @@ func DiscoverToolchains(opts Options, getenv func(string) string) []Toolchain {
 	}
 	if uv, ok := d.uv(python); ok {
 		toolchains = append(toolchains, uv)
+	}
+	if corepack, ok := d.corepack(corepackCache(opts, getenv)); ok {
+		toolchains = append(toolchains, corepack)
 	}
 	var seen []string
 	for _, entry := range filepath.SplitList(opts.PathList) {

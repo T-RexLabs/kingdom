@@ -154,6 +154,55 @@ func requireVersionManagerShim(t *testing.T, runner *Runner, workspace string) {
 	}
 }
 
+// requireRunHomeLinkToToolchain runs a program through a link in the run's
+// home to a toolchain root, as corepack finds the versions linked into its
+// cache and rustup its toolchains. The linked folder stays read-only.
+func requireRunHomeLinkToToolchain(t *testing.T, runner *Runner, workspace string) {
+	t.Helper()
+	tools, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createHomeFolders(home); err != nil {
+		t.Fatal(err)
+	}
+	version := filepath.Join(tools, "pnpm-1.0")
+	if err := os.MkdirAll(filepath.Join(version, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(version, "bin", "pnpm"), []byte("#!/bin/sh\necho pnpm 1.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, ".cache", "node", "corepack", "v1", "pnpm", "1.0")
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(version, link); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	handle, err := runner.Start(ctx, Command{
+		Path: "/bin/sh", Args: []string{"-c", `v="$XDG_CACHE_HOME/node/corepack/v1/pnpm/1.0" && "$v/bin/pnpm" && ! touch "$v/new" 2>/dev/null`}, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: home, ToolchainRoots: []string{tools}},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	output, err := io.ReadAll(handle.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := handle.Wait(ctx); err != nil || result.ExitCode != 0 || string(output) != "pnpm 1.0\n" {
+		t.Fatalf("result %+v, error %v, output %q", result, err, output)
+	}
+}
+
 // requireJVMReachesBroker runs a JVM with the agent Kingdom builds, loaded
 // through the variable Kingdom sets. It must reach the command's broker and
 // pass its credential: the broker then refuses a host outside the policy
