@@ -47,9 +47,10 @@ const (
 	// FailureDescendantLeak means the command ended but left processes behind,
 	// which the guardian stopped.
 	FailureDescendantLeak = "provider_descendant_leak"
-	// FailureListenerExposed means the command listened on its inbound port
-	// beyond loopback, so the guardian stopped it.
-	FailureListenerExposed = "provider_listener_exposed"
+	// FailureInboundPortExposed means the guardian could no longer keep the
+	// command's inbound port to loopback, such as when the port was taken on
+	// a new network address, so it stopped the command.
+	FailureInboundPortExposed = "provider_inbound_port_exposed"
 )
 
 // Command contains the guarded executable metadata supplied over private

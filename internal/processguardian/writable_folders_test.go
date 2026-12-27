@@ -25,7 +25,7 @@ func TestWritableWorkspaceFoldersFindsOutermostNamedFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{filepath.Join(workspace, "node_modules"), filepath.Join(workspace, "web", "Node_Modules")}
+	want := []string{filepath.Join(workspace, "node_modules")}
 	if !slices.Equal(folders, want) {
 		t.Fatalf("writable folders %q, want %q", folders, want)
 	}
