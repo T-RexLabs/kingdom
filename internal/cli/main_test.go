@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +53,9 @@ func runPackageTests(m *testing.M) int {
 	}
 	runHomesRootFunc = func() (string, error) {
 		return filepath.Join(root, "kingdom", "homes"), nil
+	}
+	browserRootFunc = func() (string, error) {
+		return "", errors.New("the CLI tests install no browser")
 	}
 	return m.Run()
 }

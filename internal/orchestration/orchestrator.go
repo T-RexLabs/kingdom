@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"kingdom/internal/agentbrowser"
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/providerpolicy"
@@ -113,6 +114,12 @@ type orchestrationLoop struct {
 	previews         *preview.Manager
 	previewSweep     atomic.Bool
 	previewSweepWork sync.WaitGroup
+	// browsers runs the runs' agent browsers. browserSweep is set while a
+	// sweep closes the browsers of ended attempts and runs, which
+	// browserSweepWork counts.
+	browsers         *agentbrowser.Manager
+	browserSweep     atomic.Bool
+	browserSweepWork sync.WaitGroup
 	// serverAbsent replaces the real process-identity check in tests.
 	serverAbsent func(pid, treeID int, childToken, treeToken string) bool
 	// stopOrphanedCommand replaces processguardian.StopOrphanedCommand in tests.
@@ -457,6 +464,7 @@ func (o *orchestrationLoop) Tick(ctx context.Context) error {
 	}
 	o.releaseEndedRunHomes(ctx)
 	o.stopEndedRunPreviews(ctx)
+	o.sweepBrowsers(ctx)
 
 	runs, err := o.loadActiveRuns(ctx)
 	if err != nil {

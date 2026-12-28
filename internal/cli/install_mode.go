@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,8 +25,10 @@ import (
 	"gopkg.in/yaml.v3"
 	_ "modernc.org/sqlite"
 
+	"kingdom/internal/agentbrowser"
 	"kingdom/internal/api"
 	"kingdom/internal/bootstrapassets"
+	"kingdom/internal/browserinstall"
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
@@ -421,6 +424,11 @@ func runCleanCommand(stdout io.Writer, args []string) error {
 // reach the operator's real cache directory by forgetting to.
 var runHomesRootFunc = processguardian.RunHomesRoot
 
+// browserRootFunc is the one seam through which the folder of agents'
+// browser is resolved. Tests turn it off package-wide in TestMain, so that no
+// test downloads the browser into the operator's cache.
+var browserRootFunc = browserinstall.DefaultRoot
+
 func sweepRunHomes() error {
 	root, err := runHomesRootFunc()
 	if err != nil {
@@ -630,6 +638,32 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		}
 	}()
 
+	runtimeLifecycleTransferred := false
+	// Showcases are served from their own loopback listener, apart from the UI
+	// and its cookies. Agents' browsers open them too, so it starts first.
+	showcaseContent, err := showcase.Serve(showcase.NewStore(db))
+	if err != nil {
+		return fmt.Errorf("start the showcase listener: %w", err)
+	}
+	defer func() {
+		if runtimeLifecycleTransferred {
+			return
+		}
+		closeCtx, cancel := context.WithTimeout(context.Background(), summonGracefulShutdownTimeout)
+		defer cancel()
+		_ = showcaseContent.Close(closeCtx)
+	}()
+	// The browser agents look at pages with is shared by every project on
+	// this computer. It is installed once Kingdom is ready, and released
+	// after the runtime has stopped every browser.
+	var browsers *agentbrowser.Installation
+	if browserRoot, rootErr := browserRootFunc(); rootErr != nil {
+		slog.Warn("agents have no browser", "error", rootErr)
+	} else {
+		browsers = agentbrowser.NewInstallation(browserRoot)
+		defer browsers.Close()
+	}
+
 	runtimeInstance, err := kingdom.NewRuntime(kingdom.Config{
 		DB:                  db,
 		StartupContext:      startupCtx,
@@ -643,6 +677,8 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		GuardianRuntimeRoot: providerServiceRoot,
 		PreviewSandboxes:    providerService,
 		UIOrigin:            "http://" + cfg.Server.Listen,
+		Browsers:            browserExecutables(browsers),
+		ShowcaseOrigin:      showcaseContent.Origin(),
 		YoloOutputRoot:      publishOutputRootFromConfig(cfg),
 		WorktreeRetention:   worktreeRetention,
 		Provider:            providerService,
@@ -653,7 +689,6 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		}
 		return fmt.Errorf("bootstrap runtime: %w", err)
 	}
-	runtimeLifecycleTransferred := false
 	defer func() {
 		if runtimeLifecycleTransferred {
 			return
@@ -662,6 +697,9 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		defer cancel()
 		_ = runtimeInstance.GracefulClose(closeCtx)
 	}()
+	if pages := runtimeInstance.Browsers(); pages != nil {
+		providerService.ServePages(pages)
+	}
 	if startupCtx.Err() != nil {
 		if startupStopWasRequested() {
 			return nil
@@ -677,20 +715,6 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return fmt.Errorf("open theme store: %w", err)
 	}
 	defer themeStore.Close()
-	// Showcases are served from their own loopback listener, apart from the UI
-	// and its cookies.
-	showcaseContent, err := showcase.Serve(showcase.NewStore(db))
-	if err != nil {
-		return fmt.Errorf("start the showcase listener: %w", err)
-	}
-	defer func() {
-		if runtimeLifecycleTransferred {
-			return
-		}
-		closeCtx, cancel := context.WithTimeout(context.Background(), summonGracefulShutdownTimeout)
-		defer cancel()
-		_ = showcaseContent.Close(closeCtx)
-	}()
 	apiHandler, err := api.NewHandler(api.ServerConfig{
 		ThemeStore:                 themeStore,
 		DB:                         db,
@@ -800,6 +824,11 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 	// and never through the startup tracker, whose phases are a gate on
 	// readiness and are already past.
 	go warmSummonProviderSurfaces(startupCtx, apiHandler, stderr)
+	// The first agent that opens a page would otherwise wait for the
+	// browser's download. Like the warm-up, it reports through the log.
+	if browsers != nil {
+		browsers.Start()
+	}
 
 	if err := ensureWorkflowSeeds(startupCtx, cfg); err != nil {
 		if startupStopWasRequested() {
@@ -2499,4 +2528,13 @@ func readRunningPID(path string) (int, bool, error) {
 		return 0, running, err
 	}
 	return record.PID, true, nil
+}
+
+// browserExecutables hands the runtime the browser install, or none when
+// agents have no browser.
+func browserExecutables(browsers *agentbrowser.Installation) agentbrowser.Executables {
+	if browsers == nil {
+		return nil
+	}
+	return browsers
 }
