@@ -10,8 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -160,6 +162,7 @@ func launchWith(t *testing.T, launcher Launcher, options Options) *Browser {
 	if err != nil {
 		t.Fatal(err)
 	}
+	browserDirs.Store(browser, options.Dir)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
@@ -178,19 +181,57 @@ func newTab(t *testing.T, browser *Browser) *Tab {
 	return tab
 }
 
+// browserDirs remembers each test browser's folder, by browser.
+var browserDirs sync.Map
+
 // browserProcesses lists the host process IDs of the browser. On Linux the
 // browser reports the IDs of its own namespace, so the host processes are
-// the ones that run the browser executable.
+// the browser process that uses this browser's profile and its descendants:
+// other packages' tests run browsers of the same executable at the same time.
 func browserProcesses(t *testing.T, browser *Browser, executable string) []int {
 	t.Helper()
 	var pids []int
 	if runtime.GOOS == "linux" {
+		dir, ok := browserDirs.Load(browser)
+		if !ok {
+			t.Fatal("the browser was not launched through launchWith")
+		}
+		resolved, err := filepath.EvalSymlinks(dir.(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile := "--user-data-dir=" + filepath.Join(resolved, "profile")
 		executable, _ = filepath.EvalSymlinks(executable)
+		parents := map[int]int{}
+		root := 0
 		entries, _ := os.ReadDir("/proc")
 		for _, entry := range entries {
 			pid, err := strconv.Atoi(entry.Name())
-			if target, linkErr := os.Readlink(filepath.Join("/proc", entry.Name(), "exe")); err == nil && linkErr == nil && target == executable {
-				pids = append(pids, pid)
+			if err != nil {
+				continue
+			}
+			if target, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe")); err != nil || target != executable {
+				continue
+			}
+			stat, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
+			if err != nil {
+				continue
+			}
+			// The parent follows the command name, which ends at the last ")".
+			fields := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
+			if len(fields) > 1 {
+				parents[pid], _ = strconv.Atoi(fields[1])
+			}
+			if command, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline")); err == nil && slices.Contains(strings.Split(string(command), "\x00"), profile) && root == 0 {
+				root = pid
+			}
+		}
+		for pid := range parents {
+			for ancestor := pid; ancestor != 0; ancestor = parents[ancestor] {
+				if ancestor == root {
+					pids = append(pids, pid)
+					break
+				}
 			}
 		}
 	} else {
