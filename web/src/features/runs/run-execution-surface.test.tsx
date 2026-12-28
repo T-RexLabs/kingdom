@@ -410,6 +410,29 @@ describe("focused execution inspector", () => {
     expect(alert).toHaveTextContent("Required Action: Resume to continue from its work, or rerun the step to start over.");
     expect(screen.queryByText(/Retries Exhausted/)).not.toBeInTheDocument();
   });
+  it("shows why a step failed once its retries ran out", () => {
+    renderSurface({
+      nodes: [
+        node({
+          status: "failed",
+          failure: {
+            code: "llm_content_filtered",
+            classification: "conditional_limited",
+            category: "provider",
+            retryable: true,
+            operator_text: "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+          },
+          recovery: { phase: "exhausted", trigger: "automatic_retry", reason_code: "llm_content_filtered", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 1, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" },
+          current_execution: execution({ status: "failed" }),
+        }),
+      ],
+    });
+    expect(screen.getByText("Blocked by Content Policy")).toBeInTheDocument();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Invalid prompt: your prompt was flagged as potentially violating our usage policy.");
+    expect(alert).toHaveTextContent("Automatic Recovery · Automatic retry 1 of 1");
+    expect(alert).toHaveTextContent("Required Action: Rerun this step. If the provider flags it again, start a new run with a reworded Work Order or another model.");
+  });
   it("keeps the exact historical settled attempt selected without another details action", () => {
     renderSurface({
       selectedAttemptId: "attempt-old",

@@ -57,7 +57,7 @@ export function presentRunNodeExecution(
 		return { ...labels, status, ...presentStatus(status, execution?.handoff_state) };
 	}
 	if (recovery) {
-		return { ...labels, status, ...presentRecovery(recovery, execution?.handoff_state) };
+		return { ...labels, status, ...presentRecovery(recovery, execution?.handoff_state, failure) };
 	}
 	if (node.status === "awaiting_decision") {
 		return { ...labels, status: node.status, tone: "awaiting_decision", iconKey: "alert", heading: "Waiting for You", description: "This step has used all its rounds. Choose how to continue in the decision at the top of the run." };
@@ -94,14 +94,14 @@ function presentFailure(
 	if (failure.retryable) {
 		return { ...base, iconKey: "x", heading: failure.classification === "interrupted" ? "Step Interrupted" : "Step Failed", description: failure.operator_text };
 	}
-	const providerAction = providerActions[failure.code];
+	const copy = failureCopy[failure.code];
 	return {
 		...base,
-		iconKey: providerAction ? "alert" : "x",
-		heading: providerAction?.heading ?? "Step Failed",
+		iconKey: copy?.heading ? "alert" : "x",
+		heading: copy?.heading ?? "Step Failed",
 		description: failure.operator_text,
 		announcement: { role: "alert", ariaLive: "assertive" },
-		requiredAction: `Required Action: ${providerAction?.action ?? "Resolve the issue, then resume or rerun this step."}`,
+		requiredAction: requiredAction(failure.code),
 	};
 }
 
@@ -127,6 +127,7 @@ export function presentAttemptHistoryItem(attempt: RunNodeAttemptHistoryItem, cu
 function presentRecovery(
 	recovery: RecoveryLike,
 	handoffState?: RunExecution["handoff_state"],
+	failure?: RunExecutionFailure,
 ): Omit<RunNodeExecutionPresentation, "status" | "currentAttemptLabel" | "historicalAttemptLabel"> {
 	const automatic = recovery.trigger === "automatic_retry";
 	const recoveryKind = automatic ? "Automatic Recovery" : recoveryKindLabel(recovery.trigger);
@@ -146,12 +147,14 @@ function presentRecovery(
 		};
 	}
 	if (recovery.phase === "exhausted") {
+		// The step's last failure says why it failed; the retry line says Kingdom tried again.
+		const code = failure?.code ?? recovery.reason_code;
 		return {
 			...base,
-			tone: "failed", iconKey: "alert", heading: "Retries Exhausted",
-			description: `Kingdom could not complete this step after ${recovery.retry_index} automatic retries.`,
+			tone: "failed", iconKey: "alert", heading: failureCopy[code]?.heading ?? "Retries Exhausted",
+			description: failure?.operator_text ?? `Kingdom could not complete this step after ${recovery.retry_index} automatic ${recovery.retry_index === 1 ? "retry" : "retries"}.`,
 			announcement: { role: "alert", ariaLive: "assertive" },
-			requiredAction: "Required Action: Resolve the issue, then resume or rerun this step.",
+			requiredAction: requiredAction(code),
 			timeline: { label: `Retries Exhausted - ${reason}`, status: "failed", iconKey: "alert" },
 		};
 	}
@@ -248,21 +251,37 @@ function failureFromExecution(execution?: Pick<RunExecution, "failure_code" | "f
 	return { code: execution.failure_code, classification: "unknown", category: "runtime", retryable: false, operator_text: execution.failure_text };
 }
 
-const recoveryReasonLabels: Record<string, string> = {
-	llm_rate_limited: "Rate Limit",
-	llm_content_filtered: "Content Policy",
-	timeout: "Timeout",
+/**
+ * What the operator reads about a failure code: the reason a retry names in
+ * the timeline, and, where Kingdom can't resolve it alone, a heading and what can help. A
+ * run's model and Work Order are fixed once it starts, so advice that needs
+ * another of either starts a new run.
+ */
+const failureCopy: Record<string, { reason?: string; heading?: string; action?: string }> = {
+	llm_rate_limited: { reason: "Rate Limit" },
+	timeout: { reason: "Timeout" },
+	llm_content_filtered: {
+		reason: "Content Policy",
+		heading: "Blocked by Content Policy",
+		action: "Rerun this step. If the provider flags it again, start a new run with a reworded Work Order or another model.",
+	},
+	llm_usage_limit_reached: {
+		heading: "Usage Limit Reached",
+		action: "Restore provider capacity, then resume or rerun this step, or start a new run with another model.",
+	},
+	llm_authentication_failed: {
+		heading: "Sign-In Required",
+		action: "Sign in to the provider again in OpenCode, then resume or rerun this step.",
+	},
 };
 
 function recoveryReasonLabel(reasonCode: string): string {
-	return recoveryReasonLabels[reasonCode] ?? reasonCode.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+	return failureCopy[reasonCode]?.reason ?? reasonCode.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-/** Provider failures only the operator can resolve. */
-const providerActions: Record<string, { heading: string; action: string }> = {
-	llm_usage_limit_reached: { heading: "Usage Limit Reached", action: "Restore provider capacity or select another model, then resume or rerun this step." },
-	llm_authentication_failed: { heading: "Sign-In Required", action: "Sign in to the provider again in OpenCode, then resume or rerun this step." },
-};
+function requiredAction(code: string): string {
+	return `Required Action: ${failureCopy[code]?.action ?? "Resolve the issue, then resume or rerun this step."}`;
+}
 
 function attemptLabels(): Pick<RunNodeExecutionPresentation, "currentAttemptLabel" | "historicalAttemptLabel"> {
 	return { currentAttemptLabel: "Current Attempt", historicalAttemptLabel: "Historical Attempt" };
