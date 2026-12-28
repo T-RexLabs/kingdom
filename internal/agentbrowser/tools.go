@@ -133,7 +133,9 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 			return nil, err
 		}
 		return func(ctx context.Context, p *pageCall) (string, error) {
-			return p.onPageRefs(ctx, func(ctx context.Context, tab *browserruntime.Tab) error { return tab.Type(ctx, in.Ref, in.Text, in.Submit) })
+			return p.onPageRefs(ctx, func(ctx context.Context, tab *browserruntime.Tab) error {
+				return tab.Type(ctx, in.Ref, in.Text, in.Submit)
+			})
 		}, nil
 	case agenttools.PagePress:
 		var in struct {

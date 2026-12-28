@@ -226,6 +226,11 @@ const launchTimeout = time.Minute
 func (m *Manager) launch(ctx context.Context, b *runBrowser) (*session, error) {
 	executable, err := m.cfg.Browsers.Executable(ctx)
 	if err != nil {
+		// The first install downloads the browser, which can outlast a
+		// call on a slow network; the install goes on without the call.
+		if ctx.Err() != nil {
+			return nil, errors.New("the browser is still being installed; call the page tool again in a minute")
+		}
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
