@@ -30,7 +30,7 @@ describe("run execution presentation", () => {
 		const rateLimit = presentRunNodeExecution(node({ recovery: { phase: "scheduled", trigger: "automatic_retry", reason_code: "llm_rate_limited", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 3, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }));
 		const usageLimit = presentRunNodeExecution(node({ failure: { code: "llm_usage_limit_reached", classification: "non_retryable", category: "provider", retryable: false, operator_text: "The provider usage limit was reached." } }));
 		expect(rateLimit).toMatchObject({ heading: "Retry Scheduled", timeline: { label: "Retry Scheduled - Rate Limit" } });
-		expect(usageLimit).toMatchObject({ heading: "Usage Limit Reached", description: "The provider usage limit was reached.", requiredAction: "Required Action: Restore provider capacity or select another model, then resume or rerun this step." });
+		expect(usageLimit).toMatchObject({ heading: "Usage Limit Reached", description: "The provider usage limit was reached.", requiredAction: "Required Action: Restore provider capacity, then resume or rerun this step, or start a new run with another model." });
 	});
 
 	it("names content-policy retries and asks the operator to sign in again", () => {
@@ -42,17 +42,27 @@ describe("run execution presentation", () => {
 	});
 
 	it("says why Kingdom didn't retry a step that had already changed something", () => {
-		const failure = { code: "llm_content_filtered", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider stopped this response under its content policy." };
+		const failure = { code: "llm_rate_limited", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider rate limit was reached." };
 		const presentation = presentRunNodeExecution(node({ failure }), { status: "failed", not_retried: "changed_something" });
 		expect(presentation).toMatchObject({
 			status: "failed",
 			heading: "Step Failed",
-			description: "The provider stopped this response under its content policy.",
+			description: "The provider rate limit was reached.",
 			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
-			failureDetail: "conditional limited (llm_content_filtered)",
+			failureDetail: "conditional limited (llm_rate_limited)",
 			requiredAction: "Required Action: Resume to continue from its work, or rerun the step to start over.",
 		});
 		expect(presentation.retryDetail).toBeUndefined();
+	});
+
+	it("doesn't offer Resume for a blocked prompt the step had already acted on", () => {
+		const failure = { code: "llm_content_filtered", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider stopped this response under its content policy." };
+		const presentation = presentRunNodeExecution(node({ failure }), { status: "failed", not_retried: "changed_something" });
+		expect(presentation).toMatchObject({
+			heading: "Blocked by Content Policy",
+			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
+			requiredAction: "Required Action: Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.",
+		});
 	});
 
 	it("shows a failure Kingdom never retries as the failure itself", () => {
@@ -60,9 +70,43 @@ describe("run execution presentation", () => {
 		expect(presentation).toMatchObject({ heading: "Step Failed", description: "The provider returned no output.", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
 	});
 
-	it("asks to resume or rerun after automatic retries are exhausted", () => {
-		const presentation = presentRunNodeExecution(node({ recovery: { phase: "exhausted", trigger: "automatic_retry", reason_code: "timeout", source_attempt_id: "a", source_node_run_id: "n", retry_index: 1, retry_max: 1, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" } }));
-		expect(presentation).toMatchObject({ heading: "Retries Exhausted", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
+	describe("after automatic retries are exhausted", () => {
+		const exhausted = (reason_code: string, retry_index = 1) => ({ phase: "exhausted" as const, trigger: "automatic_retry" as const, reason_code, source_attempt_id: "a", source_node_run_id: "n", retry_index, retry_max: retry_index, scheduled_at: "2026-03-01T10:00:00Z", last_updated_at: "2026-03-01T10:00:00Z" });
+
+		it("says the provider blocked the prompt, in its words, and what can still help", () => {
+			const failure = { code: "llm_content_filtered", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "Invalid prompt: your prompt was flagged as potentially violating our usage policy." };
+			const presentation = presentRunNodeExecution(node({ failure, recovery: exhausted("llm_content_filtered") }));
+			expect(presentation).toMatchObject({
+				heading: "Blocked by Content Policy",
+				description: "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+				retryDetail: "Automatic retry 1 of 1",
+				failureDetail: "conditional limited (llm_content_filtered)",
+				requiredAction: "Required Action: Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.",
+				timeline: { label: "Retries Exhausted - Content Policy" },
+			});
+		});
+
+		it("shows the last failure of a step with no advice of its own", () => {
+			const failure = { code: "transient_transport", classification: "transient", category: "provider" as const, retryable: true, operator_text: "The provider closed the connection." };
+			const presentation = presentRunNodeExecution(node({ failure, recovery: exhausted("transient_transport", 3) }));
+			expect(presentation).toMatchObject({ heading: "Retries Exhausted", description: "The provider closed the connection.", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
+		});
+
+		it("follows the step's current failure when it differs from the retried one", () => {
+			const failure = { code: "llm_usage_limit_reached", classification: "non_retryable", category: "provider" as const, retryable: false, operator_text: "The provider usage limit was reached." };
+			const presentation = presentRunNodeExecution(node({ failure, recovery: exhausted("llm_rate_limited") }));
+			expect(presentation).toMatchObject({
+				heading: "Usage Limit Reached",
+				description: "The provider usage limit was reached.",
+				requiredAction: "Required Action: Restore provider capacity, then resume or rerun this step, or start a new run with another model.",
+				timeline: { label: "Retries Exhausted - Rate Limit" },
+			});
+		});
+
+		it("counts the retries when no failure is known", () => {
+			expect(presentRunNodeExecution(node({ recovery: exhausted("timeout") })).description).toBe("Kingdom could not complete this step after 1 automatic retry.");
+			expect(presentRunNodeExecution(node({ recovery: exhausted("timeout", 3) })).description).toBe("Kingdom could not complete this step after 3 automatic retries.");
+		});
 	});
 
 	it("explains an unresponsive step that is still being stopped without asking the operator to act", () => {

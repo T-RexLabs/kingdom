@@ -186,7 +186,7 @@ export function RunExecutionSurface({
           role={presentation.announcement?.role}
           aria-live={presentation.announcement?.ariaLive}
         >
-          <p>{presentation.description}</p>
+          <p className="text-wrap-anywhere">{presentation.description}</p>
           {presentation.notRetriedReason && (
             <p>{presentation.notRetriedReason}</p>
           )}
