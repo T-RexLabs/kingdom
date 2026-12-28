@@ -249,7 +249,7 @@ func TestBuildNodePromptOwnerNodeIncludesMinimalResponseContract(t *testing.T) {
 		"You are issuing the final review outcome for this node now, not a progress update.",
 		"Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.",
 		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK.",
-		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it; what only running something can show is not a reason for rework.",
+		"You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it and by viewing the pages it forms; what only running a command can show is not a reason for rework.",
 	} {
 		if !strings.Contains(reviewPrompt, expected) {
 			t.Fatalf("expected execution review prompt to include %q, got:\n%s", expected, reviewPrompt)
