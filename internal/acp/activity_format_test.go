@@ -133,6 +133,10 @@ func TestToolActivityLabelsNamePageCalls(t *testing.T) {
 		{"page_resize", `{"width":390,"height":844}`, "Resizing the page to 390×844", "Resized the page to 390×844"},
 		{"page_console", `{}`, "Reading the page's console", "Read the page's console"},
 	} {
+		// A call whose input has not arrived yet reads whole too.
+		if label := ToolActivityLabel(test.tool, "pending", "", ""); strings.HasSuffix(label, " to") || !strings.Contains(label, " ") {
+			t.Fatalf("%s pending: %q", test.tool, label)
+		}
 		target := ToolTarget(test.tool, test.input)
 		if label := ToolActivityLabel(test.tool, "running", target, test.input); label != test.running {
 			t.Fatalf("%s %s running: %q, want %q", test.tool, test.input, label, test.running)
