@@ -292,3 +292,29 @@ func TestPreviewDeclaredFollowsKingdomYAML(t *testing.T) {
 		t.Fatalf("a folder named kingdom.yaml declared %v, %v", declared, err)
 	}
 }
+
+// Only someone opening the app wakes it: a document load, a click from
+// another page, or a client that is no browser. A paused app's scripts and
+// other sites' subresources leave it paused.
+func TestFrontWakesOnlyForSomeoneOpeningTheApp(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		header http.Header
+		wakes  bool
+	}{
+		{"no browser", http.Header{}, true},
+		{"socket without fetch metadata", http.Header{"Upgrade": {"websocket"}}, false},
+		{"reload or typed address", http.Header{"Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Site": {"none"}}, true},
+		{"link inside the app", http.Header{"Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Site": {"same-origin"}}, true},
+		{"Open in New Tab from Kingdom", http.Header{"Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-User": {"?1"}}, true},
+		{"another site's script navigating", http.Header{"Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Site": {"cross-site"}}, false},
+		{"another site's image", http.Header{"Sec-Fetch-Mode": {"no-cors"}, "Sec-Fetch-Site": {"cross-site"}}, false},
+		{"the app's HMR event stream", http.Header{"Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Site": {"same-origin"}}, false},
+		{"the app's HMR socket", http.Header{"Sec-Fetch-Mode": {"websocket"}, "Sec-Fetch-Site": {"same-origin"}, "Upgrade": {"websocket"}}, false},
+	} {
+		r := &http.Request{Header: c.header}
+		if got := opensThePage(r); got != c.wakes {
+			t.Errorf("%s: wakes %v, want %v", c.name, got, c.wakes)
+		}
+	}
+}
