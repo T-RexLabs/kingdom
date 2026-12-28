@@ -74,7 +74,7 @@ func (t *Tab) Close() error {
 }
 
 // Navigate loads an http or https address and waits for the page to load.
-// The sandbox decides which addresses the browser can reach.
+// The browser's proxy decides which addresses it can reach.
 func (t *Tab) Navigate(ctx context.Context, address string) error {
 	parsed, err := url.Parse(address)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
