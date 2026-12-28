@@ -180,7 +180,7 @@ func TestCustomAgentGuidanceCannotReplaceProtectedRoleOrKingdomContracts(t *test
 	for _, protected := range []string{
 		"Evaluate submitted implementation against the work order, approved plan, and accepted rework",
 		"If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK.",
-		"Judge the implementation by reading it; what only running something can show is not a reason for rework.",
+		"Judge the implementation by reading it and by viewing the pages it forms; what only running a command can show is not a reason for rework.",
 		customGuidance,
 	} {
 		if !strings.Contains(prompt, protected) {
@@ -725,6 +725,32 @@ func TestShowcaseRolesAreToldTheyCanPublishAShowcase(t *testing.T) {
 		}
 		if strings.Count(prompt, capability) != 1 {
 			t.Fatalf("the planner in %s mode is not told once that it can publish a showcase", mode)
+		}
+	}
+}
+
+// The roles that may use the page tools are told so in their protected text,
+// and no other role is.
+func TestPageRolesAreToldTheyCanUseThePages(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const capability = "You can open the pages this work forms in a browser of your own and use them with the page tools. They show the run's work as it is now."
+	for _, tc := range []struct {
+		role, class string
+		told        bool
+	}{
+		{"builder", "delegated_execution", true}, {"reviewer", "execution_review", true},
+		{"qa-validator", "validation_gates", true}, {"security-validator", "validation_gates", true}, {"resilience-validator", "validation_gates", true},
+		{"plan-author", "plan_drafting", false}, {"architecture-advisor", "advisor_consultation", false}, {"coordinator", "advisory_synthesis", false},
+	} {
+		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: tc.role, NodeClass: tc.class})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(prompt, capability) != map[bool]int{true: 1, false: 0}[tc.told] {
+			t.Fatalf("%s is told about the page tools %d times, want told=%t", tc.role, strings.Count(prompt, capability), tc.told)
 		}
 	}
 }
