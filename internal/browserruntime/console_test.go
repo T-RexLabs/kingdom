@@ -65,6 +65,11 @@ func TestConsoleErrorsAndDialogs(t *testing.T) {
 	if !strings.Contains(text, "error: boom: widget failed") || !regexp.MustCompile(`(?m)^exception: .*late failure`).MatchString(text) {
 		t.Fatalf("missing the console error or the exception in:\n%s", text)
 	}
+	// A failed load names what failed to load: the browser's own text names
+	// only the error.
+	if !strings.Contains(text, site.url("/missing")) {
+		t.Fatalf("the failed load does not name its address in:\n%s", text)
+	}
 	if strings.Contains(text, "fine") || strings.Contains(text, "careful") {
 		t.Fatalf("logs and warnings are not errors:\n%s", text)
 	}
