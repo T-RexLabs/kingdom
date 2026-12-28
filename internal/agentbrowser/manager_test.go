@@ -1,0 +1,458 @@
+//go:build darwin || linux
+
+package agentbrowser
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"kingdom/internal/browserinstall"
+	"kingdom/internal/core/agenttools"
+	"kingdom/internal/loopback"
+	"kingdom/internal/preview"
+	"kingdom/internal/processguardian"
+	"kingdom/internal/showcase"
+	"kingdom/internal/testutil/testdb"
+)
+
+func TestMain(m *testing.M) {
+	if code, handled := processguardian.DispatchHiddenMode(os.Args); handled {
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
+
+// The real-browser tests install the pinned browser into this folder. make
+// test-sandbox sets it; without it they skip.
+const cacheEnv = "KINGDOM_TEST_BROWSER_CACHE"
+
+// serveLoopback serves handler on both loopback addresses, as Kingdom's own
+// listeners do, and returns its localhost origin.
+func serveLoopback(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	listeners, port, err := loopback.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: handler}
+	for _, listener := range listeners {
+		go func() { _ = server.Serve(listener) }()
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	return "http://localhost:" + strconv.Itoa(port)
+}
+
+func page(title, body string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = fmt.Fprintf(w, "<!doctype html><title>%s</title>%s", title, body)
+	})
+}
+
+// testApp is a run's app as its preview front serves it.
+func testApp() http.Handler {
+	pages := http.NewServeMux()
+	pages.Handle("/", page("Home", `<h1>Home</h1><a href="/about">About</a><button onclick="console.error('broken button')">Break</button>`))
+	pages.Handle("/about", page("About", `<h1>About us</h1><a href="http://example.com/">Elsewhere</a>`))
+	return pages
+}
+
+type fakePreviews struct {
+	mu     sync.Mutex
+	status preview.Status
+	err    error
+	serves atomic.Int32
+}
+
+func (p *fakePreviews) Serve(context.Context, string) (preview.Status, error) {
+	p.serves.Add(1)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.status, p.err
+}
+
+func (p *fakePreviews) Status(string) preview.Status {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.status
+}
+
+type fakeShowcases struct{ showcases []showcase.Showcase }
+
+func (s fakeShowcases) ForRun(context.Context, string) ([]showcase.Showcase, error) {
+	return s.showcases, nil
+}
+
+type fakeRuns struct {
+	mu       sync.Mutex
+	ended    bool
+	finished map[string]bool
+}
+
+func (r *fakeRuns) Ended(context.Context, string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ended, nil
+}
+
+func (r *fakeRuns) AttemptActive(_ context.Context, attemptID string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.finished[attemptID], nil
+}
+
+func (r *fakeRuns) finish(attemptID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.finished == nil {
+		r.finished = map[string]bool{}
+	}
+	r.finished[attemptID] = true
+}
+
+type browserFixture struct {
+	manager  *Manager
+	db       *sql.DB
+	previews *fakePreviews
+	runs     *fakeRuns
+	state    string
+	app      string
+}
+
+// count runs a query that counts rows.
+func (f *browserFixture) count(t *testing.T, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := f.db.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+const mockupHTML = `<!doctype html><title>Mockup</title><h1>Planned dashboard</h1>`
+
+// newBrowserFixture runs a manager whose run has an app at a preview front
+// and a showcase "Mockup" in two versions.
+func newBrowserFixture(t *testing.T, idle time.Duration) *browserFixture {
+	t.Helper()
+	cache := os.Getenv(cacheEnv)
+	if cache == "" {
+		t.Skipf("set %s to run the pinned browser", cacheEnv)
+	}
+	guardians := t.TempDir()
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: guardians, CancelGrace: 2 * time.Second, CancelForce: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.ProbeSandbox(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	app := serveLoopback(t, testApp())
+	contents := http.NewServeMux()
+	contents.Handle("GET "+showcase.ContentPath("shc_1", "v2digest"), page("Mockup", `<h1>Planned dashboard</h1>`))
+	showcases := serveLoopback(t, contents)
+	db := testdb.Open(t)
+	previews := &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}}
+	runs := &fakeRuns{}
+	installation := newInstallation(func(ctx context.Context) (string, func(), error) {
+		installed, err := browserinstall.Install(ctx, cache)
+		if err != nil {
+			return "", nil, err
+		}
+		return installed.Executable, func() { _ = installed.Close() }, nil
+	})
+	t.Cleanup(installation.Close)
+	var ids atomic.Int64
+	state := t.TempDir()
+	manager, err := NewManager(Config{
+		DB: db, Runner: runner, GuardianRuntimeRoot: guardians, StateRoot: state,
+		Browsers: installation, Previews: previews, Runs: runs, IdleTimeout: idle,
+		Showcases: fakeShowcases{showcases: []showcase.Showcase{{ID: "shc_1", Title: "Mockup", Versions: []showcase.Version{
+			{ShowcaseID: "shc_1", Title: "Mockup", Number: 1, SHA256: "v1digest"},
+			{ShowcaseID: "shc_1", Title: "Mockup", Number: 2, SHA256: "v2digest"},
+		}}}},
+		ShowcaseOrigin: showcases,
+		Now:            time.Now,
+		NewID:          func() string { return fmt.Sprintf("browser_%d", ids.Add(1)) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := manager.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return &browserFixture{manager: manager, db: db, previews: previews, runs: runs, state: state, app: app}
+}
+
+func (f *browserFixture) act(t *testing.T, attemptID, tool string, input any) (string, error) {
+	t.Helper()
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.manager.Act(t.Context(), Call{RunID: "run_1", AttemptID: attemptID, Tool: tool, Input: raw})
+}
+
+func (f *browserFixture) mustAct(t *testing.T, attemptID, tool string, input any) string {
+	t.Helper()
+	result, err := f.act(t, attemptID, tool, input)
+	if err != nil {
+		t.Fatalf("%s: %v", tool, err)
+	}
+	return result
+}
+
+func (f *browserFixture) openRecords(t *testing.T) int {
+	return f.count(t, `SELECT count(*) FROM browser_instances WHERE quiescent_at IS NULL`)
+}
+
+// waitClosed waits until no browser record is open.
+func (f *browserFixture) waitClosed(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for f.openRecords(t) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the browser record stayed open")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+var refOfLink = regexp.MustCompile(`link "About" \[ref=(e\d+)\]`)
+
+func refOf(t *testing.T, result string, pattern *regexp.Regexp) string {
+	t.Helper()
+	match := pattern.FindStringSubmatch(result)
+	if match == nil {
+		t.Fatalf("no ref in:\n%s", result)
+	}
+	return match[1]
+}
+
+// The first page call starts the run's browser, recorded before it runs, and
+// the agent sees the app's page by its path with a fresh snapshot, marked as
+// untrusted.
+func TestOpenStartsTheBrowserAndShowsTheApp(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	result := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
+	for _, want := range []string{untrustedNote, `Page: the run's app at /about titled "About", 1280×800.`, `heading "About us"`, "No console errors"} {
+		if !strings.Contains(result, want) {
+			t.Fatalf("the result lacks %q:\n%s", want, result)
+		}
+	}
+	if f.openRecords(t) != 1 || f.previews.serves.Load() != 1 {
+		t.Fatalf("%d open records, %d serves", f.openRecords(t), f.previews.serves.Load())
+	}
+}
+
+// A click acts on the page by a snapshot's ref, and the result is the page it
+// led to; console errors come with the next result once.
+func TestClickFollowsALinkAndConsoleErrorsAreReported(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	home := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	broken := regexp.MustCompile(`button "Break" \[ref=(e\d+)\]`)
+	clicked := f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, home, broken)})
+	if !strings.Contains(clicked, "[error] broken button") {
+		t.Fatalf("the console error is missing:\n%s", clicked)
+	}
+	if again := f.mustAct(t, "attempt_1", agenttools.PageConsole, map[string]any{}); !strings.Contains(again, "No console errors") || strings.Contains(again, "Snapshot:") {
+		t.Fatalf("console after the error was reported:\n%s", again)
+	}
+	about := f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, clicked, refOfLink)})
+	if !strings.Contains(about, "the run's app at /about") || !strings.Contains(about, `heading "About us"`) {
+		t.Fatalf("the click did not lead to /about:\n%s", about)
+	}
+}
+
+// The browser reaches only the run's addresses: a link elsewhere shows
+// Kingdom's refusal.
+func TestLinksElsewhereAreRefused(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	about := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
+	elsewhere := regexp.MustCompile(`link "Elsewhere" \[ref=(e\d+)\]`)
+	refused := f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, about, elsewhere)})
+	if !strings.Contains(refused, `heading "Address Not Available"`) {
+		t.Fatalf("the browser left the run's addresses:\n%s", refused)
+	}
+}
+
+// Each agent has a page of its own.
+func TestEachAgentHasItsOwnPage(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
+	f.mustAct(t, "attempt_2", agenttools.PageOpen, map[string]string{"path": "/"})
+	if first := f.mustAct(t, "attempt_1", agenttools.PageSnapshot, map[string]any{}); !strings.Contains(first, "at /about") {
+		t.Fatalf("the first agent's page moved:\n%s", first)
+	}
+	if f.openRecords(t) != 1 {
+		t.Fatalf("%d browsers for one run", f.openRecords(t))
+	}
+	if _, err := f.act(t, "attempt_3", agenttools.PageSnapshot, map[string]any{}); !errors.Is(err, errNoPage) {
+		t.Fatalf("snapshot before opening a page: %v", err)
+	}
+}
+
+// A showcase opens by title at its newest version.
+func TestOpenShowcaseByTitle(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	result := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"showcase": "Mockup"})
+	if !strings.Contains(result, `Page: the showcase "Mockup", version 2`) || !strings.Contains(result, `heading "Planned dashboard"`) {
+		t.Fatalf("the showcase did not open:\n%s", result)
+	}
+	if _, err := f.act(t, "attempt_1", agenttools.PageOpen, map[string]string{"showcase": "Other"}); err == nil || !strings.Contains(err.Error(), `its showcases are "Mockup"`) {
+		t.Fatalf("an unknown showcase: %v", err)
+	}
+}
+
+// A browser no one used for the idle timeout stops with proof; the next call
+// starts a new one and reopens the agent's page. A ref of the old page is
+// not acted on.
+func TestIdleBrowserStopsAndTheNextCallReopensThePage(t *testing.T) {
+	f := newBrowserFixture(t, 300*time.Millisecond)
+	home := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	f.waitClosed(t)
+	clicked := f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, home, refOfLink)})
+	if !strings.Contains(clicked, "reopened the page and did not act on it") || !strings.Contains(clicked, "the run's app at / ") {
+		t.Fatalf("the click after a restart:\n%s", clicked)
+	}
+	if entries, err := os.ReadDir(f.state); err != nil || len(entries) != 1 {
+		t.Fatalf("browser folders %v, %v: want only the running one's", entries, err)
+	}
+}
+
+// The sweep closes the tab of an agent whose attempt ended, stops the
+// browser once no agent is left, and forgets an ended run's browser.
+func TestSweepClosesEndedAgentsAndStopsUnusedBrowsers(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	f.mustAct(t, "attempt_2", agenttools.PageOpen, map[string]any{})
+	f.runs.finish("attempt_1")
+	if err := f.manager.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.openRecords(t) != 1 {
+		t.Fatal("the browser stopped while an agent still used it")
+	}
+	if _, err := f.act(t, "attempt_1", agenttools.PageSnapshot, map[string]any{}); !errors.Is(err, errNoPage) {
+		t.Fatalf("the ended agent's page stayed: %v", err)
+	}
+	f.runs.finish("attempt_2")
+	if err := f.manager.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.openRecords(t) != 0 {
+		t.Fatal("the browser outlived its agents")
+	}
+	f.mustAct(t, "attempt_3", agenttools.PageOpen, map[string]any{})
+	f.runs.mu.Lock()
+	f.runs.ended = true
+	f.runs.mu.Unlock()
+	if err := f.manager.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.manager.mu.Lock()
+	kept := len(f.manager.browsers)
+	f.manager.mu.Unlock()
+	if f.openRecords(t) != 0 || kept != 0 {
+		t.Fatalf("the ended run kept %d browsers, %d records open", kept, f.openRecords(t))
+	}
+}
+
+// Recovery closes the record of a browser an earlier Kingdom left behind once
+// its process is proven gone, and removes the folders no open record names.
+func TestRecoveryClosesStoppedBrowsers(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	gone := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	ownership := fmt.Sprintf(`{"GuardID":"guard_old","ChildPID":%d,"TreeID":%d,"ChildIdentityToken":"1:1","TreeIdentityToken":"1:1"}`, gone.Process.Pid, gone.Process.Pid)
+	leftover, stray := filepath.Join(f.state, "browser_old"), filepath.Join(f.state, "browser_stray")
+	for _, folder := range []string{leftover, stray} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.db.Exec(`INSERT INTO browser_instances(instance_id,run_id,guard_id,ownership_json,state_dir,started_at) VALUES('browser_old','run_old','guard_old',?,?,'2026-12-28T12:00:00Z')`, ownership, leftover); err != nil {
+		t.Fatal(err)
+	}
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	unproven, err := f.manager.Recover(t.Context())
+	if err != nil || unproven != 0 {
+		t.Fatalf("recover: %d unproven, %v", unproven, err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM browser_instances WHERE instance_id='browser_old' AND quiescence_basis='absence'`); n != 1 {
+		t.Fatal("the old browser's record stayed open")
+	}
+	for _, folder := range []string{leftover, stray} {
+		if _, err := os.Stat(folder); !os.IsNotExist(err) {
+			t.Fatalf("%s was kept: %v", folder, err)
+		}
+	}
+	if f.openRecords(t) != 1 {
+		t.Fatal("recovery closed the running browser's record")
+	}
+}
+
+// Sweeps, recovery and page calls take the manager's and a browser's locks
+// in one order, so running together they never deadlock.
+func TestSweepRecoveryAndCallsDoNotDeadlock(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	done := make(chan error, 3)
+	deadline := time.Now().Add(2 * time.Second)
+	go func() {
+		for time.Now().Before(deadline) {
+			if _, err := f.manager.Recover(t.Context()); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	go func() {
+		for time.Now().Before(deadline) {
+			if err := f.manager.Sweep(t.Context()); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	go func() {
+		for i := 0; time.Now().Before(deadline); i++ {
+			if _, err := f.act(t, "attempt_1", agenttools.PageOpen, map[string]any{}); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for range 3 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("sweeps, recovery and page calls deadlocked")
+		}
+	}
+}

@@ -1,0 +1,92 @@
+package agentbrowser
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"kingdom/internal/browserruntime"
+)
+
+// The viewport a new tab starts with: a laptop's window.
+const (
+	defaultWidth  = 1280
+	defaultHeight = 800
+)
+
+// agentTab is one agent's page: an attempt's tab in its run's browser, which
+// never shares cookies or storage with another agent's. It keeps its address
+// and size across browser restarts, so a restarted browser reopens it.
+type agentTab struct {
+	// mu lets one of the agent's page calls use the tab at a time.
+	mu sync.Mutex
+	// tab is the open tab in session, the browser it was opened in; a tab
+	// of an earlier session is gone.
+	tab           *browserruntime.Tab
+	session       *session
+	address       string
+	width, height int
+}
+
+func (b *runBrowser) agentTab(attemptID string) *agentTab {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.tabs[attemptID]
+	if t == nil {
+		t = &agentTab{width: defaultWidth, height: defaultHeight}
+		b.tabs[attemptID] = t
+	}
+	return t
+}
+
+// errNoPage is a page call before the agent opened a page.
+var errNoPage = errors.New("no page is open: open one with page_open first")
+
+// open returns the agent's tab in s, opening a new one if the agent has none
+// there, sized as the agent last sized it. The caller holds t.mu.
+func (t *agentTab) open(ctx context.Context, s *session) (*browserruntime.Tab, error) {
+	if t.session == s && t.tab != nil {
+		return t.tab, nil
+	}
+	tab, err := s.browser.NewTab(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := tab.Resize(ctx, t.width, t.height); err != nil {
+		_ = tab.Close()
+		return nil, err
+	}
+	t.tab, t.session = tab, s
+	return tab, nil
+}
+
+// current returns the agent's tab in s. A browser that restarted since the
+// agent's last call reopens the agent's page, and reopened says so: refs of
+// earlier snapshots no longer apply. The caller holds t.mu.
+func (t *agentTab) current(ctx context.Context, s *session) (tab *browserruntime.Tab, reopened bool, err error) {
+	if t.session == s && t.tab != nil {
+		return t.tab, false, nil
+	}
+	if t.address == "" {
+		return nil, false, errNoPage
+	}
+	tab, err = t.open(ctx, s)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := tab.Navigate(ctx, t.address); err != nil {
+		return nil, false, fmt.Errorf("reopen the page: %w", err)
+	}
+	return tab, true, nil
+}
+
+// close closes the agent's tab, if its browser still runs.
+func (t *agentTab) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.tab != nil {
+		_ = t.tab.Close()
+	}
+	t.tab, t.session = nil, nil
+}
