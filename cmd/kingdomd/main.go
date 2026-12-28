@@ -274,7 +274,7 @@ func run() (exitCode int) {
 	// constructed by api.NewSPAMux so both kingdomd and the install_mode
 	// summon flow route via the same predicate — no chance of drifting
 	// trailing-slash semantics between the two front doors.
-	mux := api.NewSPAMux(apiServer, webui.Handler(basePath, showcaseContent.Origin()), basePath)
+	mux := api.NewSPAMux(apiServer, webui.Handler(basePath), basePath)
 
 	server := api.NewHTTPServer(listen, mux)
 
