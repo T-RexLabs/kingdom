@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -120,6 +121,7 @@ func TestRunArtifactProvenanceSeparatesSettledBuilderLineage(t *testing.T) {
 		if state == "committed_success" && id != "unsettled" {
 			seedRunProvenanceSettlement(t, db, runID, id, true)
 			mustExecSQL(t, db, `UPDATE provider_completion_settlements SET outcome='success' WHERE attempt_id=?`, id)
+			mustExecSQL(t, db, `UPDATE attempt_executions SET committed_at=? WHERE attempt_id=?`, fmt.Sprintf("2026-04-30T12:0%d:00Z", i+1), id)
 		}
 		if id == "superseded" {
 			mustExecSQL(t, db, `UPDATE node_runs SET superseded_at='2026-04-30T12:05:00Z' WHERE node_run_id=?`, id)
@@ -157,6 +159,63 @@ func TestRunArtifactProvenanceSeparatesSettledBuilderLineage(t *testing.T) {
 		}
 		if item.DownloadURL != "" {
 			t.Fatalf("deletion has content URL: %+v", item)
+		}
+	}
+}
+
+// seedSettledBuilderAttempt records a builder attempt of node that settled
+// successfully at committed and changed paths, each as one deliverable named
+// "<attempt>:<path>"; a path written "-name" is a deletion of name.
+func seedSettledBuilderAttempt(t *testing.T, db *sql.DB, runID, id, node string, attempt int, committed string, paths ...string) {
+	t.Helper()
+	seedRunProvenanceAttempt(t, db, runID, id, "provider_backed", "committed_success", "", attempt)
+	seedRunProvenanceSettlement(t, db, runID, id, true)
+	mustExecSQL(t, db, `UPDATE provider_completion_settlements SET outcome='success' WHERE attempt_id=?`, id)
+	mustExecSQL(t, db, `UPDATE attempt_executions SET committed_at=? WHERE attempt_id=?`, committed, id)
+	mustExecSQL(t, db, `UPDATE node_runs SET node_id=?, required_role='builder' WHERE node_run_id=?`, node, id)
+	for _, path := range paths {
+		action, mode := "write", any(420)
+		if name, deleted := strings.CutPrefix(path, "-"); deleted {
+			path, action, mode = name, "delete", nil
+		}
+		mustExecSQL(t, db, `INSERT INTO artifacts (artifact_id,run_id,node_run_id,attempt_id,artifact_kind,artifact_action,name,mime,path,sha256,size_bytes,mode_bits,producer_role,created_at) VALUES (?,?,?,?, 'deliverable',?,?,'text/plain',?,'',0,?,'builder',?)`, id+":"+path, runID, id, id, action, path, path, mode, committed)
+	}
+}
+
+// Successful builder attempts run one after another in the run's workspace,
+// each recording and publishing only its own changes, so a file's newest change
+// in any of them is what the run delivered, whichever attempt or node made it.
+func TestRunArtifactProvenanceLabelsTheLatestChangeOfEachDeliveredFile(t *testing.T) {
+	handler, db := newAPIServerForTest(t)
+	runID := seedRunViaAPI(t, handler)
+	mustExecSQL(t, db, `UPDATE workflow_nodes SET node_class='delegated_execution', required_role='builder' WHERE workflow_definition_id=(SELECT workflow_definition_id FROM workflow_runs WHERE run_id=?)`, runID)
+	const other = "second_build"
+	mustExecSQL(t, db, `INSERT INTO workflow_nodes (workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) SELECT 'wn-second-build',workflow_definition_id,?,'builder','delegated_execution','2026-04-30T12:00:00Z' FROM workflow_runs WHERE run_id=?`, other, runID)
+	seedSettledBuilderAttempt(t, db, runID, "first", "kickoff", 1, "2026-04-30T12:01:00Z", "a.txt", "b.txt", "d.txt")
+	seedSettledBuilderAttempt(t, db, runID, "second", "kickoff", 2, "2026-04-30T12:02:00Z", "b.txt")
+	seedSettledBuilderAttempt(t, db, runID, "other", other, 3, "2026-04-30T12:03:00Z", "a.txt")
+	seedSettledBuilderAttempt(t, db, runID, "third", "kickoff", 4, "2026-04-30T12:04:00Z", "-d.txt")
+	seedSettledBuilderAttempt(t, db, runID, "fourth", "kickoff", 5, "2026-04-30T12:05:00Z")
+	seedRunProvenanceAttempt(t, db, runID, "failed", "provider_backed", "committed_failure", "", 6)
+	mustExecSQL(t, db, `INSERT INTO artifacts (artifact_id,run_id,node_run_id,attempt_id,artifact_kind,artifact_action,name,mime,path,sha256,size_bytes,mode_bits,producer_role,created_at) VALUES ('failed:c.txt',?,'failed','failed','deliverable','write','c.txt','text/plain','c.txt','',0,420,'builder','2026-04-30T12:06:00Z')`, runID)
+	page := getArtifactPage(t, handler, "/api/v1/runs/"+runID+"/artifacts")
+	got := map[string]string{}
+	for _, item := range page.Items {
+		got[item.ArtifactID] = item.Lineage
+	}
+	want := map[string]string{
+		"first:a.txt": "audit", "first:b.txt": "audit", "first:d.txt": "audit",
+		"second:b.txt": "canonical_deliverable",
+		"other:a.txt":  "canonical_deliverable",
+		"third:d.txt":  "canonical_deliverable",
+		"failed:c.txt": "audit",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("lineage %v, want %v", got, want)
+	}
+	for id, lineage := range want {
+		if got[id] != lineage {
+			t.Fatalf("lineage %v, want %v", got, want)
 		}
 	}
 }

@@ -4038,7 +4038,7 @@ export interface components {
             producer_role: string;
             producer_agent_id: string;
             /**
-             * @description Canonical deliverables belong to the latest non-superseded successfully settled builder attempt per node. Other artifacts remain audit evidence. This classification does not imply publication or final run approval.
+             * @description A canonical deliverable is a file's newest change across the run's non-superseded, successfully settled builder attempts, whichever attempt made it, because each attempt records and publishes only its own changes. Other artifacts remain audit evidence. This classification does not imply publication or final run approval.
              * @enum {string}
              */
             lineage: "canonical_deliverable" | "audit";
