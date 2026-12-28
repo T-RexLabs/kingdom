@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"kingdom/internal/browserinstall"
 )
@@ -89,6 +90,7 @@ func (i *Installation) beginLocked() *installAttempt {
 	i.attempt = attempt
 	go func() {
 		defer close(attempt.done)
+		started := time.Now()
 		executable, release, err := i.install(i.ctx)
 		i.mu.Lock()
 		defer i.mu.Unlock()
@@ -105,6 +107,7 @@ func (i *Installation) beginLocked() *installAttempt {
 			return
 		}
 		i.executable, i.release, i.failure = executable, release, nil
+		slog.Info("the browser for agents is installed", "duration", time.Since(started).Round(time.Millisecond))
 	}()
 	return attempt
 }

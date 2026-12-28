@@ -456,3 +456,33 @@ func TestSweepRecoveryAndCallsDoNotDeadlock(t *testing.T) {
 		}
 	}
 }
+
+// A page call that comes while the browser is still being installed, and
+// outlasts its own bound, says so instead of a bare timeout.
+func TestCallDuringTheInstallSaysTheBrowserIsComing(t *testing.T) {
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installing := newInstallation(func(ctx context.Context) (string, func(), error) {
+		<-ctx.Done()
+		return "", nil, ctx.Err()
+	})
+	t.Cleanup(installing.Close)
+	app := serveLoopback(t, testApp())
+	manager, err := NewManager(Config{
+		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
+		Browsers: installing, Previews: &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}},
+		Showcases: fakeShowcases{}, Runs: &fakeRuns{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
+		Now: time.Now, NewID: func() string { return "browser_1" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	_, err = manager.Act(ctx, Call{RunID: "run_1", AttemptID: "attempt_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
+	if err == nil || err.Error() != "the browser is still being installed; call the page tool again in a minute" {
+		t.Fatalf("a call during the install: %v", err)
+	}
+}
