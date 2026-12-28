@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -26,16 +25,9 @@ const screenshotPage = `<!doctype html><title>Shots</title>
 <header><h1>Dashboard</h1></header><div class="grid"><div class="card">One</div><div class="card">Two</div><div class="card">Three</div></div>
 <span id="badge" role="img" aria-label="Badge"></span><div id="tall"></div>`
 
-func decode(t *testing.T, data []byte, format ScreenshotFormat) image.Image {
+func decode(t *testing.T, data []byte) image.Image {
 	t.Helper()
-	var img image.Image
-	var err error
-	switch format {
-	case FormatPNG:
-		img, err = png.Decode(bytes.NewReader(data))
-	case FormatModelJPEG:
-		img, err = jpeg.Decode(bytes.NewReader(data))
-	}
+	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		t.Fatalf("decode screenshot: %v", err)
 	}
@@ -57,58 +49,63 @@ func TestScreenshots(t *testing.T) {
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	shoot := func(options ScreenshotOptions) image.Image {
+	shoot := func(options ScreenshotOptions) (Screenshot, image.Image) {
 		t.Helper()
 		started := time.Now()
-		data, err := tab.Screenshot(t.Context(), options)
+		shot, err := tab.Screenshot(t.Context(), options)
 		if err != nil {
 			t.Fatal(err)
 		}
-		img := decode(t, data, options.Format)
-		extension := map[ScreenshotFormat]string{FormatPNG: "png", FormatModelJPEG: "jpg"}[options.Format]
-		name := fmt.Sprintf("%dx%d-full%v-ref%v.%s", img.Bounds().Dx(), img.Bounds().Dy(), options.FullPage, options.Ref != "", extension)
-		t.Logf("%s: %d KB in %v", name, len(data)/1024, time.Since(started).Round(time.Millisecond))
-		saveEvidence(t, name, data)
-		return img
+		img := decode(t, shot.PNG)
+		if img.Bounds().Size() != image.Pt(shot.Width, shot.Height) {
+			t.Fatalf("a %dx%d screenshot reports %dx%d", img.Bounds().Dx(), img.Bounds().Dy(), shot.Width, shot.Height)
+		}
+		name := fmt.Sprintf("%dx%d-full%v-ref%v.png", shot.Width, shot.Height, options.FullPage, options.Ref != "")
+		t.Logf("%s: %d KB in %v", name, len(shot.PNG)/1024, time.Since(started).Round(time.Millisecond))
+		saveEvidence(t, name, shot.PNG)
+		return shot, img
 	}
 	for _, size := range [][2]int{{1280, 800}, {390, 844}} {
 		if err := tab.Resize(t.Context(), size[0], size[1]); err != nil {
 			t.Fatal(err)
 		}
-		if got := shoot(ScreenshotOptions{Format: FormatPNG}).Bounds().Size(); got != image.Pt(size[0], size[1]) {
-			t.Fatalf("viewport PNG at %v is %v", size, got)
+		if shot, _ := shoot(ScreenshotOptions{}); shot.Width != size[0] || shot.Height != size[1] || shot.Cut {
+			t.Fatalf("viewport screenshot at %v is %+v", size, shot)
 		}
-		if got := shoot(ScreenshotOptions{Format: FormatModelJPEG}).Bounds().Size(); got != image.Pt(size[0], size[1]) {
-			t.Fatalf("model JPEG at %v is %v, want the viewport: it is under the model's limit", size, got)
-		}
-	}
-	// A viewport wider than the model's limit is scaled down to it.
-	if err := tab.Resize(t.Context(), 2400, 1200); err != nil {
-		t.Fatal(err)
-	}
-	if got := shoot(ScreenshotOptions{Format: FormatModelJPEG}).Bounds().Size(); got != image.Pt(modelLongEdge, modelLongEdge/2) {
-		t.Fatalf("model JPEG of a 2400x1200 viewport is %v", got)
 	}
 	if err := tab.Resize(t.Context(), 800, 600); err != nil {
 		t.Fatal(err)
 	}
-	full := shoot(ScreenshotOptions{FullPage: true, Format: FormatPNG}).Bounds().Size()
-	if full.X != 800 || full.Y < 3000 {
-		t.Fatalf("full-page PNG is %v", full)
-	}
-	model := shoot(ScreenshotOptions{FullPage: true, Format: FormatModelJPEG}).Bounds().Size()
-	if model.Y != modelLongEdge || model.X >= 800 {
-		t.Fatalf("full-page model JPEG is %v, want a long edge of %d", model, modelLongEdge)
+	if full, _ := shoot(ScreenshotOptions{FullPage: true}); full.Width != 800 || full.Height < 3000 || full.Cut {
+		t.Fatalf("full-page screenshot is %+v", full)
 	}
 	badge := refOf(t, snapshotOf(t, tab), `image "Badge"`)
-	element := shoot(ScreenshotOptions{Ref: badge, Format: FormatPNG})
-	if got := element.Bounds().Size(); got != image.Pt(300, 120) {
-		t.Fatalf("element PNG is %v", got)
+	shot, element := shoot(ScreenshotOptions{Ref: badge})
+	if shot.Width != 300 || shot.Height != 120 {
+		t.Fatalf("element screenshot is %+v", shot)
 	}
 	if r, g, b, _ := element.At(150, 60).RGBA(); r>>8 != 0xcc || g>>8 != 0x33 || b>>8 != 0x33 {
-		t.Fatalf("element PNG shows %x,%x,%x, not the badge", r>>8, g>>8, b>>8)
+		t.Fatalf("element screenshot shows %x,%x,%x, not the badge", r>>8, g>>8, b>>8)
 	}
 	if _, err := tab.Screenshot(t.Context(), ScreenshotOptions{Ref: badge, FullPage: true}); err == nil || !strings.Contains(err.Error(), "full page") {
 		t.Fatalf("a full-page element screenshot: %v", err)
+	}
+}
+
+// A page taller than maxFullPageHeight is captured from its top down to that
+// height, and the screenshot says it was cut.
+func TestFullPageScreenshotsAreCut(t *testing.T) {
+	launcher := testLauncher(t)
+	site := site(t, htmlHandler(`<!doctype html><title>Long</title><style>body{margin:0}</style><div style="height:20000px;background:linear-gradient(#fff,#33c)"></div>`))
+	tab := newTab(t, launch(t, launcher, site))
+	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
+		t.Fatal(err)
+	}
+	shot, err := tab.Screenshot(t.Context(), ScreenshotOptions{FullPage: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shot.Height != maxFullPageHeight || !shot.Cut || decode(t, shot.PNG).Bounds().Dy() != maxFullPageHeight {
+		t.Fatalf("a 20000 px page's screenshot is %dx%d, cut %t", shot.Width, shot.Height, shot.Cut)
 	}
 }
