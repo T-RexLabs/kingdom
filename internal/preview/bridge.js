@@ -23,7 +23,9 @@
     );
   const traverse = (step) => {
     try {
-      step().committed.catch(refuse);
+      const result = step();
+      result.committed.catch(refuse);
+      result.finished.catch(() => {});
     } catch {
       refuse();
     }

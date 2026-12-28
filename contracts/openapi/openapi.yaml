@@ -6569,7 +6569,7 @@ components:
           description: stopped means no server runs; installing means its setup installs dependencies; crashed means the setup failed, or the server ended on its own or never answered; paused means no one viewed it for 10 minutes.
         url:
           type: string
-          description: The preview's address on localhost, from its first start until Kingdom lets go of its port. Kingdom answers there and forwards to the dev server, adding a script to its pages that tells Kingdom's Preview pane which page is shown. It stays the same across pauses, restarts and reinstalls, and opening it starts a paused preview again.
+          description: The preview's address on localhost, from its first start until Kingdom lets go of its port. Kingdom answers there and forwards to the dev server, adding a script to its pages that tells Kingdom's Preview pane which page is shown. It stays the same across restarts, reinstalls and an active run's pauses, and opening a page there starts a paused preview again.
         reason:
           type: string
           description: Why the server stopped or crashed.

@@ -20,7 +20,8 @@ import (
 // front is a preview's one public address: a Kingdom listener on localhost
 // that forwards to the dev server, adds the bridge to its pages, and wakes
 // a paused server when someone opens it. It lives as long as the preview
-// keeps its port, so its address survives pauses, restarts and reinstalls.
+// keeps its port, so its address survives restarts, reinstalls and an
+// active run's pauses.
 type front struct {
 	origin    string
 	listeners []net.Listener
@@ -112,10 +113,7 @@ func (m *Manager) frontHandler(p *preview, host string, proxy http.Handler) http
 			_, _ = io.WriteString(w, bridgeScript(uiOrigin))
 			return
 		}
-		// A socket reconnecting after a pause, such as an HMR client's, is
-		// no one opening the app: it never wakes the server.
-		wake := r.Header.Get("Upgrade") == ""
-		if err := m.awaitServing(r.Context(), p, wake); err != nil {
+		if err := m.awaitServing(r.Context(), p, opensThePage(r)); err != nil {
 			writeNotServing(w, m.Status(p.runID))
 			return
 		}
@@ -125,6 +123,28 @@ func (m *Manager) frontHandler(p *preview, host string, proxy http.Handler) http
 }
 
 var errNotServing = errors.New("the preview is not serving")
+
+// opensThePage reports whether a request is someone opening the app, which
+// wakes a paused server: a browser loading a document in a tab or the pane,
+// or a client that is no browser. A paused app's own scripts reconnecting,
+// an HMR socket or event stream, are no one viewing; nor is another site
+// loading the address as an image or script.
+func opensThePage(r *http.Request) bool {
+	mode := r.Header.Get("Sec-Fetch-Mode")
+	if mode == "" {
+		return r.Header.Get("Upgrade") == ""
+	}
+	if mode != "navigate" {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "same-site", "none":
+		return true
+	}
+	// A page elsewhere, Kingdom's own included, opens it only when the
+	// person clicked.
+	return r.Header.Get("Sec-Fetch-User") == "?1"
+}
 
 // awaitServing returns once p's server answers. A paused preview is started
 // again if wake is set; one that is starting or installing is waited for. A
@@ -160,7 +180,8 @@ func (m *Manager) awaitServing(ctx context.Context, p *preview, wake bool) error
 func addBridge(response *http.Response) error {
 	contentType := strings.ToLower(response.Header.Get("Content-Type"))
 	if !strings.HasPrefix(contentType, "text/html") || response.Header.Get("Content-Encoding") != "" ||
-		response.Request.Method == http.MethodHead || response.StatusCode == http.StatusNoContent || response.StatusCode == http.StatusNotModified {
+		response.Request.Method == http.MethodHead || response.StatusCode == http.StatusNoContent || response.StatusCode == http.StatusPartialContent ||
+		response.StatusCode == http.StatusNotModified {
 		return nil
 	}
 	response.Body = withBridge(response.Body)

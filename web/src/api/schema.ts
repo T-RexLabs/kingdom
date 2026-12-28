@@ -3827,7 +3827,7 @@ export interface components {
              * @enum {string}
              */
             state: "stopped" | "installing" | "starting" | "ready" | "crashed" | "paused";
-            /** @description The preview's address on localhost, from its first start until Kingdom lets go of its port. Kingdom answers there and forwards to the dev server, adding a script to its pages that tells Kingdom's Preview pane which page is shown. It stays the same across pauses, restarts and reinstalls, and opening it starts a paused preview again. */
+            /** @description The preview's address on localhost, from its first start until Kingdom lets go of its port. Kingdom answers there and forwards to the dev server, adding a script to its pages that tells Kingdom's Preview pane which page is shown. It stays the same across restarts, reinstalls and an active run's pauses, and opening a page there starts a paused preview again. */
             url?: string;
             /** @description Why the server stopped or crashed. */
             reason?: string;

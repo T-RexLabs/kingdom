@@ -40,8 +40,9 @@ const (
 type Status struct {
 	State State
 	// URL is the preview's front on localhost, set from its first start
-	// until it lets go of its port. It stays the same across pauses,
-	// restarts and reinstalls, and wakes a paused server when opened.
+	// until it lets go of its port. It stays the same across restarts,
+	// reinstalls and an active run's pauses, and a page opened there wakes
+	// a paused server.
 	URL string
 	// Reason says why the server stopped or crashed.
 	Reason string
