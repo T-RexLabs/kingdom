@@ -10,7 +10,6 @@ export type ActionMenuItem = {
   icon?: ReactNode;
   /** Says what the action does, under its label. */
   description?: string;
-  disabled?: boolean;
   onSelect(): void;
 };
 
@@ -23,12 +22,14 @@ export function ActionMenu({
   triggerClassName,
   triggerContent,
   items,
+  disabled,
 }: {
   /** Names the button for assistive technology. */
   label: string;
   triggerClassName?: string;
   triggerContent: ReactNode;
   items: ActionMenuItem[];
+  disabled?: boolean;
 }) {
   const { open, handleOpenChange: setOpen } = usePopoverOpenState();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -40,18 +41,18 @@ export function ActionMenu({
     placement: "bottom-end",
     allowFlip: true,
     minWidth: 200,
+    triggerDisabled: disabled,
   });
   const navigation = useListNavigation(context, {
     listRef: itemRefs,
     activeIndex,
     onNavigate: setActiveIndex,
     loop: true,
-    disabledIndices: items.flatMap((item, index) => (item.disabled ? [index] : [])),
   });
   const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions([...baseInteractions, navigation]);
   return (
     <>
-      <button ref={setReference} type="button" aria-label={label} title={label} className={triggerClassName} {...getReferenceProps()}>
+      <button ref={setReference} type="button" aria-label={label} title={label} disabled={disabled} className={triggerClassName} {...getReferenceProps()}>
         {triggerContent}
       </button>
       {open && (
@@ -71,11 +72,10 @@ export function ActionMenu({
               }}
               type="button"
               role="menuitem"
-              disabled={item.disabled}
               tabIndex={activeIndex === index ? 0 : -1}
               className={cn(
                 "flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm text-foreground outline-none",
-                "hover:bg-surface-raised focus-visible:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-50",
+                "hover:bg-surface-raised focus-visible:bg-surface-raised",
               )}
               {...getItemProps({
                 onClick() {

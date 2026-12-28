@@ -112,7 +112,7 @@ export function LiveAppToolbar({
       </div>
       <form onSubmit={submit} className="min-w-24 flex-1">
         <input
-          aria-label="Page address"
+          aria-label="Page Address"
           aria-invalid={refused || undefined}
           title={refused ? "Only this preview's pages open here" : undefined}
           value={draft ?? path}
@@ -133,12 +133,10 @@ export function LiveAppToolbar({
       </form>
       {onFrameWidthChange && <FrameWidthToggle value={frameWidth} onChange={onFrameWidthChange} />}
       <ActionMenu
-        label="Server actions"
+        label="Server Actions"
+        disabled={busy}
         triggerContent={<MoreHorizontal aria-hidden="true" className="h-4 w-4" />}
-        triggerClassName={cn(
-          "inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md p-1.5 text-foreground-muted hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-          busy && "pointer-events-none opacity-50",
-        )}
+        triggerClassName="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md p-1.5 text-foreground-muted hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50"
         items={actions}
       />
     </PreviewToolbar>
