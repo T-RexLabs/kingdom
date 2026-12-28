@@ -84,6 +84,31 @@ func (a *Authority) RunTool(ctx context.Context, call ToolCall, run func(context
 	return errors.Join(err, failure)
 }
 
+// AdmitKingdomTool admits a call of a tool Kingdom runs outside the
+// database, such as a page action in a browser, and returns its grant and its
+// owner once the grant is durable. The caller runs the tool only when the
+// grant says Execute, never for a replay, and reports how it ended with
+// FinishTool. Such a tool changes no workspace, so a grant left without its
+// receipt, by a crash during the action, owes nothing. A tool whose work is a
+// database change goes through RunTool, and a command through ClaimCommand.
+func (a *Authority) AdmitKingdomTool(ctx context.Context, call ToolCall) (Grant, OwnerRecord, error) {
+	tool, ok := agenttools.Lookup(call.Tool)
+	if !ok || tool.Runner != agenttools.Kingdom || tool.Name == agenttools.Shell || tool.ChangesWorkspace {
+		return Grant{}, OwnerRecord{}, fmt.Errorf("%q is not a tool Kingdom runs outside the workspace", call.Tool)
+	}
+	var grant Grant
+	var owner OwnerRecord
+	err := a.transact(ctx, call.Identity, func(b Binding, now time.Time, tx *sql.Tx) (err error) {
+		call.BindingID = b.ID
+		if grant, err = AdmitToolTx(ctx, tx, call, now); err != nil {
+			return err
+		}
+		owner, err = OwnerOf(ctx, tx, b)
+		return err
+	})
+	return grant, owner, err
+}
+
 // runInSavepoint undoes body's writes when it fails, and returns its failure
 // apart from an error of the savepoint itself.
 func runInSavepoint(ctx context.Context, tx *sql.Tx, body func() error) (failure, err error) {

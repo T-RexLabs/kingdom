@@ -18,9 +18,87 @@ globalThis[CONFIGURATION] ??= (() => {
 })()
 const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATION]
 
+// Kingdom's tools for looking at the pages a run's work forms, in a browser
+// Kingdom runs for the run. OpenCode names each after its namespace and name,
+// such as page_open, and offers them only to a profile granted the page
+// action. Every call returns the page as text, which comes from the page and
+// is untrusted.
+const PAGE_TOOLS = [
+  {
+    name: "open",
+    description:
+      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
+    input: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "A path on the app, such as / or /settings?tab=2. Defaults to /." },
+        showcase: { type: "string", description: "The title of one of the run's showcases, to open its newest version instead of the app." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "snapshot",
+    description: "Read the page you have open again, as an accessibility snapshot with a ref for each element you can act on.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "click",
+    description: "Click the element with a ref from your latest snapshot, as a person would. Returns the page after the click.",
+    input: {
+      type: "object",
+      properties: { ref: { type: "string", description: "The element's ref, such as e12." } },
+      required: ["ref"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "type",
+    description: "Replace the text of the field with a ref from your latest snapshot, as a person typing would. Returns the page after typing.",
+    input: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "The field's ref, such as e12." },
+        text: { type: "string", description: "The text the field should hold." },
+        submit: { type: "boolean", description: "Press Enter after typing." },
+      },
+      required: ["ref", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "press",
+    description: "Press one key on the element that has focus: a character, or a key name such as Enter, Tab, Escape or ArrowDown. Returns the page after the key.",
+    input: {
+      type: "object",
+      properties: { key: { type: "string", description: "The character or key name." } },
+      required: ["key"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "resize",
+    description: "Set the size of your page's viewport in CSS pixels, to see the page at another width, such as 390 for a phone or 768 for a tablet. Your page starts at 1280 by 800.",
+    input: {
+      type: "object",
+      properties: {
+        width: { type: "integer", description: "The viewport width, 200 to 4096." },
+        height: { type: "integer", description: "The viewport height, 200 to 4096." },
+      },
+      required: ["width", "height"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "console",
+    description: "Read the console errors, failed loads and dialogs of your page since your last page call, without a snapshot.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+  },
+]
+
 // The tools Kingdom runs that this plugin forwards to it; each has its own
 // implementation below.
-const KINGDOM_RUN_TOOLS = new Set(["shell", "showcase_publish"])
+const KINGDOM_RUN_TOOLS = new Set(["shell", "showcase_publish", ...PAGE_TOOLS.map((tool) => "page_" + tool.name)])
 
 // Kingdom's tool registry names every tool; this plugin keeps no list of its
 // own. OpenCode runs its own tools only after Kingdom grants the exact call. A
@@ -384,6 +462,28 @@ export default {
           return { content: [{ type: "text", text: result.text }], metadata: {} }
         },
       })
+      for (const page of PAGE_TOOLS) {
+        const name = "page_" + page.name
+        editor.add({
+          ...page,
+          options: { namespace: "page", permission: "page", codemode: false },
+          execute: async (input, context) => {
+            const identity = identityFor(context)
+            await ctx.permission.assert({
+              sessionID: context.sessionID,
+              agent: context.agent,
+              source: { type: "tool", messageID: context.messageID, id: context.id },
+              action: "page",
+              resources: [name],
+              save: [],
+            })
+            // Opening the app may wait for it to install and start, so the
+            // call lasts as long as the tool call does.
+            const result = await call("/v1/page/invoke", { identity, messageID: context.messageID, callID: context.id, tool: name, input }, context.signal)
+            return { content: [{ type: "text", text: result.text }], metadata: {} }
+          },
+        })
+      }
     })
 
     return async () => {

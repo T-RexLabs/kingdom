@@ -12,3 +12,23 @@ const (
 	PageResize   = "page_resize"
 	PageConsole  = "page_console"
 )
+
+var pageTools = []Tool{
+	{Name: PageOpen, Runner: Kingdom},
+	{Name: PageSnapshot, Runner: Kingdom},
+	{Name: PageClick, Runner: Kingdom},
+	{Name: PageType, Runner: Kingdom},
+	{Name: PagePress, Runner: Kingdom},
+	{Name: PageResize, Runner: Kingdom},
+	{Name: PageConsole, Runner: Kingdom},
+}
+
+// IsPage reports whether name is one of the page tools.
+func IsPage(name string) bool {
+	for _, tool := range pageTools {
+		if tool.Name == name {
+			return true
+		}
+	}
+	return false
+}

@@ -201,3 +201,66 @@ func TestAdmitToolGrantsOnlyToolsOpenCodeRuns(t *testing.T) {
 		}
 	}
 }
+
+func pageCall(b Binding) ToolCall {
+	return ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "open", Tool: agenttools.PageOpen, Input: json.RawMessage(`{"path":"/"}`)}
+}
+
+// A tool Kingdom runs outside the database, such as a page action, is
+// granted durably before it runs, with its owner, and receipted after. A
+// replay is never granted to run again. A grant left without its receipt,
+// as by a crash during the action, owes nothing: such a tool changes no
+// workspace.
+func TestAdmitKingdomToolGrantsBeforeTheToolRuns(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	ctx := context.Background()
+	authority := NewAuthority(db, func() time.Time { return now })
+	grant, owner, err := authority.AdmitKingdomTool(ctx, pageCall(b))
+	if err != nil || !grant.Execute || owner.Kind != OwnerRun || owner.RunID != "run" || owner.AttemptID != "attempt" {
+		t.Fatalf("admit = %+v, %+v, %v", grant, owner, err)
+	}
+	if got := receiptOf(t, db, "open"); got != "pending" {
+		t.Fatalf("receipt %s before the tool ended", got)
+	}
+	replay, _, err := authority.AdmitKingdomTool(ctx, pageCall(b))
+	if err != nil || replay.Execute || replay.ID != grant.ID {
+		t.Fatalf("replay = %+v, %v", replay, err)
+	}
+	closeAdmission(t, db, b, now)
+	if err := RequireResourcesClosedTx(ctx, db, b.ID); err != nil {
+		t.Fatalf("an unreceipted page call holds the request: %v", err)
+	}
+	started := true
+	if err := authority.FinishTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "failed", Started: &started}); err != nil {
+		t.Fatal(err)
+	}
+	if got := receiptOf(t, db, "open"); got != "failed" {
+		t.Fatalf("receipt %s, want failed", got)
+	}
+	if err := authority.CheckTerminal(ctx, b.Identity, terminalFor(t, b, "response", projectedTool(t, pageCall(b), "error"))); err != nil {
+		t.Fatalf("settlement does not match the page call: %v", err)
+	}
+}
+
+// Only tools Kingdom runs outside the database and outside the workspace are
+// admitted this way: OpenCode's own report receipts themselves, and a command
+// has a guardian.
+func TestAdmitKingdomToolRefusesOtherTools(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	authority := NewAuthority(db, func() time.Time { return now })
+	for _, tool := range []string{"write", "read", agenttools.Shell, "unknown"} {
+		call := pageCall(b)
+		call.Tool, call.CallID = tool, "call-"+tool
+		if _, _, err := authority.AdmitKingdomTool(context.Background(), call); err == nil {
+			t.Fatalf("%s was admitted", tool)
+		}
+	}
+	closeAdmission(t, db, b, now)
+	if _, _, err := authority.AdmitKingdomTool(context.Background(), pageCall(b)); err == nil {
+		t.Fatal("a call was admitted after admission closed")
+	}
+}

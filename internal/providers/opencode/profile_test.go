@@ -30,6 +30,10 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 			if slices.Contains(actions, "showcase") != wantShowcase {
 				t.Fatalf("showcase permitted %t, want %t", slices.Contains(actions, "showcase"), wantShowcase)
 			}
+			wantPage := agent == "builder" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "resilience-validator"
+			if slices.Contains(actions, "page") != wantPage {
+				t.Fatalf("page permitted %t, want %t", slices.Contains(actions, "page"), wantPage)
+			}
 		})
 	}
 }
