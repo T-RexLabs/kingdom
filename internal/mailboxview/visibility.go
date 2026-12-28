@@ -16,7 +16,7 @@ var userFacingCommunicationTypes = map[string]struct{}{
 var suppressedReasonCodes = map[string]struct{}{
 	"advisor_scope_drift":          {},
 	"governance_instruction_drift": {},
-	"planning_scope_drift":          {},
+	"planning_scope_drift":         {},
 }
 
 type Projection struct {

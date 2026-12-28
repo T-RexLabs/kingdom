@@ -17,9 +17,9 @@ import (
 
 	"kingdom/internal/sqlitex"
 
+	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
-	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
 )
