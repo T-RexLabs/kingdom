@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/url"
 	"sync"
+	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -114,4 +116,61 @@ func run[T any](t *Tab, ctx context.Context, action chromedp.Action[T]) (T, erro
 		return result, errors.Join(ErrStopped, err)
 	}
 	return result, err
+}
+
+// Page is where a tab is and what its page is called.
+type Page struct {
+	Address string
+	Title   string
+}
+
+// Page returns the tab's address and title.
+func (t *Tab) Page(ctx context.Context) (Page, error) {
+	return run(t, ctx, chromedp.Action[Page](func(ctx context.Context, target *chromedp.Target) (Page, error) {
+		history, err := cdp.Call(ctx, target, page.GetNavigationHistory, cdp.Empty{})
+		if err != nil {
+			return Page{}, fmt.Errorf("read the tab's address: %w", err)
+		}
+		if history.CurrentIndex < 0 || int(history.CurrentIndex) >= len(history.Entries) {
+			return Page{}, errors.New("the tab has no page")
+		}
+		entry := history.Entries[history.CurrentIndex]
+		return Page{Address: entry.URL, Title: entry.Title}, nil
+	}))
+}
+
+// settleBound bounds how long Settle waits for a page to load.
+const (
+	settleBound = 5 * time.Second
+	settlePoll  = 50 * time.Millisecond
+)
+
+// Settle waits, within settleBound, until the tab's page has loaded, so what
+// an action such as a click set off is on the page: a navigation it started,
+// or the next page's scripts. A page that keeps loading past the bound is
+// left as it is; that is not an error.
+func (t *Tab) Settle(ctx context.Context) error {
+	deadline := time.Now().Add(settleBound)
+	// A navigation a click starts begins a moment after the click.
+	timer := time.NewTimer(settlePoll)
+	defer timer.Stop()
+	for {
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		state, err := run(t, ctx, chromedp.Evaluate[string](`document.readyState`))
+		if t.browser.stopped() {
+			return ErrStopped
+		}
+		// chromedp holds an evaluation until the tab's top frame has
+		// loaded, so a navigation the action started is waited for here;
+		// readyState then covers the page's own late loads. An evaluation
+		// that fails as the next page replaces this one is still loading.
+		if (err == nil && state == "complete") || time.Now().After(deadline) {
+			return nil
+		}
+		timer.Reset(settlePoll)
+	}
 }
