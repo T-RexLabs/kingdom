@@ -303,9 +303,6 @@ func (s *Service) closeInstance(instanceID string, result processguardian.Result
 	}
 }
 
-// Client collapses concurrent starts. A caller's cancellation stops its wait,
-// not another caller's shared startup. Failed starts can be retried only after
-// the previous guarded process has demonstrably stopped.
 // ServePages lets agents' page tool calls run in their runs' browsers. The
 // browsers belong to Kingdom's runtime, which starts after this service, so
 // they are handed over once it is built; until then a page call fails.
@@ -313,6 +310,9 @@ func (s *Service) ServePages(pages PageTools) {
 	s.requests.gateway.servePages(pages)
 }
 
+// Client collapses concurrent starts. A caller's cancellation stops its wait,
+// not another caller's shared startup. Failed starts can be retried only after
+// the previous guarded process has demonstrably stopped.
 func (s *Service) Client(ctx context.Context) (*Client, error) {
 	started, err := s.ready(ctx)
 	if err != nil {
