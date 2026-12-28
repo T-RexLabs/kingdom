@@ -9,6 +9,7 @@ The root [README](../README.md) is the best place to meet Kingdom and get it run
 3. [GitHub Connections](github-connections-runbook.md) covers setup, access, and removal.
 4. [Themes and Appearance](themes.md) shows how to choose or make a theme.
 5. [Live Preview](live-preview.md) explains how a run's dev server is declared in `kingdom.yaml` and runs.
+6. [Agents' Browser](agent-browser.md) explains how the crew opens and uses the pages its work forms.
 
 ## Contribute to Kingdom
 
