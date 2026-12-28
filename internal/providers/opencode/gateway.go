@@ -12,8 +12,10 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"kingdom/internal/agentbrowser"
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
@@ -63,6 +65,20 @@ type showcasePublication struct {
 	Input     json.RawMessage                   `json:"input"`
 }
 
+// pageInvocation is the plugin's request to run one page tool call.
+type pageInvocation struct {
+	Identity  providerexecution.RequestIdentity `json:"identity"`
+	MessageID string                            `json:"messageID"`
+	CallID    string                            `json:"callID"`
+	Tool      string                            `json:"tool"`
+	Input     json.RawMessage                   `json:"input"`
+}
+
+// PageTools run page tool calls in the browser of the call's run.
+type PageTools interface {
+	Act(ctx context.Context, call agentbrowser.Call) (string, error)
+}
+
 type commandCancellation struct {
 	Identity providerexecution.RequestIdentity `json:"identity"`
 }
@@ -77,6 +93,11 @@ type gateway struct {
 	listener  net.Listener
 	server    *http.Server
 	heartbeat time.Duration
+
+	mu sync.Mutex
+	// pages run page calls once Kingdom's runtime, which owns the browsers,
+	// is up; until then a page call fails.
+	pages PageTools
 }
 
 func newGateway(authority *providerrequest.Authority, commands *commandBridge) (*gateway, error) {
@@ -95,6 +116,7 @@ func newGateway(authority *providerrequest.Authority, commands *commandBridge) (
 	mux.HandleFunc("/v1/command/invoke", g.handle(g.invoke))
 	mux.HandleFunc("/v1/command/cancel", g.handle(g.cancel))
 	mux.HandleFunc("/v1/showcase/publish", g.handle(g.publishShowcase))
+	mux.HandleFunc("/v1/page/invoke", g.handle(g.invokePage))
 	g.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = g.server.Serve(listener) }()
 	return g, nil
@@ -231,4 +253,52 @@ func (g *gateway) publishShowcase(ctx context.Context, raw json.RawMessage) (any
 		return nil, err
 	}
 	return map[string]string{"text": fmt.Sprintf("Published %q as version %d.", version.Title, version.Number)}, nil
+}
+
+func (g *gateway) servePages(pages PageTools) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.pages = pages
+}
+
+// invokePage runs one page call in the browser of its run, in the tab of its
+// attempt. Its grant is durable before the browser acts, and its receipt
+// records how the call ended, even when the call's request ends meanwhile.
+func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, error) {
+	var in pageInvocation
+	if err := decodeStrict(raw, &in); err != nil {
+		return nil, err
+	}
+	if !agenttools.IsPage(in.Tool) {
+		return nil, fmt.Errorf("%q is not a page tool", in.Tool)
+	}
+	g.mu.Lock()
+	pages := g.pages
+	g.mu.Unlock()
+	if pages == nil {
+		return nil, errors.New("page tools are not available")
+	}
+	grant, owner, err := g.authority.AdmitKingdomTool(ctx, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input})
+	if err != nil {
+		return nil, err
+	}
+	if !grant.Execute {
+		return nil, errors.New("this page call already ran; call page_snapshot to see the page")
+	}
+	text, failure := "", errors.New("page tools work only in a run")
+	if owner.Kind == providerrequest.OwnerRun {
+		text, failure = pages.Act(ctx, agentbrowser.Call{RunID: owner.RunID, AttemptID: owner.AttemptID, Tool: in.Tool, Input: in.Input})
+	}
+	outcome, started := "completed", true
+	if failure != nil {
+		outcome = "failed"
+	}
+	receipt := providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: outcome, Started: &started}
+	if err := g.authority.FinishTool(context.WithoutCancel(ctx), in.Identity, receipt); err != nil {
+		return nil, errors.Join(failure, err)
+	}
+	if failure != nil {
+		return nil, failure
+	}
+	return map[string]string{"text": text}, nil
 }
