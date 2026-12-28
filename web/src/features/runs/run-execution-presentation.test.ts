@@ -42,17 +42,27 @@ describe("run execution presentation", () => {
 	});
 
 	it("says why Kingdom didn't retry a step that had already changed something", () => {
-		const failure = { code: "llm_content_filtered", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider stopped this response under its content policy." };
+		const failure = { code: "llm_rate_limited", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider rate limit was reached." };
 		const presentation = presentRunNodeExecution(node({ failure }), { status: "failed", not_retried: "changed_something" });
 		expect(presentation).toMatchObject({
 			status: "failed",
 			heading: "Step Failed",
-			description: "The provider stopped this response under its content policy.",
+			description: "The provider rate limit was reached.",
 			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
-			failureDetail: "conditional limited (llm_content_filtered)",
+			failureDetail: "conditional limited (llm_rate_limited)",
 			requiredAction: "Required Action: Resume to continue from its work, or rerun the step to start over.",
 		});
 		expect(presentation.retryDetail).toBeUndefined();
+	});
+
+	it("doesn't offer Resume for a blocked prompt the step had already acted on", () => {
+		const failure = { code: "llm_content_filtered", classification: "conditional_limited", category: "provider" as const, retryable: true, operator_text: "The provider stopped this response under its content policy." };
+		const presentation = presentRunNodeExecution(node({ failure }), { status: "failed", not_retried: "changed_something" });
+		expect(presentation).toMatchObject({
+			heading: "Blocked by Content Policy",
+			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
+			requiredAction: "Required Action: Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.",
+		});
 	});
 
 	it("shows a failure Kingdom never retries as the failure itself", () => {
@@ -70,7 +80,8 @@ describe("run execution presentation", () => {
 				heading: "Blocked by Content Policy",
 				description: "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
 				retryDetail: "Automatic retry 1 of 1",
-				requiredAction: "Required Action: Rerun this step. If the provider flags it again, start a new run with a reworded Work Order or another model.",
+				failureDetail: "conditional limited (llm_content_filtered)",
+				requiredAction: "Required Action: Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.",
 				timeline: { label: "Retries Exhausted - Content Policy" },
 			});
 		});
@@ -79,6 +90,17 @@ describe("run execution presentation", () => {
 			const failure = { code: "transient_transport", classification: "transient", category: "provider" as const, retryable: true, operator_text: "The provider closed the connection." };
 			const presentation = presentRunNodeExecution(node({ failure, recovery: exhausted("transient_transport", 3) }));
 			expect(presentation).toMatchObject({ heading: "Retries Exhausted", description: "The provider closed the connection.", requiredAction: "Required Action: Resolve the issue, then resume or rerun this step." });
+		});
+
+		it("follows the step's current failure when it differs from the retried one", () => {
+			const failure = { code: "llm_usage_limit_reached", classification: "non_retryable", category: "provider" as const, retryable: false, operator_text: "The provider usage limit was reached." };
+			const presentation = presentRunNodeExecution(node({ failure, recovery: exhausted("llm_rate_limited") }));
+			expect(presentation).toMatchObject({
+				heading: "Usage Limit Reached",
+				description: "The provider usage limit was reached.",
+				requiredAction: "Required Action: Restore provider capacity, then resume or rerun this step, or start a new run with another model.",
+				timeline: { label: "Retries Exhausted - Rate Limit" },
+			});
 		});
 
 		it("counts the retries when no failure is known", () => {

@@ -407,7 +407,7 @@ describe("focused execution inspector", () => {
     expect(
       screen.getByText("Kingdom didn't retry it because the step had already changed files or run a command."),
     ).toBeInTheDocument();
-    expect(alert).toHaveTextContent("Required Action: Resume to continue from its work, or rerun the step to start over.");
+    expect(alert).toHaveTextContent("Required Action: Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.");
     expect(screen.queryByText(/Retries Exhausted/)).not.toBeInTheDocument();
   });
   it("shows why a step failed once its retries ran out", () => {
@@ -431,7 +431,7 @@ describe("focused execution inspector", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Invalid prompt: your prompt was flagged as potentially violating our usage policy.");
     expect(alert).toHaveTextContent("Automatic Recovery · Automatic retry 1 of 1");
-    expect(alert).toHaveTextContent("Required Action: Rerun this step. If the provider flags it again, start a new run with a reworded Work Order or another model.");
+    expect(alert).toHaveTextContent("Required Action: Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.");
   });
   it("keeps the exact historical settled attempt selected without another details action", () => {
     renderSurface({

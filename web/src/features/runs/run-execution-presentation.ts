@@ -78,23 +78,24 @@ function presentFailure(
 	failure: RunExecutionFailure,
 	notRetried?: RunExecution["not_retried"],
 ): Omit<RunNodeExecutionPresentation, "status" | "currentAttemptLabel" | "historicalAttemptLabel"> {
-	const base = { tone: "failed", failureDetail: `${failure.classification.replaceAll("_", " ")} (${failure.code})` } as const;
+	const base = { tone: "failed", failureDetail: failureDetail(failure) } as const;
+	const copy = failureCopy[failure.code];
 	if (notRetried === "changed_something") {
 		return {
 			...base,
 			iconKey: "x",
-			heading: "Step Failed",
+			heading: copy?.heading ?? "Step Failed",
 			description: failure.operator_text,
 			notRetriedReason: "Kingdom didn't retry it because the step had already changed files or run a command.",
 			announcement: { role: "alert", ariaLive: "assertive" },
-			requiredAction: "Required Action: Resume to continue from its work, or rerun the step to start over.",
+			// Resume would send a blocked conversation again, so a code's own advice wins.
+			requiredAction: copy?.action ? requiredAction(failure.code) : "Required Action: Resume to continue from its work, or rerun the step to start over.",
 		};
 	}
 	// A retryable failure is Kingdom's to retry, or was Kingdom's own stop.
 	if (failure.retryable) {
 		return { ...base, iconKey: "x", heading: failure.classification === "interrupted" ? "Step Interrupted" : "Step Failed", description: failure.operator_text };
 	}
-	const copy = failureCopy[failure.code];
 	return {
 		...base,
 		iconKey: copy?.heading ? "alert" : "x",
@@ -153,6 +154,7 @@ function presentRecovery(
 			...base,
 			tone: "failed", iconKey: "alert", heading: failureCopy[code]?.heading ?? "Retries Exhausted",
 			description: failure?.operator_text ?? `Kingdom could not complete this step after ${recovery.retry_index} automatic ${recovery.retry_index === 1 ? "retry" : "retries"}.`,
+			failureDetail: failure && failureDetail(failure),
 			announcement: { role: "alert", ariaLive: "assertive" },
 			requiredAction: requiredAction(code),
 			timeline: { label: `Retries Exhausted - ${reason}`, status: "failed", iconKey: "alert" },
@@ -253,9 +255,9 @@ function failureFromExecution(execution?: Pick<RunExecution, "failure_code" | "f
 
 /**
  * What the operator reads about a failure code: the reason a retry names in
- * the timeline, and, where Kingdom can't resolve it alone, a heading and what can help. A
- * run's model and Work Order are fixed once it starts, so advice that needs
- * another of either starts a new run.
+ * the timeline, and, for a failure that leaves the step failed, a heading and
+ * the advice that can help. A run's model and Work Order are fixed once it
+ * starts, so advice that needs another of either starts a new run.
  */
 const failureCopy: Record<string, { reason?: string; heading?: string; action?: string }> = {
 	llm_rate_limited: { reason: "Rate Limit" },
@@ -263,7 +265,7 @@ const failureCopy: Record<string, { reason?: string; heading?: string; action?: 
 	llm_content_filtered: {
 		reason: "Content Policy",
 		heading: "Blocked by Content Policy",
-		action: "Rerun this step. If the provider flags it again, start a new run with a reworded Work Order or another model.",
+		action: "Rerun this step to start over. If the provider flags it again, start a new run with a reworded Work Order or another model.",
 	},
 	llm_usage_limit_reached: {
 		heading: "Usage Limit Reached",
@@ -274,6 +276,10 @@ const failureCopy: Record<string, { reason?: string; heading?: string; action?: 
 		action: "Sign in to the provider again in OpenCode, then resume or rerun this step.",
 	},
 };
+
+function failureDetail(failure: RunExecutionFailure): string {
+	return `${failure.classification.replaceAll("_", " ")} (${failure.code})`;
+}
 
 function recoveryReasonLabel(reasonCode: string): string {
 	return failureCopy[reasonCode]?.reason ?? reasonCode.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
