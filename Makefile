@@ -104,7 +104,7 @@ test-opencode-security-smoke: ## Run the opt-in live adversarial planner contain
 
 test-sandbox: $(OPENCODE_BINARY) ## Run the sandbox tests, the pinned browser's included, and require native isolation on Linux and Windows
 	@$(STOCK_OPENCODE_NOTICE)
-	$(STOCK_OPENCODE_ENV) KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 KINGDOM_TEST_BROWSER_CACHE=$(abspath .tmp/browser) $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode ./internal/browserinstall ./internal/browserruntime
+	$(STOCK_OPENCODE_ENV) KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 KINGDOM_TEST_BROWSER_CACHE=$(abspath .tmp/browser) $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode ./internal/browserinstall ./internal/browserruntime ./internal/agentbrowser
 
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
 	$(GO) vet ./...
