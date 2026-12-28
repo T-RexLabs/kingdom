@@ -111,7 +111,6 @@ const RUN_DETAIL_RECOVERY_SURFACES: readonly RunQuerySurface[] = [
 	"executions",
 	"timeline",
 	"showcases",
-	"preview",
 ];
 
 function runQuerySurfaceInvalidation(runId: string, surface: RunQuerySurface): RunDetailRecoveryInvalidation {

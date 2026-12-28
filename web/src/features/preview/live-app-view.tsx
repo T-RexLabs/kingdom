@@ -156,12 +156,17 @@ function LiveAppStatus({
   onAction(action: PreviewAction): void;
 }) {
   const reason = preview.reason ? sentence(preview.reason) : "";
-  const working = previewRuns(preview.state) || preview.state === "paused";
+  // A resume that failed leaves the preview paused; it then waits to be started.
+  const resumeFailed = preview.state === "paused" && Boolean(error);
+  const working = previewRuns(preview.state) || (preview.state === "paused" && !resumeFailed);
+  const startable = preview.state === "stopped" || resumeFailed;
   const copy: Record<RunPreview["state"], { title: string; text: string }> = {
     installing: { title: "Installing Dependencies", text: "The preview's setup is installing what the app needs. Its output appears below." },
     starting: { title: "Starting the Dev Server", text: "The app appears here once the server answers." },
     ready: { title: "Opening the App", text: "" },
-    paused: { title: "Resuming", text: "The preview paused while no one viewed it. It starts again now." },
+    paused: resumeFailed
+      ? { title: "Live App", text: "The preview paused while no one viewed it and couldn't start again." }
+      : { title: "Resuming", text: "The preview paused while no one viewed it. It starts again now." },
     crashed: { title: "The Dev Server Stopped", text: reason || "It ended on its own." },
     stopped: {
       title: "Live App",
@@ -178,9 +183,9 @@ function LiveAppStatus({
           {text && <p className="mt-1 text-sm text-foreground-muted">{text}</p>}
         </div>
       </div>
-      {(preview.state === "stopped" || preview.state === "crashed") && (
+      {(startable || preview.state === "crashed") && (
         <div className="flex flex-wrap gap-2">
-          {preview.state === "stopped" ? (
+          {startable ? (
             <Button size="sm" disabled={busy} onClick={() => onAction("start")}>
               <Play aria-hidden="true" className="h-3.5 w-3.5" />
               Start Preview
