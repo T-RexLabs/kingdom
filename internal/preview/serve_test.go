@@ -21,6 +21,12 @@ func TestServeStartsAStoppedPreviewAndWaitsUntilItAnswers(t *testing.T) {
 	if body := get(t, status.URL); body != "hello" {
 		t.Fatalf("the preview answered %q", body)
 	}
+	if origin := f.manager.Origin("run_1"); origin+"/" != status.URL {
+		t.Fatalf("origin %q for %q", origin, status.URL)
+	}
+	if origin := f.manager.Origin("run_other"); origin != "" {
+		t.Fatalf("a run without a preview has origin %q", origin)
+	}
 	again, err := f.manager.Serve(t.Context(), "run_1")
 	if err != nil || again.URL != status.URL {
 		t.Fatalf("serve while ready: %+v, %v", again, err)

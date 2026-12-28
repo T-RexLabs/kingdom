@@ -40,6 +40,23 @@ func (b *runBrowser) agentTab(attemptID string) *agentTab {
 	return t
 }
 
+// lockTab returns the attempt's tab, locked. A tab the sweep let go of while
+// the call waited for it is never used, so no tab stays open outside the
+// browser's map.
+func (b *runBrowser) lockTab(attemptID string) *agentTab {
+	for {
+		t := b.agentTab(attemptID)
+		t.mu.Lock()
+		b.mu.Lock()
+		current := b.tabs[attemptID] == t
+		b.mu.Unlock()
+		if current {
+			return t
+		}
+		t.mu.Unlock()
+	}
+}
+
 // errNoPage is a page call before the agent opened a page.
 var errNoPage = errors.New("no page is open: open one with page_open first")
 

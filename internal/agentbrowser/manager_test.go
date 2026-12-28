@@ -85,10 +85,10 @@ func (p *fakePreviews) Serve(context.Context, string) (preview.Status, error) {
 	return p.status, p.err
 }
 
-func (p *fakePreviews) Status(string) preview.Status {
+func (p *fakePreviews) Origin(string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.status
+	return strings.TrimSuffix(p.status.URL, "/")
 }
 
 type fakeShowcases struct{ showcases []showcase.Showcase }
@@ -484,5 +484,47 @@ func TestCallDuringTheInstallSaysTheBrowserIsComing(t *testing.T) {
 	_, err = manager.Act(ctx, Call{RunID: "run_1", AttemptID: "attempt_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
 	if err == nil || err.Error() != "the browser is still being installed; call the page tool again in a minute" {
 		t.Fatalf("a call during the install: %v", err)
+	}
+}
+
+// Waiting for the install holds no browser lock, so stopping Kingdom, the
+// sweep and the idle stop never wait behind a call that waits for it.
+func TestCloseDoesNotWaitForACallWaitingOnTheInstall(t *testing.T) {
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installing := newInstallation(func(ctx context.Context) (string, func(), error) {
+		<-ctx.Done()
+		return "", nil, ctx.Err()
+	})
+	t.Cleanup(installing.Close)
+	app := serveLoopback(t, testApp())
+	manager, err := NewManager(Config{
+		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
+		Browsers: installing, Previews: &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}},
+		Showcases: fakeShowcases{}, Runs: &fakeRuns{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
+		Now: time.Now, NewID: func() string { return "browser_1" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, _ = manager.Act(t.Context(), Call{RunID: "run_1", AttemptID: "attempt_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
+	}()
+	time.Sleep(200 * time.Millisecond)
+	closed := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		closed <- manager.Close(ctx)
+	}()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waited behind a call waiting on the install")
 	}
 }

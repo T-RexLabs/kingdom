@@ -41,7 +41,7 @@ type destinations func() map[string]bool
 
 // refusedPage is what a page sees at an address its browser may not reach.
 const refusedPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Address Not Available</title></head>
-<body><h1>Address Not Available</h1><p>Kingdom's browser opens only this run's app and showcases.</p></body></html>`
+<body><h1>Address Not Available</h1><p>Kingdom's browser opens only this run's app and Kingdom's showcases.</p></body></html>`
 
 func openEgress(ctx context.Context, allowed destinations) (*egress, error) {
 	listener, hold, err := commandsandbox.ReserveLoopbackPort(ctx)
