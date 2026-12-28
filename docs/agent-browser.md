@@ -18,7 +18,7 @@ Every result names the page and its size, lists the console errors since the age
 
 ## What It Can Reach
 
-The browser runs in the same OS sandbox as the crew's commands. Its one way out is a proxy Kingdom runs for it, which forwards to the run's app and to Kingdom's showcases and refuses everything else, so a link elsewhere shows a page saying so. The app sees the address it is served at, so its links and hot reload work as in your own browser. Agents' pages never share cookies or storage, and downloads are refused.
+The browser runs in the same OS sandbox as the crew's commands. Its one way out is a proxy Kingdom runs for it, which forwards to the run's app and to Kingdom's showcases, any run's by its address, and refuses everything else, so a link elsewhere shows a page saying so. The app sees the address it is served at, so its links and hot reload work as in your own browser. Agents' pages never share cookies or storage, and downloads are refused.
 
 The app the browser opens serves a read-only copy of the run's folder, so clicking through it never changes the project's files. Page calls take no turn with the crew's commands and file changes, and a page call never makes an attempt unsafe to repeat.
 
