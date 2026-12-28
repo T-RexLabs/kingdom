@@ -27,7 +27,7 @@ const PAGE_TOOLS = [
   {
     name: "open",
     description:
-      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
+      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. This browser reaches only the run's app and showcases, so what the page loads from the internet, such as a web font, does not load here, though it does in a person's browser. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
     input: {
       type: "object",
       properties: {
