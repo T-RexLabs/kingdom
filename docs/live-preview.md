@@ -39,6 +39,10 @@ The dev server runs in the same sandbox as the crew's shell commands, with these
 - It serves only this computer. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
 - On macOS its file watcher polls every 0.3 s, because the sandbox keeps FSEvents out of reach.
 
+## In the Preview Pane
+
+Once the run's folder holds `kingdom.yaml`, the run page's Preview pane offers the **Live App**, and opens on it unless you closed the pane for that run. **Start Preview** starts the server; while it installs or starts, the pane shows its output as it comes. Once it answers, the app runs in the pane with hot reload, and the toolbar has Back, Forward, Reload, the page's address, and Desktop, Tablet and Mobile widths. The **⋯** menu restarts, reinstalls or stops the server. A crashed server shows its reason and output, with **Restart** and **Reinstall**. A paused preview starts again when the pane shows it.
+
 ## Its Address
 
 You open a preview at its own address on `localhost`, which the run's Preview pane frames and **Open in New Tab** opens. Kingdom answers there and forwards each request, websockets for hot reload included, to the dev server on the port it gave it in `$PORT`. The address stays the same while Kingdom runs, across pauses, restarts and reinstalls.

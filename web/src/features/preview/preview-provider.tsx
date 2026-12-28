@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShowcases, type ShowcaseScope } from "@/api/hooks";
+import { useRunPreview } from "@/api/hooks-preview";
 import { FOCUS_PREVIEW_EVENT } from "@/hooks/use-keyboard-shortcuts";
 import { PreviewContext, type PreviewContextValue } from "./preview-context";
 import { showcaseSources } from "./preview-model";
@@ -8,8 +9,8 @@ import { usePreviewState } from "./preview-state";
 const FOCUSABLE = "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])";
 
 /**
- * Owns one page's Preview: the showcases of its run or planning session,
- * which one is shown, and where the pane sits. It may stay mounted while the
+ * Owns one page's Preview: a run's Live App and the showcases of its run or
+ * planning session, which one is shown, and where the pane sits. It may stay mounted while the
  * scope changes, as the planning workspace does between sessions. The header toggle, inline
  * cards and the pane itself all read from it.
  */
@@ -19,8 +20,11 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
   const scopeKey = !scope ? "" : scope.kind === "run" ? `run:${scope.runId}` : `planning:${scope.sessionId}`;
   const query = useShowcases(scope);
   const showcases = useMemo(() => showcaseSources(query.data), [query.data]);
+  // A run whose folder declares a preview has a Live App; a planning session never does.
+  const runId = scope?.kind === "run" ? scope.runId : null;
+  const live = Boolean(useRunPreview(runId).data?.declared);
   const [splitWidth, setSplitWidth] = useState<number | null>(null);
-  const state = usePreviewState({ scopeKey, showcases, loaded: query.isSuccess, splitWidth });
+  const state = usePreviewState({ scopeKey, live, showcases, loaded: query.isSuccess, splitWidth });
   const { layout, setOpen: setStateOpen, show: showInState } = state;
 
   // Closing the pane from inside it hands focus back to what opened it (a card
@@ -68,9 +72,9 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
   }, [layout, pane, paneId]);
 
   // The Preview shortcut opens the pane when it is closed and moves focus into it.
-  const hasShowcases = showcases.length > 0;
+  const hasSources = state.sources.length > 0;
   useEffect(() => {
-    if (!hasShowcases) return;
+    if (!hasSources) return;
     const onFocusPreview = () => {
       if (layout === "closed") {
         focusPane.current = true;
@@ -81,8 +85,8 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
     };
     window.addEventListener(FOCUS_PREVIEW_EVENT, onFocusPreview);
     return () => window.removeEventListener(FOCUS_PREVIEW_EVENT, onFocusPreview);
-  }, [hasShowcases, layout, pane, setOpen]);
+  }, [hasSources, layout, pane, setOpen]);
 
-  const value: PreviewContextValue = { ...state, setOpen, show, paneId, showcases, reportSplitWidth: setSplitWidth };
+  const value: PreviewContextValue = { ...state, setOpen, show, paneId, runId, showcases, reportSplitWidth: setSplitWidth };
   return <PreviewContext.Provider value={value}>{children}</PreviewContext.Provider>;
 }

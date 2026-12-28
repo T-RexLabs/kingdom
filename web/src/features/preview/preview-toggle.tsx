@@ -7,11 +7,11 @@ import { UnseenDot } from "./preview-toolbar";
 
 /**
  * Opens and closes the pane from the page header. Only there when the page has
- * a Preview with something to show.
+ * a Preview with something to show: a Live App or a showcase.
  */
 export function PreviewToggle({ className }: { className?: string }) {
   const preview = useContext(PreviewContext);
-  if (!preview?.showcases.length) return null;
+  if (!preview?.sources.length) return null;
   const open = preview.layout !== "closed";
   return (
     <Button

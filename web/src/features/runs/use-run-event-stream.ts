@@ -4,14 +4,15 @@ import { API_BASE, buildAuthHeaders } from "@/api/client";
 import {
 	invalidateRunDetailRecoveryQueries,
 	invalidateRunQuerySurfaces,
+	runQueryKeys,
 	type RunQuerySurface,
 } from "@/api/hooks-runs";
-import type { RunDetailSummary, RunExecution, TimelineEvent } from "@/api/hooks-types";
+import type { RunDetailSummary, RunExecution, RunPreview, TimelineEvent } from "@/api/hooks-types";
 import { subscribeSSE, type ParsedSSEEvent, type SSEConnectionState } from "@/lib/sse-stream";
 import { appendLiveTimelineEvent } from "./run-live-timeline";
 import { appendLiveRunActivity } from "./run-live-activity";
 import { parseActivityEvent } from "@/features/activity/activity-view";
-import { isShowcasePublished } from "@/features/preview/preview-model";
+import { isShowcasePublished, mayDeclarePreview } from "@/features/preview/preview-model";
 import { liveExecutionLabel, patchLiveExecutionProjection } from "./run-live-execution-projection";
 import {
 	applyRunStreamHighWaterMark,
@@ -316,6 +317,11 @@ function routeLiveRunActivity(
 	// The version is committed before the tool reports it done.
 	if (isShowcasePublished(item)) {
 		invalidateRunQuerySurfaces(queryClient, runId, ["showcases"]);
+	}
+	// Until the crew writes kingdom.yaml the run offers no Live App, and any
+	// finished tool call may have written it.
+	if (mayDeclarePreview(item) && queryClient.getQueryData<RunPreview>(runQueryKeys.preview(runId))?.declared === false) {
+		invalidateRunQuerySurfaces(queryClient, runId, ["preview"]);
 	}
 	// Keep the run's "last activity" fresh so the live status headline reads as
 	// cooking, but do not invalidate any surfaces.
