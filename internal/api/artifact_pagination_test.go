@@ -137,6 +137,23 @@ func TestArtifactPaginationRejectsChangedLineageAndCursorScope(t *testing.T) {
 	}
 }
 
+// An earlier successful builder attempt can hold delivered files, so a change
+// to it, not only to the latest attempt, invalidates an open listing.
+func TestArtifactPaginationRejectsAChangedEarlierBuilderAttempt(t *testing.T) {
+	handler, db := newAPIServerForTest(t)
+	runID := seedRunViaAPI(t, handler)
+	mustExecSQL(t, db, `UPDATE workflow_nodes SET node_class='delegated_execution', required_role='builder' WHERE workflow_definition_id=(SELECT workflow_definition_id FROM workflow_runs WHERE run_id=?)`, runID)
+	seedSettledBuilderAttempt(t, db, runID, "earlier", 1, "a.txt", "b.txt")
+	seedSettledBuilderAttempt(t, db, runID, "later", 2, "c.txt")
+	base := "/api/v1/runs/" + runID + "/artifacts?limit=1"
+	page := getArtifactPage(t, handler, base)
+	mustExecSQL(t, db, `UPDATE node_runs SET superseded_at='2026-04-30T13:00:00Z' WHERE node_run_id='earlier'`)
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: base + "&cursor=" + url.QueryEscape(page.NextCursor)})
+	if res.Code != http.StatusConflict {
+		t.Fatalf("changed earlier attempt: %d %s", res.Code, res.Body.String())
+	}
+}
+
 func TestArtifactPaginationInsertionWindowSurvivesVacuum(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)

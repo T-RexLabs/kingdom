@@ -53,6 +53,16 @@ const successfulBuildersCTE = `WITH successful_builders AS (
   AND COALESCE(TRIM(nr.superseded_at),'')=''
 )`
 
+// deliveredCTE follows successfulBuildersCTE. Each builder attempt records and
+// publishes only its own changes, so a path's latest change in a successful
+// attempt is what the run delivered, whichever attempt made it.
+const deliveredCTE = `, delivered AS (
+ SELECT a.artifact_id, ROW_NUMBER() OVER (PARTITION BY sb.node_id, a.path ORDER BY sb.rank) AS latest
+ FROM artifacts a
+ JOIN successful_builders sb ON sb.attempt_id=a.attempt_id AND sb.node_run_id=a.node_run_id
+ WHERE a.run_id=? AND a.artifact_kind='deliverable' AND a.producer_role=sb.required_role
+)`
+
 const artifactKindRankSQL = `CASE a.artifact_kind WHEN 'deliverable' THEN 0 WHEN 'verification' THEN 1 ELSE 2 END`
 
 // PageRunArtifactProvenance reads a bounded page and its classification from one
@@ -85,17 +95,16 @@ func (s *ArtifactService) PageRunArtifactProvenance(ctx context.Context, runID, 
 	snapshotBytes, _ := json.Marshal([]any{runID, attemptID, agentID, pinned.HighWater, lineage})
 	snapshotDigest := sha256.Sum256(snapshotBytes)
 	page := RunArtifactPage{Items: make([]RunArtifactProvenance, 0, limit), SnapshotID: hex.EncodeToString(snapshotDigest[:])}
-	query := successfulBuildersCTE + `
+	query := successfulBuildersCTE + deliveredCTE + `
  SELECT a.artifact_id,a.run_id,a.node_run_id,a.attempt_id,a.artifact_kind,a.artifact_action,
   a.name,a.mime,a.path,a.entry_type,a.sha256,a.size_bytes,a.mode_bits,a.producer_role,a.created_at,` + ArtifactLinkTargetSQL + `,
   nr.node_id,nr.attempt,nr.agent_id,
-  CASE WHEN sb.rank=1 AND a.artifact_kind='deliverable' AND a.producer_role=nr.required_role
-   THEN 'canonical_deliverable' ELSE 'audit' END
+  CASE WHEN d.latest=1 THEN 'canonical_deliverable' ELSE 'audit' END
  FROM artifacts a
  JOIN node_runs nr ON nr.node_run_id=a.node_run_id AND nr.run_id=a.run_id
- LEFT JOIN successful_builders sb ON sb.attempt_id=a.attempt_id AND sb.node_run_id=a.node_run_id
+ LEFT JOIN delivered d ON d.artifact_id=a.artifact_id
  WHERE a.run_id=? AND a.artifact_seq<=?`
-	args := []any{runID, runID, pinned.HighWater}
+	args := []any{runID, runID, runID, pinned.HighWater}
 	if attemptID != "" {
 		query += ` AND a.attempt_id=?`
 		args = append(args, attemptID)
@@ -147,10 +156,11 @@ func (s *ArtifactService) PageRunArtifactProvenance(ctx context.Context, runID, 
 	return page, nil
 }
 
-// Fingerprint only the canonical winners, not the artifact collection. Stream
-// the result so memory does not grow with the number of workflow nodes.
+// Fingerprint the successful builder attempts, which decide every file's
+// lineage, not the artifact collection. Stream the result so memory does not
+// grow with the number of attempts.
 func artifactLineageFingerprint(ctx context.Context, tx *sql.Tx, runID string) (string, error) {
-	rows, err := tx.QueryContext(ctx, successfulBuildersCTE+` SELECT node_id,attempt_id,node_run_id,required_role FROM successful_builders WHERE rank=1 ORDER BY node_id`, runID)
+	rows, err := tx.QueryContext(ctx, successfulBuildersCTE+` SELECT node_id,attempt_id,node_run_id,required_role FROM successful_builders ORDER BY node_id,rank`, runID)
 	if err != nil {
 		return "", err
 	}

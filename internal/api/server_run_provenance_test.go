@@ -161,6 +161,47 @@ func TestRunArtifactProvenanceSeparatesSettledBuilderLineage(t *testing.T) {
 	}
 }
 
+// seedSettledBuilderAttempt records a successfully settled builder attempt that
+// wrote paths, each as one deliverable named "<attempt>:<path>".
+func seedSettledBuilderAttempt(t *testing.T, db *sql.DB, runID, id string, attempt int, paths ...string) {
+	t.Helper()
+	seedRunProvenanceAttempt(t, db, runID, id, "provider_backed", "committed_success", "", attempt)
+	seedRunProvenanceSettlement(t, db, runID, id, true)
+	mustExecSQL(t, db, `UPDATE provider_completion_settlements SET outcome='success' WHERE attempt_id=?`, id)
+	mustExecSQL(t, db, `UPDATE node_runs SET required_role='builder' WHERE node_run_id=?`, id)
+	for _, path := range paths {
+		mustExecSQL(t, db, `INSERT INTO artifacts (artifact_id,run_id,node_run_id,attempt_id,artifact_kind,artifact_action,name,mime,path,sha256,size_bytes,mode_bits,producer_role,created_at) VALUES (?,?,?,?, 'deliverable','write',?,'text/plain',?,'',0,420,'builder','2026-04-30T12:05:00Z')`, id+":"+path, runID, id, id, path, path)
+	}
+}
+
+// Each builder attempt records only its own changes, and every successful one
+// is published, so a file's latest change in a successful attempt is what the
+// run delivered, whichever attempt made it.
+func TestRunArtifactProvenanceLabelsTheLatestChangeOfEachDeliveredFile(t *testing.T) {
+	handler, db := newAPIServerForTest(t)
+	runID := seedRunViaAPI(t, handler)
+	mustExecSQL(t, db, `UPDATE workflow_nodes SET node_class='delegated_execution', required_role='builder' WHERE workflow_definition_id=(SELECT workflow_definition_id FROM workflow_runs WHERE run_id=?)`, runID)
+	seedSettledBuilderAttempt(t, db, runID, "first", 1, "a.txt", "b.txt")
+	seedSettledBuilderAttempt(t, db, runID, "second", 2, "b.txt")
+	seedSettledBuilderAttempt(t, db, runID, "third", 3)
+	seedRunProvenanceAttempt(t, db, runID, "failed", "provider_backed", "committed_failure", "", 4)
+	mustExecSQL(t, db, `INSERT INTO artifacts (artifact_id,run_id,node_run_id,attempt_id,artifact_kind,artifact_action,name,mime,path,sha256,size_bytes,mode_bits,producer_role,created_at) VALUES ('failed:c.txt',?,'failed','failed','deliverable','write','c.txt','text/plain','c.txt','',0,420,'builder','2026-04-30T12:05:00Z')`, runID)
+	page := getArtifactPage(t, handler, "/api/v1/runs/"+runID+"/artifacts")
+	got := map[string]string{}
+	for _, item := range page.Items {
+		got[item.ArtifactID] = item.Lineage
+	}
+	want := map[string]string{"first:a.txt": "canonical_deliverable", "first:b.txt": "audit", "second:b.txt": "canonical_deliverable", "failed:c.txt": "audit"}
+	if len(got) != len(want) {
+		t.Fatalf("lineage %v, want %v", got, want)
+	}
+	for id, lineage := range want {
+		if got[id] != lineage {
+			t.Fatalf("lineage %v, want %v", got, want)
+		}
+	}
+}
+
 func TestRunExecutionPublicationReportsStructuredPartialOutcome(t *testing.T) {
 	handler, db := newAPIServerForTest(t)
 	runID := seedRunViaAPI(t, handler)
