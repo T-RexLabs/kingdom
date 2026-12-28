@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"kingdom/internal/agentbrowser"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerpolicy"
 	"kingdom/internal/core/retryengine"
@@ -73,7 +74,13 @@ type Config struct {
 	PreviewSandboxes preview.Sandboxes
 	// UIOrigin is where Kingdom serves its UI, such as
 	// http://127.0.0.1:47100: the page that frames run previews.
-	UIOrigin          string
+	UIOrigin string
+	// Browsers install the browser agents look at pages with. Without them,
+	// or without previews, runs have no agent browsers.
+	Browsers agentbrowser.Executables
+	// ShowcaseOrigin is Kingdom's showcase listener, which agents' browsers
+	// may open.
+	ShowcaseOrigin    string
 	YoloOutputRoot    string
 	WorktreeRetention time.Duration
 }
@@ -135,6 +142,14 @@ type Runtime struct {
 	startupLostHandoffCursor string
 	started                  bool
 	preDispatchRecovery      func(context.Context) error
+}
+
+// Browsers runs the runs' agent browsers, or is nil without them.
+func (r *Runtime) Browsers() *agentbrowser.Manager {
+	if r == nil || r.orchestrator == nil {
+		return nil
+	}
+	return r.orchestrator.browsers
 }
 
 // Previews runs the runs' live previews, or is nil without preview
@@ -261,6 +276,11 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 		if orchestrator.previews, err = newPreviewManager(cfg.DB, cfg.WorkspaceRoot, cfg.PreviewSandboxes, cfg.UIOrigin, orchestrator); err != nil {
 			return nil, err
 		}
+		if cfg.Browsers != nil {
+			if orchestrator.browsers, err = newBrowserManager(cfg.DB, cfg.WorkspaceRoot, cfg.Browsers, cfg.ShowcaseOrigin, orchestrator); err != nil {
+				return nil, err
+			}
+		}
 	}
 	orchestrator.firstEventTimeout = firstEventTimeout
 	runtimeInstance := &Runtime{
@@ -330,6 +350,9 @@ func (r *Runtime) Start(ctx context.Context) (startErr error) {
 	}
 	if err := r.orchestrator.recoverPreviews(ctx); err != nil {
 		return fmt.Errorf("startup preview recovery: %w", err)
+	}
+	if err := r.orchestrator.recoverBrowsers(ctx); err != nil {
+		return fmt.Errorf("startup browser recovery: %w", err)
 	}
 	if r.orchestrator != nil && r.orchestrator.executionStore != nil {
 		expiredAt := time.Now().UTC()
@@ -447,6 +470,7 @@ func (r *Runtime) runDispatchLoop(ctx context.Context, interval time.Duration) e
 	// No removal of a run's home outlives the loop that started it.
 	defer r.orchestrator.runHomeReleaseWork.Wait()
 	defer r.orchestrator.previewSweepWork.Wait()
+	defer r.orchestrator.browserSweepWork.Wait()
 
 	for {
 		if err := r.orchestrator.Tick(ctx); err != nil {
@@ -500,6 +524,9 @@ func (r *Runtime) runCompletionLoop(ctx context.Context, interval time.Duration)
 			}
 			if previewErr := r.orchestrator.recoverPreviews(ctx); previewErr != nil && !errors.Is(previewErr, context.Canceled) {
 				slog.Warn("preview recovery failed", "error", previewErr)
+			}
+			if browserErr := r.orchestrator.recoverBrowsers(ctx); browserErr != nil && !errors.Is(browserErr, context.Canceled) {
+				slog.Warn("browser recovery failed", "error", browserErr)
 			}
 			if guardErr := r.orchestrator.ingestPendingProviderCommandGuardians(ctx); guardErr != nil {
 				if errors.Is(guardErr, context.Canceled) {
@@ -788,6 +815,13 @@ func (r *Runtime) GracefulClose(ctx context.Context) error {
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if browsers := r.Browsers(); browsers != nil {
+		// Browsers that outlast ctx are stopped by their guardians once
+		// Kingdom is gone, and closed by recovery at the next start.
+		if err := browsers.Close(ctx); err != nil {
+			slog.Warn("browsers still stopping at shutdown", "error", err)
+		}
 	}
 	if previews := r.Previews(); previews != nil {
 		// Servers that outlast ctx are stopped by their guardians once
