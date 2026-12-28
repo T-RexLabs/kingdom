@@ -7224,7 +7224,7 @@ components:
         lineage:
           type: string
           enum: [canonical_deliverable, audit]
-          description: A canonical deliverable is a file's latest change in a non-superseded, successfully settled builder attempt of its node, whichever attempt made it, because each attempt records and publishes only its own changes. Other artifacts remain audit evidence. This classification does not imply publication or final run approval.
+          description: A canonical deliverable is a file's newest change across the run's non-superseded, successfully settled builder attempts, whichever attempt made it, because each attempt records and publishes only its own changes. Other artifacts remain audit evidence. This classification does not imply publication or final run approval.
         artifact_id:
           type: string
           minLength: 1
