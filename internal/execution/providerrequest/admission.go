@@ -62,7 +62,7 @@ func requireAdmission(ctx context.Context, tx *sql.Tx, b Binding, now time.Time)
 		return fmt.Errorf("tool admission time is required")
 	}
 	if b.AdmissionClosedAt != "" || b.DispatchIssuedAt == "" {
-		return fmt.Errorf("provider tool admission is closed or undispatched")
+		return ErrAdmissionClosed
 	}
 	return RequireOwnerTx(ctx, tx, b.ID, b.Lease, now)
 }

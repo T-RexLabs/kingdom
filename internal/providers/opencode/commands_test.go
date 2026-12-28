@@ -1,9 +1,12 @@
 package opencode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -370,19 +373,52 @@ func TestCommandRefusedAtGuardianAdmissionNeverRanAndClosesItsClaim(t *testing.T
 	bridge, _ := newTestBridge(t, bound)
 	// Cancellation closes admission in the database before the guardian's
 	// ownership is acknowledged, so the acknowledgement is refused.
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	bridge.registrations[bound.identity].ownership = func(ctx context.Context, _ CommandGuardianOwnership) error {
 		if err := bound.authority.CloseAdmission(ctx, bound.identity); err != nil {
 			return err
 		}
-		return fmt.Errorf("guardian admission closed")
+		// What recording ownership answers once admission is closed.
+		return fmt.Errorf("record command ownership: %w", providerrequest.ErrAdmissionClosed)
 	}
-	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "touch ran.txt")); err == nil {
-		t.Fatal("a refused command reported success")
+	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "touch ran.txt")); !errors.Is(err, providerrequest.ErrAdmissionClosed) {
+		t.Fatalf("a refused command reported %v", err)
+	}
+	// A request that stops or ends refuses its commands; that is no failure.
+	if logged.Len() != 0 {
+		t.Fatalf("a refused command was logged: %q", logged.String())
 	}
 	if _, err := os.Stat(filepath.Join(bound.workspace, "ran.txt")); err == nil {
 		t.Fatal("a command ran although its guardian was refused")
 	}
 	if err := providerrequest.RequireResourcesClosedTx(context.Background(), bound.db, "binding-"+bound.invoke); err != nil {
 		t.Fatalf("the unlaunched claim stayed open: %v", err)
+	}
+}
+
+type failingGuardian struct{ err error }
+
+func (g failingGuardian) Start(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
+	return nil, g.err
+}
+
+// A command Kingdom can't set up fails as the tool call, whose error the
+// activity shows, and is logged as Kingdom's own failure.
+func TestCommandKingdomCouldNotStartIsLogged(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	bridge.runner = failingGuardian{fmt.Errorf("sandbox specification is invalid")}
+	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "true")); err == nil || err.Error() != "sandbox specification is invalid" {
+		t.Fatalf("the agent was told %v", err)
+	}
+	if line := logged.String(); !strings.Contains(line, `msg="shell command could not start" call=call-1 error="sandbox specification is invalid"`) {
+		t.Fatalf("log = %q", line)
 	}
 }

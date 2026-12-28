@@ -90,6 +90,9 @@ func OpenReasonOf(err error) (OpenReason, bool) {
 // operator cancellation, got to first, or that was already issued.
 var ErrDispatchClosed = errors.New("provider dispatch is closed or already issued")
 
+// ErrAdmissionClosed refuses a tool once its request stops admitting them.
+var ErrAdmissionClosed = errors.New("provider tool admission is closed or undispatched")
+
 const selectBinding = `SELECT binding_id,run_invocation_id,planning_invocation_id,instance_id,generation,location,provider_session_id,profile_id,request_id,logical_session_id,lease_owner,lease_version,COALESCE(dispatch_issued_at,''),COALESCE(admission_closed_at,''),terminal_sha256,terminal_size_bytes FROM provider_requests`
 
 func Get(ctx context.Context, q Reader, id string) (Binding, error) {

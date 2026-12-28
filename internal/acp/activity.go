@@ -80,9 +80,6 @@ func ActivityPayload(base map[string]any, activityID string, in ActivityInput) m
 		}
 		if trimmedStatus := strings.TrimSpace(in.ToolStatus); trimmedStatus != "" {
 			payload["tool_status"] = trimmedStatus
-			if detail := ToolActivityDetail(trimmedStatus); detail != "" {
-				payload["detail"] = detail
-			}
 		}
 		if trimmedTitle := strings.TrimSpace(in.ToolTitle); trimmedTitle != "" {
 			payload["tool_title"] = trimmedTitle

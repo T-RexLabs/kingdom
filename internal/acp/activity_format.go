@@ -93,17 +93,6 @@ func todoChecklistCounts(toolInput string) (int, int) {
 	return done, len(payload.Todos)
 }
 
-func ToolActivityDetail(status string) string {
-	switch strings.TrimSpace(status) {
-	case "", "running", "completed":
-		return ""
-	case "failed", "error":
-		return "The tool returned a failure state."
-	default:
-		return strings.TrimSpace(status)
-	}
-}
-
 func toolActivityTarget(toolName string, toolTitle string, toolInput string) string {
 	if title := sanitizeToolTitle(toolTitle); title != "" {
 		return title
