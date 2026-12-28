@@ -2,9 +2,10 @@
 // guardian's OS sandbox and drives it over the DevTools pipe.
 //
 // The browser never opens a debugging port: Kingdom talks to it on two pipes
-// that it finds at descriptors 3 and 4. The sandbox lets it reach only the
-// loopback ports that the launch grants, and the guardian proves that every
-// browser process stopped.
+// that it finds at descriptors 3 and 4. Its only way out is a forward proxy
+// Kingdom runs on one loopback port: the sandbox refuses every other address,
+// and the browser sends every request there, loopback ones included. The
+// guardian proves that every browser process stopped.
 package browserruntime
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -45,9 +47,10 @@ type Options struct {
 	// Dir is the browser's own folder. It must be absent or empty: the
 	// launch creates a fresh profile and scratch folder in it.
 	Dir string
-	// LoopbackPorts are the host loopback ports the browser's pages may
-	// reach. The sandbox refuses every other address.
-	LoopbackPorts []processguardian.LoopbackPort
+	// Proxy is the forward proxy on 127.0.0.1 through which the browser
+	// sends every request; it decides what the pages may reach. Without
+	// one, the browser reaches nothing.
+	Proxy *processguardian.LoopbackPort
 	// Persist records the guardian's ownership durably before the browser
 	// runs.
 	Persist processguardian.PersistOwnership
@@ -87,12 +90,16 @@ func (l Launcher) Launch(ctx context.Context, options Options) (*Browser, error)
 	if err != nil {
 		return nil, fmt.Errorf("resolve the browser executable: %w", err)
 	}
+	var ports []processguardian.LoopbackPort
+	if options.Proxy != nil {
+		ports = []processguardian.LoopbackPort{*options.Proxy}
+	}
 	process := &guardedProcess{
 		runner:  l.Runner,
 		persist: options.Persist,
 		command: processguardian.Command{
 			Path: executable,
-			Args: browserFlags(profile),
+			Args: browserFlags(profile, options.Proxy),
 			Dir:  profile,
 			Sandbox: &processguardian.SandboxSpec{
 				// The profile is the only folder the browser writes,
@@ -101,7 +108,7 @@ func (l Launcher) Launch(ctx context.Context, options Options) (*Browser, error)
 				ScratchDir:     scratch,
 				HomeDir:        home,
 				ToolchainRoots: []string{filepath.Dir(executable)},
-				LoopbackPorts:  options.LoopbackPorts,
+				LoopbackPorts:  ports,
 				Chromium:       true,
 			},
 		},
@@ -198,16 +205,22 @@ func (b *Browser) stopped() bool {
 // inside Seatbelt or a user namespace without privileges. Without the zygote
 // the browser starts its helpers itself and waits for them when it exits, so
 // none outlives it.
-func browserFlags(profile string) []string {
-	return []string{
+func browserFlags(profile string, proxy *processguardian.LoopbackPort) []string {
+	// The sandbox lets the browser open IPv4 sockets only, so the proxy is
+	// named by its IPv4 address. "<-loopback>" drops Chromium's rule that
+	// loopback addresses bypass a proxy, so localhost goes there too.
+	network := []string{"--no-proxy-server"}
+	if proxy != nil {
+		network = []string{"--proxy-server=http://127.0.0.1:" + strconv.Itoa(proxy.Port), "--proxy-bypass-list=<-loopback>"}
+	}
+	return append(network,
 		"--remote-debugging-pipe",
 		"--no-sandbox",
 		"--no-zygote",
-		"--user-data-dir=" + profile,
+		"--user-data-dir="+profile,
 		"--lang=en-US",
 		"--no-first-run",
 		"--no-default-browser-check",
-		"--no-proxy-server",
 		"--disable-background-networking",
 		"--disable-component-update",
 		"--disable-sync",
@@ -223,8 +236,8 @@ func browserFlags(profile string) []string {
 		"--mute-audio",
 		"--hide-scrollbars",
 		"--force-color-profile=srgb",
-		// Every agent request opens a tab of its own, so a startup page
+		// Each agent opens a tab of its own, so a startup page
 		// would only cost a renderer.
 		"--no-startup-window",
-	}
+	)
 }

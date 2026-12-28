@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,43 +36,24 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// testSite is a loopback HTTP server the browser may reach.
+// testSite is a loopback HTTP server.
 type testSite struct {
 	port    int
-	grant   processguardian.LoopbackPort
 	accepts *atomic.Int32
 }
 
-func (s testSite) url(path string) string {
-	return "http://127.0.0.1:" + strconv.Itoa(s.port) + path
-}
+func (s testSite) host() string { return "127.0.0.1:" + strconv.Itoa(s.port) }
 
-// grantedSite serves handler on a reserved port that a browser can be granted.
-func grantedSite(t *testing.T, handler http.Handler) testSite {
-	t.Helper()
-	listener, hold, err := commandsandbox.ReserveLoopbackPort(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hold != nil {
-		t.Cleanup(func() { _ = hold.Close() })
-	}
-	site := serveSite(t, listener, handler)
-	site.grant = processguardian.LoopbackPort{Port: site.port, Hold: hold}
-	return site
-}
+func (s testSite) url(path string) string { return "http://" + s.host() + path }
 
-// otherSite serves handler on a port no browser is granted.
-func otherSite(t *testing.T, handler http.Handler) testSite {
+// site serves handler on a loopback port. A browser reaches it only when
+// its launch lets the test proxy forward to it.
+func site(t *testing.T, handler http.Handler) testSite {
 	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return serveSite(t, listener, handler)
-}
-
-func serveSite(t *testing.T, listener net.Listener, handler http.Handler) testSite {
 	var accepts atomic.Int32
 	server := &http.Server{Handler: handler, ConnState: func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {
@@ -81,6 +63,44 @@ func serveSite(t *testing.T, listener net.Listener, handler http.Handler) testSi
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	return testSite{port: listener.Addr().(*net.TCPAddr).Port, accepts: &accepts}
+}
+
+// testProxy is the forward proxy a test browser sends its requests to. It
+// forwards to the allowed sites only, and counts what it refused.
+type testProxy struct {
+	grant   processguardian.LoopbackPort
+	refused *atomic.Int32
+}
+
+func newTestProxy(t *testing.T, allowed ...testSite) testProxy {
+	t.Helper()
+	listener, hold, err := commandsandbox.ReserveLoopbackPort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hold != nil {
+		t.Cleanup(func() { _ = hold.Close() })
+	}
+	hosts := map[string]bool{}
+	for _, site := range allowed {
+		hosts[site.host()] = true
+	}
+	var refused atomic.Int32
+	forward := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.Out.URL.Scheme, r.Out.URL.Host = "http", r.In.URL.Host
+		r.Out.Host = r.In.Host
+	}}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect || !r.URL.IsAbs() || !hosts[r.URL.Host] {
+			refused.Add(1)
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		forward.ServeHTTP(w, r)
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	return testProxy{grant: processguardian.LoopbackPort{Port: listener.Addr().(*net.TCPAddr).Port, Hold: hold}, refused: &refused}
 }
 
 func htmlHandler(body string) http.Handler {
@@ -124,17 +144,19 @@ func testLauncher(t *testing.T) Launcher {
 
 func noPersist(context.Context, processguardian.Ownership) error { return nil }
 
-// launch starts a browser that may reach the given sites and stops it when
-// the test ends.
+// launch starts a browser that may reach the given sites through a test
+// proxy, and stops it when the test ends.
 func launch(t *testing.T, launcher Launcher, sites ...testSite) *Browser {
 	t.Helper()
-	var ports []processguardian.LoopbackPort
-	for _, site := range sites {
-		ports = append(ports, site.grant)
-	}
+	proxy := newTestProxy(t, sites...)
+	return launchWith(t, launcher, Options{Dir: filepath.Join(t.TempDir(), "browser"), Proxy: &proxy.grant, Persist: noPersist})
+}
+
+func launchWith(t *testing.T, launcher Launcher, options Options) *Browser {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	browser, err := launcher.Launch(ctx, Options{Dir: filepath.Join(t.TempDir(), "browser"), LoopbackPorts: ports, Persist: noPersist})
+	browser, err := launcher.Launch(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

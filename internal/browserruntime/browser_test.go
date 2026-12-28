@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
 	"kingdom/internal/processguardian"
@@ -55,29 +57,52 @@ func TestLaunchOpensNoPage(t *testing.T) {
 	}
 }
 
-// The browser reaches the port it was granted. The OS refuses every other
-// port, so that listener never sees a connection.
-func TestBrowserReachesOnlyItsGrantedPort(t *testing.T) {
+// The browser sends every request to its proxy, loopback ones included, and
+// reaches nothing the proxy refuses: that site never sees a connection.
+func TestBrowserReachesOnlyWhatItsProxyForwards(t *testing.T) {
 	launcher := testLauncher(t)
-	granted := grantedSite(t, htmlHandler(`<title>Granted</title><p>hello</p>`))
-	other := otherSite(t, htmlHandler(`<title>Other</title>`))
+	allowed := site(t, htmlHandler(`<title>Allowed</title><p>hello</p>`))
+	other := site(t, htmlHandler(`<title>Other</title>`))
+	proxy := newTestProxy(t, allowed)
 	started := time.Now()
-	browser := launch(t, launcher, granted)
+	browser := launchWith(t, launcher, Options{Dir: filepath.Join(t.TempDir(), "browser"), Proxy: &proxy.grant, Persist: noPersist})
 	t.Logf("launch %v", time.Since(started).Round(time.Millisecond))
 	tab := newTab(t, browser)
-	if err := tab.Navigate(t.Context(), granted.url("/")); err != nil {
+	if err := tab.Navigate(t.Context(), allowed.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	if title, err := chromedp.Run(tab.ctx, chromedp.Title()); err != nil || title != "Granted" {
+	if title, err := chromedp.Run(tab.ctx, chromedp.Title()); err != nil || title != "Allowed" {
 		t.Fatalf("title = %q, %v", title, err)
 	}
-	if err := tab.Navigate(t.Context(), other.url("/")); err == nil {
-		t.Fatal("the browser loaded a port it was not granted")
-	} else {
-		t.Logf("ungranted port: %v", err)
+	// A page's own request goes to the proxy as well.
+	fetched, err := chromedp.Run(tab.ctx, chromedp.Evaluate[string](`fetch(`+strconv.Quote(other.url("/"))+`).then(r => "status " + r.status, e => "error")`, awaitPromise))
+	if err != nil || fetched != "error" && fetched != "status 403" {
+		t.Fatalf("the page fetched the other site: %q, %v", fetched, err)
+	}
+	if err := tab.Navigate(t.Context(), other.url("/")); err != nil {
+		t.Fatal(err)
+	}
+	if title, err := chromedp.Run(tab.ctx, chromedp.Title()); err != nil || title == "Other" {
+		t.Fatalf("the browser loaded the refused site: %q, %v", title, err)
 	}
 	if accepts := other.accepts.Load(); accepts != 0 {
-		t.Fatalf("the ungranted port accepted %d connections", accepts)
+		t.Fatalf("the refused site accepted %d connections", accepts)
+	}
+	if proxy.refused.Load() == 0 {
+		t.Fatal("the proxy refused nothing")
+	}
+}
+
+// Without a proxy the browser reaches nothing.
+func TestBrowserWithoutAProxyReachesNothing(t *testing.T) {
+	launcher := testLauncher(t)
+	target := site(t, htmlHandler(`<title>Site</title>`))
+	tab := newTab(t, launchWith(t, launcher, Options{Dir: filepath.Join(t.TempDir(), "browser"), Persist: noPersist}))
+	if err := tab.Navigate(t.Context(), target.url("/")); err == nil {
+		t.Fatal("the browser loaded a page without a proxy")
+	}
+	if accepts := target.accepts.Load(); accepts != 0 {
+		t.Fatalf("the site accepted %d connections", accepts)
 	}
 }
 
@@ -95,7 +120,7 @@ func TestNavigateAcceptsOnlyWebAddresses(t *testing.T) {
 // other's sessions.
 func TestTabsAreIsolated(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	site := site(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/login" {
 			http.SetCookie(w, &http.Cookie{Name: "session", Value: "first", Path: "/"})
 		}
@@ -125,7 +150,7 @@ func TestTabsAreIsolated(t *testing.T) {
 func TestDownloadsAreDenied(t *testing.T) {
 	const payload = "kingdom-download-payload"
 	launcher := testLauncher(t)
-	site := grantedSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	site := site(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/file" {
 			w.Header().Set("Content-Disposition", `attachment; filename="report.txt"`)
 			_, _ = w.Write([]byte(payload))
@@ -135,12 +160,8 @@ func TestDownloadsAreDenied(t *testing.T) {
 		_, _ = w.Write([]byte(`<a id="file" href="/file" download>Report</a>`))
 	}))
 	dir := filepath.Join(t.TempDir(), "browser")
-	browser, err := launcher.Launch(t.Context(), Options{Dir: dir, LoopbackPorts: []processguardian.LoopbackPort{site.grant}, Persist: noPersist})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer browser.Stop(context.Background())
-	tab := newTab(t, browser)
+	proxy := newTestProxy(t, site)
+	tab := newTab(t, launchWith(t, launcher, Options{Dir: dir, Proxy: &proxy.grant, Persist: noPersist}))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +170,7 @@ func TestDownloadsAreDenied(t *testing.T) {
 	}
 	_ = tab.Navigate(t.Context(), site.url("/file"))
 	time.Sleep(time.Second)
-	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -167,7 +188,7 @@ func TestDownloadsAreDenied(t *testing.T) {
 // browser process stopped, without forcing any of them.
 func TestStopProvesTheBrowserStopped(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(`<title>Site</title>`))
+	site := site(t, htmlHandler(`<title>Site</title>`))
 	browser := launch(t, launcher, site)
 	tab := newTab(t, browser)
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
@@ -228,7 +249,7 @@ func TestCloseEndsARunningAction(t *testing.T) {
 	launcher := testLauncher(t)
 	release := make(chan struct{})
 	defer close(release)
-	site := grantedSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	site := site(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -249,4 +270,9 @@ func TestCloseEndsARunningAction(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Close did not end the navigation")
 	}
+}
+
+func awaitPromise(params *cdpruntime.EvaluateParams) {
+	await := true
+	params.AwaitPromise = &await
 }
