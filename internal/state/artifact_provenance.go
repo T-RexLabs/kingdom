@@ -37,10 +37,12 @@ type RunArtifactPage struct {
 
 var ErrArtifactSnapshotChanged = errors.New("artifact lineage changed; refresh the listing")
 
+// successfulBuildersCTE ranks a run's successful builder attempts, newest
+// first. They run one at a time in the run's workspace, each starting from the
+// last one's result, so commit order is the order their changes apply in.
 const successfulBuildersCTE = `WITH successful_builders AS (
  SELECT ae.attempt_id, ae.node_run_id, nr.node_id, nr.required_role, ROW_NUMBER() OVER (
-  PARTITION BY nr.node_id ORDER BY nr.attempt DESC,
-  COALESCE(ae.committed_at, ae.terminal_observed_at, ae.updated_at, ae.created_at) DESC,
+  ORDER BY COALESCE(ae.committed_at, ae.terminal_observed_at, ae.updated_at, ae.created_at) DESC,
   ae.attempt_id DESC) AS rank
  FROM attempt_executions ae
  JOIN node_runs nr ON nr.node_run_id=ae.node_run_id AND nr.run_id=ae.run_id
@@ -53,14 +55,16 @@ const successfulBuildersCTE = `WITH successful_builders AS (
   AND COALESCE(TRIM(nr.superseded_at),'')=''
 )`
 
-// deliveredCTE follows successfulBuildersCTE. Each builder attempt records and
-// publishes only its own changes, so a path's latest change in a successful
-// attempt is what the run delivered, whichever attempt made it.
+// deliveredCTE follows successfulBuildersCTE: for each path, the rank of the
+// newest successful builder attempt that changed it. Each attempt records and
+// publishes only its own changes, so that change is what the run delivered,
+// whichever attempt made it. One pass per page; the page joins it by path.
 const deliveredCTE = `, delivered AS (
- SELECT a.artifact_id, ROW_NUMBER() OVER (PARTITION BY sb.node_id, a.path ORDER BY sb.rank) AS latest
+ SELECT a.path, MIN(sb.rank) AS rank
  FROM artifacts a
  JOIN successful_builders sb ON sb.attempt_id=a.attempt_id AND sb.node_run_id=a.node_run_id
  WHERE a.run_id=? AND a.artifact_kind='deliverable' AND a.producer_role=sb.required_role
+ GROUP BY a.path
 )`
 
 const artifactKindRankSQL = `CASE a.artifact_kind WHEN 'deliverable' THEN 0 WHEN 'verification' THEN 1 ELSE 2 END`
@@ -99,10 +103,12 @@ func (s *ArtifactService) PageRunArtifactProvenance(ctx context.Context, runID, 
  SELECT a.artifact_id,a.run_id,a.node_run_id,a.attempt_id,a.artifact_kind,a.artifact_action,
   a.name,a.mime,a.path,a.entry_type,a.sha256,a.size_bytes,a.mode_bits,a.producer_role,a.created_at,` + ArtifactLinkTargetSQL + `,
   nr.node_id,nr.attempt,nr.agent_id,
-  CASE WHEN d.latest=1 THEN 'canonical_deliverable' ELSE 'audit' END
+  CASE WHEN a.artifact_kind='deliverable' AND a.producer_role=sb.required_role AND d.rank=sb.rank
+   THEN 'canonical_deliverable' ELSE 'audit' END
  FROM artifacts a
  JOIN node_runs nr ON nr.node_run_id=a.node_run_id AND nr.run_id=a.run_id
- LEFT JOIN delivered d ON d.artifact_id=a.artifact_id
+ LEFT JOIN successful_builders sb ON sb.attempt_id=a.attempt_id AND sb.node_run_id=a.node_run_id
+ LEFT JOIN delivered d ON d.path=a.path
  WHERE a.run_id=? AND a.artifact_seq<=?`
 	args := []any{runID, runID, runID, pinned.HighWater}
 	if attemptID != "" {
@@ -156,11 +162,11 @@ func (s *ArtifactService) PageRunArtifactProvenance(ctx context.Context, runID, 
 	return page, nil
 }
 
-// Fingerprint the successful builder attempts, which decide every file's
-// lineage, not the artifact collection. Stream the result so memory does not
-// grow with the number of attempts.
+// Fingerprint the newest successful builder attempt, not the artifact
+// collection: every new one becomes the newest, and a committed attempt is
+// never superseded, so this changes exactly when a file's lineage can.
 func artifactLineageFingerprint(ctx context.Context, tx *sql.Tx, runID string) (string, error) {
-	rows, err := tx.QueryContext(ctx, successfulBuildersCTE+` SELECT node_id,attempt_id,node_run_id,required_role FROM successful_builders ORDER BY node_id,rank`, runID)
+	rows, err := tx.QueryContext(ctx, successfulBuildersCTE+` SELECT node_id,attempt_id,node_run_id,required_role FROM successful_builders WHERE rank=1`, runID)
 	if err != nil {
 		return "", err
 	}
