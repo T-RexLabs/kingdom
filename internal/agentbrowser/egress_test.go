@@ -105,7 +105,7 @@ func TestEgressForwardsOnlyToAllowedHosts(t *testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(app)
 	for _, address := range []string{"http://" + other + "/", "http://127.0.0.1:" + port + "/", "http://example.com/"} {
-		if status, body := proxied(t, e, address); status != http.StatusForbidden || !strings.Contains(body, "only this run's app and showcases") {
+		if status, body := proxied(t, e, address); status != http.StatusForbidden || !strings.Contains(body, "only this run's app and Kingdom's showcases") {
 			t.Fatalf("%s answered %d %q", address, status, body)
 		}
 	}

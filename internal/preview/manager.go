@@ -231,6 +231,23 @@ func (m *Manager) Status(runID string) Status {
 	return p.statusLocked()
 }
 
+// Origin is the address of the run's preview front, such as
+// http://localhost:51182, or empty while it has none.
+func (m *Manager) Origin(runID string) string {
+	m.mu.Lock()
+	p := m.previews[runID]
+	m.mu.Unlock()
+	if p == nil {
+		return ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.front == nil {
+		return ""
+	}
+	return p.front.origin
+}
+
 func (p *preview) statusLocked() Status {
 	status := Status{State: p.state, Reason: p.reason, Output: []string{}}
 	if p.front != nil {

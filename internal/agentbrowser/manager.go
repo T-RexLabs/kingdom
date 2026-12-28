@@ -3,7 +3,8 @@
 // most one browser, started at its agents' first page call and stopped when
 // no one used it for a while or the run ends; each agent works in a tab of
 // its own. The browser runs inside the process guardian's OS sandbox and
-// reaches only this run's addresses, through a proxy of its own.
+// reaches only its run's preview and Kingdom's showcases, through a proxy of
+// its own.
 package agentbrowser
 
 import (
@@ -31,7 +32,9 @@ import (
 type Previews interface {
 	// Serve returns once the run's preview answers, starting it if needed.
 	Serve(ctx context.Context, runID string) (preview.Status, error)
-	Status(runID string) preview.Status
+	// Origin is the address of the run's preview front, or empty while it
+	// has none. The proxy asks for it at every request.
+	Origin(runID string) string
 }
 
 // Showcases lists the pages a run's agents published.
@@ -192,6 +195,12 @@ func (m *Manager) stopIdle(b *runBrowser, timer *idleTimer) {
 // running returns the run's browser, launching it if none runs. The caller
 // holds a page call in progress.
 func (m *Manager) running(ctx context.Context, b *runBrowser) (*session, error) {
+	// Waiting for the install needs no browser state, so it holds no lock:
+	// stopping Kingdom, the sweep and the idle stop never wait behind it.
+	executable, err := m.executable(ctx)
+	if err != nil {
+		return nil, err
+	}
 	b.ops.Lock()
 	defer b.ops.Unlock()
 	// A browser the sweep let go of, as an ended run's is, never starts
@@ -208,7 +217,7 @@ func (m *Manager) running(ctx context.Context, b *runBrowser) (*session, error) 
 	if s != nil {
 		return s, nil
 	}
-	s, err := m.launch(ctx, b)
+	s, err = m.launch(ctx, b, executable)
 	if err != nil {
 		return nil, err
 	}
@@ -223,16 +232,18 @@ func (m *Manager) running(ctx context.Context, b *runBrowser) (*session, error) 
 // for it ends: an abandoned launch would leave its record to recovery.
 const launchTimeout = time.Minute
 
-func (m *Manager) launch(ctx context.Context, b *runBrowser) (*session, error) {
+// executable is the installed browser, waited for within ctx.
+func (m *Manager) executable(ctx context.Context) (string, error) {
 	executable, err := m.cfg.Browsers.Executable(ctx)
-	if err != nil {
+	if err != nil && ctx.Err() != nil {
 		// The first install downloads the browser, which can outlast a
 		// call on a slow network; the install goes on without the call.
-		if ctx.Err() != nil {
-			return nil, errors.New("the browser is still being installed; call the page tool again in a minute")
-		}
-		return nil, err
+		return "", errors.New("the browser is still being installed; call the page tool again in a minute")
 	}
+	return executable, err
+}
+
+func (m *Manager) launch(ctx context.Context, b *runBrowser, executable string) (*session, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
 	defer cancel()
 	id := m.cfg.NewID()
@@ -318,7 +329,7 @@ func (m *Manager) destinations(runID string) destinations {
 	showcases, _ := hostOf(m.cfg.ShowcaseOrigin)
 	return func() map[string]bool {
 		allowed := map[string]bool{showcases: true}
-		if front, err := hostOf(m.cfg.Previews.Status(runID).URL); err == nil {
+		if front, err := hostOf(m.cfg.Previews.Origin(runID)); err == nil {
 			allowed[front] = true
 		}
 		return allowed

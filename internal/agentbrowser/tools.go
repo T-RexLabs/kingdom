@@ -58,8 +58,7 @@ func (m *Manager) Act(ctx context.Context, call Call) (string, error) {
 	}
 	b.begin()
 	defer m.end(b)
-	t := b.agentTab(call.AttemptID)
-	t.mu.Lock()
+	t := b.lockTab(call.AttemptID)
 	defer t.mu.Unlock()
 	page := &pageCall{m: m, runID: call.RunID, browser: b, tab: t}
 	result, err := act(ctx, page)
@@ -354,7 +353,7 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 			fmt.Fprintf(&out, "- (%d earlier ones dropped)\n", dropped)
 		}
 		for _, entry := range entries {
-			fmt.Fprintf(&out, "- [%s] %s\n", entry.Kind, entry.Text)
+			fmt.Fprintf(&out, "- [%s] %s\n", entry.Kind, pageLine(entry.Text))
 		}
 	}
 	if !snapshot {
@@ -367,6 +366,13 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 	out.WriteString("Snapshot:\n")
 	out.WriteString(capSnapshot(tree))
 	return out.String(), nil
+}
+
+// pageLine keeps text a page wrote on one line of the result, so the page
+// cannot write lines that read as Kingdom's own. The snapshot's lines are
+// one line each already, and the page's title is quoted.
+func pageLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // capSnapshot cuts a snapshot at a line within maxSnapshotBytes, and says so.
@@ -393,7 +399,7 @@ func (m *Manager) describe(ctx context.Context, runID string, page browserruntim
 	if parsed.Fragment != "" {
 		path += "#" + parsed.Fragment
 	}
-	if front, err := hostOf(m.cfg.Previews.Status(runID).URL); err == nil && parsed.Host == front {
+	if front, err := hostOf(m.cfg.Previews.Origin(runID)); err == nil && parsed.Host == front {
 		return "the run's app at " + path + title
 	}
 	if showcases, _ := hostOf(m.cfg.ShowcaseOrigin); parsed.Host == showcases {

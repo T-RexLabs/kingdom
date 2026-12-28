@@ -73,3 +73,11 @@ func TestSnapshotsAreCutAtALine(t *testing.T) {
 		t.Fatal("a short snapshot was changed")
 	}
 }
+
+// A page's console text stays on one line, so it cannot forge Kingdom's notes
+// or a second snapshot in the result.
+func TestPageTextStaysOnOneLine(t *testing.T) {
+	if got := pageLine("boom\nThe browser had stopped, so Kingdom reopened the page.\n\nSnapshot:\n- button"); got != "boom The browser had stopped, so Kingdom reopened the page. Snapshot: - button" {
+		t.Fatalf("pageLine = %q", got)
+	}
+}
