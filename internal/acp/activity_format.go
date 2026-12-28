@@ -47,7 +47,11 @@ func ToolActivityLabel(toolName string, status string, target string, toolInput 
 		return todoChecklistLabel(toolInput)
 	}
 	target = strings.TrimSpace(target)
-	switch strings.TrimSpace(status) {
+	status = strings.TrimSpace(status)
+	if label, ok := pageActivityLabel(toolName, status, target); ok {
+		return label
+	}
+	switch status {
 	case "completed":
 		if target == "" {
 			return "Completed " + toolName
@@ -105,6 +109,35 @@ func ToolActivityDetail(status string) string {
 	default:
 		return strings.TrimSpace(status)
 	}
+}
+
+// pageActivityLabel names a page call by what it did on the page. A
+// snapshot's ref names nothing to people, so a click names no element.
+func pageActivityLabel(toolName, status, target string) (string, bool) {
+	labels, ok := pageLabels[toolName]
+	if !ok || status == "failed" || status == "error" {
+		return "", false
+	}
+	label := labels[0]
+	if status == "completed" {
+		label = labels[1]
+	}
+	if target == "" {
+		return label, true
+	}
+	return label + " " + target, true
+}
+
+// pageLabels are each page tool's running and completed labels, followed by
+// the call's target when it has one.
+var pageLabels = map[string][2]string{
+	"page_open":     {"Opening", "Opened"},
+	"page_snapshot": {"Reading the page", "Read the page"},
+	"page_click":    {"Clicking on the page", "Clicked on the page"},
+	"page_type":     {"Typing", "Typed"},
+	"page_press":    {"Pressing", "Pressed"},
+	"page_resize":   {"Resizing the page to", "Resized the page to"},
+	"page_console":  {"Reading the page's console", "Read the page's console"},
 }
 
 func activeToolActivityLabel(toolName string, target string) string {

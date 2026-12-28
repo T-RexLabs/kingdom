@@ -27,6 +27,11 @@ func target(toolName, input string) string {
 		Command   string `json:"command"`
 		PatchText string `json:"patchText"`
 		Title     string `json:"title"`
+		Showcase  string `json:"showcase"`
+		Text      string `json:"text"`
+		Key       string `json:"key"`
+		Width     int    `json:"width"`
+		Height    int    `json:"height"`
 	}
 	if json.Unmarshal([]byte(input), &fields) != nil {
 		return ""
@@ -57,6 +62,20 @@ func target(toolName, input string) string {
 	case "showcase_publish":
 		// The page itself is no target; its title names it.
 		return strings.TrimSpace(fields.Title)
+	case "page_open":
+		if showcase := strings.TrimSpace(fields.Showcase); showcase != "" {
+			return "the showcase " + showcase
+		}
+		if path := strings.TrimSpace(fields.Path); path != "" {
+			return path
+		}
+		return "/"
+	case "page_type":
+		return fields.Text
+	case "page_press":
+		return strings.TrimSpace(fields.Key)
+	case "page_resize":
+		return fmt.Sprintf("%d×%d", fields.Width, fields.Height)
 	default:
 		return ""
 	}
