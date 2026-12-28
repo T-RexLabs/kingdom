@@ -65,7 +65,7 @@ var refPattern = regexp.MustCompile(`\[ref=e\d+\]`)
 
 func TestSnapshotFollowsPlaywrightsShape(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(snapshotPage))
+	site := site(t, htmlHandler(snapshotPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func snapshotOf(t *testing.T, tab *Tab) string {
 
 func TestClickByRef(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(snapshotPage))
+	site := site(t, htmlHandler(snapshotPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ document.getElementById("out").textContent = "Hello " + document.getElementById(
 // would, and submit presses Enter.
 func TestTypeReplacesTheFieldAndSubmits(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(formPage))
+	site := site(t, htmlHandler(formPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestTypeReplacesTheFieldAndSubmits(t *testing.T) {
 
 func TestPressAndResize(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(formPage))
+	site := site(t, htmlHandler(formPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestPressAndResize(t *testing.T) {
 // snapshot named it.
 func TestStaleRefs(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(formPage))
+	site := site(t, htmlHandler(formPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)

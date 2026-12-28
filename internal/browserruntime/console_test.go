@@ -49,7 +49,7 @@ func waitConsole(t *testing.T, tab *Tab, texts ...string) ([]ConsoleEntry, int) 
 func TestConsoleErrorsAndDialogs(t *testing.T) {
 	launcher := testLauncher(t)
 	page := htmlHandler(consolePage)
-	site := grantedSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	site := site(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/missing" {
 			http.NotFound(w, r)
 			return
@@ -88,7 +88,7 @@ func TestConsoleErrorsAndDialogs(t *testing.T) {
 
 func TestConsoleKeepsABoundedTail(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(`<!doctype html><title>Flood</title><script>
+	site := site(t, htmlHandler(`<!doctype html><title>Flood</title><script>
 for (let i = 0; i < 300; i++) console.error("error " + i + " " + "x".repeat(5000));
 console.error("last");</script>`))
 	tab := newTab(t, launch(t, launcher, site))

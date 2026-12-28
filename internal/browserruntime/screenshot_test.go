@@ -52,7 +52,7 @@ func saveEvidence(t *testing.T, name string, data []byte) {
 
 func TestScreenshots(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(screenshotPage))
+	site := site(t, htmlHandler(screenshotPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
