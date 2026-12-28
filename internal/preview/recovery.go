@@ -154,20 +154,21 @@ func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 			return fmt.Errorf("stop the preview of ended run %s: %w", p.runID, err)
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.server != nil || len(p.viewers) > 0 {
-		if p.server == nil {
-			p.releasePortLocked()
-		}
-		return nil
-	}
-	p.releasePortLocked()
+	// The manager's lock comes first, as everywhere both are held.
 	m.mu.Lock()
-	if m.previews[p.runID] == p {
+	p.mu.Lock()
+	forget := p.server == nil && len(p.viewers) == 0
+	if p.server == nil {
+		p.releasePortLocked()
+	}
+	if forget && m.previews[p.runID] == p {
 		delete(m.previews, p.runID)
 	}
+	p.mu.Unlock()
 	m.mu.Unlock()
+	if !forget {
+		return nil
+	}
 	if err := os.RemoveAll(m.logFolder(p.runID)); err != nil {
 		slog.Warn("preview log cleanup deferred", "run_id", p.runID, "error", err)
 	}

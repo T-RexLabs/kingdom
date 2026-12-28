@@ -158,6 +158,27 @@ func (m *Manager) preview(runID string) (*preview, error) {
 	return p, nil
 }
 
+// operate takes the run's preview for one start, stop or restart, its ops
+// lock held: the preview the manager holds once that lock is taken. One
+// that was let go of meanwhile, as an ended run's is, is never changed, so
+// no server runs where the manager cannot reach it.
+func (m *Manager) operate(runID string) (*preview, error) {
+	for {
+		p, err := m.preview(runID)
+		if err != nil {
+			return nil, err
+		}
+		p.ops.Lock()
+		m.mu.Lock()
+		current := m.previews[runID] == p
+		m.mu.Unlock()
+		if current {
+			return p, nil
+		}
+		p.ops.Unlock()
+	}
+}
+
 // Status is the run's preview as it is now.
 func (m *Manager) Status(runID string) Status {
 	m.mu.Lock()
@@ -189,11 +210,10 @@ func previewURL(port int) string { return fmt.Sprintf("http://localhost:%d/", po
 // again each time. A run that ended may be previewed while its folder
 // exists.
 func (m *Manager) Start(ctx context.Context, runID string) (Status, error) {
-	p, err := m.preview(runID)
+	p, err := m.operate(runID)
 	if err != nil {
 		return Status{}, err
 	}
-	p.ops.Lock()
 	defer p.ops.Unlock()
 	if running := p.running(); running {
 		return m.Status(runID), nil
@@ -207,11 +227,10 @@ func (m *Manager) Start(ctx context.Context, runID string) (Status, error) {
 // Stop stops the run's preview and returns once its server is proven
 // stopped or ctx ends.
 func (m *Manager) Stop(ctx context.Context, runID string) (Status, error) {
-	p, err := m.preview(runID)
+	p, err := m.operate(runID)
 	if err != nil {
 		return Status{}, err
 	}
-	p.ops.Lock()
 	defer p.ops.Unlock()
 	if err := m.stop(ctx, p, StateStopped, ""); err != nil {
 		return Status{}, err
@@ -221,11 +240,10 @@ func (m *Manager) Stop(ctx context.Context, runID string) (Status, error) {
 
 // Restart stops the run's preview and starts it again on the same port.
 func (m *Manager) Restart(ctx context.Context, runID string) (Status, error) {
-	p, err := m.preview(runID)
+	p, err := m.operate(runID)
 	if err != nil {
 		return Status{}, err
 	}
-	p.ops.Lock()
 	defer p.ops.Unlock()
 	if err := m.stop(ctx, p, StateStopped, ""); err != nil {
 		return Status{}, err
