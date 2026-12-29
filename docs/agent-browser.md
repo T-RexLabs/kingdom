@@ -1,12 +1,12 @@
 # Agents' Browser
 
-The builder, the reviewer and the validators can look at the pages their work forms: the run's [live app](live-preview.md) and its showcases. Kingdom gives each run a headless browser, and each agent a page of its own in it, through the page tools.
+The builder, the reviewer and the validators can look at the pages their work forms: the run's [live app](live-preview.md) and its showcases. The planner chat can look at any run's. Kingdom gives each run a headless browser, and each agent, and each planner turn that opens the run, a page of its own in it, through the page tools.
 
 ## The Page Tools
 
 | Tool | What it does |
 |---|---|
-| `page_open` | Opens the run's app at a path, such as `/settings`, or the newest version of one of the run's showcases by its title. If the app is stopped or crashed, Kingdom starts it and waits until it answers; if it crashes again, the agent gets the reason and the server's last output. |
+| `page_open` | Opens the run's app at a path, such as `/settings`, or the newest version of one of the run's showcases by its title. If the app is stopped or crashed, Kingdom starts it and waits until it answers; if it crashes again, the agent gets the reason and the server's last output. A run's agents only; the planner opens a run with `run_open`. |
 | `page_snapshot` | Reads the page again. |
 | `page_click` | Clicks an element, as a person would. |
 | `page_type` | Replaces a field's text, and presses Enter if asked. |
@@ -23,6 +23,18 @@ A screenshot is captured once. The model sees a JPEG of it, scaled so its long e
 
 Kingdom offers `page_screenshot` only when OpenCode lists image input among the model's capabilities. A model that takes text only still has every other page tool. The image the model saw stays in the request's stored evidence, twice, as OpenCode's events and messages carry it.
 
+## The Planner
+
+The planner chat has three more tools, for looking at the project's runs:
+
+| Tool | What it does |
+|---|---|
+| `run_list` | Lists the project's 20 newest runs, newest first: each one's ID, title, state and times, whether it has a Live App and how it is, its 5 newest screenshots with who took them, and its showcases. |
+| `run_open` | Opens a page of a run, named by its ID, as `page_open` does for an agent: its app at a path, or a showcase by title. It works for a finished run too, while its folder is there. The other page tools then act on this page. |
+| `screenshot_view` | Shows the planner's model a run's stored screenshot, by its ID from `run_list`. Offered only when the model accepts images. |
+
+A planner turn has one page, in the browser of the run it opened last; opening another run moves it there. It closes when the turn ends. The planner's screenshots are kept like an agent's, as the planning session's, and the session keeps which runs it opened.
+
 ## Watching an Agent
 
 While an agent has a page open, the run's Preview pane lists its browser by the agent's role, such as Chief Engineer's Browser, and the live status row shows a View Browser button beside the agent. The Agent View shows what the agent sees as it changes, at most about twelve frames a second, with the page's path and size. It is for watching: the agent alone acts on the page, and Open in New Tab opens the page in your own browser. When the agent's step ends its page closes, and the Agent View says so.
@@ -38,7 +50,7 @@ The app the browser opens serves a read-only copy of the run's folder, so clicki
 ## Its Life
 
 - Kingdom installs the browser in the background when it starts, into the user cache folder all projects share, and checks the system libraries it needs on Linux. If the install fails, the next page call tries again, and its error says what is missing, with the command that installs missing Linux libraries.
-- A run's browser starts at its agents' first page call. It stops after 5 minutes without one, once no agent of the run has a page open, and when the run ends. The next call starts a new browser and reopens the agent's page; refs from before no longer apply, and a click or typing on one is not done.
+- A run's browser starts at the first page call on the run, an agent's or the planner's, finished runs included. It stops after 5 minutes without a call or a viewer, and once no page is left in it: an agent's page closes when its attempt ends, the planner's when its turn ends. The next call starts a new browser and reopens the page; refs from before no longer apply, and a click or typing on one is not done.
 - Kingdom records each browser before it runs and closes the record only with proof that every browser process stopped, so a browser never outlives Kingdom unnoticed.
 
 On Windows, the browser is not supported yet.
