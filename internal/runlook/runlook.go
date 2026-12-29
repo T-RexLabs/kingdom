@@ -224,8 +224,13 @@ func (l *Looker) Screenshot(ctx context.Context, captureID string) (string, []by
 	return fmt.Sprintf("Screenshot %s of run %s: %s at %s, %d×%d, taken %s.", capture.ID, capture.RunID, page, capture.Address, capture.Width, capture.Height, moment(capture.CreatedAt)), image, nil
 }
 
-// RecordView notes in tx, the transaction of a planner's page_open receipt,
+// RecordView notes in tx, the transaction of a planner's run_open receipt,
 // that the planning session looked at the run.
+func (l *Looker) RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error {
+	return RecordView(ctx, tx, sessionID, runID, now)
+}
+
+// RecordView notes in tx that the planning session looked at the run.
 func RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error {
 	at := now.UTC().Format(time.RFC3339Nano)
 	_, err := tx.ExecContext(ctx, `INSERT INTO planning_run_views(planning_session_id, run_id, first_viewed_at, last_viewed_at) VALUES(?, ?, ?, ?)

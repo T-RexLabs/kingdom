@@ -754,3 +754,37 @@ func TestPageRolesAreToldTheyCanUseThePages(t *testing.T) {
 		}
 	}
 }
+
+// The planner is told in its protected text, in every mode, that it can look
+// at the project's runs and to look before it says how work is going; no
+// role of a run is, since only the planner has the run tools.
+func TestThePlannerIsToldItCanLookAtRuns(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		"You can list the project's runs, and open the pages a run's work forms in a browser of your own to look at them and use them. Looking changes nothing in the run.",
+		"When the user asks how work is going or how it looks, look before you answer: find the run, open what it forms, and say what you saw.",
+	}
+	for _, mode := range []string{"reply", "formalize", "regenerate"} {
+		prompt, err := catalog.PlanningSystemPrompt("", "", mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range lines {
+			if strings.Count(prompt, line) != 1 {
+				t.Fatalf("the planner in %s mode is not told once: %q", mode, line)
+			}
+		}
+	}
+	for _, role := range []struct{ id, class string }{{"plan-author", "plan_drafting"}, {"builder", "delegated_execution"}, {"reviewer", "execution_review"}} {
+		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: role.id, NodeClass: role.class})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(prompt, "the project's runs") {
+			t.Fatalf("%s is told about the project's runs", role.id)
+		}
+	}
+}
