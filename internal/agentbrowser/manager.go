@@ -50,9 +50,11 @@ type Runs interface {
 	AttemptActive(ctx context.Context, attemptID string) (bool, error)
 }
 
-// Executables hand out the installed browser, installing it first if needed.
+// Executables hand out the installed browser, installing it first if needed,
+// and say where its install is.
 type Executables interface {
 	Executable(ctx context.Context) (string, error)
+	State() (InstallState, error)
 }
 
 // Config is what a Manager needs.

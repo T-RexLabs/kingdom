@@ -27,6 +27,8 @@ type agentTab struct {
 	session       *session
 	address       string
 	width, height int
+	// views are the people watching the agent's page.
+	views views
 }
 
 func (b *runBrowser) agentTab(attemptID string) *agentTab {
@@ -100,6 +102,7 @@ func (t *agentTab) current(ctx context.Context, s *session) (tab *browserruntime
 
 // close closes the agent's tab, if its browser still runs.
 func (t *agentTab) close() {
+	t.views.close()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.tab != nil {
