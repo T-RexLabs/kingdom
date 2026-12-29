@@ -204,11 +204,14 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	if registration == nil {
 		return commandResult{}, fmt.Errorf("command request is not registered")
 	}
-	b.shellBegan(registration)
-	defer b.shellReturned(registration)
 	if err := registration.turns.take(ctx, shellCommands); err != nil {
 		return commandResult{}, err
 	}
+	// A shell call is activity once it holds its turn: waiting behind a file
+	// tool stays under the silence limit, so a stuck file tool still ends the
+	// request.
+	b.shellBegan(registration)
+	defer b.shellReturned(registration)
 	started := false
 	defer func() {
 		if !started {
@@ -266,7 +269,7 @@ func requireShellInput(in commandInput, workspace, directory string) (time.Durat
 	decoder := json.NewDecoder(bytes.NewReader(in.ToolInput))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		return 0, fmt.Errorf("managed command input is invalid")
+		return 0, fmt.Errorf("managed command input is invalid: %w", err)
 	}
 	timeout, err := commandTimeout(input.Timeout)
 	if err != nil {

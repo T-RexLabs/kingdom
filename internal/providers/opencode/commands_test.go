@@ -173,7 +173,7 @@ func TestCommandKeepsExitStatusAndBoundsOutput(t *testing.T) {
 
 // A shell call is activity from the moment it arrives, so a command waiting
 // for its turn is not silence either.
-func TestShellCallIsActivityFromItsArrivalToItsReturn(t *testing.T) {
+func TestShellCallIsActivityWhileItHoldsItsTurn(t *testing.T) {
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	if _, _, ok := bridge.shellActivity(bound.identity); ok {
@@ -185,20 +185,24 @@ func TestShellCallIsActivityFromItsArrivalToItsReturn(t *testing.T) {
 	}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "true"))
+		_, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "sleep 1"))
 		finished <- err
 	}()
+	time.Sleep(200 * time.Millisecond)
+	if _, _, ok := bridge.shellActivity(bound.identity); ok {
+		t.Fatal("a shell call waiting behind a file tool counted as activity")
+	}
+	registration.turns.leave()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if busy, _, _ := bridge.shellActivity(bound.identity); busy {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("a shell call waiting for its turn is not activity")
+			t.Fatal("a running shell call is not activity")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	registration.turns.leave()
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +215,26 @@ func TestShellCallIsActivityFromItsArrivalToItsReturn(t *testing.T) {
 	}
 	if busy, _, _ := bridge.shellActivity(bound.identity); busy {
 		t.Fatal("a refused shell call stayed in progress")
+	}
+}
+
+// The plugin states the limits to the agent; they must be the ones Kingdom
+// enforces.
+func TestShellToolTextStatesTheEnforcedLimits(t *testing.T) {
+	source, err := pluginSource.ReadFile("plugin/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("default is %d minutes", int(defaultCommandTimeout.Minutes())),
+		fmt.Sprintf("up to %d hours", int(maxCommandTimeout.Hours())),
+		fmt.Sprintf("Defaults to %d (%d minutes)", defaultCommandTimeout.Milliseconds(), int(defaultCommandTimeout.Minutes())),
+		fmt.Sprintf("at most %d (%d hours)", maxCommandTimeout.Milliseconds(), int(maxCommandTimeout.Hours())),
+		fmt.Sprintf("cut off after %d KB", commandOutputLimit>>10),
+	} {
+		if !strings.Contains(string(source), want) {
+			t.Errorf("the shell tool text does not state %q", want)
+		}
 	}
 }
 
