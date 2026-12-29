@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -26,17 +25,35 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 	if status.Problem != "" {
 		result.Problem = &status.Problem
 	}
+	roles, err := s.attemptRoles(r.Context(), runID)
+	if err != nil {
+		s.writeInternalError(w, "read the agents' roles failed")
+		return
+	}
 	for i, page := range status.Pages {
-		role, err := s.attemptRole(r.Context(), page.AttemptID)
-		if err != nil {
-			s.writeInternalError(w, "read the agent's role failed")
-			return
-		}
-		result.Pages[i] = agentPage(page.AttemptID, role, page.Page)
+		result.Pages[i] = agentPage(page.AttemptID, roles[page.AttemptID], page.Page)
 	}
 	// A stable order, so the pane's list of browsers does not reshuffle.
 	slices.SortFunc(result.Pages, func(a, b gen.AgentPage) int { return strings.Compare(a.AttemptId, b.AttemptId) })
 	writeJSON(w, http.StatusOK, result)
+}
+
+// attemptRoles are the roles of the run's attempts' agents, by attempt.
+func (s *Server) attemptRoles(ctx context.Context, runID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.attempt_id, n.required_role FROM attempt_executions a JOIN node_runs n ON n.node_run_id = a.node_run_id WHERE a.run_id = ?`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	roles := map[string]string{}
+	for rows.Next() {
+		var attemptID, role string
+		if err := rows.Scan(&attemptID, &role); err != nil {
+			return nil, err
+		}
+		roles[attemptID] = role
+	}
+	return roles, rows.Err()
 }
 
 // attemptRole is the role of the run attempt's agent.
@@ -84,41 +101,27 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer viewer.Close()
-	rc := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-	write := func(event string, payload any) bool {
-		data, err := json.Marshal(payload)
-		if err != nil {
-			return false
-		}
-		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
-	}
-	keepAlive := time.NewTicker(previewKeepAlive)
+	stream := startEventStream(w)
+	keepAlive := time.NewTicker(sseKeepAlive)
 	defer keepAlive.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-keepAlive.C:
-			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil || rc.Flush() != nil {
+			if !stream.keepAlive() {
 				return
 			}
 		case <-viewer.Changes():
 			frame, page, closed := viewer.Take()
-			if page != nil && !write("page", agentPage(attemptID, role, *page)) {
+			if page != nil && !stream.send("page", agentPage(attemptID, role, *page)) {
 				return
 			}
-			if frame != nil && !write("frame", agentFrame{Data: frame.JPEG, Width: frame.Width, Height: frame.Height}) {
+			if frame != nil && !stream.send("frame", agentFrame{Data: frame.JPEG, Width: frame.Width, Height: frame.Height}) {
 				return
 			}
 			if closed {
-				write("closed", struct{}{})
+				stream.send("closed", struct{}{})
 				return
 			}
 		}
@@ -128,20 +131,5 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 // browserRun is the run the request names, once it exists and Kingdom runs
 // agents' browsers.
 func (s *Server) browserRun(w http.ResponseWriter, r *http.Request) (string, bool) {
-	runID := strings.TrimSpace(r.PathValue("id"))
-	if s.browsers == nil {
-		writeCanonicalError(w, http.StatusServiceUnavailable, errorcatalog.CodeDependencyBlocked, "agents' browsers are unavailable", "api.run_browser", nil)
-		return "", false
-	}
-	var exists int
-	err := s.db.QueryRowContext(r.Context(), `SELECT 1 FROM workflow_runs WHERE run_id = ?`, runID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.run_browser", map[string]any{"run_id": runID})
-		return "", false
-	}
-	if err != nil {
-		s.writeInternalError(w, "fetch run failed")
-		return "", false
-	}
-	return runID, true
+	return s.serviceRun(w, r, s.browsers != nil, "agents' browsers are unavailable", "api.run_browser")
 }
