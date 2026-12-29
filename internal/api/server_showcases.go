@@ -30,20 +30,8 @@ func (s *Server) handleListRunShowcases(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleListPlanningSessionShowcases(w http.ResponseWriter, r *http.Request) {
-	const action = "api.list_planning_session_showcases"
-	if _, _, ok := s.requirePrincipal(w, r, action); !ok {
-		return
-	}
-	sessionID := strings.TrimSpace(r.PathValue("id"))
-	if sessionID == "" {
-		s.writeBadRequest(w, "planning session id is required")
-		return
-	}
-	if _, found, err := s.planningStore.GetSession(r.Context(), sessionID); err != nil {
-		s.writeInternalError(w, "fetch planning session failed")
-		return
-	} else if !found {
-		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "planning session not found", action, map[string]any{"planning_session_id": sessionID})
+	sessionID, ok := s.planningSessionOf(w, r, "api.list_planning_session_showcases")
+	if !ok {
 		return
 	}
 	showcases, err := s.showcases.ForPlanningSession(r.Context(), sessionID)
@@ -52,6 +40,27 @@ func (s *Server) handleListPlanningSessionShowcases(w http.ResponseWriter, r *ht
 		return
 	}
 	writeJSON(w, http.StatusOK, s.showcaseList(showcases))
+}
+
+// planningSessionOf is the planning session the request names, once the
+// caller may see it and it exists.
+func (s *Server) planningSessionOf(w http.ResponseWriter, r *http.Request, action string) (string, bool) {
+	if _, _, ok := s.requirePrincipal(w, r, action); !ok {
+		return "", false
+	}
+	sessionID := strings.TrimSpace(r.PathValue("id"))
+	if sessionID == "" {
+		s.writeBadRequest(w, "planning session id is required")
+		return "", false
+	}
+	if _, found, err := s.planningStore.GetSession(r.Context(), sessionID); err != nil {
+		s.writeInternalError(w, "fetch planning session failed")
+		return "", false
+	} else if !found {
+		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "planning session not found", action, map[string]any{"planning_session_id": sessionID})
+		return "", false
+	}
+	return sessionID, true
 }
 
 // showcaseList presents showcases with the content listener's address of each

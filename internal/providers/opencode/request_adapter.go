@@ -157,9 +157,9 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	}
 	model := ModelRef{ProviderID: providerID, ID: modelID, Variant: req.Variant}
 	// A screenshot shows the model an image, so only a model that accepts
-	// images is offered one; every other page tool works for every model.
-	// When OpenCode can't say, the agent goes without screenshots rather
-	// than without its step.
+	// images is offered one, and the planner a run's stored ones; every
+	// other page and run tool works for every model. When OpenCode can't
+	// say, the agent goes without screenshots rather than without its step.
 	if slices.Contains(actions, "page") {
 		images, err := started.client.AcceptsImages(ctx, directory, model)
 		if err != nil {
@@ -167,6 +167,9 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		}
 		if images {
 			actions = append(actions, "screenshot")
+			if slices.Contains(actions, "runs") {
+				actions = append(actions, "run_screenshot")
+			}
 		}
 	}
 	if req.ResumeFrom != nil {

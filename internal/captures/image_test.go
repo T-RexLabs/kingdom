@@ -1,4 +1,4 @@
-package agentbrowser
+package captures
 
 import (
 	"bytes"
@@ -34,7 +34,7 @@ func TestModelImageScalesTheCaptureDown(t *testing.T) {
 		{2400, 1200, modelLongEdge, modelLongEdge / 2},
 		{800, 8000, 157, modelLongEdge},
 	} {
-		data, err := modelImage(pngOf(t, test.width, test.height))
+		data, err := ModelImage(pngOf(t, test.width, test.height))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestModelImageScalesTheCaptureDown(t *testing.T) {
 			t.Fatalf("%dx%d became %v, want %dx%d", test.width, test.height, got, test.wantWidth, test.wantHeight)
 		}
 	}
-	if _, err := modelImage([]byte("not a png")); err == nil {
+	if _, err := ModelImage([]byte("not a png")); err == nil {
 		t.Fatal("a broken capture became an image")
 	}
 }

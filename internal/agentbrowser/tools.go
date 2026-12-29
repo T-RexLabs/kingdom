@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kingdom/internal/browserruntime"
+	"kingdom/internal/captures"
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/preview"
 	"kingdom/internal/showcase"
@@ -29,6 +30,8 @@ type Result struct {
 
 // Capture is a lossless screenshot of a page.
 type Capture struct {
+	// RunID is the run whose page it shows.
+	RunID         string
 	PNG           []byte
 	Width, Height int
 	// Address and Title are the page captured.
@@ -36,7 +39,8 @@ type Capture struct {
 	Title   string
 }
 
-// Call is one page tool call of an agent in a run.
+// Call is one page tool call of an agent in a run, or of the planner on a
+// run it opened.
 type Call struct {
 	Owner Owner
 	// RunID is the run whose page to act on: an attempt's own run, or the
@@ -403,7 +407,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	if err != nil {
 		return Result{}, err
 	}
-	image, err := modelImage(shot.PNG)
+	image, err := captures.ModelImage(shot.PNG)
 	if err != nil {
 		return Result{}, err
 	}
@@ -429,7 +433,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	}
 	out.WriteString("\n")
 	writeConsole(&out, tab)
-	return Result{Text: out.String(), Image: image, Capture: &Capture{PNG: shot.PNG, Width: shot.Width, Height: shot.Height, Address: page.Address, Title: page.Title}}, nil
+	return Result{Text: out.String(), Image: image, Capture: &Capture{RunID: p.runID, PNG: shot.PNG, Width: shot.Width, Height: shot.Height, Address: page.Address, Title: page.Title}}, nil
 }
 
 // current is the agent's open page, reopened in a new browser if the last

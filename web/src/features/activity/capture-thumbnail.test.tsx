@@ -8,6 +8,7 @@ import { CaptureThumbnail } from "./capture-thumbnail";
 
 const capture = (id: string, callId: string, title: string, path = "/"): Capture => ({
   id,
+  run_id: "run-1",
   attempt_id: "attempt-1",
   message_id: "msg-1",
   call_id: callId,
