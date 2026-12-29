@@ -40,13 +40,13 @@ export function CaptureLightbox({ captures, initial, onClose }: { captures: Capt
         <ModalFooter>
           {captures.length > 1 && (
             <div className="mr-auto flex items-center gap-1">
-              <Button type="button" variant="ghost" size="icon" aria-label="Previous screenshot" disabled={index === 0} onClick={() => step(-1)}>
+              <Button type="button" variant="ghost" size="icon" aria-label="Previous Screenshot" disabled={index === 0} onClick={() => step(-1)}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               <span className="min-w-14 text-center text-xs tabular-nums text-foreground-muted">
                 {index + 1} of {captures.length}
               </span>
-              <Button type="button" variant="ghost" size="icon" aria-label="Next screenshot" disabled={index === captures.length - 1} onClick={() => step(1)}>
+              <Button type="button" variant="ghost" size="icon" aria-label="Next Screenshot" disabled={index === captures.length - 1} onClick={() => step(1)}>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
