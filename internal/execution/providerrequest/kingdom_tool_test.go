@@ -264,3 +264,45 @@ func TestAdmitKingdomToolRefusesOtherTools(t *testing.T) {
 		t.Fatal("a call was admitted after admission closed")
 	}
 }
+
+// What a Kingdom tool call produced outside the database, such as a
+// screenshot, is kept in the transaction that records its receipt, so it
+// exists exactly when the call is receipted as completed.
+func TestFinishKingdomToolKeepsTheCallsOutcomeWithItsReceipt(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	dispatch(t, db, b, now)
+	execSQL(t, db, `CREATE TABLE tool_marks(grant_id TEXT)`)
+	ctx := context.Background()
+	authority := NewAuthority(db, func() time.Time { return now })
+	started := true
+	mark := func(ctx context.Context, tx *sql.Tx, grantID string) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO tool_marks VALUES(?)`, grantID)
+		return err
+	}
+	grant, _, err := authority.AdmitKingdomTool(ctx, pageCall(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("the database is full")
+	err = authority.FinishKingdomTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, func(ctx context.Context, tx *sql.Tx, _ time.Time) error {
+		if err := mark(ctx, tx, grant.ID); err != nil {
+			return err
+		}
+		return refused
+	})
+	if !errors.Is(err, refused) || receiptOf(t, db, "open") != "pending" || toolMarks(t, db) != 0 {
+		t.Fatalf("a failed keep: err %v, receipt %s, marks %d", err, receiptOf(t, db, "open"), toolMarks(t, db))
+	}
+	if err := authority.FinishKingdomTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, func(ctx context.Context, tx *sql.Tx, at time.Time) error {
+		if !at.Equal(now) {
+			t.Errorf("keep ran at %v, want %v", at, now)
+		}
+		return mark(ctx, tx, grant.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receiptOf(t, db, "open") != "completed" || toolMarks(t, db) != 1 {
+		t.Fatalf("receipt %s, marks %d", receiptOf(t, db, "open"), toolMarks(t, db))
+	}
+}

@@ -132,6 +132,12 @@ func (a *Authority) AdmitTool(ctx context.Context, call ToolCall) (Grant, error)
 }
 
 func (a *Authority) FinishTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt) error {
+	return a.finishTool(ctx, identity, receipt, nil)
+}
+
+// finishTool records a receipt for a grant of the identity's request, after
+// keep, when given, keeps what the call produced in the same transaction.
+func (a *Authority) finishTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt, keep func(context.Context, *sql.Tx, time.Time) error) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
 		var owner string
 		if err := tx.QueryRowContext(ctx, `SELECT binding_id FROM provider_tool_grants WHERE grant_id=?`, receipt.GrantID).Scan(&owner); err != nil {
@@ -139,6 +145,11 @@ func (a *Authority) FinishTool(ctx context.Context, identity providerexecution.R
 		}
 		if owner != b.ID {
 			return fmt.Errorf("tool receipt belongs to a different provider request")
+		}
+		if keep != nil {
+			if err := keep(ctx, tx, now); err != nil {
+				return err
+			}
 		}
 		return FinishToolTx(ctx, tx, receipt, now)
 	})
