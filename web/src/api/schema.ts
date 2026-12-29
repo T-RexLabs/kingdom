@@ -3474,6 +3474,9 @@ export interface components {
         PlanningRunView: {
             run_id: string;
             work_order_title: string;
+            /** @description Whether the run's folder declares a Live App. */
+            live_app: boolean;
+            planner_page?: components["schemas"]["AgentPage"];
             /** Format: date-time */
             last_viewed_at: string;
         };

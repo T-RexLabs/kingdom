@@ -5877,7 +5877,7 @@ components:
       type: object
       additionalProperties: false
       description: A run the planner opened a page of.
-      required: [run_id, work_order_title, last_viewed_at]
+      required: [run_id, work_order_title, live_app, last_viewed_at]
       properties:
         run_id:
           type: string
@@ -5885,6 +5885,11 @@ components:
         work_order_title:
           type: string
           minLength: 1
+        live_app:
+          type: boolean
+          description: Whether the run's folder declares a Live App.
+        planner_page:
+          $ref: "#/components/schemas/AgentPage"
         last_viewed_at:
           type: string
           format: date-time
