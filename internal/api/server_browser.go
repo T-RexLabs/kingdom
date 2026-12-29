@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,13 +28,27 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 		result.Problem = &status.Problem
 	}
 	for i, page := range status.Pages {
-		result.Pages[i] = agentPage(page.AttemptID, page.Page)
+		role, err := s.attemptRole(r.Context(), page.AttemptID)
+		if err != nil {
+			s.writeInternalError(w, "read the agent's role failed")
+			return
+		}
+		result.Pages[i] = agentPage(page.AttemptID, role, page.Page)
 	}
+	// A stable order, so the pane's list of browsers does not reshuffle.
+	slices.SortFunc(result.Pages, func(a, b gen.AgentPage) int { return strings.Compare(a.AttemptId, b.AttemptId) })
 	writeJSON(w, http.StatusOK, result)
 }
 
-func agentPage(attemptID string, page agentbrowser.PageView) gen.AgentPage {
-	return gen.AgentPage{AttemptId: attemptID, Address: page.Address, Title: page.Title, Width: page.Width, Height: page.Height}
+// attemptRole is the role of the run attempt's agent.
+func (s *Server) attemptRole(ctx context.Context, attemptID string) (string, error) {
+	var role string
+	err := s.db.QueryRowContext(ctx, `SELECT n.required_role FROM attempt_executions a JOIN node_runs n ON n.node_run_id = a.node_run_id WHERE a.attempt_id = ?`, attemptID).Scan(&role)
+	return role, err
+}
+
+func agentPage(attemptID, role string, page agentbrowser.PageView) gen.AgentPage {
+	return gen.AgentPage{AttemptId: attemptID, Role: role, Address: page.Address, Title: page.Title, Width: page.Width, Height: page.Height}
 }
 
 // agentFrame is the data of a frame event: a JPEG of what the agent's page
@@ -52,7 +68,14 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 		return
 	}
 	attemptID := strings.TrimSpace(r.PathValue("attempt_id"))
-	viewer, err := s.browsers.Watch(runID, attemptID)
+	role, err := s.attemptRole(r.Context(), attemptID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = agentbrowser.ErrNotOpen
+	}
+	var viewer *agentbrowser.Viewer
+	if err == nil {
+		viewer, err = s.browsers.Watch(runID, attemptID)
+	}
 	if errors.Is(err, agentbrowser.ErrNotOpen) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, err.Error(), "api.run_agent_view", map[string]any{"run_id": runID, "attempt_id": attemptID})
 		return
@@ -89,7 +112,7 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 			}
 		case <-viewer.Changes():
 			frame, page, closed := viewer.Take()
-			if page != nil && !write("page", agentPage(attemptID, *page)) {
+			if page != nil && !write("page", agentPage(attemptID, role, *page)) {
 				return
 			}
 			if frame != nil && !write("frame", agentFrame{Data: base64.StdEncoding.EncodeToString(frame.JPEG), Width: frame.Width, Height: frame.Height}) {

@@ -5704,12 +5704,16 @@ components:
     AgentPage:
       type: object
       additionalProperties: false
-      required: [attempt_id, address, title, width, height]
+      required: [attempt_id, role, address, title, width, height]
       properties:
         attempt_id:
           type: string
           minLength: 1
           description: The run attempt whose agent has the page open.
+        role:
+          type: string
+          minLength: 1
+          description: The role of that attempt's agent, such as builder.
         address:
           type: string
           minLength: 1

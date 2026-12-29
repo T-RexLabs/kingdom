@@ -3384,6 +3384,8 @@ export interface components {
         AgentPage: {
             /** @description The run attempt whose agent has the page open. */
             attempt_id: string;
+            /** @description The role of that attempt's agent, such as builder. */
+            role: string;
             /** @description The page, such as http://localhost:51182/about. */
             address: string;
             /** @description The page's title, empty when it has none. */
