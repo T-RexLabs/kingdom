@@ -29,6 +29,7 @@ export type RunPlanSnapshot = components["schemas"]["RunPlanSnapshot"];
 export type ShowcaseListResponse = components["schemas"]["ShowcaseListResponse"];
 export type Capture = components["schemas"]["Capture"];
 export type CaptureListResponse = components["schemas"]["CaptureListResponse"];
+export type PlanningRunViewList = components["schemas"]["PlanningRunViewList"];
 export type RunBrowser = components["schemas"]["RunBrowser"];
 export type AgentPage = components["schemas"]["AgentPage"];
 export type RunPreview = components["schemas"]["RunPreview"];

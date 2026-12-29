@@ -6,6 +6,7 @@ import {
   shownVersion,
   type AgentSource,
   type FrameWidth,
+  type LiveAppSource,
   type PreviewSource,
   type ShowcaseSource,
   type ShowcaseVersionView,
@@ -103,6 +104,7 @@ export type PreviewState = {
 export function usePreviewState({
   scopeKey,
   live,
+  lookedAt,
   agents,
   showcases,
   loaded,
@@ -110,9 +112,11 @@ export function usePreviewState({
 }: {
   /** What the showcases belong to, such as `run:<id>`. */
   scopeKey: string;
-  /** Whether the scope has a Live App: a run whose folder declares a preview. */
-  live: boolean;
-  /** The pages the run's agents have open in its browser. */
+  /** The scope's own Live App: a run whose folder declares a preview. It opens the pane by itself. */
+  live: LiveAppSource | null;
+  /** The Live Apps of the runs the planner opened. Starting one is always someone's own choice. */
+  lookedAt: LiveAppSource[];
+  /** The pages the run's agents, or the planner, have open. */
   agents: AgentSource[];
   showcases: ShowcaseSource[];
   /** Whether the list has loaded, so what it holds now counts as already seen. */
@@ -139,10 +143,11 @@ export function usePreviewState({
   const selectedId = selectedIds[scopeKey];
   const held = heldAgents[scopeKey];
   const heldClosed = held && held.id === selectedId && !agents.some((agent) => agent.id === held.id);
-  const sources = previewSources(live, heldClosed ? [...agents, { ...held, closed: true }] : agents, showcases);
-  // Only the Live App and showcases open the pane by themselves: watching an
-  // agent keeps its browser running, so it is always someone's own choice.
-  const opensItself = live || showcases.length > 0;
+  const sources = previewSources(live ? [live, ...lookedAt] : lookedAt, heldClosed ? [...agents, { ...held, closed: true }] : agents, showcases);
+  // Only the scope's own Live App and showcases open the pane by themselves:
+  // watching an agent keeps its browser running, and a Live App the planner
+  // opened may start its run's server, so those are always someone's own choice.
+  const opensItself = live !== null || showcases.length > 0;
   // Until something is picked, the Live App, or else the newest showcase. An
   // agent's browser is shown only once picked, even after a reload.
   const selected =

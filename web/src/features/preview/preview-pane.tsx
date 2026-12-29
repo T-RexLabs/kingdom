@@ -15,6 +15,8 @@ export function PreviewPane() {
   const { sources, selected, version, layout, docks, runId } = preview;
   if (!selected) return null;
   const expanded = layout === "expanded";
+  // The browser's install matters for the run whose page is shown, else the page's own run.
+  const noticeRunId = selected.kind === "showcase" ? runId : selected.runId;
   const header = (newTabHref: string | undefined) => (
     <>
       <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pl-1.5 pr-2">
@@ -42,19 +44,15 @@ export function PreviewPane() {
           <X aria-hidden="true" className="h-4 w-4" />
         </ToolbarIconButton>
       </div>
-      {runId && <AgentBrowserNotice runId={runId} />}
+      {noticeRunId && <AgentBrowserNotice runId={noticeRunId} />}
     </>
   );
   const onFrameWidthChange = docks ? preview.setFrameWidth : undefined;
   if (selected.kind === "live") {
-    return runId ? (
-      <LiveAppView runId={runId} header={header} frameWidth={preview.frameWidth} onFrameWidthChange={onFrameWidthChange} />
-    ) : null;
+    return <LiveAppView key={selected.id} runId={selected.runId} header={header} frameWidth={preview.frameWidth} onFrameWidthChange={onFrameWidthChange} />;
   }
   if (selected.kind === "agent") {
-    return runId ? (
-      <AgentView key={selected.id} runId={runId} owner={selected.owner} closed={Boolean(selected.closed)} header={header} />
-    ) : null;
+    return <AgentView key={selected.id} runId={selected.runId} owner={selected.owner} closed={Boolean(selected.closed)} header={header} />;
   }
   if (!version) return null;
   return (
