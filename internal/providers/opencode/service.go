@@ -49,6 +49,9 @@ type ServiceConfig struct {
 	// processguardian.RunHomesRoot. This project's homes go in its own folder
 	// there, and starting the service removes those of removed projects.
 	RunHomesRoot string
+	// Sessions is the ledger of the OpenCode sessions Kingdom created. The
+	// service deletes those Kingdom can no longer continue.
+	Sessions SessionLedger
 }
 
 // The server's guardian sends SIGTERM, then SIGKILL after serviceCancelGrace,
@@ -83,11 +86,15 @@ type Service struct {
 	// runHomes is where the shared homes of this project's runs are created.
 	runHomes string
 	// homeSweep removes the run homes of removed projects.
-	homeSweep  sync.WaitGroup
-	startLimit time.Duration
-	stopBudget time.Duration
-	ctx        context.Context
-	cancel     context.CancelFunc
+	homeSweep sync.WaitGroup
+	// sessionSweep deletes the sessions Kingdom can no longer continue, woken
+	// by serverReady when a server becomes ready.
+	sessionSweep sync.WaitGroup
+	serverReady  chan struct{}
+	startLimit   time.Duration
+	stopBudget   time.Duration
+	ctx          context.Context
+	cancel       context.CancelFunc
 
 	requests *requestRuntime
 
@@ -121,8 +128,8 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 	if workDir == "" {
 		return nil, fmt.Errorf("OpenCode service working directory is required")
 	}
-	if cfg.Requests == nil || strings.TrimSpace(cfg.RuntimeRoot) == "" || !filepath.IsAbs(cfg.RunHomesRoot) {
-		return nil, fmt.Errorf("OpenCode service request authority, runtime root and run homes folder are required")
+	if cfg.Requests == nil || cfg.Sessions == nil || strings.TrimSpace(cfg.RuntimeRoot) == "" || !filepath.IsAbs(cfg.RunHomesRoot) {
+		return nil, fmt.Errorf("OpenCode service request authority, session ledger, runtime root and run homes folder are required")
 	}
 	// Run homes name their project's runtime root, which must not depend on
 	// the working directory.
@@ -212,7 +219,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: runtimeRoot, runHomes: runHomes, startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
+	s := &Service{binaryPath: binaryPath, workDir: workDir, env: env, runner: runner, probeShell: runner.ProbeSandboxMode, guardianRoot: runtimeRoot, runHomes: runHomes, serverReady: make(chan struct{}, 1), startLimit: 20 * time.Second, stopBudget: ServiceStopBudget, ctx: ctx, cancel: cancel}
 	if s.requests, err = newRequestRuntime(cfg.Requests, runner, env, runtimeRoot, sandbox); err != nil {
 		cancel()
 		return nil, err
@@ -225,6 +232,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 			slog.Warn("run homes sweep deferred", "error", err)
 		}
 	})
+	s.sessionSweep.Go(func() { s.sweepSessions(cfg.Sessions) })
 	return s, nil
 }
 
@@ -363,6 +371,12 @@ func (s *Service) start(attempt *serviceStart) {
 	attempt.client, attempt.process, attempt.err = client, process, err
 	close(attempt.done)
 	s.mu.Unlock()
+	if err == nil {
+		select {
+		case s.serverReady <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *Service) launch(ctx context.Context, attempt *serviceStart) (*Client, *serviceProcess, error) {
@@ -496,6 +510,7 @@ func (s *Service) Close() error {
 	go func() { gateway <- s.requests.close(ctx) }()
 	err := errors.Join(stopServer(ctx, attempt), <-gateway)
 	s.homeSweep.Wait()
+	s.sessionSweep.Wait()
 	return err
 }
 

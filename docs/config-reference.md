@@ -111,7 +111,7 @@ Shells find the broker in `HTTPS_PROXY`, whose URL carries a credential. A tool 
 
 ### Unsupported OpenCode Changes
 
-Kingdom runs its own OpenCode server beside any OpenCode you use yourself, but both use your OpenCode data directory and database. Sessions Kingdom creates appear there. Do not edit, delete, or continue those sessions, and do not change Kingdom's temporary agent profiles, from OpenCode's own interface or API: Kingdom proves what each request did from the events of its own session, and an outside change makes that proof impossible. OpenCode's system-managed and organization configuration still load in Kingdom's server and take precedence; one that adds plugins, changes tool behavior, or enables automatic formatting is unsupported.
+Kingdom runs its own OpenCode server beside any OpenCode you use yourself, but both use your OpenCode data directory and database, which holds your logins. Sessions Kingdom creates appear there until Kingdom can no longer continue them, then Kingdom deletes them. The sessions of a failed or cancelled run stay while it can be resumed. Do not edit, delete, or continue those sessions, and do not change Kingdom's temporary agent profiles, from OpenCode's own interface or API: Kingdom proves what each request did from the events of its own session, and an outside change makes that proof impossible. OpenCode's system-managed and organization configuration still load in Kingdom's server and take precedence; one that adds plugins, changes tool behavior, or enables automatic formatting is unsupported. While several OpenCode servers write to the database at once, an agent's tool call can rarely fail with "database is locked"; the agent sees the error and carries on.
 
 ### Restarts
 

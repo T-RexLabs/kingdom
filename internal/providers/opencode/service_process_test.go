@@ -81,7 +81,7 @@ export default { id: "kingdom.validation.marker", async setup() {} };`
 		"OPENCODE_CONFIG_PROJECT_DISABLE=0", "OPENCODE_DISABLE_PROJECT_CONFIG=0",
 		`OPENCODE_CONFIG_CONTENT={/* Existing OpenCode JSONC. */"formatter":false,}`,
 	}
-	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), BinaryPath: binary, WorkDir: filepath.Join(root, "project-a"), RuntimeRoot: filepath.Join(root, "runtime"), Env: env, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), BinaryPath: binary, WorkDir: filepath.Join(root, "project-a"), RuntimeRoot: filepath.Join(root, "runtime"), Env: env, Requests: testAuthority(t), Sessions: noSessions{}})
 	if err != nil {
 		t.Fatal(err)
 	}
