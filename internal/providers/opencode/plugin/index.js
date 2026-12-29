@@ -85,7 +85,9 @@ async function call(route, body, signal = AbortSignal.timeout(20_000)) {
     signal,
   })
   const data = await response.json()
-  if (!response.ok) throw new Error(data.error || "Kingdom rejected the request")
+  // Kingdom reports a refusal in the body, also after a heartbeat has already
+  // committed the status as OK.
+  if (!response.ok || data.error) throw new Error(data.error || "Kingdom rejected the request")
   return data
 }
 

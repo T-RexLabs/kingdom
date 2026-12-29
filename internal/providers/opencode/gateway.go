@@ -20,6 +20,13 @@ import (
 
 const gatewayBodyLimit = 8 << 20
 
+// gatewayHeartbeat is how often a call still in progress sends a newline. The
+// plugin's fetch fails a response that stays silent for about five minutes, and
+// a shell command or a file tool waiting behind one can take much longer.
+// Whitespace before a JSON value is valid JSON, so the plugin parses the body
+// unchanged.
+const gatewayHeartbeat = 30 * time.Second
+
 // nativeAdmission is the plugin's request to run one stock native tool.
 type nativeAdmission struct {
 	Identity  providerexecution.RequestIdentity `json:"identity"`
@@ -58,6 +65,7 @@ type gateway struct {
 	token     string
 	listener  net.Listener
 	server    *http.Server
+	heartbeat time.Duration
 }
 
 func newGateway(authority *providerrequest.Authority, commands *commandBridge) (*gateway, error) {
@@ -69,7 +77,7 @@ func newGateway(authority *providerrequest.Authority, commands *commandBridge) (
 	if err != nil {
 		return nil, fmt.Errorf("listen for the OpenCode plugin: %w", err)
 	}
-	g := &gateway{authority: authority, commands: commands, token: hex.EncodeToString(secret[:]), listener: listener}
+	g := &gateway{authority: authority, commands: commands, token: hex.EncodeToString(secret[:]), listener: listener, heartbeat: gatewayHeartbeat}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/native/admit", g.handle(g.admit))
 	mux.HandleFunc("/v1/native/finish", g.handle(g.finish))
@@ -91,8 +99,10 @@ func (g *gateway) authorized(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(presented), []byte(g.token)) == 1
 }
 
-// handle decodes one strict JSON request and reports every refusal as a
-// conflict, which the plugin turns into a failed tool call.
+// handle decodes one strict JSON request and reports every refusal as an
+// error, which the plugin turns into a failed tool call. While the route runs,
+// the response sends a heartbeat; once it has, the status is committed as OK and
+// a refusal is reported in the body alone.
 func (g *gateway) handle(route func(context.Context, json.RawMessage) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -102,16 +112,44 @@ func (g *gateway) handle(route func(context.Context, json.RawMessage) (any, erro
 			return
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gatewayBodyLimit))
-		var response any
-		if err == nil {
-			response, err = route(r.Context(), raw)
-		}
 		if err != nil {
-			w.WriteHeader(http.StatusConflict)
-			response = map[string]string{"error": err.Error()}
+			respond(w, false, nil, err)
+			return
 		}
-		_ = json.NewEncoder(w).Encode(response)
+		type outcome struct {
+			response any
+			err      error
+		}
+		done := make(chan outcome, 1)
+		go func() {
+			response, err := route(r.Context(), raw)
+			done <- outcome{response, err}
+		}()
+		heartbeat := time.NewTicker(g.heartbeat)
+		defer heartbeat.Stop()
+		committed := false
+		for {
+			select {
+			case result := <-done:
+				respond(w, committed, result.response, result.err)
+				return
+			case <-heartbeat.C:
+				committed = true
+				_, _ = w.Write([]byte("\n"))
+				_ = http.NewResponseController(w).Flush()
+			}
+		}
 	}
+}
+
+func respond(w http.ResponseWriter, committed bool, response any, err error) {
+	if err != nil {
+		if !committed {
+			w.WriteHeader(http.StatusConflict)
+		}
+		response = map[string]string{"error": err.Error()}
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 func decodeStrict(raw json.RawMessage, destination any) error {

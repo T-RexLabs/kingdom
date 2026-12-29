@@ -363,6 +363,9 @@ func TestStockCommandLongerThanTheSilenceLimitCompletes(t *testing.T) {
 	h.runOwner("attempt-long", "inv-long")
 	req := h.builderRequest("inv-long", "attempt-long", fakeToolScript(fakeToolCall{"shell", map[string]any{"command": "sleep 6; echo finished", "timeout": 30000}}))
 	req.StreamInactivityTimeout = 2 * time.Second
+	// Heartbeats arrive before the result, as they do for a command that
+	// outlasts the plugin's five-minute fetch limit.
+	h.service.requests.gateway.heartbeat = 500 * time.Millisecond
 	h.guardianRecorder(&req, "attempt-long", "inv-long")
 	prepared, err := h.service.Prepare(context.Background(), req)
 	if err != nil {
