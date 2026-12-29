@@ -18,9 +18,9 @@ import (
 // chunkBytes is the largest piece of a capture one row holds.
 const chunkBytes = 1 << 20
 
-// MaxBytes bounds one capture. A full page is cut at a bounded height, so a
-// real screenshot stays far below it.
-const MaxBytes = 32 << 20
+// MaxBytes bounds one capture. The browser cuts a capture at 12 million
+// pixels, whose PNG stays below this even for noise, at 4 bytes a pixel.
+const MaxBytes = 64 << 20
 
 // Capture is one stored screenshot.
 type Capture struct {

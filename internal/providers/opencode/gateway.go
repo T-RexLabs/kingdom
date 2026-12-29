@@ -221,7 +221,7 @@ func (g *gateway) finish(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	// The tool has ended even if its receipt cannot be recorded yet.
 	g.commands.finishFileTool(receipt.Identity, receipt.GrantID)
-	if err := g.authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
+	if err := g.authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt(), nil); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"acknowledged": true}, nil
@@ -286,6 +286,9 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 		return nil, err
 	}
 	if !grant.Execute {
+		if in.Tool == agenttools.PageScreenshot {
+			return nil, errors.New("this screenshot was already taken; call page_screenshot again to take another")
+		}
 		return nil, errors.New("this page call already ran; call page_snapshot to see the page")
 	}
 	result, failure := agentbrowser.Result{}, errors.New("page tools work only in a run")
@@ -300,23 +303,24 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 	// A screenshot is kept with the receipt, so it exists exactly when its
 	// call completed.
 	var keep func(context.Context, *sql.Tx, time.Time) error
+	var keepErr error
 	if capture := result.Capture; failure == nil && capture != nil {
 		keep = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-			_, err := captures.Record(ctx, tx, captures.Shot{
+			_, keepErr = captures.Record(ctx, tx, captures.Shot{
 				GrantID: grant.ID, RunID: owner.RunID, AttemptID: owner.AttemptID, MessageID: in.MessageID, CallID: in.CallID,
 				Address: capture.Address, Title: capture.Title, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
 			}, now)
-			return err
+			return keepErr
 		}
 	}
 	finishCtx := context.WithoutCancel(ctx)
-	if err := g.authority.FinishKingdomTool(finishCtx, in.Identity, receipt, keep); err != nil {
-		if keep == nil {
+	if err := g.authority.FinishTool(finishCtx, in.Identity, receipt, keep); err != nil {
+		if keepErr == nil {
 			return nil, errors.Join(failure, err)
 		}
 		// The screenshot could not be kept, so the call failed.
 		receipt.Outcome = "failed"
-		return nil, errors.Join(fmt.Errorf("keep the screenshot: %w", err), g.authority.FinishTool(finishCtx, in.Identity, receipt))
+		return nil, errors.Join(fmt.Errorf("keep the screenshot: %w", keepErr), g.authority.FinishTool(finishCtx, in.Identity, receipt, nil))
 	}
 	if failure != nil {
 		return nil, failure

@@ -33,8 +33,6 @@ type Model struct {
 	ProviderName string
 	Name         string
 	Variants     []ModelVariant
-	// AcceptsImages is set for a model that takes images as input.
-	AcceptsImages bool
 }
 
 // ModelVariant.ID is the exact OpenCode variant selection, not a provider's
@@ -173,6 +171,31 @@ func (r locationResponse[T]) validate(directory, operation string) error {
 	return nil
 }
 
+// AcceptsImages reports whether the location's model takes images as input,
+// as OpenCode lists its capabilities. A model OpenCode does not list takes
+// none.
+func (c *Client) AcceptsImages(ctx context.Context, directory string, ref ModelRef) (bool, error) {
+	var models locationResponse[struct {
+		ID           string `json:"id"`
+		ProviderID   string `json:"providerID"`
+		Capabilities struct {
+			Input []string `json:"input"`
+		} `json:"capabilities"`
+	}]
+	if err := c.get(ctx, "/api/model", directory, &models); err != nil {
+		return false, err
+	}
+	if err := models.validate(directory, "models"); err != nil {
+		return false, err
+	}
+	for _, model := range *models.Data {
+		if model.ProviderID == ref.ProviderID && model.ID == ref.ID {
+			return slices.Contains(model.Capabilities.Input, "image"), nil
+		}
+	}
+	return false, nil
+}
+
 // Models returns the location's enabled, available models. The stock endpoint
 // waits for initial provider-plugin activation before returning a snapshot.
 func (c *Client) Models(ctx context.Context, directory string) ([]Model, error) {
@@ -184,14 +207,11 @@ func (c *Client) Models(ctx context.Context, directory string) ([]Model, error) 
 		return nil, err
 	}
 	var models locationResponse[struct {
-		ID           string         `json:"id"`
-		ProviderID   string         `json:"providerID"`
-		Name         string         `json:"name"`
-		Enabled      *bool          `json:"enabled"`
-		Variants     []ModelVariant `json:"variants"`
-		Capabilities struct {
-			Input []string `json:"input"`
-		} `json:"capabilities"`
+		ID         string         `json:"id"`
+		ProviderID string         `json:"providerID"`
+		Name       string         `json:"name"`
+		Enabled    *bool          `json:"enabled"`
+		Variants   []ModelVariant `json:"variants"`
 	}]
 	if err := c.get(ctx, "/api/model", directory, &models); err != nil {
 		return nil, err
@@ -241,7 +261,7 @@ func (c *Client) Models(ctx context.Context, directory string) ([]Model, error) 
 			}
 			variantIDs[variant.ID] = true
 		}
-		result = append(result, Model{ID: model.ID, ProviderID: model.ProviderID, ProviderName: providerName, Name: model.Name, Variants: model.Variants, AcceptsImages: slices.Contains(model.Capabilities.Input, "image")})
+		result = append(result, Model{ID: model.ID, ProviderID: model.ProviderID, ProviderName: providerName, Name: model.Name, Variants: model.Variants})
 	}
 	return result, nil
 }

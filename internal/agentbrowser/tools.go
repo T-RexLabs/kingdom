@@ -377,6 +377,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	if err != nil {
 		return Result{}, err
 	}
+	p.tab.address = page.Address
 	area := "the viewport"
 	switch {
 	case options.FullPage:
@@ -390,7 +391,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	}
 	fmt.Fprintf(&out, "%s\nScreenshot of %s: %s, %d×%d.", untrustedNote, p.m.describe(ctx, p.runID, page), area, shot.Width, shot.Height)
 	if shot.Cut {
-		out.WriteString(" The page is taller, so the screenshot shows its top only.")
+		out.WriteString(" It was larger than a screenshot may be, so this shows its top left only.")
 	}
 	out.WriteString("\n")
 	writeConsole(&out, tab)
