@@ -20,6 +20,7 @@ const toolStatus: Record<string, (count: number) => string> = {
   page_press: lookingAtThePage,
   page_resize: lookingAtThePage,
   page_console: lookingAtThePage,
+  page_screenshot: lookingAtThePage,
   todowrite: () => "Updating the task list…",
   todoread: () => "Reviewing the task list…",
 };

@@ -32,6 +32,8 @@ func target(toolName, input string) string {
 		Key       string `json:"key"`
 		Width     int    `json:"width"`
 		Height    int    `json:"height"`
+		FullPage  bool   `json:"fullPage"`
+		Ref       string `json:"ref"`
 	}
 	if json.Unmarshal([]byte(input), &fields) != nil {
 		return ""
@@ -76,6 +78,14 @@ func target(toolName, input string) string {
 		return strings.TrimSpace(fields.Key)
 	case "page_resize":
 		return fmt.Sprintf("%d×%d", fields.Width, fields.Height)
+	case "page_screenshot":
+		switch {
+		case fields.FullPage:
+			return "of the full page"
+		case strings.TrimSpace(fields.Ref) != "":
+			return "of an element"
+		}
+		return ""
 	default:
 		return ""
 	}

@@ -137,13 +137,14 @@ func pageActivityLabel(toolName, status, target string) (string, bool) {
 type pageLabel struct{ active, done, activeTarget, doneTarget string }
 
 var pageLabels = map[string]pageLabel{
-	"page_open":     {"Opening a page", "Opened a page", "Opening %s", "Opened %s"},
-	"page_snapshot": {"Reading the page", "Read the page", "Reading the page", "Read the page"},
-	"page_click":    {"Clicking on the page", "Clicked on the page", "Clicking on the page", "Clicked on the page"},
-	"page_type":     {"Typing on the page", "Typed on the page", "Typing %s", "Typed %s"},
-	"page_press":    {"Pressing a key", "Pressed a key", "Pressing %s", "Pressed %s"},
-	"page_resize":   {"Resizing the page", "Resized the page", "Resizing the page to %s", "Resized the page to %s"},
-	"page_console":  {"Reading the page's console", "Read the page's console", "Reading the page's console", "Read the page's console"},
+	"page_open":       {"Opening a page", "Opened a page", "Opening %s", "Opened %s"},
+	"page_snapshot":   {"Reading the page", "Read the page", "Reading the page", "Read the page"},
+	"page_click":      {"Clicking on the page", "Clicked on the page", "Clicking on the page", "Clicked on the page"},
+	"page_type":       {"Typing on the page", "Typed on the page", "Typing %s", "Typed %s"},
+	"page_press":      {"Pressing a key", "Pressed a key", "Pressing %s", "Pressed %s"},
+	"page_resize":     {"Resizing the page", "Resized the page", "Resizing the page to %s", "Resized the page to %s"},
+	"page_console":    {"Reading the page's console", "Read the page's console", "Reading the page's console", "Read the page's console"},
+	"page_screenshot": {"Taking a screenshot", "Took a screenshot", "Taking a screenshot %s", "Took a screenshot %s"},
 }
 
 func activeToolActivityLabel(toolName string, target string) string {
