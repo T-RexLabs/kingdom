@@ -319,7 +319,7 @@ func (r *fakeRuns) Screenshot(_ context.Context, captureID string) (string, []by
 }
 
 func (r *fakeRuns) RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error {
-	return runlook.RecordView(ctx, tx, sessionID, runID, now)
+	return runlook.New(nil, nil).RecordView(ctx, tx, sessionID, runID, now)
 }
 
 func (r *fakeRuns) Exists(_ context.Context, runID string) error {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -21,7 +22,7 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := s.browsers.Status(runID)
-	result := gen.RunBrowser{Install: gen.RunBrowserInstall(status.Install), Pages: make([]gen.AgentPage, len(status.Pages))}
+	result := gen.RunBrowser{Install: gen.RunBrowserInstall(status.Install), Pages: make([]gen.AgentPage, 0, len(status.Pages))}
 	if status.Problem != "" {
 		result.Problem = &status.Problem
 	}
@@ -33,19 +34,25 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 		s.writeInternalError(w, "read the agents' roles failed")
 		return
 	}
-	for i, page := range status.Pages {
+	for _, page := range status.Pages {
 		owner := pageOwner{Owner: page.Owner, role: roles[page.Owner.ID]}
 		if page.Owner.Kind == agentbrowser.OwnerPlanner {
-			if owner, err = s.findPageOwner(r.Context(), page.Owner); err != nil {
+			owner, err = s.findPageOwner(r.Context(), page.Owner)
+			// A planner turn whose session was deleted is gone; its page
+			// closes at the next sweep.
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
 				s.writeInternalError(w, "read the planner's chat failed")
 				return
 			}
 		}
-		result.Pages[i] = agentPage(owner, page.Page)
+		result.Pages = append(result.Pages, agentPage(owner, page.Page))
 	}
 	// A stable order, so the pane's list of browsers does not reshuffle.
 	slices.SortFunc(result.Pages, func(a, b gen.AgentPage) int {
-		return strings.Compare(string(a.OwnerKind)+a.OwnerId, string(b.OwnerKind)+b.OwnerId)
+		return cmp.Or(strings.Compare(string(a.OwnerKind), string(b.OwnerKind)), strings.Compare(a.OwnerId, b.OwnerId))
 	})
 	writeJSON(w, http.StatusOK, result)
 }

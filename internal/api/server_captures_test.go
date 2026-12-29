@@ -89,7 +89,7 @@ func TestPlanningSessionCapturesAndRuns(t *testing.T) {
 	now := time.Now()
 	kept, err := captures.Record(context.Background(), tx, captures.Shot{GrantID: "grant-look", RunID: runID, Taker: captures.Taker{PlanningSessionID: "session-look", PlanningOperationID: "turn-look"}, MessageID: "msg_1", CallID: "call-look", Address: "http://localhost:51182/", Title: "Home", Width: 390, Height: 844, PNG: []byte("\x89PNG\r\n\x1a\n home")}, now)
 	if err == nil {
-		err = runlook.RecordView(context.Background(), tx, "session-look", runID, now)
+		err = runlook.New(db, nil).RecordView(context.Background(), tx, "session-look", runID, now)
 	}
 	if err != nil {
 		t.Fatal(err)

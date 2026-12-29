@@ -152,12 +152,10 @@ type session struct {
 	ended chan struct{}
 }
 
-// acquire returns the run's browser with a page call or viewer marked in
-// progress, so the sweep neither stops nor forgets it until end. Both happen
-// under the manager's lock, which the sweep forgets browsers under.
-func (m *Manager) acquire(runID string) (*runBrowser, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// acquireLocked returns the run's browser with a page call marked in
+// progress, so the sweep neither stops nor forgets it until end. The caller
+// holds the manager's lock, which the sweep forgets browsers under.
+func (m *Manager) acquireLocked(runID string) (*runBrowser, error) {
 	if m.closed {
 		return nil, errors.New("Kingdom is shutting down")
 	}

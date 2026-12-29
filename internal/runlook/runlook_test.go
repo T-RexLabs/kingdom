@@ -109,7 +109,7 @@ func TestListDescribesTheNewestRuns(t *testing.T) {
 	for _, want := range []string{
 		"The project's runs, newest first:",
 		"Run run_new: \"Pomodoro Shortcuts\"\n  State: succeeded. Started 2026-12-29 18:05 UTC, last activity 2026-12-29 18:05 UTC.",
-		"Live App: stopped; page_open with this run's ID starts it",
+		"Live App: stopped; run_open starts it",
 		"Screenshots: the 5 newest of 6:",
 		"\"Stillpoint\", 390×844, by the reviewer at 2026-12-29 19:05 UTC",
 		"Showcases: \"Mockup\"",
@@ -180,7 +180,7 @@ func TestViewsAreTheRunsASessionLookedAt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := RecordView(t.Context(), tx, "session", runID, time.Date(2026, 12, 29, 20, i, 0, 0, time.UTC)); err != nil {
+		if err := looker.RecordView(t.Context(), tx, "session", runID, time.Date(2026, 12, 29, 20, i, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
 		if err := tx.Commit(); err != nil {
