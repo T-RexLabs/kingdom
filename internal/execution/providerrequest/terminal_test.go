@@ -255,10 +255,10 @@ func TestAuthorityCommitsEachFactByIdentity(t *testing.T) {
 	receipt := ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}
 	foreign := b.Identity
 	foreign.RequestID = "other"
-	if err := authority.FinishTool(ctx, foreign, receipt); err == nil {
+	if err := authority.FinishTool(ctx, foreign, receipt, nil); err == nil {
 		t.Fatal("accepted a receipt for another request identity")
 	}
-	if err := authority.FinishTool(ctx, b.Identity, receipt); err != nil {
+	if err := authority.FinishTool(ctx, b.Identity, receipt, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := authority.CloseAdmission(ctx, b.Identity); err != nil {

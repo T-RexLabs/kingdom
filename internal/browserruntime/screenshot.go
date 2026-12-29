@@ -12,10 +12,16 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// maxFullPageHeight bounds a full-page screenshot, in CSS pixels: a page that
-// grows without end, such as one that loads more as it scrolls, still gives a
-// screenshot of a bounded size.
-const maxFullPageHeight = 8000
+// A capture is bounded, whatever the page: one that grows without end, such
+// as one that loads more as it scrolls, or overflows sideways, still gives a
+// screenshot of a size Kingdom can decode and keep. A larger area is cut to
+// its top left.
+const (
+	maxCaptureWidth  = maxViewport
+	maxCaptureHeight = 8000
+	// maxCapturePixels bounds the area, so the widest capture is shorter.
+	maxCapturePixels = 12_000_000
+)
 
 // ScreenshotOptions choose what a screenshot shows: the viewport, the whole
 // page, or the element of a snapshot ref.
@@ -29,8 +35,8 @@ type ScreenshotOptions struct {
 type Screenshot struct {
 	PNG           []byte
 	Width, Height int
-	// Cut is set for a full page taller than maxFullPageHeight, captured
-	// from its top down to that height.
+	// Cut is set when the page or element was larger than a capture may be,
+	// so the screenshot shows its top left.
 	Cut bool
 }
 
@@ -46,13 +52,9 @@ func (t *Tab) Screenshot(ctx context.Context, options ScreenshotOptions) (Screen
 		}
 		visual := metrics.CSSVisualViewport
 		clip := page.Viewport{X: visual.PageX, Y: visual.PageY, Width: visual.ClientWidth, Height: visual.ClientHeight}
-		cut := false
 		switch {
 		case options.FullPage:
 			clip = page.Viewport{Width: metrics.CSSContentSize.Width, Height: metrics.CSSContentSize.Height}
-			if clip.Height > maxFullPageHeight {
-				clip.Height, cut = maxFullPageHeight, true
-			}
 		case options.Ref != "":
 			if clip, err = t.elementClip(ctx, target, options.Ref); err != nil {
 				return Screenshot{}, err
@@ -63,8 +65,18 @@ func (t *Tab) Screenshot(ctx context.Context, options ScreenshotOptions) (Screen
 		if clip.Width < 1 || clip.Height < 1 {
 			return Screenshot{}, errors.New("there is nothing to capture: the area is empty")
 		}
+		cut := false
+		if clip.Width > maxCaptureWidth {
+			clip.Width, cut = maxCaptureWidth, true
+		}
+		if most := math.Min(maxCaptureHeight, math.Floor(maxCapturePixels/clip.Width)); clip.Height > most {
+			clip.Height, cut = most, true
+		}
 		clip.Scale = 1
-		shot, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng, Clip: &clip, CaptureBeyondViewport: &options.FullPage})
+		// The page or an element can reach past the viewport, which the
+		// browser paints only when asked to; a viewport shot never does.
+		beyond := options.FullPage || options.Ref != ""
+		shot, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng, Clip: &clip, CaptureBeyondViewport: &beyond})
 		if err != nil {
 			return Screenshot{}, fmt.Errorf("capture the page: %w", err)
 		}

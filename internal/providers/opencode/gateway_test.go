@@ -7,10 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"kingdom/internal/agentbrowser"
@@ -380,5 +382,29 @@ func TestGatewayKeepsAScreenshotWithItsReceipt(t *testing.T) {
 	}
 	if kept, _ := captures.NewStore(bound.db).ForRun(context.Background(), "run"); len(kept) != 1 {
 		t.Fatalf("a failed screenshot was kept: %+v", kept)
+	}
+}
+
+// A screenshot Kingdom can't keep fails its call: the receipt says so, no
+// capture is left, and the agent is told why.
+func TestGatewayFailsAScreenshotItCannotKeep(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	g.servePages(&fakePages{result: agentbrowser.Result{
+		Text: "Screenshot of the run's app at /.", Image: []byte("jpeg bytes"),
+		Capture: &agentbrowser.Capture{Width: 1280, Height: 800, Address: "http://localhost:51182/"},
+	}})
+	status, result := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-empty", agenttools.PageScreenshot))
+	if status != http.StatusConflict || !strings.Contains(fmt.Sprint(result["error"]), "keep the screenshot") {
+		t.Fatalf("an unkeepable screenshot: %d %v", status, result)
+	}
+	if outcome := grantOutcome(t, bound, "call-empty"); outcome != "failed" {
+		t.Fatalf("receipt %q", outcome)
+	}
+	if kept, _ := captures.NewStore(bound.db).ForRun(context.Background(), "run"); len(kept) != 0 {
+		t.Fatalf("kept %+v", kept)
+	}
+	if status, replay := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-empty", agenttools.PageScreenshot)); status != http.StatusConflict || !strings.Contains(fmt.Sprint(replay["error"]), "take another") {
+		t.Fatalf("a replayed screenshot: %d %v", status, replay)
 	}
 }

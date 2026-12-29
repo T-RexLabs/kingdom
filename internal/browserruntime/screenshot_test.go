@@ -92,7 +92,7 @@ func TestScreenshots(t *testing.T) {
 	}
 }
 
-// A page taller than maxFullPageHeight is captured from its top down to that
+// A page taller than maxCaptureHeight is captured from its top down to that
 // height, and the screenshot says it was cut.
 func TestFullPageScreenshotsAreCut(t *testing.T) {
 	launcher := testLauncher(t)
@@ -105,7 +105,48 @@ func TestFullPageScreenshotsAreCut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shot.Height != maxFullPageHeight || !shot.Cut || decode(t, shot.PNG).Bounds().Dy() != maxFullPageHeight {
+	if shot.Height != maxCaptureHeight || !shot.Cut || decode(t, shot.PNG).Bounds().Dy() != maxCaptureHeight {
 		t.Fatalf("a 20000 px page's screenshot is %dx%d, cut %t", shot.Width, shot.Height, shot.Cut)
+	}
+}
+
+// An element taller than the viewport is captured whole, not blank below the
+// viewport, and a capture is bounded in area: a huge element or a page with
+// wide overflow is cut, and says so.
+func TestTallElementsAreCapturedWholeAndCapturesAreBounded(t *testing.T) {
+	launcher := testLauncher(t)
+	site := site(t, htmlHandler(`<!doctype html><title>Tall</title><style>body{margin:0}</style>
+<main aria-label="Long" style="display:block;width:600px;height:3000px;background:linear-gradient(#f00,#00f)"></main>
+<section aria-label="Huge" style="display:block;width:300px;height:60000px;background:#0a0"></section>
+<div style="width:9000px;height:10px"></div>`))
+	tab := newTab(t, launch(t, launcher, site))
+	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := snapshotOf(t, tab)
+	long, err := tab.Screenshot(t.Context(), ScreenshotOptions{Ref: refOf(t, snapshot, `main "Long"`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := decode(t, long.PNG)
+	if long.Width != 600 || long.Height != 3000 || long.Cut {
+		t.Fatalf("a 600x3000 element's screenshot is %+v", long)
+	}
+	if r, g, b, _ := img.At(300, 2900).RGBA(); r>>8 > 60 || b>>8 < 180 || g>>8 > 60 {
+		t.Fatalf("the bottom of the element shows %x,%x,%x, not its blue end", r>>8, g>>8, b>>8)
+	}
+	huge, err := tab.Screenshot(t.Context(), ScreenshotOptions{Ref: refOf(t, snapshot, `region "Huge"`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !huge.Cut || huge.Width*huge.Height > maxCapturePixels || huge.Height > maxCaptureHeight {
+		t.Fatalf("a 300x60000 element's screenshot is %dx%d, cut %t", huge.Width, huge.Height, huge.Cut)
+	}
+	full, err := tab.Screenshot(t.Context(), ScreenshotOptions{FullPage: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !full.Cut || full.Width > maxCaptureWidth || full.Width*full.Height > maxCapturePixels {
+		t.Fatalf("a 9000 px wide page's screenshot is %dx%d, cut %t", full.Width, full.Height, full.Cut)
 	}
 }

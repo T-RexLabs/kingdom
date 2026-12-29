@@ -131,13 +131,11 @@ func (a *Authority) AdmitTool(ctx context.Context, call ToolCall) (Grant, error)
 	return grant, err
 }
 
-func (a *Authority) FinishTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt) error {
-	return a.finishTool(ctx, identity, receipt, nil)
-}
-
-// finishTool records a receipt for a grant of the identity's request, after
-// keep, when given, keeps what the call produced in the same transaction.
-func (a *Authority) finishTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt, keep func(context.Context, *sql.Tx, time.Time) error) error {
+// FinishTool records a receipt for a grant of the identity's request. keep,
+// when given, keeps what a Kingdom-run call produced, such as a screenshot,
+// in the same transaction, so it exists exactly when the receipt does; a
+// keep that fails leaves neither.
+func (a *Authority) FinishTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt, keep func(context.Context, *sql.Tx, time.Time) error) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
 		var owner string
 		if err := tx.QueryRowContext(ctx, `SELECT binding_id FROM provider_tool_grants WHERE grant_id=?`, receipt.GrantID).Scan(&owner); err != nil {

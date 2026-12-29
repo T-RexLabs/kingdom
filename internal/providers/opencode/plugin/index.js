@@ -94,7 +94,7 @@ const PAGE_TOOLS = [
     // Only a profile whose model accepts images is granted this action.
     permission: "screenshot",
     description:
-      "Look at the page you have open as an image: the viewport, the whole page, or one element. Use it to check how the page looks to a person, such as its layout, spacing, colors and what overflows. A full page taller than 8000 pixels is cut at its top 8000, and a large image is scaled down for you, so for detail look at the viewport or an element.",
+      "Look at the page you have open as an image: the viewport, the whole page, or one element. Use it to check how the page looks to a person, such as its layout, spacing, colors and what overflows. A very large page or element is cut to its top left, and a large image is scaled down for you, so for detail look at the viewport or an element.",
     input: {
       type: "object",
       properties: {

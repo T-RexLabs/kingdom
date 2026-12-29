@@ -233,7 +233,7 @@ func TestAdmitKingdomToolGrantsBeforeTheToolRuns(t *testing.T) {
 		t.Fatalf("an unreceipted page call holds the request: %v", err)
 	}
 	started := true
-	if err := authority.FinishTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "failed", Started: &started}); err != nil {
+	if err := authority.FinishTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "failed", Started: &started}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiptOf(t, db, "open"); got != "failed" {
@@ -268,7 +268,7 @@ func TestAdmitKingdomToolRefusesOtherTools(t *testing.T) {
 // What a Kingdom tool call produced outside the database, such as a
 // screenshot, is kept in the transaction that records its receipt, so it
 // exists exactly when the call is receipted as completed.
-func TestFinishKingdomToolKeepsTheCallsOutcomeWithItsReceipt(t *testing.T) {
+func TestFinishToolKeepsTheCallsOutcomeWithItsReceipt(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
@@ -285,7 +285,7 @@ func TestFinishKingdomToolKeepsTheCallsOutcomeWithItsReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := errors.New("the database is full")
-	err = authority.FinishKingdomTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, func(ctx context.Context, tx *sql.Tx, _ time.Time) error {
+	err = authority.FinishTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, func(ctx context.Context, tx *sql.Tx, _ time.Time) error {
 		if err := mark(ctx, tx, grant.ID); err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func TestFinishKingdomToolKeepsTheCallsOutcomeWithItsReceipt(t *testing.T) {
 	if !errors.Is(err, refused) || receiptOf(t, db, "open") != "pending" || toolMarks(t, db) != 0 {
 		t.Fatalf("a failed keep: err %v, receipt %s, marks %d", err, receiptOf(t, db, "open"), toolMarks(t, db))
 	}
-	if err := authority.FinishKingdomTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, func(ctx context.Context, tx *sql.Tx, at time.Time) error {
+	if err := authority.FinishTool(ctx, b.Identity, ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, func(ctx context.Context, tx *sql.Tx, at time.Time) error {
 		if !at.Equal(now) {
 			t.Errorf("keep ran at %v, want %v", at, now)
 		}

@@ -98,7 +98,7 @@ func recoverReceipts(ctx context.Context, outbox string, authority *providerrequ
 		if only != nil && receipt.Identity != *only {
 			continue
 		}
-		if err := authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
+		if err := authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt(), nil); err != nil {
 			failures = append(failures, fmt.Errorf("tool receipt %s: %w", entry.Name(), err))
 			continue
 		}

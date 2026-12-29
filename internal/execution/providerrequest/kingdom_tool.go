@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"kingdom/internal/core/agenttools"
-	"kingdom/internal/core/providerexecution"
 )
 
 // OwnerRecord names who a provider request works for: a run's attempt, or a
@@ -108,14 +107,6 @@ func (a *Authority) AdmitKingdomTool(ctx context.Context, call ToolCall) (Grant,
 		return err
 	})
 	return grant, owner, err
-}
-
-// FinishKingdomTool records how a call admitted with AdmitKingdomTool ended.
-// keep, when given, keeps what the call produced, such as a screenshot, in
-// the same transaction, so it exists exactly when the receipt does; a keep
-// that fails leaves neither.
-func (a *Authority) FinishKingdomTool(ctx context.Context, identity providerexecution.RequestIdentity, receipt ToolReceipt, keep func(context.Context, *sql.Tx, time.Time) error) error {
-	return a.finishTool(ctx, identity, receipt, keep)
 }
 
 // runInSavepoint undoes body's writes when it fails, and returns its failure
