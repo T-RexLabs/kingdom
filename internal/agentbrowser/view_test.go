@@ -154,3 +154,33 @@ func TestWatchingReopensAPageWhoseBrowserStopped(t *testing.T) {
 		t.Fatal("no browser runs for the viewer")
 	}
 }
+
+// A browser that crashes while someone watches is started again, and the
+// viewer sees the agent's page again: a session whose browser died is never
+// handed out.
+func TestWatchingRecoversFromABrowserCrash(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	waitFrame(t, viewer)
+	f.manager.mu.Lock()
+	b := f.manager.browsers["run_1"]
+	f.manager.mu.Unlock()
+	b.mu.Lock()
+	crashed := b.session
+	b.mu.Unlock()
+	if _, err := crashed.browser.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitFrame(t, viewer)
+	b.mu.Lock()
+	now := b.session
+	b.mu.Unlock()
+	if now == nil || now == crashed {
+		t.Fatal("the viewer's frame did not come from a new browser")
+	}
+}
