@@ -155,6 +155,17 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		return Prepared{}, fmt.Errorf("model must name a provider and a model")
 	}
 	model := ModelRef{ProviderID: providerID, ID: modelID, Variant: req.Variant}
+	// A screenshot shows the model an image, so only a model that accepts
+	// images is offered one; every other page tool works for every model.
+	if slices.Contains(actions, "page") {
+		images, err := acceptsImages(ctx, started.client, directory, model)
+		if err != nil {
+			return Prepared{}, err
+		}
+		if images {
+			actions = append(actions, "screenshot")
+		}
+	}
 	if req.ResumeFrom != nil {
 		if err := s.verifyResumeCheckpoint(ctx, req); err != nil {
 			return Prepared{}, err
@@ -324,4 +335,18 @@ func (s *Service) Cancel(ctx context.Context, attemptID string) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// acceptsImages reports whether the location's model takes images as input.
+func acceptsImages(ctx context.Context, client *Client, directory string, ref ModelRef) (bool, error) {
+	models, err := client.Models(ctx, directory)
+	if err != nil {
+		return false, fmt.Errorf("read the model's capabilities: %w", err)
+	}
+	for _, model := range models {
+		if model.ProviderID == ref.ProviderID && model.ID == ref.ID {
+			return model.AcceptsImages, nil
+		}
+	}
+	return false, nil
 }

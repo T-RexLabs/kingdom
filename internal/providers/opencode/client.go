@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,6 +33,8 @@ type Model struct {
 	ProviderName string
 	Name         string
 	Variants     []ModelVariant
+	// AcceptsImages is set for a model that takes images as input.
+	AcceptsImages bool
 }
 
 // ModelVariant.ID is the exact OpenCode variant selection, not a provider's
@@ -181,11 +184,14 @@ func (c *Client) Models(ctx context.Context, directory string) ([]Model, error) 
 		return nil, err
 	}
 	var models locationResponse[struct {
-		ID         string         `json:"id"`
-		ProviderID string         `json:"providerID"`
-		Name       string         `json:"name"`
-		Enabled    *bool          `json:"enabled"`
-		Variants   []ModelVariant `json:"variants"`
+		ID           string         `json:"id"`
+		ProviderID   string         `json:"providerID"`
+		Name         string         `json:"name"`
+		Enabled      *bool          `json:"enabled"`
+		Variants     []ModelVariant `json:"variants"`
+		Capabilities struct {
+			Input []string `json:"input"`
+		} `json:"capabilities"`
 	}]
 	if err := c.get(ctx, "/api/model", directory, &models); err != nil {
 		return nil, err
@@ -235,7 +241,7 @@ func (c *Client) Models(ctx context.Context, directory string) ([]Model, error) 
 			}
 			variantIDs[variant.ID] = true
 		}
-		result = append(result, Model{ID: model.ID, ProviderID: model.ProviderID, ProviderName: providerName, Name: model.Name, Variants: model.Variants})
+		result = append(result, Model{ID: model.ID, ProviderID: model.ProviderID, ProviderName: providerName, Name: model.Name, Variants: model.Variants, AcceptsImages: slices.Contains(model.Capabilities.Input, "image")})
 	}
 	return result, nil
 }
