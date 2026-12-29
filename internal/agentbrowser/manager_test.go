@@ -570,3 +570,32 @@ func TestScreenshotGivesTheModelAnImageAndKeepsTheCapture(t *testing.T) {
 		t.Fatal("a full-page element screenshot was taken")
 	}
 }
+
+type missingLibraries struct{}
+
+func (missingLibraries) Executable(context.Context) (string, error) { return "", errors.New("unused") }
+
+func (missingLibraries) State() (InstallState, error) {
+	return InstallFailed, installError(&browserinstall.MissingLibrariesError{Libraries: []string{"libnss3.so"}, Command: "sudo apt-get install -y libnss3"})
+}
+
+// A browser that could not be installed says why, and gives the command that
+// installs what is missing, so people can fix it.
+func TestStatusGivesTheFixForMissingLibraries(t *testing.T) {
+	runner, err := processguardian.NewRunner(processguardian.Config{RuntimeRoot: t.TempDir(), CancelGrace: time.Second, CancelForce: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(Config{
+		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
+		Browsers: missingLibraries{}, Previews: &fakePreviews{}, Showcases: fakeShowcases{}, Runs: &fakeRuns{},
+		IdleTimeout: time.Hour, ShowcaseOrigin: "http://localhost:47101", Now: time.Now, NewID: func() string { return "browser_1" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := manager.Status("run_1")
+	if status.Install != InstallFailed || !strings.Contains(status.Problem, "libnss3.so") || status.Fix != "sudo apt-get install -y libnss3" {
+		t.Fatalf("status %+v", status)
+	}
+}

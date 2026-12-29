@@ -2,12 +2,13 @@ package api
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"kingdom/internal/agentbrowser"
+	"kingdom/internal/browserinstall"
 	"kingdom/internal/preview"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/showcase"
@@ -21,7 +22,7 @@ func (preparingBrowsers) Executable(ctx context.Context) (string, error) {
 }
 
 func (preparingBrowsers) State() (agentbrowser.InstallState, error) {
-	return agentbrowser.InstallFailed, errors.New("the browser needs system libraries that are missing: libnss3.so. Install them with: sudo apt-get install libnss3")
+	return agentbrowser.InstallFailed, fmt.Errorf("the browser could not be installed: %w", &browserinstall.MissingLibrariesError{Libraries: []string{"libnss3.so"}, Command: "sudo apt-get install libnss3"})
 }
 
 type noPreviews struct{}
@@ -65,7 +66,7 @@ func TestRunBrowserShowsItsInstallAndPages(t *testing.T) {
 	handler, _ := newAPIServerForTestWithConfig(t, ServerConfig{DB: db, Browsers: browsers})
 	runID = seedRunViaAPI(t, handler)
 	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/browser"})
-	if res.Code != http.StatusOK || res.Body.String() != `{"install":"failed","pages":[],"problem":"the browser needs system libraries that are missing: libnss3.so. Install them with: sudo apt-get install libnss3"}`+"\n" {
+	if res.Code != http.StatusOK || res.Body.String() != `{"fix":"sudo apt-get install libnss3","install":"failed","pages":[],"problem":"the browser could not be installed: the browser needs system libraries that are missing: libnss3.so. Install them with: sudo apt-get install libnss3"}`+"\n" {
 		t.Fatalf("browser = %d %s", res.Code, res.Body.String())
 	}
 	for path, want := range map[string]int{

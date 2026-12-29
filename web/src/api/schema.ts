@@ -3378,6 +3378,8 @@ export interface components {
             install: "not_started" | "preparing" | "ready" | "failed";
             /** @description Why the browser could not be installed, with what to do about it. Present only when the install failed. */
             problem?: string;
+            /** @description The command that installs what the browser lacks, such as missing Linux libraries. Present only when the install failed for that reason and the system's package manager is known. */
+            fix?: string;
             /** @description The pages the run's agents have open, one per agent. */
             pages: components["schemas"]["AgentPage"][];
         };
