@@ -1,0 +1,84 @@
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { subscribeSSE } from "@/lib/sse-stream";
+import { API_BASE, apiFetch, buildAuthHeaders } from "./client";
+import { runQueryKeys } from "./hooks-runs";
+import type { AgentPage, RunBrowser } from "./hooks-types";
+import { manualRefetchQueryOptions } from "./query-freshness";
+
+/**
+ * A run's agent browser: its install and the pages its agents have open. The
+ * run's stream refetches it when a page call finishes or an attempt changes,
+ * and an Agent View that closes refetches it too, so it is never polled.
+ */
+export function useRunBrowser(runId: string | null) {
+  return useQuery({
+    queryKey: runId ? runQueryKeys.browser(runId) : ["runs", "__none__", "browser"],
+    queryFn: runId ? () => apiFetch<RunBrowser>(`/runs/${runId}/browser`) : skipToken,
+    ...manualRefetchQueryOptions,
+    refetchOnMount: true,
+  });
+}
+
+/** What an Agent View shows: the agent's page and the newest frame of it. */
+export type AgentViewState = {
+  page?: AgentPage;
+  /** The newest frame, as a data URL. */
+  frame?: string;
+  frameWidth?: number;
+  frameHeight?: number;
+  /** The agent's attempt ended, so its page is gone. */
+  closed: boolean;
+  /** The stream is open. */
+  connected: boolean;
+};
+
+const EMPTY_VIEW: AgentViewState = { closed: false, connected: false };
+
+/**
+ * Watches one agent's page while enabled, which keeps the run's browser
+ * running. Frames replace each other as they come.
+ */
+export function useAgentView(runId: string, attemptId: string, enabled: boolean, onClosed: () => void): AgentViewState {
+  const [view, setView] = useState<{ key: string; state: AgentViewState }>({ key: "", state: EMPTY_VIEW });
+  const key = `${runId}/${attemptId}`;
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const update = (change: Partial<AgentViewState>) =>
+      setView((previous) => ({ key, state: { ...(previous.key === key ? previous.state : EMPTY_VIEW), ...change } }));
+    void subscribeSSE({
+      url: `${API_BASE}/runs/${runId}/browser/pages/${encodeURIComponent(attemptId)}/view`,
+      buildHeaders: () => buildAuthHeaders(),
+      isTerminalEventType: (type) => type === "closed",
+      signal: controller.signal,
+      onConnectionChange: (connection) => {
+        // A page that closed before it could be watched answers not found.
+        if (connection.state === "failed") {
+          update({ closed: true, connected: false });
+          onClosed();
+          return;
+        }
+        update({ connected: connection.state === "open" });
+      },
+      onEvent: (event) => {
+        try {
+          if (event.type === "page") {
+            update({ page: JSON.parse(event.data) as AgentPage });
+          } else if (event.type === "frame") {
+            const frame = JSON.parse(event.data) as { data: string; width: number; height: number };
+            update({ frame: `data:image/jpeg;base64,${frame.data}`, frameWidth: frame.width, frameHeight: frame.height });
+          } else if (event.type === "closed") {
+            update({ closed: true, connected: false });
+            onClosed();
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [enabled, key, attemptId, runId, onClosed]);
+  return view.key === key ? view.state : EMPTY_VIEW;
+}

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShowcases, type ShowcaseScope } from "@/api/hooks";
+import { useRunBrowser } from "@/api/hooks-browser";
 import { useRunPreview } from "@/api/hooks-preview";
+import { roleIdentity, useTheme } from "@/theme";
 import { FOCUS_PREVIEW_EVENT } from "@/hooks/use-keyboard-shortcuts";
 import { PreviewContext, type PreviewContextValue } from "./preview-context";
-import { showcaseSources } from "./preview-model";
+import { agentSourceId, showcaseSources, type AgentSource } from "./preview-model";
 import { usePreviewState } from "./preview-state";
 
 const FOCUSABLE = "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])";
@@ -23,8 +25,21 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
   // A run whose folder declares a preview has a Live App; a planning session never does.
   const runId = scope?.kind === "run" ? scope.runId : null;
   const live = Boolean(useRunPreview(runId).data?.declared);
+  // Each agent with a page open in the run's browser can be watched.
+  const { theme } = useTheme();
+  const pages = useRunBrowser(runId).data?.pages;
+  const agents = useMemo<AgentSource[]>(
+    () =>
+      (pages ?? []).map((page) => ({
+        kind: "agent",
+        id: agentSourceId(page.attempt_id),
+        attemptId: page.attempt_id,
+        title: `${roleIdentity(theme, page.role).name}'s Browser`,
+      })),
+    [pages, theme],
+  );
   const [splitWidth, setSplitWidth] = useState<number | null>(null);
-  const state = usePreviewState({ scopeKey, live, showcases, loaded: query.isSuccess, splitWidth });
+  const state = usePreviewState({ scopeKey, live, agents, showcases, loaded: query.isSuccess, splitWidth });
   const { layout, setOpen: setStateOpen, show: showInState } = state;
 
   // Closing the pane from inside it hands focus back to what opened it (a card
@@ -48,9 +63,9 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
     [pane, rememberOpener, setStateOpen],
   );
   const show = useCallback(
-    (showcaseId: string, version?: number) => {
+    (sourceId: string, version?: number) => {
       rememberOpener();
-      showInState(showcaseId, version);
+      showInState(sourceId, version);
     },
     [rememberOpener, showInState],
   );

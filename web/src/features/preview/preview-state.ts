@@ -4,6 +4,7 @@ import {
   latestVersion,
   previewSources,
   shownVersion,
+  type AgentSource,
   type FrameWidth,
   type PreviewSource,
   type ShowcaseSource,
@@ -88,10 +89,10 @@ export type PreviewState = {
   /** Showcases with a version published during this visit that the pane hasn't shown yet. */
   unseen: ReadonlySet<string>;
   setOpen(open: boolean): void;
-  /** Shows a source: the Live App's id or a showcase's. */
+  /** Shows a source: the Live App's id, an agent's browser's or a showcase's. */
   select(sourceId: string): void;
-  /** Opens the pane on one showcase, at a version if given: what an inline card does. */
-  show(showcaseId: string, version?: number): void;
+  /** Opens the pane on a source, a showcase at a version if given: what an inline card or a View Browser button does. */
+  show(sourceId: string, version?: number): void;
   pickVersion(version: number): void;
   setFrameWidth(width: FrameWidth): void;
   setExpanded(expanded: boolean): void;
@@ -102,6 +103,7 @@ export type PreviewState = {
 export function usePreviewState({
   scopeKey,
   live,
+  agents,
   showcases,
   loaded,
   splitWidth,
@@ -110,6 +112,8 @@ export function usePreviewState({
   scopeKey: string;
   /** Whether the scope has a Live App: a run whose folder declares a preview. */
   live: boolean;
+  /** The pages the run's agents have open in its browser. */
+  agents: AgentSource[];
   showcases: ShowcaseSource[];
   /** Whether the list has loaded, so what it holds now counts as already seen. */
   loaded: boolean;
@@ -130,7 +134,7 @@ export function usePreviewState({
   // cover the page, so it stays closed rather than flash open in the wrong place.
   const docks = splitWidth !== null && splitWidth >= MIN_CONTENT_WIDTH + MIN_PANE_WIDTH;
   const choice = choices[scopeKey] ?? readOpenChoice(scopeKey);
-  const sources = previewSources(live, showcases);
+  const sources = previewSources(live, agents, showcases);
   const open =
     splitWidth !== null && sources.length > 0 && (docks ? choice !== "closed" : sheetScope === scopeKey);
   const layout: PaneLayout = !open ? "closed" : docks && expandedScope === scopeKey ? "expanded" : "docked";
@@ -209,10 +213,10 @@ export function usePreviewState({
   );
 
   const show = useCallback(
-    (showcaseId: string, version?: number) => {
-      const showcase = showcases.find((item) => item.id === showcaseId);
+    (sourceId: string, version?: number) => {
+      const showcase = showcases.find((item) => item.id === sourceId);
       if (showcase && version !== undefined) pick(showcase, version);
-      select(showcaseId);
+      select(sourceId);
       setOpen(true);
     },
     [pick, select, setOpen, showcases],

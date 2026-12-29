@@ -12,7 +12,7 @@ import { subscribeSSE, type ParsedSSEEvent, type SSEConnectionState } from "@/li
 import { appendLiveTimelineEvent } from "./run-live-timeline";
 import { appendLiveRunActivity } from "./run-live-activity";
 import { parseActivityEvent } from "@/features/activity/activity-view";
-import { isScreenshotTaken } from "@/features/activity/activity-capture-model";
+import { isPageCallFinished, isScreenshotTaken } from "@/features/activity/activity-capture-model";
 import { isShowcasePublished, mayDeclarePreview } from "@/features/preview/preview-model";
 import { liveExecutionLabel, patchLiveExecutionProjection } from "./run-live-execution-projection";
 import {
@@ -27,7 +27,8 @@ import { markRunQuerySurfacesDirty } from "./run-surface-freshness";
 
 export const RUN_STREAM_RECONNECT_DELAY_MS = 3_000;
 const FATAL_RUN_STREAM_ERRORS = new Set(["HTTP 404", "HTTP 410"]);
-const RUN_STREAM_EXECUTION_IMPACT_SURFACES: readonly RunQuerySurface[] = ["detail", "graph", "executions"];
+// An attempt that ends closes its agent's page in the run's browser.
+const RUN_STREAM_EXECUTION_IMPACT_SURFACES: readonly RunQuerySurface[] = ["detail", "graph", "executions", "browser"];
 const RUN_STREAM_REOPEN_IMPACT_SURFACES: readonly RunQuerySurface[] = [
 	"detail",
 	"plan",
@@ -322,6 +323,10 @@ function routeLiveRunActivity(
 	// A screenshot is kept with its receipt, before the tool reports it done.
 	if (isScreenshotTaken(item)) {
 		invalidateRunQuerySurfaces(queryClient, runId, ["captures"]);
+	}
+	// A finished page call has opened or moved its agent's page.
+	if (isPageCallFinished(item)) {
+		invalidateRunQuerySurfaces(queryClient, runId, ["browser"]);
 	}
 	// Until the crew writes kingdom.yaml the run offers no Live App, and any
 	// finished tool call may have written it.

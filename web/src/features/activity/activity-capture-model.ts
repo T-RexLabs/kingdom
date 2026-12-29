@@ -25,6 +25,11 @@ export function isScreenshotTaken(item: ActivityItem): boolean {
   return item.kind === "tool" && item.toolName === "page_screenshot" && item.toolStatus === "completed";
 }
 
+/** A page call that finished, which may have opened or moved its agent's page. */
+export function isPageCallFinished(item: ActivityItem): boolean {
+  return item.kind === "tool" && (item.toolName ?? "").startsWith("page_") && item.toolStatus === "completed";
+}
+
 /** What a screenshot shows, for people: its page's title, or else its path. */
 export function captureName(capture: Capture): string {
   if (capture.title.trim()) return capture.title.trim();
