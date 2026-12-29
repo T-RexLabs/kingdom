@@ -29,6 +29,7 @@ import (
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/shutdown"
+	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	webui "kingdom/web"
 )
@@ -170,6 +171,7 @@ func run() (exitCode int) {
 		ShellToolchainRoots: shellToolchainRoots,
 		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(filepath.Join(repoRoot, ".kingdom"), dbPath, "", credentialFile),
 		RunHomesRoot:        runHomes,
+		Sessions:            state.NewProviderSessionLedger(db),
 	})
 	if err != nil {
 		log.Printf("configure OpenCode service: %v", err)

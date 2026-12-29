@@ -38,6 +38,7 @@ import (
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/securefs"
 	"kingdom/internal/shutdown"
+	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	"kingdom/internal/workspace"
 	webui "kingdom/web"
@@ -617,6 +618,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
 		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(cfg.KingdomHome, cfg.DBPath, resolvedConfigPath, credentialPath),
 		RunHomesRoot:        runHomes,
+		Sessions:            state.NewProviderSessionLedger(db),
 	})
 	if err != nil {
 		return fmt.Errorf("configure OpenCode service: %w", err)

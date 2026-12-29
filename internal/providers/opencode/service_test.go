@@ -94,7 +94,7 @@ func serviceFixture(t *testing.T, handler http.HandlerFunc) (*Service, string) {
 	}
 	server := httptest.NewServer(managedServerRoutes(handler))
 	t.Cleanup(server.Close)
-	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), BinaryPath: "fixture-opencode", WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{"PATH=" + os.Getenv("PATH")}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), BinaryPath: "fixture-opencode", WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{"PATH=" + os.Getenv("PATH")}, Requests: testAuthority(t), Sessions: noSessions{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ func TestServiceUsesActualGuardianLease(t *testing.T) {
 }
 
 func TestServiceUnprovenLaunchBlocksReplacementAndReportsShutdownFailure(t *testing.T) {
-	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t), Sessions: noSessions{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestServiceCanonicalizesWorkingDirectorySymlinks(t *testing.T) {
 	if err := os.Symlink(actual, link); err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: link, RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: link, RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t), Sessions: noSessions{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -864,7 +864,7 @@ func TestServiceKeepsItsRunHomesAndRemovesRemovedProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtimeRoot := t.TempDir()
-	service, err := NewService(ServiceConfig{RunHomesRoot: homes, WorkDir: t.TempDir(), RuntimeRoot: runtimeRoot, Env: []string{}, Requests: testAuthority(t)})
+	service, err := NewService(ServiceConfig{RunHomesRoot: homes, WorkDir: t.TempDir(), RuntimeRoot: runtimeRoot, Env: []string{}, Requests: testAuthority(t), Sessions: noSessions{}})
 	if err != nil {
 		t.Fatal(err)
 	}

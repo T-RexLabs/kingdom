@@ -54,6 +54,7 @@ func TestOpenCodeRejectsToolchainContainingProtectedPaths(t *testing.T) {
 				WorkDir:             root,
 				RuntimeRoot:         filepath.Join(root, "runtime"),
 				Requests:            providerrequest.NewAuthority(nil, nil),
+				Sessions:            noSessions{},
 				Env:                 []string{tc.env(toolchain)},
 				ShellToolchainRoots: []string{toolchain},
 			})
@@ -141,6 +142,7 @@ func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
 		WorkDir:     project,
 		RuntimeRoot: filepath.Join(root, "runtime"),
 		Requests:    providerrequest.NewAuthority(nil, nil),
+		Sessions:    noSessions{},
 		Env: []string{
 			"HOME=" + home,
 			"PATH=" + strings.Join([]string{tools, filepath.Join(home, ".pyenv", "shims"), filepath.Join(project, "bin"), "/usr/bin"}, string(os.PathListSeparator)),
@@ -213,6 +215,7 @@ func TestOpenCodeRejectsProtectedPathOverRunHomes(t *testing.T) {
 		WorkDir:             root,
 		RuntimeRoot:         filepath.Join(root, "runtime"),
 		Requests:            providerrequest.NewAuthority(nil, nil),
+		Sessions:            noSessions{},
 		ShellProtectedPaths: []string{filepath.Dir(homes)},
 	})
 	if err == nil || !strings.Contains(err.Error(), "shell homes") {

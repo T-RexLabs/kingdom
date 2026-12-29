@@ -13,6 +13,7 @@ import (
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/state"
 )
 
 func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
@@ -50,7 +51,7 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := opencode.NewService(opencode.ServiceConfig{
-		WorkDir: project, RuntimeRoot: filepath.Join(root, "runtime"), RunHomesRoot: filepath.Join(root, "homes"), Requests: providerrequest.NewAuthority(nil, nil),
+		WorkDir: project, RuntimeRoot: filepath.Join(root, "runtime"), RunHomesRoot: filepath.Join(root, "homes"), Requests: providerrequest.NewAuthority(nil, nil), Sessions: state.NewProviderSessionLedger(nil),
 		Env:                 []string{"HOME=" + home, "PATH=" + strings.Join([]string{tools, shims, asdf, "/usr/bin"}, string(os.PathListSeparator))},
 		ShellToolchainRoots: []string{extra},
 	})

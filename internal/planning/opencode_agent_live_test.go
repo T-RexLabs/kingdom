@@ -160,6 +160,7 @@ func newLivePlannerAgent(t *testing.T, binary, projectRoot, operationID string) 
 	provider, err := opencode.NewService(opencode.ServiceConfig{
 		BinaryPath: binary, WorkDir: projectRoot, RuntimeRoot: runtimeRoot, RunHomesRoot: filepath.Join(t.TempDir(), "homes"),
 		Requests: providerrequest.NewAuthority(db, func() time.Time { return time.Now().UTC() }),
+		Sessions: state.NewProviderSessionLedger(db),
 	})
 	if err != nil {
 		t.Fatalf("create planner provider service: %v", err)

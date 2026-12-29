@@ -172,6 +172,14 @@ func LoadRunResumePlan(ctx context.Context, db *sql.DB, runID string) (RunResume
 		return RunResumePlan{}, err
 	}
 	defer tx.Rollback()
+	plan, err := loadRunResumePlanTx(ctx, tx, runID)
+	if err != nil {
+		return RunResumePlan{}, err
+	}
+	return plan, tx.Commit()
+}
+
+func loadRunResumePlanTx(ctx context.Context, tx *sql.Tx, runID string) (RunResumePlan, error) {
 	var runStatus string
 	if err := tx.QueryRowContext(ctx, `SELECT run_status FROM workflow_runs WHERE run_id=?`, runID).Scan(&runStatus); err != nil {
 		return RunResumePlan{}, err
@@ -208,7 +216,7 @@ func LoadRunResumePlan(ctx context.Context, db *sql.DB, runID string) (RunResume
 	if err != nil {
 		return RunResumePlan{}, err
 	}
-	return plan, tx.Commit()
+	return plan, nil
 }
 
 // runResumeConfigurationReasonTx reports why the run's pinned agent

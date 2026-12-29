@@ -17,6 +17,7 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
+	"kingdom/internal/state"
 )
 
 // stockHarness runs managed requests against the real OpenCode server with a
@@ -88,6 +89,7 @@ func newStockHarnessWith(t *testing.T, prepare func(h *stockHarness, account sto
 	h.config = ServiceConfig{
 		BinaryPath: binary, WorkDir: h.workspace, RuntimeRoot: filepath.Join(root, "runtime"), RunHomesRoot: filepath.Join(root, "homes"), Env: env,
 		Requests: providerrequest.NewAuthority(h.db, func() time.Time { return time.Now().UTC() }),
+		Sessions: state.NewProviderSessionLedger(h.db),
 	}
 	if prepare != nil {
 		prepare(h, stockHome{home: filepath.Join(root, "home"), config: filepath.Join(root, "xdg-config", "opencode")})
