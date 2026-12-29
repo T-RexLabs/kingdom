@@ -2088,6 +2088,65 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /runs/{id}/browser:
+    get:
+      tags: [runs]
+      operationId: getRunBrowser
+      summary: Fetch the run's agent browser and the pages its agents have open.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The browser's install and the agents' open pages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunBrowser"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /runs/{id}/browser/pages/{attempt_id}/view:
+    get:
+      tags: [runs]
+      operationId: streamRunAgentView
+      summary: Watch one agent's page over SSE.
+      description: |
+        Sends a `page` event with the agent's page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt ends.
+        A watcher keeps the run's browser running; a slow one skips frames.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+        - name: attempt_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: 'Agent View events (SSE): `page` carries an AgentPage, `frame` a JSON object `{"data": "<base64 JPEG>", "width": 1280, "height": 800}`, `closed` an empty object.'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs/{id}/executions:
     get:
       tags: [runs]
@@ -5625,6 +5684,49 @@ components:
         created_at:
           type: string
           format: date-time
+
+    RunBrowser:
+      type: object
+      additionalProperties: false
+      required: [install, pages]
+      properties:
+        install:
+          type: string
+          enum: [not_started, preparing, ready, failed]
+          description: Where the install of the browser agents use is; a failed install is tried again at the next page call.
+        problem:
+          type: string
+          minLength: 1
+          description: Why the browser could not be installed, with what to do about it. Present only when the install failed.
+        pages:
+          type: array
+          description: The pages the run's agents have open, one per agent.
+          items:
+            $ref: "#/components/schemas/AgentPage"
+
+    AgentPage:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, address, title, width, height]
+      properties:
+        attempt_id:
+          type: string
+          minLength: 1
+          description: The run attempt whose agent has the page open.
+        address:
+          type: string
+          minLength: 1
+          description: The page, such as http://localhost:51182/about.
+        title:
+          type: string
+          description: The page's title, empty when it has none.
+        width:
+          type: integer
+          minimum: 1
+          description: The width of the agent's viewport, in CSS pixels.
+        height:
+          type: integer
+          minimum: 1
 
     CaptureListResponse:
       type: object

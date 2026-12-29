@@ -725,6 +725,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		ProviderEngine:             cfg.Provider.Engine,
 		ProviderService:            providerService,
 		Previews:                   runtimeInstance.Previews(),
+		Browsers:                   runtimeInstance.Browsers(),
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
 		ProjectRoot:                filepath.Dir(cfg.KingdomHome),
