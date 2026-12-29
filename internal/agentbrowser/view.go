@@ -128,8 +128,12 @@ func (w *views) close() {
 	}
 }
 
-// reopenTimeout bounds reopening a page for its viewers.
-const reopenTimeout = time.Minute
+// reopenTimeout bounds reopening a page for its viewers; an agent's call may
+// wait behind it. reopenRetry is how soon a failed reopen is tried again.
+const (
+	reopenTimeout = 20 * time.Second
+	reopenRetry   = 5 * time.Second
+)
 
 // supervise casts the agent's tab to its viewers until none is left. When
 // the tab's browser stopped since the agent's last call, it reopens the page
@@ -177,9 +181,12 @@ func (m *Manager) supervise(b *runBrowser, t *agentTab) {
 		}
 		if tab == nil {
 			if tab = m.reopenFor(b, t); tab == nil {
-				// Nothing to show until the agent's next call, or a
-				// viewer's next change.
-				<-w.wake
+				// Nothing to show until the agent's next call, a viewer's
+				// next change, or another try.
+				select {
+				case <-w.wake:
+				case <-time.After(reopenRetry):
+				}
 				continue
 			}
 		}
@@ -284,7 +291,10 @@ func (m *Manager) Watch(runID, attemptID string) (*Viewer, error) {
 		w.viewers = map[*Viewer]struct{}{}
 	}
 	w.viewers[viewer] = struct{}{}
-	page, last := w.page, w.last
+	// Posted under the lock, so a newer frame from the cast is never
+	// overwritten by this one.
+	page := w.page
+	viewer.post(w.last, &page, false)
 	supervise := w.wake == nil
 	if supervise {
 		w.wake = make(chan struct{}, 1)
@@ -308,7 +318,6 @@ func (m *Manager) Watch(runID, attemptID string) (*Viewer, error) {
 			m.end(b)
 		})
 	}
-	viewer.post(last, &page, false)
 	return viewer, nil
 }
 
