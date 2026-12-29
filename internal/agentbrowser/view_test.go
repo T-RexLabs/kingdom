@@ -1,0 +1,117 @@
+//go:build darwin || linux
+
+package agentbrowser
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"kingdom/internal/browserruntime"
+	"kingdom/internal/core/agenttools"
+)
+
+// next waits for the viewer's next change.
+func next(t *testing.T, viewer *Viewer) (*browserruntime.Frame, *PageView, bool) {
+	t.Helper()
+	select {
+	case <-viewer.Changes():
+		return viewer.Take()
+	case <-time.After(10 * time.Second):
+		t.Fatal("the viewer saw nothing")
+		return nil, nil, false
+	}
+}
+
+// waitFrame waits until the viewer has a frame.
+func waitFrame(t *testing.T, viewer *Viewer) *browserruntime.Frame {
+	t.Helper()
+	for {
+		if frame, _, _ := next(t, viewer); frame != nil {
+			return frame
+		}
+	}
+}
+
+// A person watching an agent sees its page named, frames of what it shows,
+// and the page it moves to; two people share one screencast.
+func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	if _, err := f.manager.Watch("run_1", "attempt_1"); !errors.Is(err, ErrNotOpen) {
+		t.Fatalf("watching an agent with no page: %v", err)
+	}
+	home := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	first, err := f.manager.Watch("run_1", "attempt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := f.manager.Watch("run_1", "attempt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	_, page, _ := next(t, first)
+	if page == nil || page.Address != f.app+"/" || page.Title != "Home" || page.Width != 1280 {
+		t.Fatalf("page %+v", page)
+	}
+	if frame := waitFrame(t, first); frame.Width != 1280 || len(frame.JPEG) == 0 {
+		t.Fatalf("frame %dx%d", frame.Width, frame.Height)
+	}
+	waitFrame(t, second)
+	f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, home, refOfLink)})
+	for {
+		if _, page, _ := next(t, first); page != nil {
+			if page.Address != f.app+"/about" || page.Title != "About" {
+				t.Fatalf("page after the click %+v", page)
+			}
+			break
+		}
+	}
+	status := f.manager.Status("run_1")
+	if len(status.Pages) != 1 || status.Pages[0].AttemptID != "attempt_1" || status.Pages[0].Page.Title != "About" {
+		t.Fatalf("status %+v", status)
+	}
+}
+
+// A watched browser never stops for being idle, and stops once no one
+// watches.
+func TestWatchingKeepsTheBrowserRunning(t *testing.T) {
+	f := newBrowserFixture(t, 300*time.Millisecond)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if f.openRecords(t) != 1 {
+		t.Fatal("a watched browser stopped for being idle")
+	}
+	waitFrame(t, viewer)
+	viewer.Close()
+	f.waitClosed(t)
+}
+
+// When the agent's attempt ends, people watching it are told its page
+// closed.
+func TestWatchingEndsWhenTheAgentsAttemptEnds(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	f.runs.finish("attempt_1")
+	if err := f.manager.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, _, closed := next(t, viewer); closed {
+			break
+		}
+	}
+	if status := f.manager.Status("run_1"); len(status.Pages) != 0 {
+		t.Fatalf("a closed page is still listed: %+v", status.Pages)
+	}
+}
