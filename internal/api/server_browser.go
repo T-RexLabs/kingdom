@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,7 +114,7 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 			if page != nil && !write("page", agentPage(attemptID, role, *page)) {
 				return
 			}
-			if frame != nil && !write("frame", agentFrame{Data: base64.StdEncoding.EncodeToString(frame.JPEG), Width: frame.Width, Height: frame.Height}) {
+			if frame != nil && !write("frame", agentFrame{Data: frame.JPEG, Width: frame.Width, Height: frame.Height}) {
 				return
 			}
 			if closed {
