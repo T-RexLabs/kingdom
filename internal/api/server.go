@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kingdom/internal/agentbrowser"
 	"log"
 	"net/http"
 	"net/url"
@@ -87,6 +88,9 @@ type ServerConfig struct {
 	// Previews runs the runs' live previews; without it the preview
 	// endpoints answer that previews are unavailable.
 	Previews *preview.Manager
+	// Browsers runs the runs' agent browsers. Without them, the browser
+	// endpoints answer that they are unavailable.
+	Browsers *agentbrowser.Manager
 	// OperatorCredential is the local bearer credential read from a protected
 	// file by the process entrypoint. It is never persisted by the API.
 	OperatorCredential []byte
@@ -105,6 +109,7 @@ type Server struct {
 	projectRoot                string
 	defaultPublishMode         string
 	previews                   *preview.Manager
+	browsers                   *agentbrowser.Manager
 	// agentTools is read once: Kingdom discovers its PATH at start.
 	agentTools      opencode.AgentTools
 	lifecycleCtx    context.Context
@@ -366,6 +371,7 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 	s := &Server{
 		themes:                     cfg.ThemeStore,
 		previews:                   cfg.Previews,
+		browsers:                   cfg.Browsers,
 		db:                         cfg.DB,
 		now:                        now,
 		idGenerator:                idGenerator,
@@ -627,6 +633,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /runs/{id}/showcases", s.handleListRunShowcases)
 	mux.HandleFunc("GET /runs/{id}/captures", s.handleListRunCaptures)
 	mux.HandleFunc("GET /runs/{id}/captures/{capture_id}", s.handleGetRunCapture)
+	mux.HandleFunc("GET /runs/{id}/browser", s.handleGetRunBrowser)
+	mux.HandleFunc("GET /runs/{id}/browser/pages/{attempt_id}/view", s.handleStreamRunAgentView)
 	mux.HandleFunc("GET /runs/{id}/artifacts/archive", s.handleGetRunArtifactsArchive)
 	mux.HandleFunc("GET /runs/{id}/graph", s.handleGetRunGraph)
 	mux.HandleFunc("GET /runs/{id}/preview", s.handleGetRunPreview)
