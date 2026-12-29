@@ -23,6 +23,7 @@ import (
 	"time"
 
 	gen "kingdom/internal/apigen"
+	"kingdom/internal/captures"
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/providerpolicy"
@@ -113,6 +114,7 @@ type Server struct {
 	transitionService       *state.TransitionService
 	artifactService         *state.ArtifactService
 	showcases               *showcase.Store
+	captures                *captures.Store
 	showcaseOrigin          string
 	tokenUsageStore         *state.TokenUsageStore
 	planningStore           *state.PlanningStore
@@ -373,6 +375,7 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 		transitionService:          state.NewTransitionService(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
 		artifactService:            state.NewArtifactService(cfg.DB),
 		showcases:                  showcase.NewStore(cfg.DB),
+		captures:                   captures.NewStore(cfg.DB),
 		showcaseOrigin:             cfg.ShowcaseOrigin,
 		tokenUsageStore:            state.NewTokenUsageStore(cfg.DB),
 		planningStore:              planningStore,
@@ -622,6 +625,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /runs/{id}/governance-decisions", s.handleListRunGovernanceDecisions)
 	mux.HandleFunc("GET /runs/{id}/artifacts", s.handleListRunArtifacts)
 	mux.HandleFunc("GET /runs/{id}/showcases", s.handleListRunShowcases)
+	mux.HandleFunc("GET /runs/{id}/captures", s.handleListRunCaptures)
+	mux.HandleFunc("GET /runs/{id}/captures/{capture_id}", s.handleGetRunCapture)
 	mux.HandleFunc("GET /runs/{id}/artifacts/archive", s.handleGetRunArtifactsArchive)
 	mux.HandleFunc("GET /runs/{id}/graph", s.handleGetRunGraph)
 	mux.HandleFunc("GET /runs/{id}/preview", s.handleGetRunPreview)

@@ -1817,6 +1817,59 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /runs/{id}/captures:
+    get:
+      tags: [runs]
+      operationId: listRunCaptures
+      summary: List the screenshots a run's agents took of the pages their work forms.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The run's screenshots, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /runs/{id}/captures/{capture_id}:
+    get:
+      tags: [runs]
+      operationId: getRunCapture
+      summary: Fetch one of a run's screenshots as a lossless PNG.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+        - name: capture_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: The screenshot. It never changes, so it may be cached for good.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs/{id}/artifacts/archive:
     get:
       tags: [runs]
@@ -5566,6 +5619,60 @@ components:
         summary:
           type: object
           additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+
+    CaptureListResponse:
+      type: object
+      additionalProperties: false
+      required: [captures]
+      properties:
+        captures:
+          type: array
+          items:
+            $ref: "#/components/schemas/Capture"
+
+    Capture:
+      type: object
+      additionalProperties: false
+      description: A screenshot an agent took of a page its work forms, kept as the lossless image its model was shown a smaller copy of.
+      required: [id, attempt_id, message_id, call_id, address, width, height, sha256, size_bytes, url, created_at]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        attempt_id:
+          type: string
+          minLength: 1
+          description: The run attempt whose agent took it.
+        message_id:
+          type: string
+          minLength: 1
+        call_id:
+          type: string
+          minLength: 1
+          description: The page_screenshot call that took it, as the attempt's activity names the call in tool_call_id.
+        address:
+          type: string
+          minLength: 1
+          description: The page captured, such as http://localhost:51182/about.
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        size_bytes:
+          type: integer
+          minimum: 1
+        url:
+          type: string
+          minLength: 1
+          description: The API path of the PNG, relative to the API's base.
         created_at:
           type: string
           format: date-time
