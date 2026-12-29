@@ -275,9 +275,17 @@ func watchdogInterval(limits ...time.Duration) time.Duration {
 }
 
 // silent applies the first-event limit until the server has said anything, and
-// the inactivity limit afterwards.
+// the inactivity limit afterwards. A shell call sends no events while its
+// command runs, so it is never silence, and the quiet after it counts from its
+// return; the command's own timeout bounds it instead.
 func (e *execution) silent() bool {
 	quiet, spoke := e.capture().quiet(e.identity().SessionID)
+	if busy, sinceReturn, ok := e.service.requests.commands.shellActivity(e.identity()); ok {
+		if busy {
+			return false
+		}
+		quiet = min(quiet, sinceReturn)
+	}
 	limit := e.req.FirstEventTimeout
 	if spoke {
 		limit = e.req.StreamInactivityTimeout
