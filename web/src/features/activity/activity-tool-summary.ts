@@ -17,6 +17,9 @@ const actions: Record<string, string> = {
   page_resize: "Resize Page to",
   page_console: "Read Console",
   page_screenshot: "Take Screenshot",
+  run_list: "List Runs",
+  run_open: "Open Run Page",
+  screenshot_view: "View Screenshot",
   todowrite: "Update Tasks",
   todoread: "Read Tasks",
 };
@@ -27,7 +30,7 @@ const screenshotSummaries: Record<string, string> = {
 };
 
 /** Tools whose summary names the target Kingdom read, after the action. */
-const targeted = new Set(["glob", "grep", "patch", "showcase_publish", "page_open", "page_type", "page_press", "page_resize"]);
+const targeted = new Set(["glob", "grep", "patch", "showcase_publish", "page_open", "run_open", "page_type", "page_press", "page_resize"]);
 
 export type ActivityToolBadge = { label: string; tone: "active" | "muted" | "failed" };
 

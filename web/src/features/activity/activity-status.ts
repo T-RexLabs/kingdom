@@ -21,6 +21,9 @@ const toolStatus: Record<string, (count: number) => string> = {
   page_resize: lookingAtThePage,
   page_console: lookingAtThePage,
   page_screenshot: lookingAtThePage,
+  run_list: () => "Looking at the runs…",
+  run_open: lookingAtThePage,
+  screenshot_view: () => "Looking at a screenshot…",
   todowrite: () => "Updating the task list…",
   todoread: () => "Reviewing the task list…",
 };

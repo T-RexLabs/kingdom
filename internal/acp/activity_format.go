@@ -132,8 +132,8 @@ func pageActivityLabel(toolName, status, target string) (string, bool) {
 	}
 }
 
-// pageLabel is how a page tool's call reads while it runs and once it is
-// done, without its target and with it.
+// pageLabel is how a page or run tool's call reads while it runs and once it
+// is done, without its target and with it.
 type pageLabel struct{ active, done, activeTarget, doneTarget string }
 
 var pageLabels = map[string]pageLabel{
@@ -145,6 +145,10 @@ var pageLabels = map[string]pageLabel{
 	"page_resize":     {"Resizing the page", "Resized the page", "Resizing the page to %s", "Resized the page to %s"},
 	"page_console":    {"Reading the page's console", "Read the page's console", "Reading the page's console", "Read the page's console"},
 	"page_screenshot": {"Taking a screenshot", "Took a screenshot", "Taking a screenshot %s", "Took a screenshot %s"},
+	// The planner's run tools.
+	"run_list":        {"Listing the runs", "Listed the runs", "Listing the runs", "Listed the runs"},
+	"run_open":        {"Opening a run's page", "Opened a run's page", "Opening %s of a run", "Opened %s of a run"},
+	"screenshot_view": {"Viewing a screenshot", "Viewed a screenshot", "Viewing a screenshot", "Viewed a screenshot"},
 }
 
 func activeToolActivityLabel(toolName string, target string) string {
