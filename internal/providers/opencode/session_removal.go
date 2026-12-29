@@ -20,7 +20,12 @@ type SessionLedger interface {
 const sessionSweepInterval = 5 * time.Minute
 
 // sessionRemovalBatch bounds how many deletions an interrupted sweep repeats.
-const sessionRemovalBatch = 100
+// The pause between batches spreads a large first cleanup over minutes, so it
+// shares the user's OpenCode database with their own work.
+const (
+	sessionRemovalBatch = 100
+	sessionRemovalPause = time.Second
+)
 
 // DeleteSession removes a session and its child sessions from OpenCode's
 // database. A session OpenCode no longer holds counts as deleted.
@@ -55,27 +60,39 @@ func (s *Service) sweepSessions(ledger SessionLedger) {
 
 // removeSessions skips the sessions this server still tracks, which it may yet
 // continue, and records deletions in batches so an interrupted sweep resumes.
+// A session OpenCode refuses to delete stays owed without holding back the
+// rest; an unreachable server ends the sweep.
 func removeSessions(ctx context.Context, started *serviceStart, ledger SessionLedger) error {
 	sessionIDs, err := ledger.RemovableSessions(ctx)
 	if err != nil {
 		return err
 	}
+	var refused error
 	removed := make([]string, 0, sessionRemovalBatch)
 	for _, sessionID := range sessionIDs {
 		if started.capture.tracked(sessionID) {
 			continue
 		}
 		if err = started.client.DeleteSession(ctx, sessionID); err != nil {
-			break
+			if serviceErr := (*ServiceError)(nil); !errors.As(err, &serviceErr) {
+				break
+			}
+			refused, err = err, nil
+			continue
 		}
 		if removed = append(removed, sessionID); len(removed) == sessionRemovalBatch {
 			if markErr := ledger.MarkSessionsRemoved(ctx, removed); markErr != nil {
 				return markErr
 			}
 			removed = removed[:0]
+			select {
+			case <-ctx.Done():
+				return errors.Join(refused, ctx.Err())
+			case <-time.After(sessionRemovalPause):
+			}
 		}
 	}
-	return errors.Join(err, ledger.MarkSessionsRemoved(context.WithoutCancel(ctx), removed))
+	return errors.Join(err, refused, ledger.MarkSessionsRemoved(context.WithoutCancel(ctx), removed))
 }
 
 // running returns the server once it is ready, or nil while none runs.

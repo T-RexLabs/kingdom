@@ -87,15 +87,29 @@ func TestRemoveSessionsDeletesWhatTheLedgerReleasesExceptTrackedSessions(t *test
 	}
 }
 
-func TestRemoveSessionsStopsAtAFailureAndKeepsTheRestOwed(t *testing.T) {
+func TestRemoveSessionsKeepsARefusedSessionOwedAndRemovesTheRest(t *testing.T) {
 	client, _ := sessionServer(t, []string{"ses_a", "ses_c"}, []string{"ses_b"})
 	ledger := &recordingLedger{removable: []string{"ses_a", "ses_b", "ses_c"}}
 	err := removeSessions(context.Background(), sweepTarget(client), ledger)
 	if serviceErr := (*ServiceError)(nil); !errors.As(err, &serviceErr) || serviceErr.StatusCode != http.StatusInternalServerError {
-		t.Fatalf("error = %v, want the failed deletion", err)
+		t.Fatalf("error = %v, want the refused deletion", err)
 	}
-	if !slices.Equal(ledger.marked, []string{"ses_a"}) {
-		t.Fatalf("marked %v, want only the deletion made before the failure", ledger.marked)
+	if !slices.Equal(ledger.marked, []string{"ses_a", "ses_c"}) {
+		t.Fatalf("marked %v, want every session but the refused one", ledger.marked)
+	}
+}
+
+func TestRemoveSessionsStopsWhenTheServerIsUnreachable(t *testing.T) {
+	client, err := NewClient("http://127.0.0.1:1", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := &recordingLedger{removable: []string{"ses_a", "ses_b"}}
+	if err := removeSessions(context.Background(), sweepTarget(client), ledger); err == nil {
+		t.Fatal("unreachable server reported no error")
+	}
+	if len(ledger.marked) != 0 {
+		t.Fatalf("marked %v, want nothing", ledger.marked)
 	}
 }
 

@@ -25,7 +25,7 @@ func failedRunSessionFixture(t *testing.T) *sql.DB {
 	return db
 }
 
-// Without a pinned agent configuration, Resume is unavailable for now.
+// Without a pinned agent configuration, Resume is never available.
 func blockedResumeSessionFixture(t *testing.T) *sql.DB {
 	t.Helper()
 	db, _, _ := resumeReplayFixture(t)
@@ -38,20 +38,22 @@ func TestProviderSessionLedgerKeepsTheSessionsResumeWouldContinue(t *testing.T) 
 	if got := removableSessions(t, db); len(got) != 0 {
 		t.Fatalf("removable = %v, want the resume source kept", got)
 	}
-	// Even a Resume blocked for now may become available, so its source stays.
-	if got := removableSessions(t, blockedResumeSessionFixture(t)); len(got) != 0 {
-		t.Fatalf("removable = %v, want the source of a blocked Resume kept", got)
-	}
 }
 
 func TestProviderSessionLedgerReleasesSessionsNoRunCanContinue(t *testing.T) {
-	for _, scenario := range []struct{ name, setup string }{
-		{"succeeded run", `UPDATE workflow_runs SET run_status='succeeded'`},
-		{"step not interrupted", `UPDATE node_runs SET node_status='succeeded'`},
+	for _, scenario := range []struct {
+		name, setup string
+		fixture     func(*testing.T) *sql.DB
+	}{
+		{"succeeded run", `UPDATE workflow_runs SET run_status='succeeded'`, failedRunSessionFixture},
+		{"step not interrupted", `UPDATE node_runs SET node_status='succeeded'`, failedRunSessionFixture},
+		{"resume never available", "", blockedResumeSessionFixture},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			db := failedRunSessionFixture(t)
-			mustExec(t, db, scenario.setup)
+			db := scenario.fixture(t)
+			if scenario.setup != "" {
+				mustExec(t, db, scenario.setup)
+			}
 			if got := removableSessions(t, db); !slices.Equal(got, []string{"shared-session"}) {
 				t.Fatalf("removable = %v, want shared-session", got)
 			}
@@ -65,6 +67,11 @@ func TestProviderSessionLedgerWaitsForTheRunAndTheRequest(t *testing.T) {
 		// any of its sessions.
 		{"running run", `UPDATE workflow_runs SET run_status='running'`},
 		{"open request", `UPDATE workflow_runs SET run_status='succeeded'; UPDATE provider_invocations SET invocation_state='open'`},
+		// An ended run is still settling while a step projects its stop,
+		// cancels its request, or captures the checkpoint Resume needs.
+		{"step still running", `UPDATE node_runs SET node_status='running'`},
+		{"cancellation pending", `INSERT INTO attempt_cancel_outbox(cancel_outbox_id,attempt_id,run_id,node_run_id,session_id,status,requested_at,created_at,updated_at) SELECT 'cancel',attempt_id,run_id,node_run_id,'conversation','pending',created_at,created_at,created_at FROM attempt_executions`},
+		{"checkpoint not captured", `DROP TRIGGER attempt_resume_checkpoints_retained; DELETE FROM attempt_resume_checkpoints`},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			db := failedRunSessionFixture(t)
