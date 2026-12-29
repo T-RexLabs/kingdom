@@ -7,12 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"kingdom/internal/browserruntime"
 	"kingdom/internal/core/agenttools"
 )
 
 // next waits for the viewer's next change.
-func next(t *testing.T, viewer *Viewer) (*browserruntime.Frame, *PageView, bool) {
+func next(t *testing.T, viewer *Viewer) (*FrameView, *PageView, bool) {
 	t.Helper()
 	select {
 	case <-viewer.Changes():
@@ -24,7 +23,7 @@ func next(t *testing.T, viewer *Viewer) (*browserruntime.Frame, *PageView, bool)
 }
 
 // waitFrame waits until the viewer has a frame.
-func waitFrame(t *testing.T, viewer *Viewer) *browserruntime.Frame {
+func waitFrame(t *testing.T, viewer *Viewer) *FrameView {
 	t.Helper()
 	for {
 		if frame, _, _ := next(t, viewer); frame != nil {
@@ -55,7 +54,7 @@ func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
 	if page == nil || page.Address != f.app+"/" || page.Title != "Home" || page.Width != 1280 {
 		t.Fatalf("page %+v", page)
 	}
-	if frame := waitFrame(t, first); frame.Width != 1280 || len(frame.JPEG) == 0 {
+	if frame := waitFrame(t, first); frame.Width != 1280 || frame.JPEG == "" {
 		t.Fatalf("frame %dx%d", frame.Width, frame.Height)
 	}
 	waitFrame(t, second)
@@ -113,5 +112,45 @@ func TestWatchingEndsWhenTheAgentsAttemptEnds(t *testing.T) {
 	}
 	if status := f.manager.Status("run_1"); len(status.Pages) != 0 {
 		t.Fatalf("a closed page is still listed: %+v", status.Pages)
+	}
+}
+
+// Someone who stops watching and starts again at once gets frames: a cast
+// that stops never stops the one after it. Leaving stops the cast.
+func TestWatchingAgainAtOnceKeepsTheFramesComing(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
+	for range 10 {
+		first, err := f.manager.Watch("run_1", "attempt_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFrame(t, first)
+		first.Close()
+		again, err := f.manager.Watch("run_1", "attempt_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFrame(t, again)
+		again.Close()
+	}
+}
+
+// Watching the page of an agent whose browser stopped for being idle reopens
+// it, as the agent's next call would.
+func TestWatchingReopensAPageWhoseBrowserStopped(t *testing.T) {
+	f := newBrowserFixture(t, 300*time.Millisecond)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
+	f.waitClosed(t)
+	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	if frame := waitFrame(t, viewer); frame.Width != 1280 {
+		t.Fatalf("frame %dx%d", frame.Width, frame.Height)
+	}
+	if f.openRecords(t) != 1 {
+		t.Fatal("no browser runs for the viewer")
 	}
 }

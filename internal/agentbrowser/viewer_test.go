@@ -1,17 +1,13 @@
 package agentbrowser
 
-import (
-	"testing"
-
-	"kingdom/internal/browserruntime"
-)
+import "testing"
 
 // A viewer keeps only the newest frame and page, so one that falls behind
 // skips frames instead of queueing them.
 func TestAViewerKeepsOnlyTheNewest(t *testing.T) {
 	viewer := &Viewer{changes: make(chan struct{}, 1)}
 	for i := range 3 {
-		viewer.post(&browserruntime.Frame{Width: i + 1}, nil, false)
+		viewer.post(&FrameView{Width: i + 1}, nil, false)
 	}
 	viewer.post(nil, &PageView{Address: "http://localhost:1/a"}, false)
 	viewer.post(nil, &PageView{Address: "http://localhost:1/b"}, false)
