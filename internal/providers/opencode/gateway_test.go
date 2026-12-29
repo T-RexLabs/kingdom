@@ -368,7 +368,7 @@ func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
 	if status != http.StatusOK || result["text"] != "Page: the run's app at /." {
 		t.Fatalf("page call %d %v", status, result)
 	}
-	if len(pages.calls) != 1 || pages.calls[0].RunID != "run" || pages.calls[0].AttemptID != bound.attempt || pages.calls[0].Tool != agenttools.PageOpen {
+	if len(pages.calls) != 1 || pages.calls[0].RunID != "run" || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: bound.attempt}) || pages.calls[0].Tool != agenttools.PageOpen {
 		t.Fatalf("calls %+v", pages.calls)
 	}
 	if outcome := grantOutcome(t, bound, "call-1"); outcome != "completed" {

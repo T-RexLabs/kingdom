@@ -100,38 +100,35 @@ func (s fakeShowcases) ForRun(context.Context, string) ([]showcase.Showcase, err
 	return s.showcases, nil
 }
 
-type fakeRuns struct {
+type fakeOwners struct {
 	mu       sync.Mutex
-	ended    bool
-	finished map[string]bool
+	finished map[Owner]bool
 }
 
-func (r *fakeRuns) Ended(context.Context, string) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.ended, nil
+func (o *fakeOwners) Active(_ context.Context, owner Owner) (bool, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return !o.finished[owner], nil
 }
 
-func (r *fakeRuns) AttemptActive(_ context.Context, attemptID string) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return !r.finished[attemptID], nil
-}
-
-func (r *fakeRuns) finish(attemptID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.finished == nil {
-		r.finished = map[string]bool{}
+func (o *fakeOwners) finish(owner Owner) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.finished == nil {
+		o.finished = map[Owner]bool{}
 	}
-	r.finished[attemptID] = true
+	o.finished[owner] = true
 }
+
+func attempt(id string) Owner { return Owner{Kind: OwnerAttempt, ID: id} }
+
+func plannerTurn(id string) Owner { return Owner{Kind: OwnerPlanner, ID: id} }
 
 type browserFixture struct {
 	manager  *Manager
 	db       *sql.DB
 	previews *fakePreviews
-	runs     *fakeRuns
+	owners   *fakeOwners
 	state    string
 	app      string
 }
@@ -170,7 +167,7 @@ func newBrowserFixture(t *testing.T, idle time.Duration) *browserFixture {
 	showcases := serveLoopback(t, contents)
 	db := testdb.Open(t)
 	previews := &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}}
-	runs := &fakeRuns{}
+	owners := &fakeOwners{}
 	installation := newInstallation(func(ctx context.Context) (string, func(), error) {
 		installed, err := browserinstall.Install(ctx, cache)
 		if err != nil {
@@ -183,7 +180,7 @@ func newBrowserFixture(t *testing.T, idle time.Duration) *browserFixture {
 	state := t.TempDir()
 	manager, err := NewManager(Config{
 		DB: db, Runner: runner, GuardianRuntimeRoot: guardians, StateRoot: state,
-		Browsers: installation, Previews: previews, Runs: runs, IdleTimeout: idle,
+		Browsers: installation, Previews: previews, Owners: owners, IdleTimeout: idle,
 		Showcases: fakeShowcases{showcases: []showcase.Showcase{{ID: "shc_1", Title: "Mockup", Versions: []showcase.Version{
 			{ShowcaseID: "shc_1", Title: "Mockup", Number: 1, SHA256: "v1digest"},
 			{ShowcaseID: "shc_1", Title: "Mockup", Number: 2, SHA256: "v2digest"},
@@ -202,16 +199,31 @@ func newBrowserFixture(t *testing.T, idle time.Duration) *browserFixture {
 			t.Error(err)
 		}
 	})
-	return &browserFixture{manager: manager, db: db, previews: previews, runs: runs, state: state, app: app}
+	return &browserFixture{manager: manager, db: db, previews: previews, owners: owners, state: state, app: app}
 }
 
+// call is a page call of an attempt in run_1.
 func (f *browserFixture) call(t *testing.T, attemptID, tool string, input any) (Result, error) {
+	t.Helper()
+	return f.callAs(t, attempt(attemptID), "run_1", tool, input)
+}
+
+// callAs is a page call of any owner; runID is empty for a planner's call on
+// the page it has open.
+func (f *browserFixture) callAs(t *testing.T, owner Owner, runID, tool string, input any) (Result, error) {
 	t.Helper()
 	raw, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f.manager.Act(t.Context(), Call{RunID: "run_1", AttemptID: attemptID, Tool: tool, Input: raw})
+	return f.manager.Act(t.Context(), Call{Owner: owner, RunID: runID, Tool: tool, Input: raw})
+}
+
+// browsers is how many runs' browsers the manager keeps.
+func (f *browserFixture) browsers() int {
+	f.manager.mu.Lock()
+	defer f.manager.mu.Unlock()
+	return len(f.manager.browsers)
 }
 
 // act is call for the result's text.
@@ -348,13 +360,13 @@ func TestIdleBrowserStopsAndTheNextCallReopensThePage(t *testing.T) {
 	}
 }
 
-// The sweep closes the tab of an agent whose attempt ended, stops the
-// browser once no agent is left, and forgets an ended run's browser.
+// The sweep closes the tab of an agent whose attempt ended, and stops and
+// forgets the browser once no page is left in it.
 func TestSweepClosesEndedAgentsAndStopsUnusedBrowsers(t *testing.T) {
 	f := newBrowserFixture(t, time.Hour)
 	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
 	f.mustAct(t, "attempt_2", agenttools.PageOpen, map[string]any{})
-	f.runs.finish("attempt_1")
+	f.owners.finish(attempt("attempt_1"))
 	if err := f.manager.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -364,25 +376,66 @@ func TestSweepClosesEndedAgentsAndStopsUnusedBrowsers(t *testing.T) {
 	if _, err := f.act(t, "attempt_1", agenttools.PageSnapshot, map[string]any{}); !errors.Is(err, errNoPage) {
 		t.Fatalf("the ended agent's page stayed: %v", err)
 	}
-	f.runs.finish("attempt_2")
+	f.owners.finish(attempt("attempt_2"))
 	if err := f.manager.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if f.openRecords(t) != 0 {
-		t.Fatal("the browser outlived its agents")
+	if f.openRecords(t) != 0 || f.browsers() != 0 {
+		t.Fatalf("the browser outlived its agents: %d records open, %d browsers kept", f.openRecords(t), f.browsers())
 	}
-	f.mustAct(t, "attempt_3", agenttools.PageOpen, map[string]any{})
-	f.runs.mu.Lock()
-	f.runs.ended = true
-	f.runs.mu.Unlock()
+}
+
+// The planner looks at any run, finished ones included: its turn's page
+// lives in the browser of the run it opened, its other calls act on that
+// page, opening another run moves the page there, and the run it left keeps
+// no browser for it. When the turn ends, nothing of it is left.
+func TestThePlannerLooksAtRunsUntilItsTurnEnds(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	turn := plannerTurn("planning_op_1")
+	if _, err := f.callAs(t, turn, "", agenttools.PageSnapshot, map[string]any{}); !errors.Is(err, errNoPage) {
+		t.Fatalf("a snapshot before the planner opened a page: %v", err)
+	}
+	if _, err := f.callAs(t, turn, "run_1", agenttools.PageOpen, map[string]string{"path": "/about"}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := f.callAs(t, turn, "", agenttools.PageSnapshot, map[string]any{})
+	if err != nil || !strings.Contains(snapshot.Text, "at /about") {
+		t.Fatalf("the planner's page: %v\n%s", err, snapshot.Text)
+	}
+	if _, err := f.callAs(t, turn, "run_2", agenttools.PageOpen, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.manager.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	f.manager.mu.Lock()
-	kept := len(f.manager.browsers)
-	f.manager.mu.Unlock()
-	if f.openRecords(t) != 0 || kept != 0 {
-		t.Fatalf("the ended run kept %d browsers, %d records open", kept, f.openRecords(t))
+	if f.openRecords(t) != 1 || f.browsers() != 1 {
+		t.Fatalf("after moving to run_2: %d records open, %d browsers kept; want only run_2's", f.openRecords(t), f.browsers())
+	}
+	if status := f.manager.Status("run_2"); len(status.Pages) != 1 || status.Pages[0].Owner != turn {
+		t.Fatalf("run_2's pages: %+v", status.Pages)
+	}
+	f.owners.finish(turn)
+	if err := f.manager.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.openRecords(t) != 0 || f.browsers() != 0 {
+		t.Fatalf("the planner's turn ended, yet %d records stay open and %d browsers kept", f.openRecords(t), f.browsers())
+	}
+	if _, err := f.callAs(t, turn, "", agenttools.PageSnapshot, map[string]any{}); !errors.Is(err, errNoPage) {
+		t.Fatalf("the ended turn's page stayed: %v", err)
+	}
+}
+
+// An attempt's page and a planner turn's page are never the same page, even
+// if their IDs were equal.
+func TestAnAttemptAndAPlannerTurnNeverShareAPage(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "same_id", agenttools.PageOpen, map[string]string{"path": "/about"})
+	if _, err := f.callAs(t, plannerTurn("same_id"), "run_1", agenttools.PageOpen, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if page := f.mustAct(t, "same_id", agenttools.PageSnapshot, map[string]any{}); !strings.Contains(page, "at /about") {
+		t.Fatalf("the agent's page moved with the planner's:\n%s", page)
 	}
 }
 
@@ -483,7 +536,7 @@ func TestCallDuringTheInstallSaysTheBrowserIsComing(t *testing.T) {
 	manager, err := NewManager(Config{
 		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
 		Browsers: installing, Previews: &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}},
-		Showcases: fakeShowcases{}, Runs: &fakeRuns{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
+		Showcases: fakeShowcases{}, Owners: &fakeOwners{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
 		Now: time.Now, NewID: func() string { return "browser_1" },
 	})
 	if err != nil {
@@ -491,7 +544,7 @@ func TestCallDuringTheInstallSaysTheBrowserIsComing(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	_, err = manager.Act(ctx, Call{RunID: "run_1", AttemptID: "attempt_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
+	_, err = manager.Act(ctx, Call{Owner: attempt("attempt_1"), RunID: "run_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
 	if err == nil || err.Error() != "the browser is still being installed; call the page tool again in a minute" {
 		t.Fatalf("a call during the install: %v", err)
 	}
@@ -513,14 +566,14 @@ func TestCloseDoesNotWaitForACallWaitingOnTheInstall(t *testing.T) {
 	manager, err := NewManager(Config{
 		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
 		Browsers: installing, Previews: &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}},
-		Showcases: fakeShowcases{}, Runs: &fakeRuns{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
+		Showcases: fakeShowcases{}, Owners: &fakeOwners{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
 		Now: time.Now, NewID: func() string { return "browser_1" },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
-		_, _ = manager.Act(t.Context(), Call{RunID: "run_1", AttemptID: "attempt_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
+		_, _ = manager.Act(t.Context(), Call{Owner: attempt("attempt_1"), RunID: "run_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
 	}()
 	time.Sleep(200 * time.Millisecond)
 	closed := make(chan error, 1)
@@ -588,7 +641,7 @@ func TestStatusGivesTheFixForMissingLibraries(t *testing.T) {
 	}
 	manager, err := NewManager(Config{
 		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
-		Browsers: missingLibraries{}, Previews: &fakePreviews{}, Showcases: fakeShowcases{}, Runs: &fakeRuns{},
+		Browsers: missingLibraries{}, Previews: &fakePreviews{}, Showcases: fakeShowcases{}, Owners: &fakeOwners{},
 		IdleTimeout: time.Hour, ShowcaseOrigin: "http://localhost:47101", Now: time.Now, NewID: func() string { return "browser_1" },
 	})
 	if err != nil {

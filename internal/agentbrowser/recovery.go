@@ -108,9 +108,10 @@ func (m *Manager) removeUnrecordedFolders(ctx context.Context) {
 	}
 }
 
-// Sweep closes the tabs of agents whose attempts ended, and stops a run's
-// browser once no agent's tab is left in it or the run ended; an ended run's
-// browser is forgotten. One sweep covers every way an attempt or a run ends.
+// Sweep closes the tabs of attempts and planner turns that ended, and stops
+// and forgets a browser once no page is left in it. One sweep covers every
+// way an attempt or a turn ends; a run's end needs none, since its attempts
+// end with it.
 func (m *Manager) Sweep(ctx context.Context) error {
 	m.mu.Lock()
 	browsers := make([]*runBrowser, 0, len(m.browsers))
@@ -126,36 +127,28 @@ func (m *Manager) Sweep(ctx context.Context) error {
 }
 
 func (m *Manager) sweep(ctx context.Context, b *runBrowser) error {
-	ended, err := m.cfg.Runs.Ended(ctx, b.runID)
-	if err != nil {
-		return err
-	}
 	b.mu.Lock()
-	attempts := make([]string, 0, len(b.tabs))
-	for attemptID := range b.tabs {
-		attempts = append(attempts, attemptID)
+	owners := make([]Owner, 0, len(b.tabs))
+	for owner := range b.tabs {
+		owners = append(owners, owner)
 	}
 	b.mu.Unlock()
 	var sweepErr error
-	for _, attemptID := range attempts {
-		active := false
-		if !ended {
-			active, err = m.cfg.Runs.AttemptActive(ctx, attemptID)
-			if err != nil {
-				sweepErr = errors.Join(sweepErr, err)
-				continue
-			}
+	for _, owner := range owners {
+		active, err := m.cfg.Owners.Active(ctx, owner)
+		if err != nil {
+			sweepErr = errors.Join(sweepErr, err)
+			continue
 		}
 		if active {
 			continue
 		}
-		b.mu.Lock()
-		t := b.tabs[attemptID]
-		delete(b.tabs, attemptID)
-		b.mu.Unlock()
-		if t != nil {
-			t.close()
+		m.mu.Lock()
+		if m.pages[owner] == b.runID {
+			delete(m.pages, owner)
 		}
+		m.mu.Unlock()
+		b.release(owner)
 	}
 	b.ops.Lock()
 	defer b.ops.Unlock()
@@ -163,21 +156,20 @@ func (m *Manager) sweep(ctx context.Context, b *runBrowser) error {
 	s := b.session
 	unused := len(b.tabs) == 0 && b.busy == 0
 	b.mu.Unlock()
-	if s != nil && (ended || unused) {
+	if s != nil && unused {
 		stopCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		if err := m.stopSession(stopCtx, s); err != nil {
 			return errors.Join(sweepErr, err)
 		}
 	}
-	if ended {
-		m.mu.Lock()
-		b.mu.Lock()
-		if b.session == nil && b.busy == 0 && m.browsers[b.runID] == b {
-			delete(m.browsers, b.runID)
-		}
-		b.mu.Unlock()
-		m.mu.Unlock()
+	// A browser with nothing in it is forgotten; acquire makes a new one.
+	m.mu.Lock()
+	b.mu.Lock()
+	if b.session == nil && b.busy == 0 && len(b.tabs) == 0 && m.browsers[b.runID] == b {
+		delete(m.browsers, b.runID)
 	}
+	b.mu.Unlock()
+	m.mu.Unlock()
 	return sweepErr
 }

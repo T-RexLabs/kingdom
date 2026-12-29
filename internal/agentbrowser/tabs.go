@@ -15,9 +15,10 @@ const (
 	defaultHeight = 800
 )
 
-// agentTab is one agent's page: an attempt's tab in its run's browser, which
-// never shares cookies or storage with another agent's. It keeps its address
-// and size across browser restarts, so a restarted browser reopens it.
+// agentTab is one owner's page: an attempt's or a planner turn's tab in a
+// run's browser, which never shares cookies or storage with another's. It
+// keeps its address and size across browser restarts, so a restarted browser
+// reopens it.
 type agentTab struct {
 	// mu lets one of the agent's page calls use the tab at a time.
 	mu sync.Mutex
@@ -31,31 +32,42 @@ type agentTab struct {
 	views views
 }
 
-func (b *runBrowser) agentTab(attemptID string) *agentTab {
+func (b *runBrowser) agentTab(owner Owner) *agentTab {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	t := b.tabs[attemptID]
+	t := b.tabs[owner]
 	if t == nil {
 		t = &agentTab{width: defaultWidth, height: defaultHeight}
-		b.tabs[attemptID] = t
+		b.tabs[owner] = t
 	}
 	return t
 }
 
-// lockTab returns the attempt's tab, locked. A tab the sweep let go of while
+// lockTab returns the owner's tab, locked. A tab the sweep let go of while
 // the call waited for it is never used, so no tab stays open outside the
 // browser's map.
-func (b *runBrowser) lockTab(attemptID string) *agentTab {
+func (b *runBrowser) lockTab(owner Owner) *agentTab {
 	for {
-		t := b.agentTab(attemptID)
+		t := b.agentTab(owner)
 		t.mu.Lock()
 		b.mu.Lock()
-		current := b.tabs[attemptID] == t
+		current := b.tabs[owner] == t
 		b.mu.Unlock()
 		if current {
 			return t
 		}
 		t.mu.Unlock()
+	}
+}
+
+// release removes the owner's tab from the browser and closes it.
+func (b *runBrowser) release(owner Owner) {
+	b.mu.Lock()
+	t := b.tabs[owner]
+	delete(b.tabs, owner)
+	b.mu.Unlock()
+	if t != nil {
+		t.close()
 	}
 }
 

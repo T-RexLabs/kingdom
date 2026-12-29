@@ -46,7 +46,7 @@ func TestStockPageCallRunsInTheAttemptsBrowser(t *testing.T) {
 	if results := calls[len(calls)-1].ToolResults; len(results) != 1 || results[0] != "Page: the run's app at /." {
 		t.Fatalf("the model was shown %q", results)
 	}
-	if len(pages.calls) != 1 || pages.calls[0].AttemptID != "attempt-page" || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/"}` {
+	if len(pages.calls) != 1 || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: "attempt-page"}) || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/"}` {
 		t.Fatalf("browser calls %+v", pages.calls)
 	}
 	tools := response.StreamObservation.Request.Terminal.Tools

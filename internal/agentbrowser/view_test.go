@@ -36,16 +36,16 @@ func waitFrame(t *testing.T, viewer *Viewer) *FrameView {
 // and the page it moves to; two people share one screencast.
 func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
 	f := newBrowserFixture(t, time.Hour)
-	if _, err := f.manager.Watch("run_1", "attempt_1"); !errors.Is(err, ErrNotOpen) {
+	if _, err := f.manager.Watch("run_1", attempt("attempt_1")); !errors.Is(err, ErrNotOpen) {
 		t.Fatalf("watching an agent with no page: %v", err)
 	}
 	home := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
-	first, err := f.manager.Watch("run_1", "attempt_1")
+	first, err := f.manager.Watch("run_1", attempt("attempt_1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := f.manager.Watch("run_1", "attempt_1")
+	second, err := f.manager.Watch("run_1", attempt("attempt_1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
 		}
 	}
 	status := f.manager.Status("run_1")
-	if len(status.Pages) != 1 || status.Pages[0].AttemptID != "attempt_1" || status.Pages[0].Page.Title != "About" {
+	if len(status.Pages) != 1 || status.Pages[0].Owner != attempt("attempt_1") || status.Pages[0].Page.Title != "About" {
 		t.Fatalf("status %+v", status)
 	}
 }
@@ -78,7 +78,7 @@ func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
 func TestWatchingKeepsTheBrowserRunning(t *testing.T) {
 	f := newBrowserFixture(t, 300*time.Millisecond)
 	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
-	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	viewer, err := f.manager.Watch("run_1", attempt("attempt_1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,12 +96,12 @@ func TestWatchingKeepsTheBrowserRunning(t *testing.T) {
 func TestWatchingEndsWhenTheAgentsAttemptEnds(t *testing.T) {
 	f := newBrowserFixture(t, time.Hour)
 	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
-	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	viewer, err := f.manager.Watch("run_1", attempt("attempt_1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer viewer.Close()
-	f.runs.finish("attempt_1")
+	f.owners.finish(attempt("attempt_1"))
 	if err := f.manager.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -121,13 +121,13 @@ func TestWatchingAgainAtOnceKeepsTheFramesComing(t *testing.T) {
 	f := newBrowserFixture(t, time.Hour)
 	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
 	for range 10 {
-		first, err := f.manager.Watch("run_1", "attempt_1")
+		first, err := f.manager.Watch("run_1", attempt("attempt_1"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		waitFrame(t, first)
 		first.Close()
-		again, err := f.manager.Watch("run_1", "attempt_1")
+		again, err := f.manager.Watch("run_1", attempt("attempt_1"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +142,7 @@ func TestWatchingReopensAPageWhoseBrowserStopped(t *testing.T) {
 	f := newBrowserFixture(t, 300*time.Millisecond)
 	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
 	f.waitClosed(t)
-	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	viewer, err := f.manager.Watch("run_1", attempt("attempt_1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestWatchingReopensAPageWhoseBrowserStopped(t *testing.T) {
 func TestWatchingRecoversFromABrowserCrash(t *testing.T) {
 	f := newBrowserFixture(t, time.Hour)
 	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]any{})
-	viewer, err := f.manager.Watch("run_1", "attempt_1")
+	viewer, err := f.manager.Watch("run_1", attempt("attempt_1"))
 	if err != nil {
 		t.Fatal(err)
 	}
