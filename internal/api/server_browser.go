@@ -25,6 +25,9 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 	if status.Problem != "" {
 		result.Problem = &status.Problem
 	}
+	if status.Fix != "" {
+		result.Fix = &status.Fix
+	}
 	roles, err := s.attemptRoles(r.Context(), runID)
 	if err != nil {
 		s.writeInternalError(w, "read the agents' roles failed")

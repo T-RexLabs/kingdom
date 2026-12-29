@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"kingdom/internal/browserinstall"
 	"kingdom/internal/browserruntime"
 )
 
@@ -327,7 +328,10 @@ type Status struct {
 	Install InstallState
 	// Problem says why the browser could not be installed.
 	Problem string
-	Pages   []AgentPage
+	// Fix is the command that installs what the browser lacks, when the
+	// system's package manager is known.
+	Fix   string
+	Pages []AgentPage
 }
 
 // AgentPage is one agent's open page.
@@ -343,6 +347,10 @@ func (m *Manager) Status(runID string) Status {
 	status := Status{Install: install, Pages: []AgentPage{}}
 	if problem != nil {
 		status.Problem = problem.Error()
+		var missing *browserinstall.MissingLibrariesError
+		if errors.As(problem, &missing) {
+			status.Fix = missing.Command
+		}
 	}
 	m.mu.Lock()
 	b := m.browsers[runID]
