@@ -12,6 +12,7 @@ import { subscribeSSE, type ParsedSSEEvent, type SSEConnectionState } from "@/li
 import { appendLiveTimelineEvent } from "./run-live-timeline";
 import { appendLiveRunActivity } from "./run-live-activity";
 import { parseActivityEvent } from "@/features/activity/activity-view";
+import { isScreenshotTaken } from "@/features/activity/activity-capture-model";
 import { isShowcasePublished, mayDeclarePreview } from "@/features/preview/preview-model";
 import { liveExecutionLabel, patchLiveExecutionProjection } from "./run-live-execution-projection";
 import {
@@ -317,6 +318,10 @@ function routeLiveRunActivity(
 	// The version is committed before the tool reports it done.
 	if (isShowcasePublished(item)) {
 		invalidateRunQuerySurfaces(queryClient, runId, ["showcases"]);
+	}
+	// A screenshot is kept with its receipt, before the tool reports it done.
+	if (isScreenshotTaken(item)) {
+		invalidateRunQuerySurfaces(queryClient, runId, ["captures"]);
 	}
 	// Until the crew writes kingdom.yaml the run offers no Live App, and any
 	// finished tool call may have written it.

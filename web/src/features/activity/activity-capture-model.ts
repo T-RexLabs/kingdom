@@ -1,0 +1,33 @@
+import { createContext, use } from "react";
+import type { Capture } from "@/api/hooks-types";
+import type { ActivityItem } from "./activity-view";
+
+/** The screenshots one run attempt took, oldest first. */
+export const ActivityCapturesContext = createContext<Capture[]>([]);
+
+/**
+ * The screenshot a page_screenshot row took, with the attempt's others to
+ * step through, or nothing for any other row or before it is listed.
+ */
+export function useActivityCapture(item: ActivityItem): { capture: Capture; captures: Capture[] } | undefined {
+  const captures = use(ActivityCapturesContext);
+  if (item.toolName !== "page_screenshot" || !item.toolCallId) return undefined;
+  const capture = captures.find((candidate) => candidate.call_id === item.toolCallId);
+  return capture ? { capture, captures } : undefined;
+}
+
+/** A screenshot call that finished, whose capture is now listed. */
+export function isScreenshotTaken(item: ActivityItem): boolean {
+  return item.kind === "tool" && item.toolName === "page_screenshot" && item.toolStatus === "completed";
+}
+
+/** What a screenshot shows, for people: its page's title, or else its path. */
+export function captureName(capture: Capture): string {
+  if (capture.title.trim()) return capture.title.trim();
+  try {
+    const address = new URL(capture.address);
+    return address.pathname + address.search;
+  } catch {
+    return capture.address;
+  }
+}

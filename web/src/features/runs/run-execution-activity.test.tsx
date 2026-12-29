@@ -18,6 +18,10 @@ const state = vi.hoisted(() => ({
   }>,
   historyProps: vi.fn(),
 }));
+vi.mock("@/api/hooks-captures", () => ({
+  useRunCaptures: () => ({ data: { captures: [] } }),
+  captureImageUrl: () => "",
+}));
 vi.mock("@/api/hooks-runs", () => ({
   useRunExecutionActivity: () => ({
     data: { items: state.items, snapshotThrough: 1 },
