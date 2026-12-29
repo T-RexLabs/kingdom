@@ -20,6 +20,7 @@ describe("quiet tool summaries", () => {
     ["page_type", "ada@example.com", "Type ada@example.com"],
     ["page_press", "Escape", "Press Escape"],
     ["page_resize", "390×844", "Resize Page to 390×844"],
+    ["page_screenshot", "of the full page", "Take Screenshot of the full page"],
   ])("names the work and the target Kingdom read in %s activity, never the failure", (toolName, toolTitle, summary) => {
     expect(activityToolSummary(tool({ toolName, toolStatus: "error", label: `${toolName} failed for ${toolTitle}`, toolTitle }))).toBe(summary);
     expect(activityToolSummary(tool({ toolName }))).not.toContain("failed");

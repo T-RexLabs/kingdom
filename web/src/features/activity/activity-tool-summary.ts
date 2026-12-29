@@ -16,12 +16,13 @@ const actions: Record<string, string> = {
   page_press: "Press",
   page_resize: "Resize Page to",
   page_console: "Read Console",
+  page_screenshot: "Take Screenshot",
   todowrite: "Update Tasks",
   todoread: "Read Tasks",
 };
 
 /** Tools whose summary names the target Kingdom read, after the action. */
-const targeted = new Set(["glob", "grep", "patch", "showcase_publish", "page_open", "page_type", "page_press", "page_resize"]);
+const targeted = new Set(["glob", "grep", "patch", "showcase_publish", "page_open", "page_type", "page_press", "page_resize", "page_screenshot"]);
 
 export type ActivityToolBadge = { label: string; tone: "active" | "muted" | "failed" };
 
