@@ -20,12 +20,15 @@ const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATIO
 
 // Kingdom's tools for looking at the pages a run's work forms, in a browser
 // Kingdom runs for the run. OpenCode names each after its namespace and name,
-// such as page_open, and offers them only to a profile granted the page
-// action. Every call returns the page as text, which comes from the page and
-// is untrusted.
+// such as page_open, and offers them only to a profile granted the tool's
+// permission: page_open to a run's agents, which open their own run's pages,
+// and the rest to them and to the planner, which opens a run's page with
+// run_open. Every call returns the page as text, which comes from the page
+// and is untrusted.
 const PAGE_TOOLS = [
   {
     name: "open",
+    permission: "page_open",
     description:
       "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. This browser reaches only the run's app and showcases, so what the page loads from the internet, such as a web font, does not load here, though it does in a person's browser. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
     input: {
@@ -111,9 +114,57 @@ const PAGE_TOOLS = [
   },
 ]
 
+// The planner's tools for looking at the project's runs. OpenCode names each
+// after its namespace and name, such as run_list.
+const RUN_TOOLS = [
+  {
+    namespace: "run",
+    name: "list",
+    permission: "runs",
+    description:
+      "List the project's runs, newest first: each run's ID, title, state and times, whether it has a Live App, its newest screenshots and its showcases. Use a run's ID with run_open, and a screenshot's ID with screenshot_view.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    namespace: "run",
+    name: "open",
+    permission: "runs",
+    description:
+      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. This browser reaches only the run's app and showcases. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
+    input: {
+      type: "object",
+      properties: {
+        run: { type: "string", description: "The run's ID, from run_list." },
+        path: { type: "string", description: "A path on the app, such as / or /settings?tab=2. Defaults to /." },
+        showcase: { type: "string", description: "The title of one of the run's showcases, to open its newest version instead of the app." },
+      },
+      required: ["run"],
+      additionalProperties: false,
+    },
+  },
+  {
+    namespace: "screenshot",
+    name: "view",
+    // Only a profile whose model accepts images is granted this action.
+    permission: "run_screenshot",
+    description: "Look at a screenshot a run's agent or the planner took, by its ID from run_list, as an image.",
+    input: {
+      type: "object",
+      properties: { screenshot: { type: "string", description: "The screenshot's ID, such as cap_1a2b3c." } },
+      required: ["screenshot"],
+      additionalProperties: false,
+    },
+  },
+]
+
 // The tools Kingdom runs that this plugin forwards to it; each has its own
 // implementation below.
-const KINGDOM_RUN_TOOLS = new Set(["shell", "showcase_publish", ...PAGE_TOOLS.map((tool) => "page_" + tool.name)])
+const KINGDOM_RUN_TOOLS = new Set([
+  "shell",
+  "showcase_publish",
+  ...PAGE_TOOLS.map((tool) => "page_" + tool.name),
+  ...RUN_TOOLS.map((tool) => tool.namespace + "_" + tool.name),
+])
 
 // Kingdom's tool registry names every tool; this plugin keeps no list of its
 // own. OpenCode runs its own tools only after Kingdom grants the exact call. A
@@ -477,11 +528,13 @@ export default {
           return { content: [{ type: "text", text: result.text }], metadata: {} }
         },
       })
-      for (const { permission = "page", ...page } of PAGE_TOOLS) {
-        const name = "page_" + page.name
+      // Page and run tools go to Kingdom by route; each returns text, and a
+      // screenshot an image beside it.
+      const forward = (route, { namespace, permission, ...tool }) => {
+        const name = namespace + "_" + tool.name
         editor.add({
-          ...page,
-          options: { namespace: "page", permission, codemode: false },
+          ...tool,
+          options: { namespace, permission, codemode: false },
           execute: async (input, context) => {
             const identity = identityFor(context)
             await ctx.permission.assert({
@@ -492,15 +545,17 @@ export default {
               resources: [name],
               save: [],
             })
-            // Opening the app may wait for it to install and start, so the
+            // Opening an app may wait for it to install and start, so the
             // call lasts as long as the tool call does.
-            const result = await call("/v1/page/invoke", { identity, messageID: context.messageID, callID: context.id, tool: name, input }, context.signal)
+            const result = await call(route, { identity, messageID: context.messageID, callID: context.id, tool: name, input }, context.signal)
             const content = [{ type: "text", text: result.text }]
             if (result.image) content.push({ type: "file", uri: "data:image/jpeg;base64," + result.image, mime: "image/jpeg", name: "screenshot.jpg" })
             return { content, metadata: {} }
           },
         })
       }
+      for (const { permission = "page", ...page } of PAGE_TOOLS) forward("/v1/page/invoke", { namespace: "page", permission, ...page })
+      for (const tool of RUN_TOOLS) forward("/v1/run/invoke", tool)
     })
 
     return async () => {

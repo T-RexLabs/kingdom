@@ -171,6 +171,27 @@ func newBoundRun(t *testing.T) *boundRun {
 	return &boundRun{ownerFixture: f, authority: authority, identity: identity, attempt: "attempt", invoke: "invocation"}
 }
 
+// newBoundPlanner is a planner turn, "turn" of planning session "session",
+// whose request is bound and dispatched, in a project with run "run". It is
+// a boundRun whose attempt is empty.
+func newBoundPlanner(t *testing.T) *boundRun {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newOwnerFixture(t, root)
+	f.runOwner("attempt", "invocation")
+	f.planningOwner("session", "turn", "planning-invocation")
+	identity := providerexecution.RequestIdentity{InstanceID: "svc_test", Generation: "generation", Location: f.workspace, SessionID: "ses_planner", ProfileID: "kd_planner", RequestID: "msg_planner"}
+	f.bindPlanning(Prepared{ProviderSessionID: identity.SessionID, Identity: identity}, "turn", "planning-invocation")
+	authority := providerrequest.NewAuthority(f.db, time.Now)
+	if err := authority.IssueDispatch(context.Background(), identity); err != nil {
+		t.Fatal(err)
+	}
+	return &boundRun{ownerFixture: f, authority: authority, identity: identity, invoke: "planning-invocation"}
+}
+
 // recordTerminal stores the terminal the way settlement does.
 func (h *ownerFixture) recordTerminal(invocation string, terminal providerexecution.RequestTerminal) {
 	h.t.Helper()

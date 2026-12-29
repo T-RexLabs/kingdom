@@ -9,6 +9,7 @@ import (
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/captures"
 	"kingdom/internal/core/errorcatalog"
+	"kingdom/internal/runlook"
 )
 
 func (s *Server) handleListRunCaptures(w http.ResponseWriter, r *http.Request) {
@@ -26,15 +27,62 @@ func (s *Server) handleListRunCaptures(w http.ResponseWriter, r *http.Request) {
 		s.writeInternalError(w, "list run captures failed")
 		return
 	}
+	writeJSON(w, http.StatusOK, captureList(kept))
+}
+
+// handleListPlanningSessionCaptures lists the screenshots a planning
+// session's planner took of runs' pages.
+func (s *Server) handleListPlanningSessionCaptures(w http.ResponseWriter, r *http.Request) {
+	sessionID, ok := s.planningSessionOf(w, r, "api.list_planning_session_captures")
+	if !ok {
+		return
+	}
+	kept, err := s.captures.ForPlanningSession(r.Context(), sessionID)
+	if err != nil {
+		s.writeInternalError(w, "list planning session captures failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, captureList(kept))
+}
+
+// handleListPlanningSessionRuns lists the runs a planning session's planner
+// opened a page of.
+func (s *Server) handleListPlanningSessionRuns(w http.ResponseWriter, r *http.Request) {
+	sessionID, ok := s.planningSessionOf(w, r, "api.list_planning_session_runs")
+	if !ok {
+		return
+	}
+	views, err := runlook.Views(r.Context(), s.db, sessionID)
+	if err != nil {
+		s.writeInternalError(w, "list planning session runs failed")
+		return
+	}
+	list := gen.PlanningRunViewList{Runs: make([]gen.PlanningRunView, len(views))}
+	for i, view := range views {
+		list.Runs[i] = gen.PlanningRunView{RunId: view.RunID, WorkOrderTitle: view.Title, LastViewedAt: mustParseRFC3339(view.LastViewedAt)}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func captureList(kept []captures.Capture) gen.CaptureListResponse {
 	list := gen.CaptureListResponse{Captures: make([]gen.Capture, len(kept))}
 	for i, capture := range kept {
 		list.Captures[i] = gen.Capture{
-			Id: capture.ID, AttemptId: capture.AttemptID, MessageId: capture.MessageID, CallId: capture.CallID, Address: capture.Address, Title: capture.Title,
+			Id: capture.ID, RunId: capture.RunID, AttemptId: optional(capture.Taker.AttemptID), PlanningSessionId: optional(capture.Taker.PlanningSessionID),
+			MessageId: capture.MessageID, CallId: capture.CallID, Address: capture.Address, Title: capture.Title,
 			Width: capture.Width, Height: capture.Height, Sha256: capture.SHA256, SizeBytes: capture.SizeBytes,
-			Url: "/runs/" + runID + "/captures/" + capture.ID, CreatedAt: mustParseRFC3339(capture.CreatedAt),
+			Url: "/runs/" + capture.RunID + "/captures/" + capture.ID, CreatedAt: mustParseRFC3339(capture.CreatedAt),
 		}
 	}
-	writeJSON(w, http.StatusOK, list)
+	return list
+}
+
+// optional is a field that is absent when empty.
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 // handleGetRunCapture serves a screenshot to the run it belongs to. It never
@@ -45,7 +93,10 @@ func (s *Server) handleGetRunCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID, captureID := strings.TrimSpace(r.PathValue("id")), strings.TrimSpace(r.PathValue("capture_id"))
-	_, image, err := s.captures.Image(r.Context(), runID, captureID)
+	capture, image, err := s.captures.Image(r.Context(), captureID)
+	if err == nil && capture.RunID != runID {
+		err = captures.ErrNotFound
+	}
 	if errors.Is(err, captures.ErrNotFound) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "screenshot not found", action, map[string]any{"run_id": runID, "capture_id": captureID})
 		return

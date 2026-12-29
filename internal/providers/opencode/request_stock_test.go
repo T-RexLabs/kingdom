@@ -546,13 +546,13 @@ func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
 	}
 }
 
-func TestStockPlanningProfileIsOfferedReadToolsAndShowcases(t *testing.T) {
+func TestStockPlanningProfileIsOfferedItsTools(t *testing.T) {
 	h := newStockHarness(t)
 	if _, _, err := h.run("session-tools", "op-tools", "inv-tools", h.planningRequest("inv-tools", "op-tools", "TEXT:x")); err != nil {
 		t.Fatal(err)
 	}
-	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,read,showcase_publish" {
-		t.Fatalf("a planning profile must be offered only read tools and showcases: %v", offered)
+	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_press,page_resize,page_snapshot,page_type,read,run_list,run_open,showcase_publish" {
+		t.Fatalf("a planning profile must be offered only read tools, showcases and the run and page tools: %v", offered)
 	}
 }
 

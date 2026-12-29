@@ -16,8 +16,9 @@ type OwnerRecord struct {
 	Kind OwnerKind
 	// RunID, AttemptID and NodeRunID are set for a run's request.
 	RunID, AttemptID, NodeRunID string
-	// PlanningSessionID is set for a planning session's request.
-	PlanningSessionID string
+	// PlanningSessionID and PlanningOperationID, the planner's turn, are
+	// set for a planning session's request.
+	PlanningSessionID, PlanningOperationID string
 }
 
 // OwnerOf returns the canonical owner of a bound request.
@@ -29,7 +30,7 @@ func OwnerOf(ctx context.Context, q Reader, b Binding) (OwnerRecord, error) {
 	if b.Owner.Kind == OwnerRun {
 		return OwnerRecord{Kind: OwnerRun, RunID: owner.parent, AttemptID: owner.id, NodeRunID: owner.node}, nil
 	}
-	return OwnerRecord{Kind: OwnerPlanning, PlanningSessionID: owner.parent}, nil
+	return OwnerRecord{Kind: OwnerPlanning, PlanningSessionID: owner.parent, PlanningOperationID: owner.id}, nil
 }
 
 // ToolRun is one admitted call of a tool Kingdom runs inside the transaction

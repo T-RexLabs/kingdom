@@ -19,6 +19,7 @@ import (
 	"kingdom/internal/captures"
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/runlook"
 )
 
 func newTestGateway(t *testing.T, bound *boundRun) *gateway {
@@ -294,7 +295,33 @@ func (p *fakePages) Act(_ context.Context, call agentbrowser.Call) (agentbrowser
 }
 
 func pageCallBody(bound *boundRun, callID, tool string) map[string]any {
-	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "tool": tool, "input": map[string]any{}}
+	return toolCallBody(bound, callID, tool, map[string]any{})
+}
+
+func toolCallBody(bound *boundRun, callID, tool string, input map[string]any) map[string]any {
+	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "tool": tool, "input": input}
+}
+
+// fakeRuns stands in for the planner's look at the project's run "run".
+type fakeRuns struct{ listed int }
+
+func (r *fakeRuns) List(context.Context) (string, error) {
+	r.listed++
+	return "The project's runs, newest first:", nil
+}
+
+func (r *fakeRuns) Screenshot(_ context.Context, captureID string) (string, []byte, error) {
+	if captureID != "cap_1" {
+		return "", nil, errors.New("the project has no screenshot")
+	}
+	return "Screenshot cap_1 of run run.", []byte("jpeg of cap_1"), nil
+}
+
+func (r *fakeRuns) Exists(_ context.Context, runID string) error {
+	if runID != "run" {
+		return errors.New("the project has no run with that ID; run_list lists them")
+	}
+	return nil
 }
 
 func grantOutcome(t *testing.T, bound *boundRun, callID string) string {
@@ -316,7 +343,7 @@ func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
 		t.Fatalf("page call without a browser: %d %v", status, refused)
 	}
 	pages := &fakePages{}
-	g.servePages(pages)
+	g.servePages(pages, &fakeRuns{})
 	status, result := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-1", agenttools.PageOpen))
 	if status != http.StatusOK || result["text"] != "Page: the run's app at /." {
 		t.Fatalf("page call %d %v", status, result)
@@ -355,9 +382,9 @@ func TestGatewayKeepsAScreenshotWithItsReceipt(t *testing.T) {
 	capture := []byte("\x89PNG fake capture")
 	pages := &fakePages{result: agentbrowser.Result{
 		Text: "Screenshot of the run's app at /.", Image: []byte("jpeg bytes"),
-		Capture: &agentbrowser.Capture{PNG: capture, Width: 1280, Height: 800, Address: "http://localhost:51182/"},
+		Capture: &agentbrowser.Capture{RunID: "run", PNG: capture, Width: 1280, Height: 800, Address: "http://localhost:51182/"},
 	}}
-	g.servePages(pages)
+	g.servePages(pages, &fakeRuns{})
 	status, result := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-shot", agenttools.PageScreenshot))
 	if status != http.StatusOK || result["text"] != "Screenshot of the run's app at /." || result["image"] != base64.StdEncoding.EncodeToString([]byte("jpeg bytes")) {
 		t.Fatalf("screenshot %d %v", status, result)
@@ -366,15 +393,12 @@ func TestGatewayKeepsAScreenshotWithItsReceipt(t *testing.T) {
 		t.Fatalf("receipt %q", outcome)
 	}
 	kept, err := captures.NewStore(bound.db).ForRun(context.Background(), "run")
-	if err != nil || len(kept) != 1 || kept[0].CallID != "call-shot" || kept[0].AttemptID != bound.attempt || kept[0].Width != 1280 {
+	if err != nil || len(kept) != 1 || kept[0].CallID != "call-shot" || kept[0].Taker != (captures.Taker{AttemptID: bound.attempt}) || kept[0].Width != 1280 {
 		t.Fatalf("kept %+v, %v", kept, err)
 	}
-	_, image, err := captures.NewStore(bound.db).Image(context.Background(), "run", kept[0].ID)
+	_, image, err := captures.NewStore(bound.db).Image(context.Background(), kept[0].ID)
 	if err != nil || !bytes.Equal(image, capture) {
 		t.Fatalf("kept image %q, %v", image, err)
-	}
-	if _, _, err := captures.NewStore(bound.db).Image(context.Background(), "other-run", kept[0].ID); !errors.Is(err, captures.ErrNotFound) {
-		t.Fatalf("another run read the capture: %v", err)
 	}
 	pages.err = errors.New("the element of e9 is not visible")
 	if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-failed", agenttools.PageScreenshot)); status != http.StatusConflict {
@@ -392,8 +416,8 @@ func TestGatewayFailsAScreenshotItCannotKeep(t *testing.T) {
 	g := newTestGateway(t, bound)
 	g.servePages(&fakePages{result: agentbrowser.Result{
 		Text: "Screenshot of the run's app at /.", Image: []byte("jpeg bytes"),
-		Capture: &agentbrowser.Capture{Width: 1280, Height: 800, Address: "http://localhost:51182/"},
-	}})
+		Capture: &agentbrowser.Capture{RunID: "run", Width: 1280, Height: 800, Address: "http://localhost:51182/"},
+	}}, &fakeRuns{})
 	status, result := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-empty", agenttools.PageScreenshot))
 	if status != http.StatusConflict || !strings.Contains(fmt.Sprint(result["error"]), "keep the screenshot") {
 		t.Fatalf("an unkeepable screenshot: %d %v", status, result)
@@ -406,5 +430,77 @@ func TestGatewayFailsAScreenshotItCannotKeep(t *testing.T) {
 	}
 	if status, replay := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-empty", agenttools.PageScreenshot)); status != http.StatusConflict || !strings.Contains(fmt.Sprint(replay["error"]), "take another") {
 		t.Fatalf("a replayed screenshot: %d %v", status, replay)
+	}
+}
+
+// The planner lists runs, opens a run's page in its own page of that run's
+// browser, which the session then remembers, acts on that page with the page
+// tools, and keeps its screenshots as its own. It cannot open a page without
+// naming a run, and a run's agents cannot use the run tools.
+func TestGatewayLetsThePlannerLookAtRuns(t *testing.T) {
+	planner := newBoundPlanner(t)
+	g := newTestGateway(t, planner)
+	pages, runs := &fakePages{}, &fakeRuns{}
+	g.servePages(pages, runs)
+	turn := agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "turn"}
+
+	if status, result := g.post(t, "/v1/run/invoke", g.token, toolCallBody(planner, "call-list", agenttools.RunList, map[string]any{})); status != http.StatusOK || result["text"] != "The project's runs, newest first:" {
+		t.Fatalf("run_list %d %v", status, result)
+	}
+	if status, result := g.post(t, "/v1/run/invoke", g.token, toolCallBody(planner, "call-open", agenttools.RunOpen, map[string]any{"run": "run", "path": "/about"})); status != http.StatusOK || result["text"] != "Page: the run's app at /." {
+		t.Fatalf("run_open %d %v", status, result)
+	}
+	if len(pages.calls) != 1 || pages.calls[0].Owner != turn || pages.calls[0].RunID != "run" || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/about"}` {
+		t.Fatalf("browser calls %+v", pages.calls)
+	}
+	if views, err := runlook.Views(context.Background(), planner.db, "session"); err != nil || len(views) != 1 || views[0].RunID != "run" {
+		t.Fatalf("the session's views %+v, %v", views, err)
+	}
+	if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(planner, "call-snap", agenttools.PageSnapshot)); status != http.StatusOK || pages.calls[1].Owner != turn || pages.calls[1].RunID != "" {
+		t.Fatalf("page_snapshot %d, calls %+v", status, pages.calls)
+	}
+	pages.result = agentbrowser.Result{Text: "Screenshot.", Image: []byte("jpeg"), Capture: &agentbrowser.Capture{RunID: "run", PNG: []byte("\x89PNG planner"), Width: 390, Height: 844, Address: "http://localhost:51182/about"}}
+	if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(planner, "call-shot", agenttools.PageScreenshot)); status != http.StatusOK {
+		t.Fatalf("page_screenshot %d", status)
+	}
+	kept, err := captures.NewStore(planner.db).ForPlanningSession(context.Background(), "session")
+	if err != nil || len(kept) != 1 || kept[0].RunID != "run" || kept[0].Taker != (captures.Taker{PlanningSessionID: "session", PlanningOperationID: "turn"}) {
+		t.Fatalf("the planner's screenshots %+v, %v", kept, err)
+	}
+	status, result := g.post(t, "/v1/run/invoke", g.token, toolCallBody(planner, "call-view", agenttools.ScreenshotView, map[string]any{"screenshot": "cap_1"}))
+	if status != http.StatusOK || result["text"] != "Screenshot cap_1 of run run." || result["image"] != base64.StdEncoding.EncodeToString([]byte("jpeg of cap_1")) {
+		t.Fatalf("screenshot_view %d %v", status, result)
+	}
+
+	calls := len(pages.calls)
+	for _, refused := range []struct {
+		route, callID, tool string
+		input               map[string]any
+		reason              string
+	}{
+		{"/v1/run/invoke", "call-norun", agenttools.RunOpen, map[string]any{"path": "/"}, "give run"},
+		{"/v1/run/invoke", "call-badrun", agenttools.RunOpen, map[string]any{"run": "run_other"}, "no run with that ID"},
+		{"/v1/page/invoke", "call-pageopen", agenttools.PageOpen, map[string]any{}, "open a run's page with run_open"},
+	} {
+		status, result := g.post(t, refused.route, g.token, toolCallBody(planner, refused.callID, refused.tool, refused.input))
+		if status != http.StatusConflict || !strings.Contains(fmt.Sprint(result["error"]), refused.reason) {
+			t.Fatalf("%s: %d %v", refused.callID, status, result)
+		}
+		if outcome := grantOutcome(t, planner, refused.callID); outcome != "failed" {
+			t.Fatalf("%s's receipt %q", refused.callID, outcome)
+		}
+	}
+	if len(pages.calls) != calls {
+		t.Fatalf("a refused call reached the browser: %+v", pages.calls[calls:])
+	}
+
+	agent := newBoundRun(t)
+	agentGateway := newTestGateway(t, agent)
+	agentGateway.servePages(pages, runs)
+	if status, result := agentGateway.post(t, "/v1/run/invoke", agentGateway.token, toolCallBody(agent, "call-agent-list", agenttools.RunList, map[string]any{})); status != http.StatusConflict || result["error"] != "only the planner looks at other runs" {
+		t.Fatalf("an agent's run_list: %d %v", status, result)
+	}
+	if runs.listed != 1 {
+		t.Fatalf("listed %d times", runs.listed)
 	}
 }

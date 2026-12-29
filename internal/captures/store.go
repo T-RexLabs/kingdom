@@ -1,6 +1,6 @@
-// Package captures keeps the screenshots agents take of the pages their work
-// forms: the lossless PNG of each page_screenshot call, as evidence for
-// people, written with the call's receipt.
+// Package captures keeps the screenshots agents and the planner take of the
+// pages runs' work forms: the lossless PNG of each page_screenshot call, as
+// evidence for people, written with the call's receipt.
 package captures
 
 import (
@@ -22,11 +22,20 @@ const chunkBytes = 1 << 20
 // pixels, whose PNG stays below this even for noise, at 4 bytes a pixel.
 const MaxBytes = 64 << 20
 
+// Taker is who took a screenshot: a run's attempt, or one planner turn of a
+// planning session.
+type Taker struct {
+	AttemptID           string
+	PlanningSessionID   string
+	PlanningOperationID string
+}
+
 // Capture is one stored screenshot.
 type Capture struct {
-	ID        string
-	RunID     string
-	AttemptID string
+	ID string
+	// RunID is the run whose page was captured.
+	RunID string
+	Taker Taker
 	// MessageID and CallID are the page_screenshot call that took it.
 	MessageID string
 	CallID    string
@@ -45,7 +54,7 @@ type Capture struct {
 type Shot struct {
 	GrantID   string
 	RunID     string
-	AttemptID string
+	Taker     Taker
 	MessageID string
 	CallID    string
 	Address   string
@@ -67,11 +76,11 @@ func Record(ctx context.Context, tx *sql.Tx, shot Shot, now time.Time) (Capture,
 	}
 	sum := sha256.Sum256(shot.PNG)
 	capture := Capture{
-		ID: id, RunID: shot.RunID, AttemptID: shot.AttemptID, MessageID: shot.MessageID, CallID: shot.CallID, Address: shot.Address, Title: shot.Title,
+		ID: id, RunID: shot.RunID, Taker: shot.Taker, MessageID: shot.MessageID, CallID: shot.CallID, Address: shot.Address, Title: shot.Title,
 		Width: shot.Width, Height: shot.Height, SHA256: hex.EncodeToString(sum[:]), SizeBytes: len(shot.PNG), CreatedAt: now.UTC().Format(time.RFC3339Nano),
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO captures(capture_id,grant_id,run_id,attempt_id,message_id,call_id,address,title,width,height,sha256,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		capture.ID, shot.GrantID, capture.RunID, capture.AttemptID, capture.MessageID, capture.CallID, capture.Address, capture.Title, capture.Width, capture.Height, capture.SHA256, capture.SizeBytes, capture.CreatedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO captures(capture_id,grant_id,run_id,attempt_id,planning_session_id,planning_operation_id,message_id,call_id,address,title,width,height,sha256,size_bytes,created_at) VALUES(?,?,?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),?,?,?,?,?,?,?,?,?)`,
+		capture.ID, shot.GrantID, capture.RunID, shot.Taker.AttemptID, shot.Taker.PlanningSessionID, shot.Taker.PlanningOperationID, capture.MessageID, capture.CallID, capture.Address, capture.Title, capture.Width, capture.Height, capture.SHA256, capture.SizeBytes, capture.CreatedAt); err != nil {
 		return Capture{}, fmt.Errorf("record the screenshot: %w", err)
 	}
 	for index, chunk := range chunks(shot.PNG) {
@@ -101,17 +110,28 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-const captureColumns = `capture_id,run_id,attempt_id,message_id,call_id,address,title,width,height,sha256,size_bytes,created_at`
+const captureColumns = `capture_id,run_id,COALESCE(attempt_id,''),COALESCE(planning_session_id,''),COALESCE(planning_operation_id,''),message_id,call_id,address,title,width,height,sha256,size_bytes,created_at`
 
 func scan(row interface{ Scan(...any) error }) (Capture, error) {
 	var c Capture
-	err := row.Scan(&c.ID, &c.RunID, &c.AttemptID, &c.MessageID, &c.CallID, &c.Address, &c.Title, &c.Width, &c.Height, &c.SHA256, &c.SizeBytes, &c.CreatedAt)
+	err := row.Scan(&c.ID, &c.RunID, &c.Taker.AttemptID, &c.Taker.PlanningSessionID, &c.Taker.PlanningOperationID, &c.MessageID, &c.CallID, &c.Address, &c.Title, &c.Width, &c.Height, &c.SHA256, &c.SizeBytes, &c.CreatedAt)
 	return c, err
 }
 
-// ForRun returns a run's screenshots, oldest first.
+// ForRun returns the screenshots of a run's pages, its agents' and the
+// planner's, oldest first.
 func (s *Store) ForRun(ctx context.Context, runID string) ([]Capture, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+captureColumns+` FROM captures WHERE run_id=? ORDER BY created_at,capture_id`, runID)
+	return s.list(ctx, `run_id`, runID)
+}
+
+// ForPlanningSession returns the screenshots a planning session's planner
+// took, oldest first.
+func (s *Store) ForPlanningSession(ctx context.Context, sessionID string) ([]Capture, error) {
+	return s.list(ctx, `planning_session_id`, sessionID)
+}
+
+func (s *Store) list(ctx context.Context, column, id string) ([]Capture, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+captureColumns+` FROM captures WHERE `+column+`=? ORDER BY created_at,capture_id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -127,12 +147,12 @@ func (s *Store) ForRun(ctx context.Context, runID string) ([]Capture, error) {
 	return captures, rows.Err()
 }
 
-// ErrNotFound means the run has no capture with that ID.
-var ErrNotFound = errors.New("the run has no such screenshot")
+// ErrNotFound means there is no capture with that ID, or none of that run.
+var ErrNotFound = errors.New("no such screenshot")
 
-// Image returns a run's screenshot and its PNG, checked against its digest.
-func (s *Store) Image(ctx context.Context, runID, captureID string) (Capture, []byte, error) {
-	capture, err := scan(s.db.QueryRowContext(ctx, `SELECT `+captureColumns+` FROM captures WHERE run_id=? AND capture_id=?`, runID, captureID))
+// Image returns a screenshot and its PNG, checked against its digest.
+func (s *Store) Image(ctx context.Context, captureID string) (Capture, []byte, error) {
+	capture, err := scan(s.db.QueryRowContext(ctx, `SELECT `+captureColumns+` FROM captures WHERE capture_id=?`, captureID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Capture{}, nil, ErrNotFound
 	}

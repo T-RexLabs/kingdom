@@ -1,4 +1,4 @@
-package agentbrowser
+package captures
 
 import (
 	"bytes"
@@ -16,9 +16,9 @@ const (
 	modelJPEGQuality = 80
 )
 
-// modelImage is the JPEG a model sees of a PNG capture: the same pixels,
+// ModelImage is the JPEG a model sees of a PNG capture: the same pixels,
 // scaled down so the long edge is at most modelLongEdge.
-func modelImage(capture []byte) ([]byte, error) {
+func ModelImage(capture []byte) ([]byte, error) {
 	src, err := png.Decode(bytes.NewReader(capture))
 	if err != nil {
 		return nil, fmt.Errorf("read the screenshot: %w", err)

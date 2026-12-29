@@ -698,7 +698,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		_ = runtimeInstance.GracefulClose(closeCtx)
 	}()
 	if pages := runtimeInstance.Browsers(); pages != nil {
-		providerService.ServePages(pages)
+		providerService.ServePages(pages, runtimeInstance.RunLooks())
 	}
 	if startupCtx.Err() != nil {
 		if startupStopWasRequested() {

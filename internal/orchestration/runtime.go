@@ -26,6 +26,7 @@ import (
 	"kingdom/internal/preview"
 	"kingdom/internal/providerlimits"
 	"kingdom/internal/providers/opencode"
+	"kingdom/internal/runlook"
 	"kingdom/internal/runtimefs"
 	"kingdom/internal/state"
 	"kingdom/internal/workspace"
@@ -152,6 +153,15 @@ func (r *Runtime) Browsers() *agentbrowser.Manager {
 		return nil
 	}
 	return r.orchestrator.browsers
+}
+
+// RunLooks gives the planner its look at the project's runs, or is nil
+// without agent browsers, since it opens their pages in them.
+func (r *Runtime) RunLooks() *runlook.Looker {
+	if r.Browsers() == nil {
+		return nil
+	}
+	return runlook.New(r.db, r.orchestrator.previews)
 }
 
 // Previews runs the runs' live previews, or is nil without preview
