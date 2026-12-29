@@ -161,9 +161,11 @@ describe("usePreviewState", () => {
     expect(result.current.sources.map((source) => source.id)).toEqual(["live", "one"]);
   });
 
-  it("never opens itself or picks an agent's browser on its own", () => {
+  it("never opens itself or picks an agent's browser on its own, even after it was opened before", () => {
+    rememberOpenChoice("run:a", "open");
     const { result } = render({ live: false, agents: [agent("attempt-1")], showcases: [] });
     expect(result.current.layout).toBe("closed");
+    expect(result.current.selected).toBeUndefined();
     act(() => result.current.show(agentSourceId("attempt-1")));
     expect(result.current.layout).toBe("docked");
     expect(result.current.selected?.id).toBe("agent:attempt-1");

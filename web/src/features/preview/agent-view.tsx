@@ -1,7 +1,8 @@
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAgentView } from "@/api/hooks-browser";
 import { invalidateRunQuerySurfaces } from "@/api/hooks-runs";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClass } from "@/lib/status-system";
 import { usePageVisible } from "@/lib/use-page-visible";
@@ -44,7 +45,8 @@ export function AgentView({
   const queryClient = useQueryClient();
   // A page that closed leaves the pane's list of browsers.
   const onClosed = useCallback(() => invalidateRunQuerySurfaces(queryClient, runId, ["browser"]), [queryClient, runId]);
-  const view = useAgentView(runId, attemptId, visible && !closed, onClosed);
+  const [attempt, setAttempt] = useState(0);
+  const view = useAgentView(runId, attemptId, visible && !closed, onClosed, attempt);
   const state = closed || view.closed ? "closed" : view.unavailable ? "unavailable" : view.frame && view.connected ? "live" : "connecting";
   return (
     <>
@@ -72,9 +74,14 @@ export function AgentView({
         {state === "closed" ? (
           <p className="max-w-xs text-center text-sm text-foreground-muted">This agent closed its page when its step ended.</p>
         ) : state === "unavailable" ? (
-          <p role="alert" className="max-w-xs text-center text-sm text-foreground-muted">
-            The agent's page can't be watched right now. Pick it again in the list to retry.
-          </p>
+          <div className="flex max-w-xs flex-col items-center gap-3 text-center">
+            <p role="alert" className="text-sm text-foreground-muted">
+              The agent's page can't be watched right now.
+            </p>
+            <Button type="button" variant="secondary" onClick={() => setAttempt((count) => count + 1)}>
+              Retry
+            </Button>
+          </div>
         ) : view.frame ? (
           <img
             src={view.frame}
