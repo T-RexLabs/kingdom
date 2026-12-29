@@ -36,10 +36,9 @@ type noShowcases struct{}
 
 func (noShowcases) ForRun(context.Context, string) ([]showcase.Showcase, error) { return nil, nil }
 
-type noRuns struct{}
+type noOwners struct{}
 
-func (noRuns) Ended(context.Context, string) (bool, error)         { return false, nil }
-func (noRuns) AttemptActive(context.Context, string) (bool, error) { return true, nil }
+func (noOwners) Active(context.Context, agentbrowser.Owner) (bool, error) { return true, nil }
 
 // The run's browser shows its install, with what to do when it failed, and
 // the agents' open pages; watching an agent with no page open is refused.
@@ -57,7 +56,7 @@ func TestRunBrowserShowsItsInstallAndPages(t *testing.T) {
 	db := openAPIServerTestDB(t)
 	browsers, err := agentbrowser.NewManager(agentbrowser.Config{
 		DB: db, Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(), Browsers: preparingBrowsers{},
-		Previews: noPreviews{}, Showcases: noShowcases{}, Runs: noRuns{}, IdleTimeout: time.Hour,
+		Previews: noPreviews{}, Showcases: noShowcases{}, Owners: noOwners{}, IdleTimeout: time.Hour,
 		ShowcaseOrigin: "http://localhost:47101", Now: time.Now, NewID: func() string { return "browser_1" },
 	})
 	if err != nil {
@@ -70,8 +69,10 @@ func TestRunBrowserShowsItsInstallAndPages(t *testing.T) {
 		t.Fatalf("browser = %d %s", res.Code, res.Body.String())
 	}
 	for path, want := range map[string]int{
-		"/api/v1/runs/" + runID + "/browser/pages/attempt_1/view": http.StatusNotFound,
-		"/api/v1/runs/run_missing/browser":                        http.StatusNotFound,
+		"/api/v1/runs/" + runID + "/browser/pages/attempt/attempt_1/view":     http.StatusNotFound,
+		"/api/v1/runs/" + runID + "/browser/pages/planner/planning_op_1/view": http.StatusNotFound,
+		"/api/v1/runs/" + runID + "/browser/pages/someone/attempt_1/view":     http.StatusBadRequest,
+		"/api/v1/runs/run_missing/browser":                                    http.StatusNotFound,
 	} {
 		if res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: path}); res.Code != want {
 			t.Fatalf("%s = %d %s", path, res.Code, res.Body.String())

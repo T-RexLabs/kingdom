@@ -53,7 +53,7 @@ export function PreviewPane() {
   }
   if (selected.kind === "agent") {
     return runId ? (
-      <AgentView key={selected.attemptId} runId={runId} attemptId={selected.attemptId} closed={Boolean(selected.closed)} header={header} />
+      <AgentView key={selected.id} runId={runId} owner={selected.owner} closed={Boolean(selected.closed)} header={header} />
     ) : null;
   }
   if (!version) return null;

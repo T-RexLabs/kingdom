@@ -27,7 +27,7 @@ export function usePreview(): PreviewContextValue {
 export function useAgentBrowser(attemptId: string, open: boolean): (() => void) | undefined {
   const preview = useContext(PreviewContext);
   if (!preview || !open) return undefined;
-  return () => preview.show(agentSourceId(attemptId));
+  return () => preview.show(agentSourceId({ kind: "attempt", id: attemptId }));
 }
 
 export type AnchoredShowcase = { showcase: ShowcaseSource; version: ShowcaseVersionView };

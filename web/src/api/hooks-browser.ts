@@ -37,21 +37,25 @@ export type AgentViewState = {
 
 const EMPTY_VIEW: AgentViewState = { closed: false, connected: false, unavailable: false };
 
+/** Whose page in a run's browser: an agent's attempt, or a planner turn looking at the run. */
+export type PageOwner = { kind: AgentPage["owner_kind"]; id: string };
+
 /**
- * Watches one agent's page while enabled, which keeps the run's browser
+ * Watches one agent's or the planner's page while enabled, which keeps the run's browser
  * running. Frames replace each other as they come.
  */
-export function useAgentView(runId: string, attemptId: string, enabled: boolean, onClosed: () => void, attempt = 0): AgentViewState {
+export function useAgentView(runId: string, owner: PageOwner, enabled: boolean, onClosed: () => void, attempt = 0): AgentViewState {
   const [view, setView] = useState<{ key: string; state: AgentViewState }>({ key: "", state: EMPTY_VIEW });
   // A new attempt watches again from the start.
-  const key = `${runId}/${attemptId}/${attempt}`;
+  const { kind, id } = owner;
+  const key = `${runId}/${kind}/${id}/${attempt}`;
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const update = (change: Partial<AgentViewState>) =>
       setView((previous) => ({ key, state: { ...(previous.key === key ? previous.state : EMPTY_VIEW), ...change } }));
     void subscribeSSE({
-      url: `${API_BASE}/runs/${runId}/browser/pages/${encodeURIComponent(attemptId)}/view`,
+      url: `${API_BASE}/runs/${runId}/browser/pages/${kind}/${encodeURIComponent(id)}/view`,
       buildHeaders: () => buildAuthHeaders(),
       isTerminalEventType: (type) => type === "closed",
       signal: controller.signal,
@@ -82,6 +86,6 @@ export function useAgentView(runId: string, attemptId: string, enabled: boolean,
       },
     }).catch(() => {});
     return () => controller.abort();
-  }, [enabled, key, attemptId, runId, onClosed]);
+  }, [enabled, key, kind, id, runId, onClosed]);
   return view.key === key ? view.state : EMPTY_VIEW;
 }

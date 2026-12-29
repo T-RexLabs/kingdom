@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAgentView } from "@/api/hooks-browser";
+import { useAgentView, type PageOwner } from "@/api/hooks-browser";
 import { invalidateRunQuerySurfaces } from "@/api/hooks-runs";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -29,12 +29,12 @@ function pagePath(address: string) {
  */
 export function AgentView({
   runId,
-  attemptId,
+  owner,
   closed,
   header,
 }: {
   runId: string;
-  attemptId: string;
+  owner: PageOwner;
   /** The page closed while it was watched; it is not watched again. */
   closed: boolean;
   /** The pane's header, given where Open in New Tab leads now. */
@@ -46,7 +46,7 @@ export function AgentView({
   // A page that closed leaves the pane's list of browsers.
   const onClosed = useCallback(() => invalidateRunQuerySurfaces(queryClient, runId, ["browser"]), [queryClient, runId]);
   const [attempt, setAttempt] = useState(0);
-  const view = useAgentView(runId, attemptId, visible && !closed, onClosed, attempt);
+  const view = useAgentView(runId, owner, visible && !closed, onClosed, attempt);
   const state = closed || view.closed ? "closed" : view.unavailable ? "unavailable" : view.frame && view.connected ? "live" : "connecting";
   return (
     <>
