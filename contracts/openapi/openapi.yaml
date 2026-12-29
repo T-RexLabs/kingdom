@@ -5640,7 +5640,7 @@ components:
       type: object
       additionalProperties: false
       description: A screenshot an agent took of a page its work forms, kept as the lossless image its model was shown a smaller copy of.
-      required: [id, attempt_id, message_id, call_id, address, width, height, sha256, size_bytes, url, created_at]
+      required: [id, attempt_id, message_id, call_id, address, title, width, height, sha256, size_bytes, url, created_at]
       properties:
         id:
           type: string
@@ -5660,6 +5660,9 @@ components:
           type: string
           minLength: 1
           description: The page captured, such as http://localhost:51182/about.
+        title:
+          type: string
+          description: The page's title when it was captured, empty when it has none.
         width:
           type: integer
           minimum: 1

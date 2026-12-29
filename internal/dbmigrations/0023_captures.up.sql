@@ -12,6 +12,8 @@ CREATE TABLE captures (
   call_id TEXT NOT NULL CHECK (TRIM(call_id) <> ''),
   -- address is the page the agent captured, such as http://localhost:51182/about.
   address TEXT NOT NULL CHECK (TRIM(address) <> ''),
+  -- title is the page's title when it was captured, empty when it has none.
+  title TEXT NOT NULL,
   width INTEGER NOT NULL CHECK (width > 0),
   height INTEGER NOT NULL CHECK (height > 0),
   sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
