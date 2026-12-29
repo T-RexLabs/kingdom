@@ -78,18 +78,22 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	runID, err := m.place(call)
-	if err != nil {
-		return Result{}, err
-	}
-	b, err := m.acquire(runID)
+	b, t, err := m.place(call)
 	if err != nil {
 		return Result{}, err
 	}
 	defer m.end(b)
-	t := b.lockTab(call.Owner)
+	t.mu.Lock()
 	defer t.mu.Unlock()
-	page := &pageCall{m: m, runID: runID, browser: b, tab: t}
+	// The page may have closed while the call waited for it: its owner's
+	// turn or attempt ended, or the owner opened a page in another run.
+	b.mu.Lock()
+	current := b.tabs[call.Owner] == t
+	b.mu.Unlock()
+	if !current {
+		return Result{}, errors.New("this page closed while the call waited for it; open a page again")
+	}
+	page := &pageCall{m: m, runID: b.runID, browser: b, tab: t}
 	result, err := act(ctx, page)
 	if errors.Is(err, browserruntime.ErrStopped) {
 		return Result{}, errors.New("the browser stopped during this call; call the tool again to use a new one")
@@ -97,10 +101,12 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 	return result, err
 }
 
-// place returns the run whose browser the call acts in. Opening a page in
-// another run's browser than the owner's page is in moves the page: the old
-// one closes, since an owner has one page.
-func (m *Manager) place(call Call) (string, error) {
+// place returns the browser the call acts in, with the call marked in
+// progress, and the owner's tab in it. Opening a page in another run's
+// browser than the owner's page is in moves the page: the old one closes,
+// since an owner has one page. The move and the new tab happen in one step,
+// so calls that open pages in two runs at once leave one page.
+func (m *Manager) place(call Call) (*runBrowser, *agentTab, error) {
 	m.mu.Lock()
 	current := m.pages[call.Owner]
 	runID := call.RunID
@@ -109,8 +115,14 @@ func (m *Manager) place(call Call) (string, error) {
 	}
 	if runID == "" {
 		m.mu.Unlock()
-		return "", errNoPage
+		return nil, nil, noPage(call.Owner)
 	}
+	b, err := m.acquireLocked(runID)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, nil, err
+	}
+	t := b.agentTab(call.Owner)
 	var left *runBrowser
 	if call.Tool == agenttools.PageOpen {
 		if current != "" && current != runID {
@@ -122,7 +134,7 @@ func (m *Manager) place(call Call) (string, error) {
 	if left != nil {
 		left.release(call.Owner)
 	}
-	return runID, nil
+	return b, t, nil
 }
 
 // pageCall is one call's view of the agent's tab.
@@ -440,7 +452,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 // one stopped.
 func (p *pageCall) current(ctx context.Context) (*browserruntime.Tab, bool, error) {
 	if p.tab.address == "" {
-		return nil, false, errNoPage
+		return nil, false, noPage(p.tab.owner)
 	}
 	s, err := p.m.running(ctx, p.browser)
 	if err != nil {

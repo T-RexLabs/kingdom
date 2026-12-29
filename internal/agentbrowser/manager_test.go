@@ -426,6 +426,36 @@ func TestThePlannerLooksAtRunsUntilItsTurnEnds(t *testing.T) {
 	}
 }
 
+// Opening pages in two runs at once still leaves a planner turn one page:
+// the call that loses says so, and no stray page holds the other browser.
+func TestAPlannerTurnKeepsOnePageWhenItOpensTwoRunsAtOnce(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	for i := range 5 {
+		turn := plannerTurn(fmt.Sprintf("planning_op_%d", i))
+		done := make(chan error, 2)
+		for _, runID := range []string{"run_1", "run_2"} {
+			go func() {
+				_, err := f.callAs(t, turn, runID, agenttools.PageOpen, map[string]any{})
+				done <- err
+			}()
+		}
+		<-done
+		<-done
+		pages := 0
+		for _, runID := range []string{"run_1", "run_2"} {
+			for _, page := range f.manager.Status(runID).Pages {
+				if page.Owner == turn {
+					pages++
+				}
+			}
+		}
+		if pages != 1 {
+			t.Fatalf("round %d: the turn has %d pages", i, pages)
+		}
+		f.owners.finish(turn)
+	}
+}
+
 // An attempt's page and a planner turn's page are never the same page, even
 // if their IDs were equal.
 func TestAnAttemptAndAPlannerTurnNeverShareAPage(t *testing.T) {

@@ -116,7 +116,7 @@ func (l *Looker) describe(ctx context.Context, out *strings.Builder, r run) erro
 		return err
 	}
 	if declared {
-		fmt.Fprintf(out, "  Live App: %s; page_open with this run's ID starts it if it does not run.\n", l.previews.Status(r.id).State)
+		fmt.Fprintf(out, "  Live App: %s; run_open starts it if it does not run.\n", l.previews.Status(r.id).State)
 	} else {
 		out.WriteString("  Live App: none; its folder declares no preview in kingdom.yaml, or is gone.\n")
 	}
@@ -128,7 +128,7 @@ func (l *Looker) describe(ctx context.Context, out *strings.Builder, r run) erro
 		return err
 	}
 	if len(titles) > 0 {
-		fmt.Fprintf(out, "  Showcases: %s; page_open opens one by title.\n", strings.Join(titles, ", "))
+		fmt.Fprintf(out, "  Showcases: %s; run_open opens one by title.\n", strings.Join(titles, ", "))
 	}
 	return nil
 }
@@ -227,14 +227,8 @@ func (l *Looker) Screenshot(ctx context.Context, captureID string) (string, []by
 // RecordView notes in tx, the transaction of a planner's run_open receipt,
 // that the planning session looked at the run.
 func (l *Looker) RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error {
-	return RecordView(ctx, tx, sessionID, runID, now)
-}
-
-// RecordView notes in tx that the planning session looked at the run.
-func RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error {
-	at := now.UTC().Format(time.RFC3339Nano)
-	_, err := tx.ExecContext(ctx, `INSERT INTO planning_run_views(planning_session_id, run_id, first_viewed_at, last_viewed_at) VALUES(?, ?, ?, ?)
-		ON CONFLICT(planning_session_id, run_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at`, sessionID, runID, at, at)
+	_, err := tx.ExecContext(ctx, `INSERT INTO planning_run_views(planning_session_id, run_id, last_viewed_at) VALUES(?, ?, ?)
+		ON CONFLICT(planning_session_id, run_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at`, sessionID, runID, now.UTC().Format(time.RFC3339Nano))
 	return err
 }
 

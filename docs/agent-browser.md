@@ -37,7 +37,7 @@ A planner turn has one page, in the browser of the run it opened last; opening a
 
 ## Watching an Agent
 
-While an agent has a page open, the run's Preview pane lists its browser by the agent's role, such as Chief Engineer's Browser, and the live status row shows a View Browser button beside the agent. The Agent View shows what the agent sees as it changes, at most about twelve frames a second, with the page's path and size. It is for watching: the agent alone acts on the page, and Open in New Tab opens the page in your own browser. When the agent's step ends its page closes, and the Agent View says so.
+While an agent has a page open, the run's Preview pane lists its browser by the agent's role, such as Chief Engineer's Browser, and the live status row shows a View Browser button beside the agent. The Agent View shows what the agent sees as it changes, at most about twelve frames a second, with the page's path and size. It is for watching: the agent alone acts on the page, and Open in New Tab opens the page in your own browser. When the agent's step ends its page closes, and the Agent View says so. A planner turn looking at the run shows the same way, as the planner's browser.
 
 Watching keeps the run's browser running, so it never stops for being idle while someone watches. One screencast per page serves every viewer, runs only while someone watches, and drops frames a slow viewer could not take instead of queueing them.
 
