@@ -551,7 +551,7 @@ func TestScreenshotGivesTheModelAnImageAndKeepsTheCapture(t *testing.T) {
 	if !strings.Contains(shot.Text, `Screenshot of the run's app at /about titled "About": the viewport, 1280×800.`) || strings.Contains(shot.Text, "Snapshot:") {
 		t.Fatalf("screenshot text:\n%s", shot.Text)
 	}
-	if shot.Capture == nil || shot.Capture.Width != 1280 || shot.Capture.Height != 800 || shot.Capture.Address != f.app+"/about" {
+	if shot.Capture == nil || shot.Capture.Width != 1280 || shot.Capture.Height != 800 || shot.Capture.Address != f.app+"/about" || shot.Capture.Title != "About" {
 		t.Fatalf("capture %+v", shot.Capture)
 	}
 	captured, err := png.Decode(bytes.NewReader(shot.Capture.PNG))

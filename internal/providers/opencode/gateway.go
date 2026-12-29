@@ -304,7 +304,7 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 		keep = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
 			_, err := captures.Record(ctx, tx, captures.Shot{
 				GrantID: grant.ID, RunID: owner.RunID, AttemptID: owner.AttemptID, MessageID: in.MessageID, CallID: in.CallID,
-				Address: capture.Address, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
+				Address: capture.Address, Title: capture.Title, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
 			}, now)
 			return err
 		}

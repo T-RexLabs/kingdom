@@ -3345,6 +3345,8 @@ export interface components {
             call_id: string;
             /** @description The page captured, such as http://localhost:51182/about. */
             address: string;
+            /** @description The page's title when it was captured, empty when it has none. */
+            title: string;
             width: number;
             height: number;
             sha256: string;

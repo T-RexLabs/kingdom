@@ -35,7 +35,7 @@ func TestRunCapturesListAndServeTheirImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := captures.Record(context.Background(), tx, captures.Shot{GrantID: "grant-shot", RunID: runID, AttemptID: "attempt-shot", MessageID: "msg_1", CallID: "call-shot", Address: "http://localhost:51182/about", Width: 1280, Height: 800, PNG: image}, time.Now())
+	kept, err := captures.Record(context.Background(), tx, captures.Shot{GrantID: "grant-shot", RunID: runID, AttemptID: "attempt-shot", MessageID: "msg_1", CallID: "call-shot", Address: "http://localhost:51182/about", Title: "About", Width: 1280, Height: 800, PNG: image}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRunCapturesListAndServeTheirImages(t *testing.T) {
 		t.Fatalf("list = %d %s", res.Code, res.Body.String())
 	}
 	capture := list.Captures[0]
-	if capture.Id != kept.ID || capture.CallId != "call-shot" || capture.AttemptId != "attempt-shot" || capture.Width != 1280 || capture.Address != "http://localhost:51182/about" || capture.Url != "/runs/"+runID+"/captures/"+kept.ID {
+	if capture.Id != kept.ID || capture.CallId != "call-shot" || capture.AttemptId != "attempt-shot" || capture.Width != 1280 || capture.Address != "http://localhost:51182/about" || capture.Title != "About" || capture.Url != "/runs/"+runID+"/captures/"+kept.ID {
 		t.Fatalf("capture = %+v", capture)
 	}
 	res = performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1" + capture.Url})

@@ -31,8 +31,9 @@ type Result struct {
 type Capture struct {
 	PNG           []byte
 	Width, Height int
-	// Address is the page captured.
+	// Address and Title are the page captured.
 	Address string
+	Title   string
 }
 
 // Call is one page tool call of an agent in a run.
@@ -393,7 +394,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	}
 	out.WriteString("\n")
 	writeConsole(&out, tab)
-	return Result{Text: out.String(), Image: image, Capture: &Capture{PNG: shot.PNG, Width: shot.Width, Height: shot.Height, Address: page.Address}}, nil
+	return Result{Text: out.String(), Image: image, Capture: &Capture{PNG: shot.PNG, Width: shot.Width, Height: shot.Height, Address: page.Address, Title: page.Title}}, nil
 }
 
 // current is the agent's open page, reopened in a new browser if the last

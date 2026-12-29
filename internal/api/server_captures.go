@@ -29,7 +29,7 @@ func (s *Server) handleListRunCaptures(w http.ResponseWriter, r *http.Request) {
 	list := gen.CaptureListResponse{Captures: make([]gen.Capture, len(kept))}
 	for i, capture := range kept {
 		list.Captures[i] = gen.Capture{
-			Id: capture.ID, AttemptId: capture.AttemptID, MessageId: capture.MessageID, CallId: capture.CallID, Address: capture.Address,
+			Id: capture.ID, AttemptId: capture.AttemptID, MessageId: capture.MessageID, CallId: capture.CallID, Address: capture.Address, Title: capture.Title,
 			Width: capture.Width, Height: capture.Height, Sha256: capture.SHA256, SizeBytes: capture.SizeBytes,
 			Url: "/runs/" + runID + "/captures/" + capture.ID, CreatedAt: mustParseRFC3339(capture.CreatedAt),
 		}

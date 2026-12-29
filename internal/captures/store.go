@@ -31,7 +31,9 @@ type Capture struct {
 	MessageID string
 	CallID    string
 	// Address is the page captured, such as http://localhost:51182/about.
-	Address   string
+	Address string
+	// Title is the page's title, empty when it has none.
+	Title     string
 	Width     int
 	Height    int
 	SHA256    string
@@ -47,6 +49,7 @@ type Shot struct {
 	MessageID string
 	CallID    string
 	Address   string
+	Title     string
 	Width     int
 	Height    int
 	PNG       []byte
@@ -64,11 +67,11 @@ func Record(ctx context.Context, tx *sql.Tx, shot Shot, now time.Time) (Capture,
 	}
 	sum := sha256.Sum256(shot.PNG)
 	capture := Capture{
-		ID: id, RunID: shot.RunID, AttemptID: shot.AttemptID, MessageID: shot.MessageID, CallID: shot.CallID, Address: shot.Address,
+		ID: id, RunID: shot.RunID, AttemptID: shot.AttemptID, MessageID: shot.MessageID, CallID: shot.CallID, Address: shot.Address, Title: shot.Title,
 		Width: shot.Width, Height: shot.Height, SHA256: hex.EncodeToString(sum[:]), SizeBytes: len(shot.PNG), CreatedAt: now.UTC().Format(time.RFC3339Nano),
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO captures(capture_id,grant_id,run_id,attempt_id,message_id,call_id,address,width,height,sha256,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		capture.ID, shot.GrantID, capture.RunID, capture.AttemptID, capture.MessageID, capture.CallID, capture.Address, capture.Width, capture.Height, capture.SHA256, capture.SizeBytes, capture.CreatedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO captures(capture_id,grant_id,run_id,attempt_id,message_id,call_id,address,title,width,height,sha256,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		capture.ID, shot.GrantID, capture.RunID, capture.AttemptID, capture.MessageID, capture.CallID, capture.Address, capture.Title, capture.Width, capture.Height, capture.SHA256, capture.SizeBytes, capture.CreatedAt); err != nil {
 		return Capture{}, fmt.Errorf("record the screenshot: %w", err)
 	}
 	for index, chunk := range chunks(shot.PNG) {
@@ -98,11 +101,11 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-const captureColumns = `capture_id,run_id,attempt_id,message_id,call_id,address,width,height,sha256,size_bytes,created_at`
+const captureColumns = `capture_id,run_id,attempt_id,message_id,call_id,address,title,width,height,sha256,size_bytes,created_at`
 
 func scan(row interface{ Scan(...any) error }) (Capture, error) {
 	var c Capture
-	err := row.Scan(&c.ID, &c.RunID, &c.AttemptID, &c.MessageID, &c.CallID, &c.Address, &c.Width, &c.Height, &c.SHA256, &c.SizeBytes, &c.CreatedAt)
+	err := row.Scan(&c.ID, &c.RunID, &c.AttemptID, &c.MessageID, &c.CallID, &c.Address, &c.Title, &c.Width, &c.Height, &c.SHA256, &c.SizeBytes, &c.CreatedAt)
 	return c, err
 }
 
