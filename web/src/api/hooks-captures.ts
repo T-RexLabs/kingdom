@@ -28,7 +28,7 @@ export function useRunCaptures(runId: string | null) {
  */
 export function usePlanningSessionCaptures(sessionId: string | null) {
   return useQuery({
-    queryKey: sessionId ? plannerKeys.captures(sessionId) : NO_CAPTURES_KEY,
+    queryKey: sessionId ? plannerKeys.captures(sessionId) : plannerKeys.pendingCaptures(),
     queryFn: sessionId ? () => apiFetch<CaptureListResponse>(`/planning-sessions/${sessionId}/captures`) : skipToken,
     ...manualRefetchQueryOptions,
     refetchOnMount: true,

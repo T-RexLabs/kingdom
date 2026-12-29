@@ -185,6 +185,15 @@ export function usePreviewState({
       : [],
   );
 
+  const select = useCallback(
+    (sourceId: string) => {
+      const agent = agents.find((source) => source.id === sourceId);
+      if (agent) setHeldAgents((previous) => ({ ...previous, [scopeKey]: agent }));
+      setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId }));
+    },
+    [agents, scopeKey],
+  );
+
   // Opening the pane with nothing picked, as in a planner chat whose only
   // sources are those it never picks by itself, shows the first one.
   const firstId = sources[0]?.id;
@@ -194,7 +203,7 @@ export function usePreviewState({
         setExpandedScope(null);
         setSheetScope(null);
       }
-      if (next && !selected && firstId) setSelectedIds((previous) => ({ ...previous, [scopeKey]: firstId }));
+      if (next && !selected && firstId) select(firstId);
       if (!docks) {
         if (next) setSheetScope(scopeKey);
         return;
@@ -203,16 +212,7 @@ export function usePreviewState({
       rememberOpenChoice(scopeKey, nextChoice);
       setChoices((previous) => ({ ...previous, [scopeKey]: nextChoice }));
     },
-    [docks, scopeKey, selected, firstId],
-  );
-
-  const select = useCallback(
-    (sourceId: string) => {
-      const agent = agents.find((source) => source.id === sourceId);
-      if (agent) setHeldAgents((previous) => ({ ...previous, [scopeKey]: agent }));
-      setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId }));
-    },
-    [agents, scopeKey],
+    [docks, scopeKey, selected, firstId, select],
   );
 
   // Picking the newest goes back to following new versions as they arrive.

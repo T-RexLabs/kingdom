@@ -1,7 +1,5 @@
-import { useCallback, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import { useAgentView, type PageOwner } from "@/api/hooks-browser";
-import { invalidateRunQuerySurfaces } from "@/api/hooks-runs";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClass } from "@/lib/status-system";
@@ -40,19 +38,13 @@ export function AgentView({
   /** The pane's header, given where Open in New Tab leads now. */
   header(newTabHref: string | undefined): ReactNode;
 }) {
-  const { layout } = usePreview();
+  const { layout, refreshBrowsers } = usePreview();
   const visible = usePageVisible() && layout !== "closed";
-  const queryClient = useQueryClient();
-  // A page that closed leaves the pane's list of browsers: the run's, and a
-  // planner chat's list of the runs it opened.
+  // A page that closed leaves the pane's list of browsers.
   const planner = owner.kind === "planner";
-  const onClosed = useCallback(() => {
-    invalidateRunQuerySurfaces(queryClient, runId, ["browser"]);
-    if (planner) void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] === "planning-sessions" && query.queryKey[2] === "runs" });
-  }, [queryClient, runId, planner]);
   const who = planner ? "the planner" : "the agent";
   const [attempt, setAttempt] = useState(0);
-  const view = useAgentView(runId, owner, visible && !closed, onClosed, attempt);
+  const view = useAgentView(runId, owner, visible && !closed, refreshBrowsers, attempt);
   const state = closed || view.closed ? "closed" : view.unavailable ? "unavailable" : view.frame && view.connected ? "live" : "connecting";
   return (
     <>

@@ -164,6 +164,15 @@ describe("usePreviewState", () => {
     expect(result.current.sources.map((source) => source.id)).toEqual(["live:run-a", "one"]);
   });
 
+  it("keeps an agent's page it opened on as closed once it is gone", () => {
+    const { result, rerender } = render({ live: null, lookedAt: [], agents: [agent("attempt-1")], showcases: [] });
+    act(() => result.current.setOpen(true));
+    expect(result.current.selected?.id).toBe("agent:attempt:attempt-1");
+    rerender({ scopeKey: "run:a", live: null, lookedAt: [], agents: [], showcases: [], loaded: true, splitWidth: WIDE });
+    expect(result.current.selected).toMatchObject({ id: "agent:attempt:attempt-1", closed: true });
+    expect(result.current.layout).toBe("docked");
+  });
+
   it("never opens itself or picks an agent's browser on its own, even after it was opened before", () => {
     rememberOpenChoice("run:a", "open");
     const { result } = render({ live: null, lookedAt: [], agents: [agent("attempt-1")], showcases: [] });

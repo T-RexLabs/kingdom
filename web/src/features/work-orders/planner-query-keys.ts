@@ -40,6 +40,8 @@ export const plannerKeys = {
   pendingPlan: () => ["planning-sessions", PLANNER_PENDING_KEY, "plan"] as const,
   pendingVariants: () => ["planning-sessions", PLANNER_PENDING_KEY, "variants"] as const,
   pendingOperation: () => ["planning-operations", PLANNER_PENDING_KEY, "detail"] as const,
+  pendingCaptures: () => ["planning-sessions", PLANNER_PENDING_KEY, "captures"] as const,
+  pendingRuns: () => ["planning-sessions", PLANNER_PENDING_KEY, "runs"] as const,
 
   /** Exact key for the sessions list query. */
   list: (limit = PLANNER_LIST_LIMIT, search = "") => search.trim()
