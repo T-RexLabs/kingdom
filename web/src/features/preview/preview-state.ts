@@ -125,6 +125,8 @@ export function usePreviewState({
   const [sheetScope, setSheetScope] = useState<string | null>(null);
   const [expandedScope, setExpandedScope] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<PerScope<string>>({});
+  // The agent's browser last picked, kept to say it closed once its page is gone.
+  const [heldAgents, setHeldAgents] = useState<PerScope<AgentSource>>({});
   const [pickedVersions, setPickedVersions] = useState<Record<string, number>>({});
   const [frameWidths, setFrameWidths] = useState<PerScope<FrameWidth>>({});
   const [seen, setSeen] = useState<PerScope<Record<string, number>>>({});
@@ -134,15 +136,24 @@ export function usePreviewState({
   // cover the page, so it stays closed rather than flash open in the wrong place.
   const docks = splitWidth !== null && splitWidth >= MIN_CONTENT_WIDTH + MIN_PANE_WIDTH;
   const choice = choices[scopeKey] ?? readOpenChoice(scopeKey);
-  const sources = previewSources(live, agents, showcases);
+  const selectedId = selectedIds[scopeKey];
+  const held = heldAgents[scopeKey];
+  const heldClosed = held && held.id === selectedId && !agents.some((agent) => agent.id === held.id);
+  const sources = previewSources(live, heldClosed ? [...agents, { ...held, closed: true }] : agents, showcases);
+  // Only the Live App and showcases open the pane by themselves: watching an
+  // agent keeps its browser running, so it is always someone's own choice.
+  const opensItself = live || showcases.length > 0;
   const open =
-    splitWidth !== null && sources.length > 0 && (docks ? choice !== "closed" : sheetScope === scopeKey);
+    splitWidth !== null &&
+    sources.length > 0 &&
+    (docks ? choice === "open" || (choice !== "closed" && opensItself) : sheetScope === scopeKey);
   const layout: PaneLayout = !open ? "closed" : docks && expandedScope === scopeKey ? "expanded" : "docked";
 
-  // Until something is picked, the Live App, or else the newest showcase.
-  const selectedId = selectedIds[scopeKey];
+  // Until something is picked, the Live App, or else the newest showcase; an
+  // agent's browser only when nothing else is there.
   const selected =
-    sources.find((source) => source.id === selectedId) ?? (live ? sources[0] : sources[sources.length - 1]);
+    sources.find((source) => source.id === selectedId) ??
+    (live ? sources[0] : ([...sources].reverse().find((source) => source.kind === "showcase") ?? sources[0]));
   const version =
     selected?.kind === "showcase" ? shownVersion(selected, pickedVersions[versionKey(scopeKey, selected.id)]) : undefined;
 
@@ -187,8 +198,12 @@ export function usePreviewState({
   );
 
   const select = useCallback(
-    (sourceId: string) => setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId })),
-    [scopeKey],
+    (sourceId: string) => {
+      const agent = agents.find((source) => source.id === sourceId);
+      if (agent) setHeldAgents((previous) => ({ ...previous, [scopeKey]: agent }));
+      setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId }));
+    },
+    [agents, scopeKey],
   );
 
   // Picking the newest goes back to following new versions as they arrive.

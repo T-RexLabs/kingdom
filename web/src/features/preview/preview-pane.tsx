@@ -48,7 +48,9 @@ export function PreviewPane() {
     ) : null;
   }
   if (selected.kind === "agent") {
-    return runId ? <AgentView key={selected.attemptId} runId={runId} attemptId={selected.attemptId} header={header} /> : null;
+    return runId ? (
+      <AgentView key={selected.attemptId} runId={runId} attemptId={selected.attemptId} closed={Boolean(selected.closed)} header={header} />
+    ) : null;
   }
   if (!version) return null;
   return (

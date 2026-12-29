@@ -34,8 +34,11 @@ export type LiveAppSource = { kind: "live"; id: typeof LIVE_APP_ID; title: strin
 export const LIVE_APP_ID = "live";
 export const LIVE_APP_SOURCE: LiveAppSource = { kind: "live", id: LIVE_APP_ID, title: "Live App" };
 
-/** One agent's page in the run's browser, watched live. */
-export type AgentSource = { kind: "agent"; id: string; title: string; attemptId: string };
+/**
+ * One agent's page in the run's browser, watched live. A page that closed
+ * while someone watched it stays as closed until they pick another source.
+ */
+export type AgentSource = { kind: "agent"; id: string; title: string; attemptId: string; closed?: boolean };
 
 /** The pane's id for an agent's browser. */
 export function agentSourceId(attemptId: string) {
