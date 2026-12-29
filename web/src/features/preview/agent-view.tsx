@@ -1,0 +1,86 @@
+import { useCallback, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAgentView } from "@/api/hooks-browser";
+import { invalidateRunQuerySurfaces } from "@/api/hooks-runs";
+import { Spinner } from "@/components/ui/spinner";
+import { statusBadgeClass } from "@/lib/status-system";
+import { usePageVisible } from "@/lib/use-page-visible";
+import { cn } from "@/lib/utils";
+import { usePreview } from "./preview-context";
+import { PreviewToolbar } from "./preview-toolbar";
+
+/** The address an agent's page shows, as a path when it can be read as one. */
+function pagePath(address: string) {
+  try {
+    const url = new URL(address);
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return address;
+  }
+}
+
+/**
+ * One agent's page, as the agent sees it, live: what it shows and where it
+ * is. It is for watching; the agent alone acts on the page. Watching keeps
+ * the run's browser running.
+ */
+export function AgentView({
+  runId,
+  attemptId,
+  header,
+}: {
+  runId: string;
+  attemptId: string;
+  /** The pane's header, given where Open in New Tab leads now. */
+  header(newTabHref: string | undefined): ReactNode;
+}) {
+  const { layout } = usePreview();
+  const visible = usePageVisible() && layout !== "closed";
+  const queryClient = useQueryClient();
+  // A page that closed leaves the pane's list of browsers.
+  const onClosed = useCallback(() => invalidateRunQuerySurfaces(queryClient, runId, ["browser"]), [queryClient, runId]);
+  const view = useAgentView(runId, attemptId, visible, onClosed);
+  const state = view.closed ? "closed" : view.frame ? "live" : "waiting";
+  return (
+    <>
+      {header(view.page?.address)}
+      <PreviewToolbar>
+        <span
+          className={cn(
+            "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium",
+            statusBadgeClass(state === "live" ? "running" : "cancelled"),
+          )}
+        >
+          <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full bg-current", state === "live" && "motion-safe:animate-pulse")} />
+          {state === "live" ? "Live" : state === "closed" ? "Closed" : "Connecting"}
+        </span>
+        <span className="min-w-0 flex-1 truncate px-1.5 text-sm text-foreground-muted" title={view.page?.address}>
+          {view.page ? pagePath(view.page.address) : ""}
+        </span>
+        {view.page && (
+          <span className="hidden shrink-0 text-xs tabular-nums text-foreground-subtle @[24rem]:inline">
+            {view.page.width} × {view.page.height}
+          </span>
+        )}
+      </PreviewToolbar>
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background p-3">
+        {state === "closed" ? (
+          <p className="max-w-xs text-center text-sm text-foreground-muted">This agent closed its page when its step ended.</p>
+        ) : view.frame ? (
+          <img
+            src={view.frame}
+            alt={view.page?.title ? `What the agent sees: ${view.page.title}` : "What the agent sees"}
+            width={view.frameWidth}
+            height={view.frameHeight}
+            className="block h-auto max-h-full w-auto max-w-full rounded-md border border-border object-contain shadow-sm"
+          />
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-foreground-muted">
+            <Spinner className="h-4 w-4" />
+            Waiting for the agent's page…
+          </p>
+        )}
+      </div>
+    </>
+  );
+}

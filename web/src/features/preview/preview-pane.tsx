@@ -1,6 +1,7 @@
 import { ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
+import { AgentView } from "./agent-view";
 import { LiveAppView } from "./live-app-view";
 import { usePreview } from "./preview-context";
 import { PreviewSourcePicker } from "./preview-source-picker";
@@ -45,6 +46,9 @@ export function PreviewPane() {
     return runId ? (
       <LiveAppView runId={runId} header={header} frameWidth={preview.frameWidth} onFrameWidthChange={onFrameWidthChange} />
     ) : null;
+  }
+  if (selected.kind === "agent") {
+    return runId ? <AgentView key={selected.attemptId} runId={runId} attemptId={selected.attemptId} header={header} /> : null;
   }
   if (!version) return null;
   return (

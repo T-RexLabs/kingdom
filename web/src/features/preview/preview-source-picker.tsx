@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { AppWindow, Presentation } from "lucide-react";
+import { AppWindow, MonitorPlay, Presentation } from "lucide-react";
 import { PopoverListbox } from "@/components/ui/popover-listbox";
 import { SelectTriggerContent } from "@/components/ui/select-trigger";
 import { cn } from "@/lib/utils";
@@ -7,7 +7,7 @@ import type { PreviewSource } from "./preview-model";
 import { UnseenDot } from "./preview-toolbar";
 
 function SourceIcon({ source }: { source: PreviewSource }) {
-  const Icon = source.kind === "live" ? AppWindow : Presentation;
+  const Icon = source.kind === "live" ? AppWindow : source.kind === "agent" ? MonitorPlay : Presentation;
   return <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-foreground-muted" />;
 }
 
