@@ -38,9 +38,9 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 		owner := pageOwner{Owner: page.Owner, role: roles[page.Owner.ID]}
 		if page.Owner.Kind == agentbrowser.OwnerPlanner {
 			owner, err = s.findPageOwner(r.Context(), page.Owner)
-			// A planner turn whose session was deleted is gone; its page
-			// closes at the next sweep.
-			if errors.Is(err, sql.ErrNoRows) {
+			// A planner turn that ended, or whose session was deleted, is
+			// gone; its page closes at the next sweep.
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && !owner.atWork) {
 				continue
 			}
 			if err != nil {
@@ -63,6 +63,8 @@ type pageOwner struct {
 	agentbrowser.Owner
 	role            string
 	planningSession string
+	// atWork is set while the planner's turn is queued or running.
+	atWork bool
 }
 
 // planningAssistantRole is the role the planner chat speaks as.
@@ -92,7 +94,7 @@ func (s *Server) findPageOwner(ctx context.Context, owner agentbrowser.Owner) (p
 	found := pageOwner{Owner: owner}
 	if owner.Kind == agentbrowser.OwnerPlanner {
 		found.role = planningAssistantRole
-		err := s.db.QueryRowContext(ctx, `SELECT planning_session_id FROM planning_operations WHERE operation_id = ?`, owner.ID).Scan(&found.planningSession)
+		err := s.db.QueryRowContext(ctx, `SELECT planning_session_id, status IN ('queued', 'running') FROM planning_operations WHERE operation_id = ?`, owner.ID).Scan(&found.planningSession, &found.atWork)
 		return found, err
 	}
 	err := s.db.QueryRowContext(ctx, `SELECT n.required_role FROM attempt_executions a JOIN node_runs n ON n.node_run_id = a.node_run_id WHERE a.attempt_id = ?`, owner.ID).Scan(&found.role)

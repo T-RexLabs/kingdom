@@ -43,8 +43,14 @@ export function AgentView({
   const { layout } = usePreview();
   const visible = usePageVisible() && layout !== "closed";
   const queryClient = useQueryClient();
-  // A page that closed leaves the pane's list of browsers.
-  const onClosed = useCallback(() => invalidateRunQuerySurfaces(queryClient, runId, ["browser"]), [queryClient, runId]);
+  // A page that closed leaves the pane's list of browsers: the run's, and a
+  // planner chat's list of the runs it opened.
+  const planner = owner.kind === "planner";
+  const onClosed = useCallback(() => {
+    invalidateRunQuerySurfaces(queryClient, runId, ["browser"]);
+    if (planner) void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] === "planning-sessions" && query.queryKey[2] === "runs" });
+  }, [queryClient, runId, planner]);
+  const who = planner ? "the planner" : "the agent";
   const [attempt, setAttempt] = useState(0);
   const view = useAgentView(runId, owner, visible && !closed, onClosed, attempt);
   const state = closed || view.closed ? "closed" : view.unavailable ? "unavailable" : view.frame && view.connected ? "live" : "connecting";
@@ -72,11 +78,13 @@ export function AgentView({
       </PreviewToolbar>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background p-3">
         {state === "closed" ? (
-          <p className="max-w-xs text-center text-sm text-foreground-muted">This agent closed its page when its step ended.</p>
+          <p className="max-w-xs text-center text-sm text-foreground-muted">
+            {planner ? "The planner closed its page when its turn ended." : "This agent closed its page when its step ended."}
+          </p>
         ) : state === "unavailable" ? (
           <div className="flex max-w-xs flex-col items-center gap-3 text-center">
             <p role="alert" className="text-sm text-foreground-muted">
-              The agent's page can't be watched right now.
+              This page can't be watched right now.
             </p>
             <Button type="button" variant="secondary" onClick={() => setAttempt((count) => count + 1)}>
               Retry
@@ -85,7 +93,7 @@ export function AgentView({
         ) : view.frame ? (
           <img
             src={view.frame}
-            alt={view.page?.title ? `What the agent sees: ${view.page.title}` : "What the agent sees"}
+            alt={view.page?.title ? `What ${who} sees: ${view.page.title}` : `What ${who} sees`}
             width={view.frameWidth}
             height={view.frameHeight}
             className="block h-auto max-h-full w-auto max-w-full rounded-md border border-border object-contain shadow-sm"
@@ -93,7 +101,7 @@ export function AgentView({
         ) : (
           <p role="status" className="flex items-center gap-2 text-sm text-foreground-muted">
             <Spinner className="h-4 w-4" />
-            Waiting for the agent's page…
+            Waiting for {who}'s page…
           </p>
         )}
       </div>

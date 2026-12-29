@@ -79,7 +79,8 @@ func (s *Server) handleListPlanningSessionRuns(w http.ResponseWriter, r *http.Re
 }
 
 // plannerPage is the page the session's planner has open in the run's
-// browser, while its turn has one there.
+// browser, while its turn is at work and has one there; a page of a turn
+// that ended closes at the next sweep.
 func (s *Server) plannerPage(ctx context.Context, sessionID, runID string) (*gen.AgentPage, error) {
 	if s.browsers == nil {
 		return nil, nil
@@ -95,7 +96,7 @@ func (s *Server) plannerPage(ctx context.Context, sessionID, runID string) (*gen
 		if err != nil {
 			return nil, err
 		}
-		if owner.planningSession == sessionID {
+		if owner.planningSession == sessionID && owner.atWork {
 			found := agentPage(owner, page.Page)
 			return &found, nil
 		}
