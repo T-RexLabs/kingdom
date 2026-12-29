@@ -135,6 +135,11 @@ func TestToolActivityLabelsNamePageCalls(t *testing.T) {
 		{"page_screenshot", `{}`, "Taking a screenshot", "Took a screenshot"},
 		{"page_screenshot", `{"fullPage":true}`, "Taking a screenshot of the full page", "Took a screenshot of the full page"},
 		{"page_screenshot", `{"ref":"e3"}`, "Taking a screenshot of an element", "Took a screenshot of an element"},
+		{"run_list", `{}`, "Listing the runs", "Listed the runs"},
+		{"run_open", `{"run":"run_1","path":"/about"}`, "Opening /about of a run", "Opened /about of a run"},
+		{"run_open", `{"run":"run_1"}`, "Opening / of a run", "Opened / of a run"},
+		{"run_open", `{"run":"run_1","showcase":"Mockup"}`, "Opening the showcase Mockup of a run", "Opened the showcase Mockup of a run"},
+		{"screenshot_view", `{"screenshot":"cap_1"}`, "Viewing a screenshot", "Viewed a screenshot"},
 	} {
 		// A call whose input has not arrived yet reads whole too.
 		if label := ToolActivityLabel(test.tool, "pending", "", ""); strings.HasSuffix(label, " to") || !strings.Contains(label, " ") {

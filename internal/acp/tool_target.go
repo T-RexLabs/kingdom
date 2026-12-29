@@ -64,7 +64,7 @@ func target(toolName, input string) string {
 	case "showcase_publish":
 		// The page itself is no target; its title names it.
 		return strings.TrimSpace(fields.Title)
-	case "page_open":
+	case "page_open", "run_open":
 		if showcase := strings.TrimSpace(fields.Showcase); showcase != "" {
 			return "the showcase " + showcase
 		}

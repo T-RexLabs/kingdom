@@ -24,6 +24,9 @@ describe("activityStatusLine", () => {
     ["commands", [tool("shell"), tool("shell"), tool("shell")], "Running 3 commands…"],
     ["a showcase", [tool("showcase_publish")], "Publishing a showcase…"],
     ["a page", [tool("page_open"), tool("page_click")], "Looking at the page…"],
+    ["the planner listing runs", [tool("run_list")], "Looking at the runs…"],
+    ["the planner on a run's page", [tool("run_open")], "Looking at the page…"],
+    ["the planner viewing a screenshot", [tool("screenshot_view")], "Looking at a screenshot…"],
     ["an unknown tool", [tool("lsp")], "Using lsp…"],
   ])("%s", (_, items, expected) => {
     expect(activityStatusLine(items)).toBe(expected);
