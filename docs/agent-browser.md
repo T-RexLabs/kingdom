@@ -23,6 +23,12 @@ A screenshot is captured once. The model sees a JPEG of it, scaled so its long e
 
 Kingdom offers `page_screenshot` only when OpenCode lists image input among the model's capabilities. A model that takes text only still has every other page tool. The image the model saw stays in the request's stored evidence, twice, as OpenCode's events and messages carry it.
 
+## Watching an Agent
+
+While an agent has a page open, the run's Preview pane lists its browser by the agent's role, such as Chief Engineer's Browser, and the live status row shows a View Browser button beside the agent. The Agent View shows what the agent sees as it changes, at most about twelve frames a second, with the page's path and size. It is for watching: the agent alone acts on the page, and Open in New Tab opens the page in your own browser. When the agent's step ends its page closes, and the Agent View says so.
+
+Watching keeps the run's browser running, so it never stops for being idle while someone watches. One screencast per page serves every viewer, runs only while someone watches, and drops frames a slow viewer could not take instead of queueing them.
+
 ## What It Can Reach
 
 The browser runs in the same OS sandbox as the crew's commands. Its one way out is a proxy Kingdom runs for it, which forwards to the run's app and to Kingdom's showcases, any run's by its address, and refuses everything else, so a link elsewhere shows a page saying so. The app sees the address it is served at, so its links and hot reload work as in your own browser. Agents' pages never share cookies or storage, and downloads are refused.
