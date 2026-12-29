@@ -359,7 +359,9 @@ export function refreshPlannerSurfaces(
   const sessionId = operation.planning_session_id;
   if (isShowcasePublished(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.showcases(sessionId), exact: true });
   if (isScreenshotTaken(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.captures(sessionId), exact: true });
-  if (isPageCallFinished(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.runs(sessionId), exact: true });
+  // The planner opens a run's page with run_open, which the session keeps.
+  const openedRun = item.kind === "tool" && item.toolName === "run_open" && item.toolStatus === "completed";
+  if (openedRun || isPageCallFinished(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.runs(sessionId), exact: true });
 }
 
 export function patchPlannerTerminalCaches(

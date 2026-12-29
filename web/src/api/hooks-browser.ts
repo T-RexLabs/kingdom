@@ -28,7 +28,7 @@ export function useRunBrowser(runId: string | null) {
  */
 export function usePlanningSessionRuns(sessionId: string | null) {
   return useQuery({
-    queryKey: sessionId ? plannerKeys.runs(sessionId) : ["planning-sessions", "__none__", "runs"],
+    queryKey: sessionId ? plannerKeys.runs(sessionId) : plannerKeys.pendingRuns(),
     queryFn: sessionId ? () => apiFetch<PlanningRunViewList>(`/planning-sessions/${sessionId}/runs`) : skipToken,
     ...manualRefetchQueryOptions,
     refetchOnMount: true,

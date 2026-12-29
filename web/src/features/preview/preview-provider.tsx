@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShowcases, type ShowcaseScope } from "@/api/hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { usePlanningSessionRuns, useRunBrowser } from "@/api/hooks-browser";
+import { invalidateRunQuerySurfaces } from "@/api/hooks-runs";
+import { plannerKeys } from "@/features/work-orders/planner-query-keys";
 import type { AgentPage } from "@/api/hooks-types";
 import { useRunPreview } from "@/api/hooks-preview";
 import { roleIdentity, useTheme } from "@/theme";
@@ -111,6 +114,11 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
     return () => window.removeEventListener(FOCUS_PREVIEW_EVENT, onFocusPreview);
   }, [hasSources, layout, pane, setOpen]);
 
-  const value: PreviewContextValue = { ...state, setOpen, show, paneId, runId, showcases, reportSplitWidth: setSplitWidth };
+  const queryClient = useQueryClient();
+  const refreshBrowsers = useCallback(() => {
+    if (runId) invalidateRunQuerySurfaces(queryClient, runId, ["browser"]);
+    if (sessionId) void queryClient.invalidateQueries({ queryKey: plannerKeys.runs(sessionId), exact: true });
+  }, [queryClient, runId, sessionId]);
+  const value: PreviewContextValue = { ...state, setOpen, show, paneId, runId, showcases, refreshBrowsers, reportSplitWidth: setSplitWidth };
   return <PreviewContext.Provider value={value}>{children}</PreviewContext.Provider>;
 }
