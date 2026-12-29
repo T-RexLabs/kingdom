@@ -41,9 +41,10 @@ const EMPTY_VIEW: AgentViewState = { closed: false, connected: false, unavailabl
  * Watches one agent's page while enabled, which keeps the run's browser
  * running. Frames replace each other as they come.
  */
-export function useAgentView(runId: string, attemptId: string, enabled: boolean, onClosed: () => void): AgentViewState {
+export function useAgentView(runId: string, attemptId: string, enabled: boolean, onClosed: () => void, attempt = 0): AgentViewState {
   const [view, setView] = useState<{ key: string; state: AgentViewState }>({ key: "", state: EMPTY_VIEW });
-  const key = `${runId}/${attemptId}`;
+  // A new attempt watches again from the start.
+  const key = `${runId}/${attemptId}/${attempt}`;
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();

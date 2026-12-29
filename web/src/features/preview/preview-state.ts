@@ -143,17 +143,17 @@ export function usePreviewState({
   // Only the Live App and showcases open the pane by themselves: watching an
   // agent keeps its browser running, so it is always someone's own choice.
   const opensItself = live || showcases.length > 0;
+  // Until something is picked, the Live App, or else the newest showcase. An
+  // agent's browser is shown only once picked, even after a reload.
+  const selected =
+    sources.find((source) => source.id === selectedId) ??
+    (live ? sources[0] : [...sources].reverse().find((source) => source.kind === "showcase"));
   const open =
     splitWidth !== null &&
-    sources.length > 0 &&
+    selected !== undefined &&
     (docks ? choice === "open" || (choice !== "closed" && opensItself) : sheetScope === scopeKey);
   const layout: PaneLayout = !open ? "closed" : docks && expandedScope === scopeKey ? "expanded" : "docked";
 
-  // Until something is picked, the Live App, or else the newest showcase; an
-  // agent's browser only when nothing else is there.
-  const selected =
-    sources.find((source) => source.id === selectedId) ??
-    (live ? sources[0] : ([...sources].reverse().find((source) => source.kind === "showcase") ?? sources[0]));
   const version =
     selected?.kind === "showcase" ? shownVersion(selected, pickedVersions[versionKey(scopeKey, selected.id)]) : undefined;
 

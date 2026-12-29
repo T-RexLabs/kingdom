@@ -1,15 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentViewState } from "@/api/hooks-browser";
 import { AgentView } from "./agent-view";
 
 const view = vi.hoisted(() => ({ current: { closed: false, connected: false, unavailable: false } as AgentViewState }));
-const watched = vi.hoisted(() => ({ enabled: [] as boolean[] }));
+const watched = vi.hoisted(() => ({ enabled: [] as boolean[], attempts: [] as number[] }));
 
 vi.mock("@/api/hooks-browser", () => ({
-  useAgentView: (_runId: string, _attemptId: string, enabled: boolean) => {
+  useAgentView: (_runId: string, _attemptId: string, enabled: boolean, _onClosed: () => void, attempt = 0) => {
     watched.enabled.push(enabled);
+    watched.attempts.push(attempt);
     return view.current;
   },
 }));
@@ -56,5 +57,7 @@ describe("AgentView", () => {
     show({ unavailable: true, page });
     expect(screen.getByRole("alert").textContent).toContain("can't be watched right now");
     expect(screen.getByText("Unavailable")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(watched.attempts.at(-1)).toBe(1);
   });
 });
