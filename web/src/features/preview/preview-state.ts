@@ -185,12 +185,16 @@ export function usePreviewState({
       : [],
   );
 
+  // Opening the pane with nothing picked, as in a planner chat whose only
+  // sources are those it never picks by itself, shows the first one.
+  const firstId = sources[0]?.id;
   const setOpen = useCallback(
     (next: boolean) => {
       if (!next) {
         setExpandedScope(null);
         setSheetScope(null);
       }
+      if (next && !selected && firstId) setSelectedIds((previous) => ({ ...previous, [scopeKey]: firstId }));
       if (!docks) {
         if (next) setSheetScope(scopeKey);
         return;
@@ -199,7 +203,7 @@ export function usePreviewState({
       rememberOpenChoice(scopeKey, nextChoice);
       setChoices((previous) => ({ ...previous, [scopeKey]: nextChoice }));
     },
-    [docks, scopeKey],
+    [docks, scopeKey, selected, firstId],
   );
 
   const select = useCallback(
