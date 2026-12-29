@@ -180,6 +180,10 @@ describe("usePreviewState", () => {
     expect(result.current.sources.map((source) => source.id)).toEqual(["live:run-x"]);
     expect(result.current.layout).toBe("closed");
     expect(result.current.selected).toBeUndefined();
+    act(() => result.current.setOpen(true));
+    expect(result.current.selected?.id).toBe("live:run-x");
+    expect(result.current.layout).toBe("docked");
+    act(() => result.current.setOpen(false));
     act(() => result.current.show("live:run-x"));
     expect(result.current.selected).toMatchObject({ kind: "live", runId: "run-x", title: "Session Counter Live App" });
     expect(result.current.layout).toBe("docked");
