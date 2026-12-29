@@ -150,7 +150,7 @@ func TestNewRuntimeFailsWhenRequiredColumnMissing(t *testing.T) {
 	schema := []string{
 		`CREATE TABLE roles (role_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', can_spawn INTEGER NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE node_runs (node_run_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, attempt INTEGER NOT NULL, wave INTEGER NOT NULL, node_status TEXT NOT NULL, required_role TEXT NOT NULL, agent_id TEXT NOT NULL, row_version INTEGER NOT NULL DEFAULT 1, started_at TEXT, finished_at TEXT, superseded_at TEXT)`,
-		`CREATE TABLE attempt_executions (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_run_id TEXT NOT NULL, state TEXT NOT NULL, execution_mode TEXT NOT NULL DEFAULT 'provider_backed', provider_timeout_ms INTEGER NOT NULL DEFAULT 0, lease_owner TEXT NOT NULL DEFAULT '', lease_expires_at TEXT, lease_version INTEGER NOT NULL DEFAULT 0, session_ref TEXT NOT NULL DEFAULT '', provider_session_id TEXT NOT NULL DEFAULT '', active_provider_invocation_id TEXT, launch_started_at TEXT, started_at TEXT, terminal_observed_at TEXT, committed_at TEXT, failure_code TEXT NOT NULL DEFAULT '', failure_text TEXT NOT NULL DEFAULT '', progress_event_type TEXT NOT NULL DEFAULT '', progress_reason_code TEXT NOT NULL DEFAULT '', progress_at TEXT, canonical_settlement_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE attempt_executions (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_run_id TEXT NOT NULL, state TEXT NOT NULL, execution_mode TEXT NOT NULL DEFAULT 'provider_backed', lease_owner TEXT NOT NULL DEFAULT '', lease_expires_at TEXT, lease_version INTEGER NOT NULL DEFAULT 0, session_ref TEXT NOT NULL DEFAULT '', provider_session_id TEXT NOT NULL DEFAULT '', active_provider_invocation_id TEXT, launch_started_at TEXT, started_at TEXT, terminal_observed_at TEXT, committed_at TEXT, failure_code TEXT NOT NULL DEFAULT '', failure_text TEXT NOT NULL DEFAULT '', progress_event_type TEXT NOT NULL DEFAULT '', progress_reason_code TEXT NOT NULL DEFAULT '', progress_at TEXT, canonical_settlement_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE TABLE attempt_event_log (id TEXT)`,
 		`CREATE TABLE attempt_outbox (id TEXT)`,
 		`CREATE TABLE attempt_cancel_outbox (id TEXT)`,
@@ -331,8 +331,6 @@ timeouts:
   stream_inactivity_timeout: 45s
   cancel_grace_timeout: 5s
   cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
 escalation:
   retry_exhausted_target_role: coordinator
   unresolved_strategic_target_role: governance
@@ -2890,14 +2888,13 @@ func TestActivateProviderInvocationForExecutionBindsPreparedRequestToOpenInvocat
 	store := executionstore.New(db)
 	attemptID := "run_server_response_setup:implementation:1"
 	if err := store.EnqueueAttempt(context.Background(), executionstore.EnqueueAttemptRequest{
-		AttemptID:             attemptID,
-		RunID:                 "run_server_response_setup",
-		NodeRunID:             "nr_server_response_setup_1",
-		ExecutionMode:         executionstore.ExecutionModeProviderBacked,
-		CompletionMode:        executionstore.ProviderCompletionModeServerResponse,
-		ProviderTimeoutMillis: 60000,
-		SessionRef:            "session_server_response_setup",
-		CreatedAt:             now,
+		AttemptID:      attemptID,
+		RunID:          "run_server_response_setup",
+		NodeRunID:      "nr_server_response_setup_1",
+		ExecutionMode:  executionstore.ExecutionModeProviderBacked,
+		CompletionMode: executionstore.ProviderCompletionModeServerResponse,
+		SessionRef:     "session_server_response_setup",
+		CreatedAt:      now,
 	}); err != nil {
 		t.Fatalf("enqueue attempt: %v", err)
 	}
@@ -8805,7 +8802,7 @@ func TestDispatchNodeAttemptLosingProviderClaimHasNoProviderSideEffects(t *testi
 		t.Fatalf("new runtime: %v", err)
 	}
 	const attemptID = "run_dispatch_claim_lost:plan_drafting:1"
-	if err := rt.orchestrator.executionStore.EnqueueAttempt(context.Background(), executionstore.EnqueueAttemptRequest{AttemptID: attemptID, RunID: "run_dispatch_claim_lost", NodeRunID: "nr_dispatch_claim_lost_1", ExecutionMode: executionstore.ExecutionModeProviderBacked, CompletionMode: executionstore.ProviderCompletionModeServerResponse, ProviderTimeoutMillis: rt.orchestrator.providerTimeoutMillisForNode("plan_drafting", workflow.NodeClassPlanDrafting), SessionRef: sessionIDForAttempt(attemptID), CreatedAt: "2026-03-01T12:00:00Z"}); err != nil {
+	if err := rt.orchestrator.executionStore.EnqueueAttempt(context.Background(), executionstore.EnqueueAttemptRequest{AttemptID: attemptID, RunID: "run_dispatch_claim_lost", NodeRunID: "nr_dispatch_claim_lost_1", ExecutionMode: executionstore.ExecutionModeProviderBacked, CompletionMode: executionstore.ProviderCompletionModeServerResponse, SessionRef: sessionIDForAttempt(attemptID), CreatedAt: "2026-03-01T12:00:00Z"}); err != nil {
 		t.Fatalf("enqueue preclaimed attempt: %v", err)
 	}
 	if _, acquired, err := rt.orchestrator.executionStore.ClaimQueuedProviderAttempt(context.Background(), executionstore.ClaimQueuedProviderAttemptRequest{AttemptID: attemptID, LeaseOwner: "other-dispatch", LeaseUntil: "2099-03-01T12:00:00Z", ClaimedAt: "2026-03-01T12:00:01Z"}); err != nil || !acquired {
@@ -10949,286 +10946,11 @@ func TestRuntimeFinalizesRunWithTerminallyUnreachablePendingBranch(t *testing.T)
 	})
 }
 
-func TestRuntimeAppliesNodeWallClockWarningAndTimeoutFailure(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedTimeoutDiagnosticRun(t, db)
-
-	rt, err := newMemoryRuntime(t, Config{
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 150 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	seedTimeoutDiagnosticAttempt(t, db, requests)
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	testutil.Eventually(t, 25*time.Millisecond, func() error {
-		if queryEventCount(t, db, "run_timeout_diag", "attempt.timeout_warning") == 0 {
-			return fmt.Errorf("timeout warning has not been recorded")
-		}
-		var status string
-		if err := db.QueryRow(`SELECT run_status FROM workflow_runs WHERE run_id = 'run_timeout_diag'`).Scan(&status); err != nil {
-			return err
-		}
-		if status != "running" {
-			return fmt.Errorf("unproven cancellation must keep run running, got %s", status)
-		}
-		if queryEventCount(t, db, "run_timeout_diag", "attempt.failed") != 0 {
-			return fmt.Errorf("unproven cancellation must not terminalize")
-		}
-		return nil
-	})
-}
-
-// Recent durable activity keeps a timed-out attempt alive, whichever kind of
-// event recorded it.
-func TestRuntimeDoesNotFailTimedOutAttemptWhileRecordedActivityRemainsRecent(t *testing.T) {
-	tests := []struct{ name, eventType, reasonCode, payload string }{
-		{"provider activity", "attempt.activity", "provider_activity", `{"kind":"kingdom.tool","label":"Processing"}`},
-		{"stream progress", "attempt.progress", "stream_event", `{"text":"still working"}`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			db := testdb.Open(t)
-			requests := seedTimeoutDiagnosticRun(t, db)
-			seedTimeoutDiagnosticEvent(t, db, tt.eventType, tt.reasonCode, tt.payload, time.Now().UTC().Format(time.RFC3339Nano))
-
-			adapter := &timeoutCancelObserverAdapter{}
-			rt, err := NewRuntime(Config{
-				WorkspaceRoot:    t.TempDir(),
-				DB:               db,
-				Paths:            DefaultBootstrapPaths(repoRoot(t)),
-				Provider:         fixtureProvider(db, adapter),
-				DispatchInterval: 25 * time.Millisecond,
-			})
-			if err != nil {
-				t.Fatalf("new runtime: %v", err)
-			}
-			rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-			rt.orchestrator.streamInactivity = 800 * time.Millisecond
-
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-
-			if err := rt.Start(ctx); err != nil {
-				t.Fatalf("start runtime: %v", err)
-			}
-			seedTimeoutDiagnosticAttempt(t, db, requests)
-			defer func() {
-				if err := rt.Close(); err != nil {
-					t.Fatalf("close runtime: %v", err)
-				}
-			}()
-
-			time.Sleep(250 * time.Millisecond)
-
-			if status := queryRunStatus(t, db, "run_timeout_diag"); status != "running" {
-				t.Fatalf("expected run to remain running while %s is recent, got %q", tt.name, status)
-			}
-			if count := queryEventCount(t, db, "run_timeout_diag", "attempt.failed"); count != 0 {
-				t.Fatalf("expected no timeout failure while %s is recent, got %d failure events", tt.name, count)
-			}
-			if adapter.cancelCalls() != 0 {
-				t.Fatalf("expected no cancel call while %s is recent, got %d", tt.name, adapter.cancelCalls())
-			}
-		})
-	}
-}
-
-func TestRuntimeDoesNotFailTimedOutAttemptWhileStreamProgressRemainsRecent(t *testing.T) {
-	db := testdb.Open(t)
-	seedReadyDispatchNodeRun(t, db, readyDispatchNodeRunSeed{
-		RunID:        "run_timeout_stream_live",
-		WorkOrderID:  "work_order_timeout_stream_live",
-		WorkflowID:   "wfdef_timeout_stream_live",
-		NodeRunID:    "nr_timeout_stream_live_1",
-		NodeID:       "implementation",
-		NodeClass:    workflow.NodeClassDelegatedExecution,
-		RequiredRole: "builder",
-		AgentID:      "agent_timeout_stream_live",
-		RoleIDs:      []string{"builder", "plan-author"},
-		ExtraAgents: []readyDispatchAgentSeed{{
-			AgentID: "agent_council_timeout_stream_live",
-			RoleID:  "plan-author",
-		}},
-	})
-
-	projectRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(projectRoot, "README.md"), []byte("seed\n"), 0o644); err != nil {
-		t.Fatalf("write timeout stream project seed file: %v", err)
-	}
-	adapter := &streamingTimeoutExecutionAdapter{
-		progressTexts: []string{"still working"},
-		started:       make(chan struct{}),
-	}
-	rt, err := newMemoryRuntime(t, Config{
-		DB:               db,
-		Provider:         fixtureProvider(db, adapter),
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		YoloOutputRoot:   projectRoot,
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["implementation"] = 120 * time.Millisecond
-	rt.orchestrator.streamInactivity = 500 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-
-	select {
-	case <-adapter.started:
-	case <-time.After(testutil.HangTimeout):
-		t.Fatal("timed out waiting for provider execution to start")
-	}
-
-	testutil.Eventually(t, 10*time.Millisecond, func() error {
-		var count int
-		if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE attempt_id = 'run_timeout_stream_live:implementation:1' AND reason_code = 'stream_event'`).Scan(&count); err != nil {
-			return err
-		}
-		if count == 0 {
-			return fmt.Errorf("waiting for durable stream progress")
-		}
-		return nil
-	})
-
-	time.Sleep(180 * time.Millisecond)
-	if status := queryRunStatus(t, db, "run_timeout_stream_live"); status != "running" {
-		t.Fatalf("expected run to remain running while real stream progress is recent, got %q", status)
-	}
-	if adapter.cancelCalls() != 0 {
-		t.Fatalf("expected no timeout cancellation while stream progress is recent, got %d", adapter.cancelCalls())
-	}
-
-	awaitRunStatus(t, db, "run_timeout_stream_live", 25*time.Millisecond, func(status string) error {
-		if status != "failed" {
-			return fmt.Errorf("run_timeout_stream_live status=%s", status)
-		}
-		if adapter.cancelCalls() == 0 {
-			return fmt.Errorf("expected timeout cancellation after stream progress went inactive")
-		}
-		return nil
-	})
-}
-
-func TestRuntimeFailsTimedOutAttemptAfterRecentActivityGoesInactive(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedTimeoutDiagnosticRun(t, db)
-	seedTimeoutDiagnosticEvent(t, db, "attempt.activity", "provider_activity", `{"kind":"kingdom.tool","label":"Processing"}`, time.Now().UTC().Format(time.RFC3339Nano))
-
-	adapter := &streamingTimeoutExecutionAdapter{}
-	requests.respondWith(adapter)
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot:    t.TempDir(),
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		Provider:         requests.provider,
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-	rt.orchestrator.streamInactivity = 150 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	seedTimeoutDiagnosticAttempt(t, db, requests)
-	startTimeoutDiagnosticWorker(t, rt)
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	awaitRunStatus(t, db, "run_timeout_diag", 25*time.Millisecond, func(status string) error {
-		if status != "succeeded" {
-			var totalGuards, unresolvedGuards int
-			var handoffPending, recoveryRequired string
-			_ = db.QueryRow(`SELECT COUNT(1), COALESCE(SUM(CASE WHEN lifecycle <> 'quiescent' THEN 1 ELSE 0 END), 0) FROM provider_process_guards WHERE attempt_id = 'run_timeout_diag:work_intake:1'`).Scan(&totalGuards, &unresolvedGuards)
-			_ = db.QueryRow(`SELECT COALESCE(terminal_handoff_pending_at, ''), COALESCE(terminal_recovery_required_at, '') FROM provider_invocations WHERE provider_invocation_id = ?`, timeoutDiagnosticProviderInvocationID).Scan(&handoffPending, &recoveryRequired)
-			return fmt.Errorf("run_timeout_diag status=%s guards=%d unresolved=%d pending=%q recovery=%q", status, totalGuards, unresolvedGuards, handoffPending, recoveryRequired)
-		}
-		if adapter.cancelCalls() == 0 {
-			return fmt.Errorf("expected cancel call after recent activity went inactive")
-		}
-		return nil
-	})
-}
-
-func TestRuntimeIgnoresRuntimeObservationAsTimeoutKeepalive(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedTimeoutDiagnosticRun(t, db)
-	seedTimeoutDiagnosticEvent(t, db, "attempt.progress", "runtime_observation", `{"execution_diagnostics":{"event_count":3,"execution_path_diagnostics_snapshot":{"stdout_event_count":7,"step_finish_seen":true,"last_stdout_event_at":"2026-03-01T12:00:00Z"}}}`, time.Now().UTC().Format(time.RFC3339Nano))
-
-	adapter := &streamingTimeoutExecutionAdapter{}
-	requests.respondWith(adapter)
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot:    t.TempDir(),
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		Provider:         requests.provider,
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-	rt.orchestrator.streamInactivity = 150 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	seedTimeoutDiagnosticAttempt(t, db, requests)
-	startTimeoutDiagnosticWorker(t, rt)
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	awaitRunStatus(t, db, "run_timeout_diag", 25*time.Millisecond, func(status string) error {
-		if status != "succeeded" {
-			return fmt.Errorf("run_timeout_diag status=%s", status)
-		}
-		if adapter.cancelCalls() == 0 {
-			return fmt.Errorf("expected timeout path to cancel even with runtime observation events present")
-		}
-		return nil
-	})
-}
-
-func TestRuntimeSkipsTimeoutForTerminalObservedDurableAttempt(t *testing.T) {
+// A running attempt is only observed: it has no total duration limit, and only
+// its provider request stops it, once that request is silent.
+func TestRuntimeObservesButNeverEndsALongRunningAttempt(t *testing.T) {
 	db := testdb.Open(t)
 	seedRunForTimeoutDiagnostics(t, db)
-	mustExec(t, db, `UPDATE attempt_executions SET state = 'terminal_observed', terminal_observed_at = '2026-03-01T12:00:00Z', updated_at = '2026-03-01T12:00:00Z' WHERE attempt_id = 'run_timeout_diag:work_intake:1'`)
-
 	adapter := &timeoutCancelObserverAdapter{}
 	rt, err := NewRuntime(Config{
 		WorkspaceRoot: t.TempDir(),
@@ -11239,32 +10961,30 @@ func TestRuntimeSkipsTimeoutForTerminalObservedDurableAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-	rt.orchestrator.streamInactivity = 150 * time.Millisecond
-
 	latest, err := rt.orchestrator.loadLatestAttempts(context.Background(), "run_timeout_diag")
 	if err != nil {
 		t.Fatalf("load latest attempts: %v", err)
 	}
-	if err := rt.orchestrator.enforceRunningAttemptTimeouts(context.Background(), runSnapshot{RunID: "run_timeout_diag", RunStatus: "running"}, latest, time.Now().UTC().Add(time.Second).Format(time.RFC3339)); err != nil {
-		t.Fatalf("enforce running attempt timeouts: %v", err)
-	}
-
-	if got := queryRunStatus(t, db, "run_timeout_diag"); got != "running" {
-		t.Fatalf("expected run to remain running while durable attempt is terminal_observed, got %q", got)
+	later := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
+	if err := rt.orchestrator.observeRunningAttempts(context.Background(), runSnapshot{RunID: "run_timeout_diag", RunStatus: "running"}, latest, later); err != nil {
+		t.Fatalf("observe running attempts: %v", err)
 	}
 	if got := queryNodeStatus(t, db, "nr_timeout_diag_1"); got != "running" {
-		t.Fatalf("expected node row to remain running pending completion projection, got %q", got)
+		t.Fatalf("a day-old silent attempt was ended: node %q", got)
 	}
 	if count := queryEventCount(t, db, "run_timeout_diag", "attempt.failed"); count != 0 {
-		t.Fatalf("expected no timeout failure event for terminal_observed attempt, got %d", count)
+		t.Fatalf("attempt.failed events: %d", count)
 	}
 	if adapter.cancelCalls() != 0 {
-		t.Fatalf("expected no cancel for terminal_observed durable attempt, got %d", adapter.cancelCalls())
+		t.Fatalf("the attempt was cancelled %d times", adapter.cancelCalls())
+	}
+	var observations int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE attempt_id = 'run_timeout_diag:work_intake:1' AND reason_code = 'runtime_observation'`).Scan(&observations); err != nil || observations != 1 {
+		t.Fatalf("runtime observations %d %v", observations, err)
 	}
 }
 
-func TestProviderActivityTimeoutRecencyUsesRuntimeObservationTime(t *testing.T) {
+func TestProviderActivityRecencyUsesRuntimeObservationTime(t *testing.T) {
 	db := testdb.Open(t)
 	seedRunForTimeoutDiagnostics(t, db)
 
@@ -11301,9 +11021,9 @@ func TestProviderActivityTimeoutRecencyUsesRuntimeObservationTime(t *testing.T) 
 		OccurredAt:     "2026-03-01T11:00:00Z",
 	})
 
-	active, err := state.HasRecentTimeoutActivity(context.Background(), db, "nr_timeout_diag_1", receivedAt.Add(time.Second), 5*time.Second)
+	active, err := state.HasRecentExecutionLiveness(context.Background(), db, "nr_timeout_diag_1", receivedAt.Add(time.Second), 5*time.Second)
 	if err != nil {
-		t.Fatalf("has recent timeout activity: %v", err)
+		t.Fatalf("has recent execution liveness: %v", err)
 	}
 	if !active {
 		t.Fatal("expected stale provider occurrence to count when runtime received the activity recently")
@@ -11316,367 +11036,6 @@ func TestProviderActivityTimeoutRecencyUsesRuntimeObservationTime(t *testing.T) 
 	if createdAt != receivedAt.Format(time.RFC3339Nano) {
 		t.Fatalf("expected provider activity event created_at to use runtime observation time %q, got %q", receivedAt.Format(time.RFC3339Nano), createdAt)
 	}
-}
-
-func TestTimeoutWarningSequencesAfterDurableStreamProgress(t *testing.T) {
-	db := testdb.Open(t)
-	seedRunForTimeoutDiagnostics(t, db)
-
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot: t.TempDir(),
-		DB:            db,
-		Paths:         DefaultBootstrapPaths(repoRoot(t)),
-		Provider:      fixtureProvider(db, &timeoutCancelObserverAdapter{}),
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	latest, err := rt.orchestrator.loadLatestAttempts(context.Background(), "run_timeout_diag")
-	if err != nil {
-		t.Fatalf("load latest attempts: %v", err)
-	}
-	attempt := latest["work_intake"]
-	result := asyncExecutionResult{
-		run:       runSnapshot{RunID: "run_timeout_diag", RunStatus: "running"},
-		node:      nodeDefinition{NodeID: "work_intake", RequiredRole: "governance", NodeClass: "work_intake"},
-		attempt:   attempt,
-		attemptID: "run_timeout_diag:work_intake:1",
-	}
-
-	if err := rt.orchestrator.appendDurableStreamProgress(context.Background(), result, "still working"); err != nil {
-		t.Fatalf("append durable stream progress: %v", err)
-	}
-	if err := rt.orchestrator.emitTimeoutWarningIfNeeded(context.Background(), result.run, attempt, result.attemptID, time.Now().UTC().Format(time.RFC3339), 200*time.Millisecond, 120*time.Millisecond); err != nil {
-		t.Fatalf("emit timeout warning: %v", err)
-	}
-
-	var streamSeq, warningSeq int
-	if err := db.QueryRow(`SELECT seq FROM events WHERE attempt_id = 'run_timeout_diag:work_intake:1' AND reason_code = 'stream_event'`).Scan(&streamSeq); err != nil {
-		t.Fatalf("query stream progress seq: %v", err)
-	}
-	if err := db.QueryRow(`SELECT seq FROM events WHERE attempt_id = 'run_timeout_diag:work_intake:1' AND event_type = 'attempt.timeout_warning'`).Scan(&warningSeq); err != nil {
-		t.Fatalf("query timeout warning seq: %v", err)
-	}
-	if warningSeq != streamSeq+1 {
-		t.Fatalf("expected timeout warning seq to follow stream progress seq, got stream=%d warning=%d", streamSeq, warningSeq)
-	}
-}
-
-func TestRuntimeEnforcesPersistedProviderTimeoutWhenPolicyLookupMissing(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedTimeoutDiagnosticRun(t, db)
-
-	rt, err := newMemoryRuntime(t, Config{
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts = map[string]time.Duration{}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	seedTimeoutDiagnosticAttempt(t, db, requests)
-	mustExec(t, db, `UPDATE attempt_executions SET provider_timeout_ms = 120 WHERE attempt_id = 'run_timeout_diag:work_intake:1'`)
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	testutil.Eventually(t, 25*time.Millisecond, func() error {
-		if queryEventCount(t, db, "run_timeout_diag", "attempt.timeout_warning") == 0 {
-			return fmt.Errorf("timeout warning has not been recorded")
-		}
-		var status string
-		if err := db.QueryRow(`SELECT run_status FROM workflow_runs WHERE run_id = 'run_timeout_diag'`).Scan(&status); err != nil {
-			return err
-		}
-		if status != "running" {
-			return fmt.Errorf("unproven cancellation must keep run running, got %s", status)
-		}
-		return nil
-	})
-}
-
-func TestRuntimeSettlesTimedOutAttemptAtomicallyAfterCancellation(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedTimeoutDiagnosticRun(t, db)
-
-	adapter := &streamingTimeoutExecutionAdapter{}
-	requests.respondWith(adapter)
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot:    t.TempDir(),
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		Provider:         requests.provider,
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	seedTimeoutDiagnosticAttempt(t, db, requests)
-	startTimeoutDiagnosticWorker(t, rt)
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	awaitRunStatus(t, db, "run_timeout_diag", 25*time.Millisecond, func(status string) error {
-		if status != "succeeded" {
-			return fmt.Errorf("run_timeout_diag status=%s", status)
-		}
-		if adapter.cancelCalls() == 0 {
-			return fmt.Errorf("expected adapter cancel to be invoked for timed-out attempt")
-		}
-		requests := adapter.cancelRequestsSnapshot()
-		if len(requests) == 0 {
-			return fmt.Errorf("expected cancel request payload to be captured")
-		}
-		last := requests[len(requests)-1]
-		if last != "run_timeout_diag:work_intake:1" {
-			return fmt.Errorf("expected cancel attempt id run_timeout_diag:work_intake:1, got %q", last)
-		}
-		var expectedSessionID string
-		if err := db.QueryRow(`SELECT provider_session_id FROM provider_invocations WHERE provider_invocation_id = ?`, timeoutDiagnosticProviderInvocationID).Scan(&expectedSessionID); err != nil {
-			return err
-		}
-		payload := queryLatestEventPayload(t, db, "run_timeout_diag:work_intake:1", "attempt.failed")
-		providerDiag, ok := payload["provider_diagnostics"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("expected provider_diagnostics map in timeout failure payload, got %#v", payload["provider_diagnostics"])
-		}
-		execDiag, ok := providerDiag["execution_diagnostics"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("expected execution_diagnostics map in timeout failure payload, got %#v", providerDiag["execution_diagnostics"])
-		}
-		if strings.TrimSpace(fmt.Sprint(execDiag["attempt_id"])) != "run_timeout_diag:work_intake:1" {
-			return fmt.Errorf("expected execution diagnostics attempt id, got %#v", execDiag["attempt_id"])
-		}
-		if execDiag["request_dispatched"] != true || execDiag["request_admission_closed"] != true {
-			return fmt.Errorf("expected durable request facts in execution diagnostics, got %#v", execDiag)
-		}
-		cancelDiag, ok := providerDiag["cancel_diagnostics"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("expected cancel_diagnostics map in timeout failure payload, got %#v", providerDiag["cancel_diagnostics"])
-		}
-		if strings.TrimSpace(fmt.Sprint(cancelDiag["session_id"])) != expectedSessionID {
-			return fmt.Errorf("expected cancel diagnostics session id %q, got %#v", expectedSessionID, cancelDiag["session_id"])
-		}
-		return nil
-	})
-
-	const attemptID = "run_timeout_diag:work_intake:1"
-	var attemptState, settlementID string
-	if err := db.QueryRow(`SELECT state, canonical_settlement_id FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(&attemptState, &settlementID); err != nil {
-		t.Fatalf("query atomically settled timeout attempt: %v", err)
-	}
-	if attemptState != "committed_failure" || settlementID != executionstore.ProviderCompletionSettlementID(timeoutDiagnosticProviderInvocationID) {
-		t.Fatalf("expected canonical timeout failure, got state=%q settlement=%q", attemptState, settlementID)
-	}
-	var settlementOutcome, failureCode, diagnosticsJSON string
-	if err := db.QueryRow(`SELECT outcome, failure_reason_code, provider_diagnostics_json FROM provider_completion_settlements WHERE settlement_id = ?`, settlementID).Scan(&settlementOutcome, &failureCode, &diagnosticsJSON); err != nil {
-		t.Fatalf("query timeout settlement: %v", err)
-	}
-	if settlementOutcome != "failed" || failureCode != "timeout" {
-		t.Fatalf("expected failed timeout settlement, got outcome=%q reason=%q", settlementOutcome, failureCode)
-	}
-	var diagnostics map[string]any
-	if err := json.Unmarshal([]byte(diagnosticsJSON), &diagnostics); err != nil {
-		t.Fatalf("decode timeout settlement diagnostics: %v", err)
-	}
-	if _, ok := diagnostics["execution_diagnostics"].(map[string]any); !ok {
-		t.Fatalf("expected durable execution diagnostics, got %#v", diagnostics)
-	}
-	if _, ok := diagnostics["cancel_diagnostics"].(map[string]any); !ok {
-		t.Fatalf("expected durable cancel diagnostics, got %#v", diagnostics)
-	}
-
-	var evidencePayload string
-	if err := db.QueryRow(`SELECT payload_json FROM provider_completion_evidence WHERE provider_invocation_id = ? AND evidence_kind = 'stream_observation'`, timeoutDiagnosticProviderInvocationID).Scan(&evidencePayload); err != nil {
-		t.Fatalf("query timeout stream evidence: %v", err)
-	}
-	var evidence struct {
-		CompletionMode executionstore.ProviderCompletionMode `json:"completion_mode"`
-		LeaseOwner     string                                `json:"lease_owner"`
-		LeaseVersion   int64                                 `json:"lease_version"`
-		Observation    opencode.InvocationStreamObservation  `json:"observation"`
-	}
-	if err := json.Unmarshal([]byte(evidencePayload), &evidence); err != nil {
-		t.Fatalf("decode timeout stream evidence: %v", err)
-	}
-	if evidence.CompletionMode != executionstore.ProviderCompletionModeServerResponse || evidence.LeaseOwner != "runtime_orchestrator" || evidence.LeaseVersion != 1 {
-		t.Fatalf("unexpected durable timeout lineage: %#v", evidence)
-	}
-	if !evidence.Observation.TimedOut {
-		t.Fatalf("timeout observation was not recorded: %#v", evidence.Observation)
-	}
-
-	for table, condition := range map[string]string{
-		"provider_completion_settlements": "attempt_id = ?",
-		"provider_completion_evidence":    "attempt_id = ? AND evidence_kind = 'stream_observation'",
-		"token_usage":                     "attempt_id = ?",
-		"attempt_event_log":               "attempt_id = ? AND event_type = 'attempt.failed'",
-		"attempt_outbox":                  "attempt_id = ?",
-	} {
-		var count int
-		if err := db.QueryRow(`SELECT COUNT(1) FROM `+table+` WHERE `+condition, attemptID).Scan(&count); err != nil {
-			t.Fatalf("count timeout rows in %s: %v", table, err)
-		}
-		if count != 1 {
-			t.Fatalf("expected one timeout row in %s, got %d", table, count)
-		}
-	}
-}
-
-func TestTimeoutCancellationRaceCommitsExactlyOneOutcome(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedRunForTimeoutDiagnostics(t, db)
-
-	adapter := &cancellationCompletionRaceAdapter{
-		started:   make(chan struct{}),
-		cancelled: make(chan struct{}),
-	}
-	requests.respondWith(adapter)
-	rt, err := NewRuntime(Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), Provider: requests.provider, WorkspaceRoot: t.TempDir()})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	attempt := startTimeoutDiagnosticWorker(t, rt)
-	const attemptID = "run_timeout_diag:work_intake:1"
-	select {
-	case <-adapter.started:
-	case <-time.After(testutil.HangTimeout):
-		t.Fatal("timed out waiting for race provider execution")
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	if err := rt.orchestrator.failTimedOutAttempt(context.Background(), runSnapshot{RunID: "run_timeout_diag", RunStatus: "running"}, attempt, attemptID, now, 200*time.Millisecond, 120*time.Millisecond); err != nil {
-		t.Fatalf("settle timeout during cancellation race: %v", err)
-	}
-	testutil.Eventually(t, 10*time.Millisecond, func() error {
-		if len(rt.orchestrator.inflightAttemptIDs()) != 0 {
-			return fmt.Errorf("provider completion remains in flight")
-		}
-		return nil
-	})
-
-	var outcome, reasonCode string
-	if err := db.QueryRow(`SELECT outcome, failure_reason_code FROM provider_completion_settlements WHERE attempt_id = ?`, attemptID).Scan(&outcome, &reasonCode); err != nil {
-		t.Fatalf("query cancellation race settlement: %v", err)
-	}
-	if outcome != "failed" || reasonCode != "timeout" {
-		t.Fatalf("expected timeout to win cancellation race, got outcome=%q reason=%q", outcome, reasonCode)
-	}
-	var totalTokens, reasoningTokens int64
-	if err := db.QueryRow(`SELECT total_tokens, reasoning_tokens FROM token_usage WHERE attempt_id = ?`, attemptID).Scan(&totalTokens, &reasoningTokens); err != nil {
-		t.Fatalf("query cancellation race token usage: %v", err)
-	}
-	if totalTokens != 21 || reasoningTokens != 5 {
-		t.Fatalf("expected timeout settlement to retain provider usage, got total=%d reasoning=%d", totalTokens, reasoningTokens)
-	}
-	for table, condition := range map[string]string{
-		"provider_completion_settlements": "attempt_id = ?",
-		"provider_completion_evidence":    "attempt_id = ? AND evidence_kind = 'stream_observation'",
-		"attempt_event_log":               "attempt_id = ? AND event_type = 'attempt.failed'",
-		"attempt_outbox":                  "attempt_id = ?",
-	} {
-		var count int
-		if err := db.QueryRow(`SELECT COUNT(1) FROM `+table+` WHERE `+condition, attemptID).Scan(&count); err != nil {
-			t.Fatalf("count cancellation race rows in %s: %v", table, err)
-		}
-		if count != 1 {
-			t.Fatalf("expected exactly one cancellation race outcome in %s, got %d", table, count)
-		}
-	}
-}
-
-func TestCancelTimedOutAttemptReportsPersistedProviderSessionID(t *testing.T) {
-	t.Parallel()
-
-	db := testdb.Open(t)
-	seedRunForTimeoutDiagnostics(t, db)
-	store := executionstore.New(db)
-	attemptID := "run_timeout_diag:work_intake:1"
-	mustExec(t, db, `UPDATE attempt_executions SET provider_session_id = 'ses_timeout_real' WHERE attempt_id = ?`, attemptID)
-
-	adapter := &timeoutCancelObserverAdapter{}
-	loop := orchestrationLoop{
-		provider:       fixtureProvider(db, adapter),
-		executionStore: store,
-		cancelGrace:    50 * time.Millisecond,
-		cancelForce:    50 * time.Millisecond,
-	}
-	diagnostics, err := loop.cancelTimedOutAttempt(context.Background(), attemptID)
-	if err != nil {
-		t.Fatalf("cancel timed out attempt: %v", err)
-	}
-	requests := adapter.cancelRequestsSnapshot()
-	if len(requests) != 1 {
-		t.Fatalf("expected one cancel request, got %d", len(requests))
-	}
-	if strings.TrimSpace(fmt.Sprint(diagnostics["session_id"])) != "ses_timeout_real" {
-		t.Fatalf("expected diagnostics session_id ses_timeout_real, got %#v", diagnostics["session_id"])
-	}
-}
-
-func TestRuntimeKeepsTimedOutAttemptPendingWhenAdapterCannotProveOwnership(t *testing.T) {
-	db := testdb.Open(t)
-	requests := seedTimeoutDiagnosticRun(t, db)
-
-	adapter := &attemptNotFoundTimeoutAdapter{}
-	rt, err := NewRuntime(Config{
-		WorkspaceRoot:    t.TempDir(),
-		DB:               db,
-		Paths:            DefaultBootstrapPaths(repoRoot(t)),
-		Provider:         fixtureProvider(db, adapter),
-		DispatchInterval: 25 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatalf("new runtime: %v", err)
-	}
-	rt.orchestrator.nodeTimeouts["work_intake"] = 120 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := rt.Start(ctx); err != nil {
-		t.Fatalf("start runtime: %v", err)
-	}
-	seedTimeoutDiagnosticAttempt(t, db, requests)
-	defer func() {
-		if err := rt.Close(); err != nil {
-			t.Fatalf("close runtime: %v", err)
-		}
-	}()
-
-	testutil.Eventually(t, 25*time.Millisecond, func() error {
-		if queryEventCount(t, db, "run_timeout_diag", "attempt.timeout_warning") == 0 {
-			return fmt.Errorf("timeout warning has not been recorded")
-		}
-		var status string
-		if err := db.QueryRow(`SELECT run_status FROM workflow_runs WHERE run_id = 'run_timeout_diag'`).Scan(&status); err != nil {
-			return err
-		}
-		if status != "running" {
-			return fmt.Errorf("missing adapter ownership must not terminalize, got %s", status)
-		}
-		return nil
-	})
 }
 
 func TestLoadActiveRunsDecodesPublishMode(t *testing.T) {
@@ -11843,14 +11202,14 @@ func TestProviderPolicyAccessorReturnsDefensiveCopy(t *testing.T) {
 
 	first := rt.ProviderPolicy()
 	first.ModelPolicy.FallbackStrategy = "tampered"
-	first.Timeouts.NodeWallClock["work_intake"] = "1ms"
+	first.AgentPolicy.RoleAgents["builder"] = "tampered"
 
 	second := rt.ProviderPolicy()
 	if second.ModelPolicy.FallbackStrategy == "tampered" {
 		t.Fatal("provider policy fallback_strategy should be immutable from accessor")
 	}
-	if second.Timeouts.NodeWallClock["work_intake"] == "1ms" {
-		t.Fatal("provider policy node_wall_clock should be immutable from accessor")
+	if second.AgentPolicy.RoleAgents["builder"] == "tampered" {
+		t.Fatal("provider policy role_agents should be immutable from accessor")
 	}
 }
 
@@ -12936,19 +12295,6 @@ func startTimeoutDiagnosticWorker(t *testing.T, rt *Runtime) nodeAttempt {
 		expectedLeaseVersion: attempt.LeaseVersion,
 	})
 	return attempt
-}
-
-func seedTimeoutDiagnosticEvent(t *testing.T, db *sql.DB, eventType, reasonCode, payloadJSON, createdAt string) {
-	t.Helper()
-	if strings.TrimSpace(payloadJSON) == "" {
-		payloadJSON = `{}`
-	}
-	if strings.TrimSpace(createdAt) == "" {
-		createdAt = time.Now().UTC().Format(time.RFC3339Nano)
-	}
-	eventID := fmt.Sprintf("evt_timeout_diag_%d", time.Now().UnixNano())
-	seq := 2 + queryEventCountForAttempt(t, db, "run_timeout_diag:work_intake:1")
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO events (event_id, run_id, run_event_seq, node_run_id, attempt_id, schema_version, event_type, seq, payload_json, actor_id, role_id, authority_source, reason_code, reason_text, correlation_id, causation_id, prev_hash, entry_hash, created_at) VALUES ('%s', 'run_timeout_diag', COALESCE((SELECT MAX(run_event_seq) FROM events WHERE run_id = 'run_timeout_diag'), 0) + 1, 'nr_timeout_diag_1', 'run_timeout_diag:work_intake:1', 'v1', '%s', %d, '%s', 'runtime_orchestrator', 'governance', 'runtime.orchestrator', '%s', 'seed timeout diagnostic activity', 'corr_%s', 'caus_%s', 'prev_%s', 'entry_%s', '%s')`, eventID, eventType, seq, payloadJSON, reasonCode, eventID, eventID, eventID, eventID, createdAt))
 }
 
 func queryEventCountForAttempt(t *testing.T, db *sql.DB, attemptID string) int {

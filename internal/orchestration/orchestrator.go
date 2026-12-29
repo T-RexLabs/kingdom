@@ -59,7 +59,6 @@ type orchestrationLoop struct {
 	tokenUsage                         *state.TokenUsageStore
 	planningOutputs                    *state.RunPlanningOutputStore
 	executionStore                     *executionstore.Store
-	nodeTimeouts                       map[string]time.Duration
 	firstEventTimeout                  time.Duration
 	streamInactivity                   time.Duration
 	cancelGrace                        time.Duration
@@ -259,26 +258,25 @@ type edgeDefinition struct {
 }
 
 type nodeAttempt struct {
-	NodeRunID             string
-	NodeID                string
-	Attempt               int
-	Wave                  int
-	NodeStatus            string
-	TransitionReasonCode  string
-	TransitionAuthority   string
-	RequiredRole          string
-	AgentID               string
-	StartedAt             sql.NullString
-	HasExecutionRecord    bool
-	DurableState          string
-	ExecutionMode         executionstore.ExecutionMode
-	CompletionMode        executionstore.ProviderCompletionMode
-	ProviderTimeoutMillis int64
-	SessionRef            string
-	ProviderSessionID     string
-	ProviderInvocationID  string
-	LeaseOwner            string
-	LeaseVersion          int64
+	NodeRunID            string
+	NodeID               string
+	Attempt              int
+	Wave                 int
+	NodeStatus           string
+	TransitionReasonCode string
+	TransitionAuthority  string
+	RequiredRole         string
+	AgentID              string
+	StartedAt            sql.NullString
+	HasExecutionRecord   bool
+	DurableState         string
+	ExecutionMode        executionstore.ExecutionMode
+	CompletionMode       executionstore.ProviderCompletionMode
+	SessionRef           string
+	ProviderSessionID    string
+	ProviderInvocationID string
+	LeaseOwner           string
+	LeaseVersion         int64
 }
 
 type asyncExecutionResult struct {
@@ -366,7 +364,7 @@ func marshalAsyncExecutionAttemptEventPayload(result asyncExecutionResult, reaso
 	return marshalExecutionAttemptEventPayload(result.attemptID, result.node.NodeID, result.attempt.NodeRunID, result.attempt.Attempt, reasonCode, extra)
 }
 
-func newOrchestrationLoop(db *sql.DB, provider opencode.Provider, sessionManager *state.SessionManager, fsStore *runtimefs.Store, outputValidator *state.WorkerOutputValidator, eventSchemas *schemas.Set, nodeTimeouts map[string]time.Duration, streamInactivity time.Duration, cancelGrace time.Duration, cancelForce time.Duration, yoloOutputRoot string, policy rolecomm.Policy, providerPolicy providerpolicy.Policy, retryEngine *retryengine.Engine, governanceMode string, autonomousApprovals bool, publishMode string, worktreeRetention time.Duration, closeMode *runtimeCloseMode) *orchestrationLoop {
+func newOrchestrationLoop(db *sql.DB, provider opencode.Provider, sessionManager *state.SessionManager, fsStore *runtimefs.Store, outputValidator *state.WorkerOutputValidator, eventSchemas *schemas.Set, streamInactivity time.Duration, cancelGrace time.Duration, cancelForce time.Duration, yoloOutputRoot string, policy rolecomm.Policy, providerPolicy providerpolicy.Policy, retryEngine *retryengine.Engine, governanceMode string, autonomousApprovals bool, publishMode string, worktreeRetention time.Duration, closeMode *runtimeCloseMode) *orchestrationLoop {
 	registry := state.NewAgentRegistry(db)
 	mailbox := state.NewMailboxStore(db, eventSchemas)
 	return &orchestrationLoop{
@@ -385,7 +383,6 @@ func newOrchestrationLoop(db *sql.DB, provider opencode.Provider, sessionManager
 		tokenUsage:             state.NewTokenUsageStore(db),
 		planningOutputs:        state.NewRunPlanningOutputStore(db),
 		executionStore:         executionstore.New(db),
-		nodeTimeouts:           cloneDurationMap(nodeTimeouts),
 		streamInactivity:       streamInactivity,
 		cancelGrace:            defaultDuration(cancelGrace, 5*time.Second),
 		cancelForce:            defaultDuration(cancelForce, 10*time.Second),
@@ -540,7 +537,7 @@ func (o *orchestrationLoop) processRun(ctx context.Context, run runSnapshot) err
 	if err != nil {
 		return err
 	}
-	if err := o.enforceRunningAttemptTimeouts(ctx, run, latestAttempts, now); err != nil {
+	if err := o.observeRunningAttempts(ctx, run, latestAttempts, now); err != nil {
 		return err
 	}
 	if _, err := o.transitionService().ReleaseDueWorkOrderRetries(ctx, run.RunID, now); err != nil {
@@ -569,7 +566,7 @@ func (o *orchestrationLoop) processRun(ctx context.Context, run runSnapshot) err
 	if err != nil {
 		return err
 	}
-	if err := o.enforceRunningAttemptTimeouts(ctx, run, latestAttempts, now); err != nil {
+	if err := o.observeRunningAttempts(ctx, run, latestAttempts, now); err != nil {
 		return err
 	}
 	if err := o.dispatchReadyNodes(ctx, run, nodes, latestAttempts, now); err != nil {
@@ -937,7 +934,6 @@ func (o *orchestrationLoop) loadLatestAttempts(ctx context.Context, runID string
 		        COALESCE(ae.state, '') AS durable_state,
 		        COALESCE(ae.execution_mode, 'provider_backed') AS execution_mode,
 		        COALESCE(ae.completion_mode, '') AS completion_mode,
-		        COALESCE(ae.provider_timeout_ms, 0) AS provider_timeout_ms,
 		        COALESCE(ae.session_ref, '') AS session_ref,
 		        COALESCE(ae.provider_session_id, '') AS provider_session_id,
 		        COALESCE(ae.active_provider_invocation_id, '') AS active_provider_invocation_id,
@@ -962,7 +958,7 @@ func (o *orchestrationLoop) loadLatestAttempts(ctx context.Context, runID string
 		var attempt nodeAttempt
 		var executionMode, completionMode string
 		var hasExecutionRecord int
-		if err := rows.Scan(&attempt.NodeRunID, &attempt.NodeID, &attempt.Attempt, &attempt.Wave, &attempt.NodeStatus, &attempt.TransitionReasonCode, &attempt.TransitionAuthority, &attempt.RequiredRole, &attempt.AgentID, &attempt.StartedAt, &hasExecutionRecord, &attempt.DurableState, &executionMode, &completionMode, &attempt.ProviderTimeoutMillis, &attempt.SessionRef, &attempt.ProviderSessionID, &attempt.ProviderInvocationID, &attempt.LeaseOwner, &attempt.LeaseVersion); err != nil {
+		if err := rows.Scan(&attempt.NodeRunID, &attempt.NodeID, &attempt.Attempt, &attempt.Wave, &attempt.NodeStatus, &attempt.TransitionReasonCode, &attempt.TransitionAuthority, &attempt.RequiredRole, &attempt.AgentID, &attempt.StartedAt, &hasExecutionRecord, &attempt.DurableState, &executionMode, &completionMode, &attempt.SessionRef, &attempt.ProviderSessionID, &attempt.ProviderInvocationID, &attempt.LeaseOwner, &attempt.LeaseVersion); err != nil {
 			return nil, err
 		}
 		attempt.HasExecutionRecord = hasExecutionRecord != 0
@@ -1060,17 +1056,6 @@ func (o *orchestrationLoop) emitCommunicationMessage(ctx context.Context, req co
 		CreatedAt:   strings.TrimSpace(req.OccurredAt),
 	})
 	return err
-}
-
-func cloneDurationMap(input map[string]time.Duration) map[string]time.Duration {
-	if len(input) == 0 {
-		return map[string]time.Duration{}
-	}
-	copyMap := make(map[string]time.Duration, len(input))
-	for key, value := range input {
-		copyMap[key] = value
-	}
-	return copyMap
 }
 
 func composeAttemptID(runID, nodeID string, attempt int) string {

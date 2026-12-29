@@ -111,8 +111,8 @@ func TestMigrationBaselineSchema(t *testing.T) {
 	if !columnExists(t, db, "workflow_runs", "publish_mode") {
 		t.Fatal("expected workflow_runs.publish_mode column to exist after up migration")
 	}
-	if !columnExists(t, db, "attempt_executions", "provider_timeout_ms") {
-		t.Fatal("expected attempt_executions.provider_timeout_ms column to exist after up migration")
+	if columnExists(t, db, "attempt_executions", "provider_timeout_ms") {
+		t.Fatal("expected attempt_executions.provider_timeout_ms to be dropped by its migration")
 	}
 	if !columnExists(t, db, "attempt_executions", "active_provider_invocation_id") {
 		t.Fatal("expected attempt_executions.active_provider_invocation_id column to exist after up migration")
@@ -838,6 +838,7 @@ func TestBootstrapMigrationScaffoldMatchesCanonicalMigrations(t *testing.T) {
 		"0017_planning_session_origins.up.sql",
 		"0018_provider_tool_grants.up.sql",
 		"0019_provider_session_removals.up.sql",
+		"0020_drop_attempt_provider_timeout.up.sql",
 	}
 	if strings.Join(canonicalNames, ",") != strings.Join(expectedNames, ",") {
 		t.Fatalf("expected canonical migration sequence %v, got %v", expectedNames, canonicalNames)

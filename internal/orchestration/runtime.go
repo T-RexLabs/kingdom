@@ -225,10 +225,6 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 	}
 
 	outputValidator := state.NewWorkerOutputValidator(cfg.DB, schemaSet)
-	nodeTimeouts, err := parseNodeWallClockTimeouts(providerCfg.Timeouts.NodeWallClock)
-	if err != nil {
-		return nil, fmt.Errorf("parse provider node wall-clock timeouts: %w", err)
-	}
 	firstEventTimeout, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, err := providerCfg.ExecutionTimeouts()
 	if err != nil {
 		return nil, fmt.Errorf("parse provider execution timeouts: %w", err)
@@ -245,7 +241,7 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 	}
 	closeMode := newRuntimeCloseMode()
 
-	orchestrator := newOrchestrationLoop(cfg.DB, cfg.Provider, sessionManager, fsStore, outputValidator, schemaSet, nodeTimeouts, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, cfg.YoloOutputRoot, roleCommPolicy, providerCfg, retryPlanEngine, cfg.GovernanceMode, autonomousApprovals, cfg.PublishMode, cfg.WorktreeRetention, closeMode)
+	orchestrator := newOrchestrationLoop(cfg.DB, cfg.Provider, sessionManager, fsStore, outputValidator, schemaSet, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, cfg.YoloOutputRoot, roleCommPolicy, providerCfg, retryPlanEngine, cfg.GovernanceMode, autonomousApprovals, cfg.PublishMode, cfg.WorktreeRetention, closeMode)
 	orchestrator.guardianRuntimeRoot = strings.TrimSpace(cfg.GuardianRuntimeRoot)
 	orchestrator.firstEventTimeout = firstEventTimeout
 	runtimeInstance := &Runtime{
@@ -1119,7 +1115,6 @@ func (r *Runtime) RetryEngine() *retryengine.Engine {
 func (r *Runtime) ProviderPolicy() providerpolicy.Policy {
 	copy := r.providerPolicy
 	copy.AgentPolicy.RoleAgents = cloneStringMap(r.providerPolicy.AgentPolicy.RoleAgents)
-	copy.Timeouts.NodeWallClock = cloneStringMap(r.providerPolicy.Timeouts.NodeWallClock)
 	return copy
 }
 
@@ -1158,7 +1153,6 @@ func ensureDurableExecutionSchema(db *sql.DB) error {
 			"node_run_id",
 			"state",
 			"execution_mode",
-			"provider_timeout_ms",
 			"lease_owner",
 			"lease_expires_at",
 			"lease_version",
@@ -1327,23 +1321,4 @@ func cloneStringMap(source map[string]string) map[string]string {
 	}
 
 	return cloned
-}
-
-func parseNodeWallClockTimeouts(source map[string]string) (map[string]time.Duration, error) {
-	parsed := make(map[string]time.Duration, len(source))
-	for nodeID, raw := range source {
-		normalizedNodeID := strings.TrimSpace(nodeID)
-		if normalizedNodeID == "" {
-			continue
-		}
-		durationValue, err := time.ParseDuration(strings.TrimSpace(raw))
-		if err != nil {
-			return nil, fmt.Errorf("node %q timeout parse failed: %w", normalizedNodeID, err)
-		}
-		if durationValue <= 0 {
-			return nil, fmt.Errorf("node %q timeout must be > 0", normalizedNodeID)
-		}
-		parsed[normalizedNodeID] = durationValue
-	}
-	return parsed, nil
 }

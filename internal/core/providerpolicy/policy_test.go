@@ -44,8 +44,6 @@ timeouts:
   stream_inactivity_timeout: 45s
   cancel_grace_timeout: 5s
   cancel_force_timeout: 10s
-  node_wall_clock:
-    work_intake: 5m
 escalation:
   retry_exhausted_target_role: coordinator
   unresolved_strategic_target_role: governance
@@ -62,6 +60,7 @@ escalation:
 		{name: "invalid duration", from: "first_event_timeout: 20s", to: "first_event_timeout: nope", wantErr: "duration"},
 		{name: "dead letter not required", from: "dead_letter_required: true", to: "dead_letter_required: false", wantErr: "/escalation/dead_letter_required"},
 		{name: "unknown timeout field", from: "timeouts:\n", to: "timeouts:\n  session_start_timeout: 30s\n", wantErr: "session_start_timeout"},
+		{name: "removed step budget", from: "timeouts:\n", to: "timeouts:\n  node_wall_clock:\n    work_intake: 5m\n", wantErr: "node_wall_clock"},
 		{name: "unknown model policy field", from: "model_policy:\n", to: "model_policy:\n  preferred_models:\n    governance: github-copilot/gpt-5.4-mini\n", wantErr: "preferred_models"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

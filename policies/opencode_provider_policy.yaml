@@ -27,12 +27,6 @@ timeouts:
   stream_inactivity_timeout: 10m
   cancel_grace_timeout: 5s
   cancel_force_timeout: 10s
-  node_wall_clock:
-    advisor_consultation: 8m
-    advisory_synthesis: 10m
-    plan_drafting: 15m
-    delegated_execution: 20m
-    validation_gates: 20m
 
 escalation:
   retry_exhausted_target_role: coordinator

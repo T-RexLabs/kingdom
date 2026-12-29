@@ -11,68 +11,6 @@ import (
 	"kingdom/internal/timestamporder"
 )
 
-func TestHasRecentTimeoutActivity(t *testing.T) {
-	t.Parallel()
-	providerActivity := executionActivitySeed{
-		EventType:  "attempt.activity",
-		ReasonCode: "provider_activity",
-		Payload:    `{"kind":"kingdom.tool","label":"Processing"}`,
-		CreatedAt:  "2026-03-01T12:00:20Z",
-	}
-	futureActivity := providerActivity
-	futureActivity.CreatedAt = "2026-03-01T12:02:30Z"
-	fractionalActivity := providerActivity
-	fractionalActivity.CreatedAt = "2026-03-01T12:00:00.500Z"
-	for _, tc := range []struct {
-		name   string
-		event  executionActivitySeed
-		now    string
-		window time.Duration
-		want   bool
-	}{
-		{name: "provider activity counts", event: providerActivity, now: "2026-03-01T12:00:30Z", window: 15 * time.Second, want: true},
-		{name: "stream progress counts", event: executionActivitySeed{
-			EventType:  "attempt.progress",
-			ReasonCode: "stream_event",
-			Payload:    `{"text":"still working"}`,
-			ActorID:    "runtime",
-			Authority:  "runtime.event_bridge",
-			CreatedAt:  "2026-03-01T12:00:20Z",
-		}, now: "2026-03-01T12:00:30Z", window: 15 * time.Second, want: true},
-		{name: "completion observation counts", event: executionActivitySeed{
-			EventType:  "attempt.progress",
-			ReasonCode: "runtime_completion_observation",
-			Payload:    `{"phase":"provider_export_reconciliation_started"}`,
-			CreatedAt:  "2026-03-01T12:00:20Z",
-		}, now: "2026-03-01T12:00:30Z", window: 15 * time.Second, want: true},
-		{name: "activity after a fractional-second cutoff counts", event: fractionalActivity, now: "2026-03-01T12:00:01Z", window: time.Second, want: true},
-		{name: "future-dated activity is ignored", event: futureActivity, now: "2026-03-01T12:00:30Z", window: time.Hour, want: false},
-		{name: "runtime observation alone is ignored", event: executionActivitySeed{
-			EventType:  "attempt.progress",
-			ReasonCode: "runtime_observation",
-			Payload:    `{"execution_diagnostics":{"event_count":3,"execution_path_diagnostics_snapshot":{"stdout_event_count":7,"step_finish_seen":true,"last_stdout_event_at":"2026-03-01T12:00:20Z"}}}`,
-			CreatedAt:  "2026-03-01T12:00:20Z",
-		}, now: "2026-03-01T12:00:30Z", window: 15 * time.Second, want: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			db := testdb.Open(t)
-			seedMinimumGraph(t, db)
-			event := tc.event
-			event.EventID = "evt_activity"
-			insertExecutionActivityEvent(t, db, event)
-
-			active, err := HasRecentTimeoutActivity(context.Background(), db, "nr_1", mustParseRFC3339(t, tc.now), tc.window)
-			if err != nil {
-				t.Fatalf("has recent timeout activity: %v", err)
-			}
-			if active != tc.want {
-				t.Fatalf("recent timeout activity = %v, want %v", active, tc.want)
-			}
-		})
-	}
-}
-
 func TestRecentExecutionActivityQueryUsesNodeRunIndex(t *testing.T) {
 	t.Parallel()
 
@@ -98,7 +36,7 @@ func TestRecentExecutionActivityQueryUsesNodeRunIndex(t *testing.T) {
 	)
 }
 
-func TestHasRecentTimeoutActivityScansPastSyntheticObservationOverflow(t *testing.T) {
+func TestHasRecentExecutionLivenessScansPastSyntheticObservationOverflow(t *testing.T) {
 	t.Parallel()
 
 	db := testdb.Open(t)
@@ -123,12 +61,12 @@ func TestHasRecentTimeoutActivityScansPastSyntheticObservationOverflow(t *testin
 		})
 	}
 
-	active, err := HasRecentTimeoutActivity(context.Background(), db, "nr_1", mustParseRFC3339(t, "2026-03-01T12:01:11Z"), 2*time.Minute)
+	active, err := HasRecentExecutionLiveness(context.Background(), db, "nr_1", mustParseRFC3339(t, "2026-03-01T12:01:11Z"), 2*time.Minute)
 	if err != nil {
-		t.Fatalf("has recent timeout activity after synthetic overflow: %v", err)
+		t.Fatalf("has recent execution liveness after synthetic overflow: %v", err)
 	}
 	if !active {
-		t.Fatal("expected timeout activity scan to find recent provider activity past synthetic observation overflow")
+		t.Fatal("expected the liveness scan to find recent provider activity past synthetic observation overflow")
 	}
 }
 

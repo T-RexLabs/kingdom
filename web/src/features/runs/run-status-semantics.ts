@@ -194,7 +194,6 @@ export function attemptEventIconKey(event: Pick<TimelineEvent, "event_type" | "r
 		case "attempt.resume_queued":
 		case "attempt.final_rework_queued":
 			return "rotate";
-			case "attempt.timeout_warning":
 			case "attempt.recovery_blocked":
 				return "alert";
 			case "attempt.progress":
@@ -235,8 +234,6 @@ export function attemptEventLabelFragment(event: Pick<TimelineEvent, "event_type
 			return "final governance rework queued";
 		case "attempt.progress":
 			return liveLabel ?? "execution update";
-		case "attempt.timeout_warning":
-			return "approaching timeout";
 		case "attempt.recovery_blocked":
 			return "recovery blocked";
 		default:

@@ -238,7 +238,7 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 	rows, err := o.db.QueryContext(ctx, `SELECT ae.attempt_id, ae.run_id, ae.node_run_id, ae.completion_mode, ae.session_ref,
 		pi.provider_invocation_id, ae.lease_owner, ae.lease_version, nr.node_id, nr.required_role,
 		nr.attempt, nr.agent_id, nr.wave, nr.node_status, COALESCE(nr.started_at, ''), wn.node_class,
-		ae.state, ae.provider_timeout_ms, ae.provider_session_id, ae.base_snapshot_id, ae.result_snapshot_id,
+		ae.state, ae.provider_session_id, ae.base_snapshot_id, ae.result_snapshot_id,
 		EXISTS (SELECT 1 FROM attempt_cancel_outbox aco WHERE aco.attempt_id = ae.attempt_id AND aco.status = 'pending'),
 		pi.terminal_recovery_required_at IS NOT NULL AND pi.terminal_recovery_reason = 'runtime_stopped'
 		FROM attempt_executions ae
@@ -263,7 +263,7 @@ func (o *orchestrationLoop) settleLostProviderTerminalHandoffsPass(ctx context.C
 			&result.providerInvocationID, &result.expectedLeaseOwner, &result.expectedLeaseVersion,
 			&result.node.NodeID, &result.node.RequiredRole,
 			&result.attempt.Attempt, &result.attempt.AgentID, &result.attempt.Wave, &result.attempt.NodeStatus, &startedAt,
-			&nodeClass, &attemptState, &result.attempt.ProviderTimeoutMillis, &providerSessionID, &baseSnapshotID, &resultSnapshotID, &cancelPending, &runtimeStopped,
+			&nodeClass, &attemptState, &providerSessionID, &baseSnapshotID, &resultSnapshotID, &cancelPending, &runtimeStopped,
 		); err != nil {
 			return cursor, 0, err
 		}
