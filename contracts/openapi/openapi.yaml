@@ -2113,17 +2113,22 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
-  /runs/{id}/browser/pages/{attempt_id}/view:
+  /runs/{id}/browser/pages/{owner_kind}/{owner_id}/view:
     get:
       tags: [runs]
       operationId: streamRunAgentView
-      summary: Watch one agent's page over SSE.
+      summary: Watch one agent's or the planner's page over SSE.
       description: |
-        Sends a `page` event with the agent's page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt ends.
+        Sends a `page` event with the page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt or the planner's turn ends.
         A watcher keeps the run's browser running; a slow one skips frames.
       parameters:
         - $ref: "#/components/parameters/RunId"
-        - name: attempt_id
+        - name: owner_kind
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PageOwnerKind"
+        - name: owner_id
           in: path
           required: true
           schema:
@@ -5708,19 +5713,30 @@ components:
           items:
             $ref: "#/components/schemas/AgentPage"
 
+    PageOwnerKind:
+      type: string
+      enum: [attempt, planner]
+      description: Whose page it is. `attempt` is an agent of the run; `planner` is one turn of a planner chat looking at the run.
+
     AgentPage:
       type: object
       additionalProperties: false
-      required: [attempt_id, role, address, title, width, height]
+      required: [owner_kind, owner_id, role, address, title, width, height]
       properties:
-        attempt_id:
+        owner_kind:
+          $ref: "#/components/schemas/PageOwnerKind"
+        owner_id:
           type: string
           minLength: 1
-          description: The run attempt whose agent has the page open.
+          description: The run attempt, or the planner's turn, that has the page open.
         role:
           type: string
           minLength: 1
-          description: The role of that attempt's agent, such as builder.
+          description: The role of the agent, such as builder, or planning-assistant for the planner.
+        planning_session_id:
+          type: string
+          minLength: 1
+          description: The planner chat whose turn has the page open. Present only for the planner.
         address:
           type: string
           minLength: 1

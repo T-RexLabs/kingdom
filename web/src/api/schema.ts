@@ -1517,7 +1517,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/runs/{id}/browser/pages/{attempt_id}/view": {
+    "/runs/{id}/browser/pages/{owner_kind}/{owner_id}/view": {
         parameters: {
             query?: never;
             header?: never;
@@ -1525,8 +1525,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Watch one agent's page over SSE.
-         * @description Sends a `page` event with the agent's page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt ends.
+         * Watch one agent's or the planner's page over SSE.
+         * @description Sends a `page` event with the page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt or the planner's turn ends.
          *     A watcher keeps the run's browser running; a slow one skips frames.
          */
         get: operations["streamRunAgentView"];
@@ -3384,11 +3384,19 @@ export interface components {
             /** @description The pages the run's agents have open, one per agent. */
             pages: components["schemas"]["AgentPage"][];
         };
+        /**
+         * @description Whose page it is. `attempt` is an agent of the run; `planner` is one turn of a planner chat looking at the run.
+         * @enum {string}
+         */
+        PageOwnerKind: "attempt" | "planner";
         AgentPage: {
-            /** @description The run attempt whose agent has the page open. */
-            attempt_id: string;
-            /** @description The role of that attempt's agent, such as builder. */
+            owner_kind: components["schemas"]["PageOwnerKind"];
+            /** @description The run attempt, or the planner's turn, that has the page open. */
+            owner_id: string;
+            /** @description The role of the agent, such as builder, or planning-assistant for the planner. */
             role: string;
+            /** @description The planner chat whose turn has the page open. Present only for the planner. */
+            planning_session_id?: string;
             /** @description The page, such as http://localhost:51182/about. */
             address: string;
             /** @description The page's title, empty when it has none. */
@@ -7757,7 +7765,8 @@ export interface operations {
             header?: never;
             path: {
                 id: components["parameters"]["RunId"];
-                attempt_id: string;
+                owner_kind: components["schemas"]["PageOwnerKind"];
+                owner_id: string;
             };
             cookie?: never;
         };

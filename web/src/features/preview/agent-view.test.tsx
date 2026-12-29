@@ -8,7 +8,7 @@ const view = vi.hoisted(() => ({ current: { closed: false, connected: false, una
 const watched = vi.hoisted(() => ({ enabled: [] as boolean[], attempts: [] as number[] }));
 
 vi.mock("@/api/hooks-browser", () => ({
-  useAgentView: (_runId: string, _attemptId: string, enabled: boolean, _onClosed: () => void, attempt = 0) => {
+  useAgentView: (_runId: string, _owner: unknown, enabled: boolean, _onClosed: () => void, attempt = 0) => {
     watched.enabled.push(enabled);
     watched.attempts.push(attempt);
     return view.current;
@@ -16,14 +16,14 @@ vi.mock("@/api/hooks-browser", () => ({
 }));
 vi.mock("./preview-context", () => ({ usePreview: () => ({ layout: "docked" }) }));
 
-const page = { attempt_id: "attempt-1", role: "builder", address: "http://localhost:51182/recipes?q=soup", title: "Recipes", width: 390, height: 844 };
+const page = { owner_kind: "attempt" as const, owner_id: "attempt-1", role: "builder", address: "http://localhost:51182/recipes?q=soup", title: "Recipes", width: 390, height: 844 };
 
 function show(state: Partial<AgentViewState>, closed = false) {
   view.current = { closed: false, connected: false, unavailable: false, ...state };
   const header = vi.fn(() => null);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AgentView runId="run-1" attemptId="attempt-1" closed={closed} header={header} />
+      <AgentView runId="run-1" owner={{ kind: "attempt", id: "attempt-1" }} closed={closed} header={header} />
     </QueryClientProvider>,
   );
   return header;

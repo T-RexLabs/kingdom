@@ -19,7 +19,8 @@ function showcase(id: string, versions = 1): ShowcaseSource {
 type Props = { scopeKey: string; live: boolean; agents: AgentSource[]; showcases: ShowcaseSource[]; loaded: boolean; splitWidth: number | null };
 
 function agent(attemptId: string): AgentSource {
-  return { kind: "agent", id: agentSourceId(attemptId), attemptId, title: "Chief Engineer's Browser" };
+  const owner = { kind: "attempt" as const, id: attemptId };
+  return { kind: "agent", id: agentSourceId(owner), owner, title: "Chief Engineer's Browser" };
 }
 const WIDE = 1200;
 const NARROW = 500;
@@ -146,17 +147,17 @@ describe("usePreviewState", () => {
 
   it("lists the agents' browsers after the Live App and before the showcases, and opens one on request", () => {
     const { result } = render({ live: true, agents: [agent("attempt-1")] });
-    expect(result.current.sources.map((source) => source.id)).toEqual(["live", "agent:attempt-1", "one"]);
+    expect(result.current.sources.map((source) => source.id)).toEqual(["live", "agent:attempt:attempt-1", "one"]);
     expect(result.current.selected?.id).toBe("live");
-    act(() => result.current.show(agentSourceId("attempt-1")));
-    expect(result.current.selected?.id).toBe("agent:attempt-1");
+    act(() => result.current.show(agentSourceId({ kind: "attempt", id: "attempt-1" })));
+    expect(result.current.selected?.id).toBe("agent:attempt:attempt-1");
   });
 
   it("keeps a watched agent's page as closed once it is gone, until another source is picked", () => {
     const { result, rerender } = render({ live: true, agents: [agent("attempt-1")] });
-    act(() => result.current.select(agentSourceId("attempt-1")));
+    act(() => result.current.select(agentSourceId({ kind: "attempt", id: "attempt-1" })));
     rerender({ scopeKey: "run:a", live: true, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
-    expect(result.current.selected).toMatchObject({ id: "agent:attempt-1", closed: true });
+    expect(result.current.selected).toMatchObject({ id: "agent:attempt:attempt-1", closed: true });
     act(() => result.current.select("live"));
     expect(result.current.sources.map((source) => source.id)).toEqual(["live", "one"]);
   });
@@ -166,8 +167,8 @@ describe("usePreviewState", () => {
     const { result } = render({ live: false, agents: [agent("attempt-1")], showcases: [] });
     expect(result.current.layout).toBe("closed");
     expect(result.current.selected).toBeUndefined();
-    act(() => result.current.show(agentSourceId("attempt-1")));
+    act(() => result.current.show(agentSourceId({ kind: "attempt", id: "attempt-1" })));
     expect(result.current.layout).toBe("docked");
-    expect(result.current.selected?.id).toBe("agent:attempt-1");
+    expect(result.current.selected?.id).toBe("agent:attempt:attempt-1");
   });
 });

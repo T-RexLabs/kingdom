@@ -26,7 +26,7 @@ export function RunLiveStatus({
   onSelect?: (nodeId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const pageAttempts = new Set((useRunBrowser(runId).data?.pages ?? []).map((page) => page.attempt_id));
+  const pageAttempts = new Set((useRunBrowser(runId).data?.pages ?? []).flatMap((page) => (page.owner_kind === "attempt" ? [page.owner_id] : [])));
   const active = nodes.filter((node) =>
     isActiveProviderBackedExecution(node.current_execution),
   );
