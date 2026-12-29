@@ -51,7 +51,7 @@ func LoadPolicyFromFile(policyPath string) (Policy, error) {
 	}
 
 	if err := validatePolicySchema(raw); err != nil {
-		return Policy{}, err
+		return Policy{}, fmt.Errorf("provider policy %q: %w", policyPath, err)
 	}
 
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
