@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { AcpRun, AcpRunEvent, PlanningSessionDetail } from "@/api/hooks";
 import { plannerKeys } from "./planner-query-keys";
-import { patchPlannerTerminalCaches, reconcileTerminalOperationSnapshot, refreshPublishedShowcases } from "./use-planner-operation";
+import { patchPlannerTerminalCaches, reconcileTerminalOperationSnapshot, refreshPlannerSurfaces } from "./use-planner-operation";
 
 function buildSession(overrides: Partial<PlanningSessionDetail> = {}): PlanningSessionDetail {
   return {
@@ -175,20 +175,39 @@ describe("planner showcases", () => {
     qc.setQueryData(plannerKeys.showcases("ps_1"), { showcases: [] });
     const invalidated = () => qc.getQueryState(plannerKeys.showcases("ps_1"))?.isInvalidated;
 
-    refreshPublishedShowcases(qc, buildRun({ status: "in-progress" }), toolEvent("showcase_publish", "running"));
-    refreshPublishedShowcases(qc, buildRun({ status: "in-progress" }), toolEvent("read", "completed"));
+    refreshPlannerSurfaces(qc, buildRun({ status: "in-progress" }), toolEvent("showcase_publish", "running"));
+    refreshPlannerSurfaces(qc, buildRun({ status: "in-progress" }), toolEvent("read", "completed"));
     expect(invalidated()).toBe(false);
-    refreshPublishedShowcases(qc, buildRun({ status: "in-progress" }), toolEvent("showcase_publish", "completed"));
+    refreshPlannerSurfaces(qc, buildRun({ status: "in-progress" }), toolEvent("showcase_publish", "completed"));
     expect(invalidated()).toBe(true);
   });
 
-  it("refetches the session's showcases when a turn ends, whatever its outcome", () => {
+  it("refetches the session's screenshots when the planner takes one, and its runs when it opens or acts on a page", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(plannerKeys.captures("ps_1"), { captures: [] });
+    qc.setQueryData(plannerKeys.runs("ps_1"), { runs: [] });
+    const invalidated = (key: readonly unknown[]) => qc.getQueryState(key)?.isInvalidated;
+
+    refreshPlannerSurfaces(qc, buildRun({ status: "in-progress" }), toolEvent("run_list", "completed"));
+    expect(invalidated(plannerKeys.runs("ps_1"))).toBe(false);
+    refreshPlannerSurfaces(qc, buildRun({ status: "in-progress" }), toolEvent("run_open", "completed"));
+    expect(invalidated(plannerKeys.runs("ps_1"))).toBe(true);
+    expect(invalidated(plannerKeys.captures("ps_1"))).toBe(false);
+    refreshPlannerSurfaces(qc, buildRun({ status: "in-progress" }), toolEvent("page_screenshot", "completed"));
+    expect(invalidated(plannerKeys.captures("ps_1"))).toBe(true);
+  });
+
+  it("refetches the session's showcases, screenshots and runs when a turn ends, whatever its outcome", () => {
     for (const type of ["run.completed", "run.failed", "run.cancelled"] as const) {
       const qc = new QueryClient();
       qc.setQueryData<PlanningSessionDetail>(plannerKeys.detail("ps_1"), buildSession());
       qc.setQueryData(plannerKeys.showcases("ps_1"), { showcases: [] });
+      qc.setQueryData(plannerKeys.captures("ps_1"), { captures: [] });
+      qc.setQueryData(plannerKeys.runs("ps_1"), { runs: [] });
       patchPlannerTerminalCaches(qc, buildRun(), buildEvent({ type }));
-      expect(qc.getQueryState(plannerKeys.showcases("ps_1"))?.isInvalidated, type).toBe(true);
+      for (const key of [plannerKeys.showcases("ps_1"), plannerKeys.captures("ps_1"), plannerKeys.runs("ps_1")]) {
+        expect(qc.getQueryState(key)?.isInvalidated, `${type} ${key.join("/")}`).toBe(true);
+      }
     }
   });
 });

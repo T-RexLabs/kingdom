@@ -25,9 +25,10 @@ export function isScreenshotTaken(item: ActivityItem): boolean {
   return item.kind === "tool" && item.toolName === "page_screenshot" && item.toolStatus === "completed";
 }
 
-/** A page call that finished, which may have opened or moved its agent's page. */
+/** A page call that finished, which may have opened or moved its agent's or the planner's page. */
 export function isPageCallFinished(item: ActivityItem): boolean {
-  return item.kind === "tool" && (item.toolName ?? "").startsWith("page_") && item.toolStatus === "completed";
+  const name = item.toolName ?? "";
+  return item.kind === "tool" && (name.startsWith("page_") || name === "run_open") && item.toolStatus === "completed";
 }
 
 /** What a screenshot shows, for people: its page's title, or else its path. */

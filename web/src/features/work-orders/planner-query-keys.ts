@@ -68,6 +68,12 @@ export const plannerKeys = {
   /** Exact key for the showcases a session's planner chat published. */
   showcases: (sessionId: string) => ["planning-sessions", sessionId, "showcases"] as const,
 
+  /** Exact key for the screenshots a session's planner took of runs' pages. */
+  captures: (sessionId: string) => ["planning-sessions", sessionId, "captures"] as const,
+
+  /** Exact key for the runs a session's planner opened a page of. */
+  runs: (sessionId: string) => ["planning-sessions", sessionId, "runs"] as const,
+
   /** Exact key for an operation detail. */
   operation: (operationId: string) => ["planning-operations", operationId] as const,
 
