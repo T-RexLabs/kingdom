@@ -30,7 +30,9 @@ type fakeModelCall struct {
 	// ToolResults holds the content of every tool result the model was shown.
 	ToolResults []string
 	// Text is everything the model was shown, whatever its role.
-	Text     string
+	Text string
+	// Images are the images the model was shown, as data URLs.
+	Images   []string
 	Messages int
 }
 
@@ -102,6 +104,25 @@ func fakeMessageText(message map[string]any) string {
 	return ""
 }
 
+// fakeMessageImages returns the image parts of a message, as OpenAI-style
+// image_url data URLs.
+func fakeMessageImages(message map[string]any) []string {
+	parts, _ := message["content"].([]any)
+	var images []string
+	for _, part := range parts {
+		object, _ := part.(map[string]any)
+		if object["type"] != "image_url" {
+			continue
+		}
+		if image, ok := object["image_url"].(map[string]any); ok {
+			if url, ok := image["url"].(string); ok {
+				images = append(images, url)
+			}
+		}
+	}
+	return images
+}
+
 func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Messages []map[string]any `json:"messages"`
@@ -126,6 +147,7 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 			turn++
 		}
 		call.Text += fakeMessageText(message) + "\n"
+		call.Images = append(call.Images, fakeMessageImages(message)...)
 		switch message["role"] {
 		case "system":
 			call.System = append(call.System, fakeMessageText(message))

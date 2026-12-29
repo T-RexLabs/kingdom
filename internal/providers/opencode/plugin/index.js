@@ -90,6 +90,21 @@ const PAGE_TOOLS = [
     },
   },
   {
+    name: "screenshot",
+    // Only a profile whose model accepts images is granted this action.
+    permission: "screenshot",
+    description:
+      "Look at the page you have open as an image: the viewport, the whole page, or one element. Use it to check how the page looks to a person, such as its layout, spacing, colors and what overflows. A full page taller than 8000 pixels is cut at its top 8000, and a large image is scaled down for you, so for detail look at the viewport or an element.",
+    input: {
+      type: "object",
+      properties: {
+        fullPage: { type: "boolean", description: "Capture the whole scrollable page instead of the viewport." },
+        ref: { type: "string", description: "Capture only the element with this ref from your latest snapshot, such as e12." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "console",
     description: "Read the console errors, failed loads and dialogs of your page since your last page call, without a snapshot.",
     input: { type: "object", properties: {}, additionalProperties: false },
@@ -462,25 +477,27 @@ export default {
           return { content: [{ type: "text", text: result.text }], metadata: {} }
         },
       })
-      for (const page of PAGE_TOOLS) {
+      for (const { permission = "page", ...page } of PAGE_TOOLS) {
         const name = "page_" + page.name
         editor.add({
           ...page,
-          options: { namespace: "page", permission: "page", codemode: false },
+          options: { namespace: "page", permission, codemode: false },
           execute: async (input, context) => {
             const identity = identityFor(context)
             await ctx.permission.assert({
               sessionID: context.sessionID,
               agent: context.agent,
               source: { type: "tool", messageID: context.messageID, id: context.id },
-              action: "page",
+              action: permission,
               resources: [name],
               save: [],
             })
             // Opening the app may wait for it to install and start, so the
             // call lasts as long as the tool call does.
             const result = await call("/v1/page/invoke", { identity, messageID: context.messageID, callID: context.id, tool: name, input }, context.signal)
-            return { content: [{ type: "text", text: result.text }], metadata: {} }
+            const content = [{ type: "text", text: result.text }]
+            if (result.image) content.push({ type: "file", uri: "data:image/jpeg;base64," + result.image, mime: "image/jpeg", name: "screenshot.jpg" })
+            return { content, metadata: {} }
           },
         })
       }

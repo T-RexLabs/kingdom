@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"errors"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"kingdom/internal/agentbrowser"
+	"kingdom/internal/captures"
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/execution/providerrequest"
 )
@@ -273,16 +275,20 @@ func TestGatewayGrantsOnlyOpenCodeToolsForOpenCodeToRun(t *testing.T) {
 }
 
 type fakePages struct {
-	calls []agentbrowser.Call
-	err   error
+	calls  []agentbrowser.Call
+	err    error
+	result agentbrowser.Result
 }
 
-func (p *fakePages) Act(_ context.Context, call agentbrowser.Call) (string, error) {
+func (p *fakePages) Act(_ context.Context, call agentbrowser.Call) (agentbrowser.Result, error) {
 	p.calls = append(p.calls, call)
 	if p.err != nil {
-		return "", p.err
+		return agentbrowser.Result{}, p.err
 	}
-	return "Page: the run's app at /.", nil
+	if p.result.Text != "" {
+		return p.result, nil
+	}
+	return agentbrowser.Result{Text: "Page: the run's app at /."}, nil
 }
 
 func pageCallBody(bound *boundRun, callID, tool string) map[string]any {
@@ -336,5 +342,43 @@ func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
 	}
 	if len(pages.calls) != 2 {
 		t.Fatalf("%d calls reached the browser", len(pages.calls))
+	}
+}
+
+// A screenshot's capture is kept with its call's receipt, and the model is
+// sent its image.
+func TestGatewayKeepsAScreenshotWithItsReceipt(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	capture := []byte("\x89PNG fake capture")
+	pages := &fakePages{result: agentbrowser.Result{
+		Text: "Screenshot of the run's app at /.", Image: []byte("jpeg bytes"),
+		Capture: &agentbrowser.Capture{PNG: capture, Width: 1280, Height: 800, Address: "http://localhost:51182/"},
+	}}
+	g.servePages(pages)
+	status, result := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-shot", agenttools.PageScreenshot))
+	if status != http.StatusOK || result["text"] != "Screenshot of the run's app at /." || result["image"] != base64.StdEncoding.EncodeToString([]byte("jpeg bytes")) {
+		t.Fatalf("screenshot %d %v", status, result)
+	}
+	if outcome := grantOutcome(t, bound, "call-shot"); outcome != "completed" {
+		t.Fatalf("receipt %q", outcome)
+	}
+	kept, err := captures.NewStore(bound.db).ForRun(context.Background(), "run")
+	if err != nil || len(kept) != 1 || kept[0].CallID != "call-shot" || kept[0].AttemptID != bound.attempt || kept[0].Width != 1280 {
+		t.Fatalf("kept %+v, %v", kept, err)
+	}
+	_, image, err := captures.NewStore(bound.db).Image(context.Background(), "run", kept[0].ID)
+	if err != nil || !bytes.Equal(image, capture) {
+		t.Fatalf("kept image %q, %v", image, err)
+	}
+	if _, _, err := captures.NewStore(bound.db).Image(context.Background(), "other-run", kept[0].ID); !errors.Is(err, captures.ErrNotFound) {
+		t.Fatalf("another run read the capture: %v", err)
+	}
+	pages.err = errors.New("the element of e9 is not visible")
+	if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-failed", agenttools.PageScreenshot)); status != http.StatusConflict {
+		t.Fatalf("failed screenshot %d", status)
+	}
+	if kept, _ := captures.NewStore(bound.db).ForRun(context.Background(), "run"); len(kept) != 1 {
+		t.Fatalf("a failed screenshot was kept: %+v", kept)
 	}
 }

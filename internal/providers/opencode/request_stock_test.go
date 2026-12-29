@@ -64,11 +64,13 @@ func newStockHarnessWith(t *testing.T, prepare func(h *stockHarness, account sto
 	}
 	h := &stockHarness{ownerFixture: newOwnerFixture(t, root), model: newFakeModel(t)}
 	fixtureModel := map[string]any{"name": "scripted", "capabilities": map[string]any{"tools": true, "input": []string{"text"}, "output": []string{"text"}}, "limit": map[string]any{"context": 200000, "output": 4096}}
+	// A model that accepts images, for screenshots.
+	seeingModel := map[string]any{"name": "seeing", "capabilities": map[string]any{"tools": true, "input": []string{"text", "image"}, "output": []string{"text"}}, "limit": map[string]any{"context": 200000, "output": 4096}}
 	config, err := json.Marshal(map[string]any{"providers": map[string]any{"fixture": map[string]any{
 		"name": "Local Fixture", "package": "@opencode/ai/providers/openai-compatible",
 		"settings": map[string]any{"baseURL": h.model.URL(), "apiKey": "disposable", "encoding": "none"},
 		// OpenCode offers patch instead of edit and write to models with a GPT name.
-		"models": map[string]any{"scripted": fixtureModel, "gpt-scripted": fixtureModel},
+		"models": map[string]any{"scripted": fixtureModel, "gpt-scripted": fixtureModel, "seeing": seeingModel},
 	}}})
 	if err != nil {
 		t.Fatal(err)

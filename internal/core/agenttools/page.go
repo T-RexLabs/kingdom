@@ -11,6 +11,9 @@ const (
 	PagePress    = "page_press"
 	PageResize   = "page_resize"
 	PageConsole  = "page_console"
+	// PageScreenshot shows the agent's model an image of the page, so only
+	// a model that accepts images is offered it.
+	PageScreenshot = "page_screenshot"
 )
 
 var pageTools = []Tool{
@@ -21,6 +24,7 @@ var pageTools = []Tool{
 	{Name: PagePress, Runner: Kingdom},
 	{Name: PageResize, Runner: Kingdom},
 	{Name: PageConsole, Runner: Kingdom},
+	{Name: PageScreenshot, Runner: Kingdom},
 }
 
 // IsPage reports whether name is one of the page tools.

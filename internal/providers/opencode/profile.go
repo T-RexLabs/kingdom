@@ -15,8 +15,9 @@ const pluginRPCName = "kingdom"
 
 // profileActions are the permissions a managed role may use: OpenCode's own
 // actions, showcase, which offers Kingdom's showcase_publish, and page, which
-// offers the page tools on the run's app. Every other action, including
-// background work and subagents, stays denied.
+// offers the page tools on the run's app. A request whose model accepts
+// images also gets screenshot. Every other action, including background work
+// and subagents, stays denied.
 func profileActions(agent string) []string {
 	actions := []string{"read", "glob", "grep"}
 	switch agent {
