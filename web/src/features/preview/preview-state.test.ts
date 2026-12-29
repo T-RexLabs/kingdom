@@ -152,10 +152,20 @@ describe("usePreviewState", () => {
     expect(result.current.selected?.id).toBe("agent:attempt-1");
   });
 
-  it("falls back once the watched agent's page is gone", () => {
+  it("keeps a watched agent's page as closed once it is gone, until another source is picked", () => {
     const { result, rerender } = render({ live: true, agents: [agent("attempt-1")] });
     act(() => result.current.select(agentSourceId("attempt-1")));
     rerender({ scopeKey: "run:a", live: true, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
-    expect(result.current.selected?.id).toBe("live");
+    expect(result.current.selected).toMatchObject({ id: "agent:attempt-1", closed: true });
+    act(() => result.current.select("live"));
+    expect(result.current.sources.map((source) => source.id)).toEqual(["live", "one"]);
+  });
+
+  it("never opens itself or picks an agent's browser on its own", () => {
+    const { result } = render({ live: false, agents: [agent("attempt-1")], showcases: [] });
+    expect(result.current.layout).toBe("closed");
+    act(() => result.current.show(agentSourceId("attempt-1")));
+    expect(result.current.layout).toBe("docked");
+    expect(result.current.selected?.id).toBe("agent:attempt-1");
   });
 });

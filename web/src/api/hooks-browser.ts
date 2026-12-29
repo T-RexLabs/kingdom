@@ -31,9 +31,11 @@ export type AgentViewState = {
   closed: boolean;
   /** The stream is open. */
   connected: boolean;
+  /** The stream gave up reconnecting, as when Kingdom stopped. */
+  unavailable: boolean;
 };
 
-const EMPTY_VIEW: AgentViewState = { closed: false, connected: false };
+const EMPTY_VIEW: AgentViewState = { closed: false, connected: false, unavailable: false };
 
 /**
  * Watches one agent's page while enabled, which keeps the run's browser
@@ -53,13 +55,13 @@ export function useAgentView(runId: string, attemptId: string, enabled: boolean,
       isTerminalEventType: (type) => type === "closed",
       signal: controller.signal,
       onConnectionChange: (connection) => {
-        // A page that closed before it could be watched answers not found.
         if (connection.state === "failed") {
-          update({ closed: true, connected: false });
+          // Perhaps the page closed before it could be watched: the list says.
+          update({ connected: false, unavailable: true });
           onClosed();
           return;
         }
-        update({ connected: connection.state === "open" });
+        update({ connected: connection.state === "open", ...(connection.state === "open" ? { unavailable: false } : {}) });
       },
       onEvent: (event) => {
         try {

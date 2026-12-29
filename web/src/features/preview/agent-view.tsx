@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { usePreview } from "./preview-context";
 import { PreviewToolbar } from "./preview-toolbar";
 
+const STATE_LABELS = { live: "Live", connecting: "Connecting", closed: "Closed", unavailable: "Unavailable" } as const;
+
 /** The address an agent's page shows, as a path when it can be read as one. */
 function pagePath(address: string) {
   try {
@@ -27,10 +29,13 @@ function pagePath(address: string) {
 export function AgentView({
   runId,
   attemptId,
+  closed,
   header,
 }: {
   runId: string;
   attemptId: string;
+  /** The page closed while it was watched; it is not watched again. */
+  closed: boolean;
   /** The pane's header, given where Open in New Tab leads now. */
   header(newTabHref: string | undefined): ReactNode;
 }) {
@@ -39,8 +44,8 @@ export function AgentView({
   const queryClient = useQueryClient();
   // A page that closed leaves the pane's list of browsers.
   const onClosed = useCallback(() => invalidateRunQuerySurfaces(queryClient, runId, ["browser"]), [queryClient, runId]);
-  const view = useAgentView(runId, attemptId, visible, onClosed);
-  const state = view.closed ? "closed" : view.frame ? "live" : "waiting";
+  const view = useAgentView(runId, attemptId, visible && !closed, onClosed);
+  const state = closed || view.closed ? "closed" : view.unavailable ? "unavailable" : view.frame && view.connected ? "live" : "connecting";
   return (
     <>
       {header(view.page?.address)}
@@ -52,7 +57,7 @@ export function AgentView({
           )}
         >
           <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full bg-current", state === "live" && "motion-safe:animate-pulse")} />
-          {state === "live" ? "Live" : state === "closed" ? "Closed" : "Connecting"}
+          {STATE_LABELS[state]}
         </span>
         <span className="min-w-0 flex-1 truncate px-1.5 text-sm text-foreground-muted" title={view.page?.address}>
           {view.page ? pagePath(view.page.address) : ""}
@@ -66,6 +71,10 @@ export function AgentView({
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background p-3">
         {state === "closed" ? (
           <p className="max-w-xs text-center text-sm text-foreground-muted">This agent closed its page when its step ended.</p>
+        ) : state === "unavailable" ? (
+          <p role="alert" className="max-w-xs text-center text-sm text-foreground-muted">
+            The agent's page can't be watched right now. Pick it again in the list to retry.
+          </p>
         ) : view.frame ? (
           <img
             src={view.frame}
