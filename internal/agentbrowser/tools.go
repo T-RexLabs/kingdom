@@ -38,10 +38,13 @@ type Capture struct {
 
 // Call is one page tool call of an agent in a run.
 type Call struct {
-	RunID     string
-	AttemptID string
-	Tool      string
-	Input     json.RawMessage
+	Owner Owner
+	// RunID is the run whose page to act on: an attempt's own run, or the
+	// run a planner opens. A planner's call on the page it has open leaves
+	// it empty.
+	RunID string
+	Tool  string
+	Input json.RawMessage
 }
 
 // Bounds of a page call: opening the app may wait for its preview to install
@@ -71,20 +74,51 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	b, err := m.runBrowser(call.RunID)
+	runID, err := m.place(call)
 	if err != nil {
 		return Result{}, err
 	}
-	b.begin()
+	b, err := m.acquire(runID)
+	if err != nil {
+		return Result{}, err
+	}
 	defer m.end(b)
-	t := b.lockTab(call.AttemptID)
+	t := b.lockTab(call.Owner)
 	defer t.mu.Unlock()
-	page := &pageCall{m: m, runID: call.RunID, browser: b, tab: t}
+	page := &pageCall{m: m, runID: runID, browser: b, tab: t}
 	result, err := act(ctx, page)
 	if errors.Is(err, browserruntime.ErrStopped) {
 		return Result{}, errors.New("the browser stopped during this call; call the tool again to use a new one")
 	}
 	return result, err
+}
+
+// place returns the run whose browser the call acts in. Opening a page in
+// another run's browser than the owner's page is in moves the page: the old
+// one closes, since an owner has one page.
+func (m *Manager) place(call Call) (string, error) {
+	m.mu.Lock()
+	current := m.pages[call.Owner]
+	runID := call.RunID
+	if runID == "" {
+		runID = current
+	}
+	if runID == "" {
+		m.mu.Unlock()
+		return "", errNoPage
+	}
+	var left *runBrowser
+	if call.Tool == agenttools.PageOpen {
+		if current != "" && current != runID {
+			left = m.browsers[current]
+		}
+		m.pages[call.Owner] = runID
+	}
+	m.mu.Unlock()
+	if left != nil {
+		left.release(call.Owner)
+	}
+	return runID, nil
 }
 
 // pageCall is one call's view of the agent's tab.

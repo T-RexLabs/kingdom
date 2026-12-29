@@ -4,12 +4,14 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/agentbrowser"
 	"kingdom/internal/testutil/testdb"
 )
 
 // A browser tab belongs to an attempt while it is queued, starting or
-// running; an attempt that ended, or that the database never had, has none.
-func TestBrowserRunsTellWhetherAnAttemptIsAtWork(t *testing.T) {
+// running, and to a planner turn while it is queued or running; one that
+// ended, or that the database never had, has none.
+func TestBrowserOwnersTellWhetherTheyAreAtWork(t *testing.T) {
 	db := testdb.Open(t)
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, row := range []struct {
@@ -35,11 +37,27 @@ func TestBrowserRunsTellWhetherAnAttemptIsAtWork(t *testing.T) {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 	}
-	runs := browserRuns{o: &orchestrationLoop{db: db}}
+	// A planning session has at most one turn at work, so each turn has its
+	// own session.
+	for _, state := range []string{"queued", "running", "succeeded", "failed", "cancelled"} {
+		if _, err := db.Exec(`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES(?,'Plan','custom','active','ready','/project','{}',?,?)`, "session-"+state, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,created_at) VALUES(?,?,?,'reply',?,'{}',?)`, "turn-"+state, "acp-"+state, "session-"+state, state, stamp); err != nil {
+			t.Fatalf("turn %s: %v", state, err)
+		}
+	}
+	owners := browserOwners{db: db}
 	for state, want := range map[string]bool{"queued": true, "starting": true, "running": true, "terminal_observed": false, "committed_success": false, "committed_failure": false, "committed_cancelled": false, "missing": false} {
-		active, err := runs.AttemptActive(t.Context(), "attempt-"+state)
+		active, err := owners.Active(t.Context(), agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: "attempt-" + state})
 		if err != nil || active != want {
 			t.Fatalf("attempt %s: active %t, %v; want %t", state, active, err, want)
+		}
+	}
+	for state, want := range map[string]bool{"queued": true, "running": true, "succeeded": false, "failed": false, "cancelled": false, "missing": false} {
+		active, err := owners.Active(t.Context(), agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "turn-" + state})
+		if err != nil || active != want {
+			t.Fatalf("planner turn %s: active %t, %v; want %t", state, active, err, want)
 		}
 	}
 }

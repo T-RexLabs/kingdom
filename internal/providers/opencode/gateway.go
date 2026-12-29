@@ -255,7 +255,7 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 	}
 	result, failure := agentbrowser.Result{}, errors.New("page tools work only in a run")
 	if owner.Kind == providerrequest.OwnerRun {
-		result, failure = pages.Act(ctx, agentbrowser.Call{RunID: owner.RunID, AttemptID: owner.AttemptID, Tool: in.Tool, Input: in.Input})
+		result, failure = pages.Act(ctx, agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: owner.AttemptID}, RunID: owner.RunID, Tool: in.Tool, Input: in.Input})
 	}
 	outcome, started := "completed", true
 	if failure != nil {

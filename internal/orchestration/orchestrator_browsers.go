@@ -51,7 +51,7 @@ func newBrowserManager(db *sql.DB, runtimeRoot string, browsers agentbrowser.Exe
 		Browsers:       browsers,
 		Previews:       o.previews,
 		Showcases:      showcase.NewStore(db),
-		Runs:           browserRuns{o},
+		Owners:         browserOwners{o.db},
 		IdleTimeout:    browserIdleTimeout,
 		ShowcaseOrigin: showcaseOrigin,
 		Now:            time.Now,
@@ -59,24 +59,25 @@ func newBrowserManager(db *sql.DB, runtimeRoot string, browsers agentbrowser.Exe
 	})
 }
 
-// browserRuns tells the browser manager whether runs and attempts go on.
-type browserRuns struct{ o *orchestrationLoop }
+// browserOwners tells the browser manager whether attempts and planner turns
+// go on.
+type browserOwners struct{ db *sql.DB }
 
-func (r browserRuns) Ended(ctx context.Context, runID string) (bool, error) {
-	return r.o.runEnded(ctx, runID)
-}
-
-func (r browserRuns) AttemptActive(ctx context.Context, attemptID string) (bool, error) {
+func (o browserOwners) Active(ctx context.Context, owner agentbrowser.Owner) (bool, error) {
+	query := `SELECT state IN ('queued', 'starting', 'running') FROM attempt_executions WHERE attempt_id = ?`
+	if owner.Kind == agentbrowser.OwnerPlanner {
+		query = `SELECT status IN ('queued', 'running') FROM planning_operations WHERE operation_id = ?`
+	}
 	var active bool
-	err := r.o.db.QueryRowContext(ctx, `SELECT state IN ('queued', 'starting', 'running') FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(&active)
+	err := o.db.QueryRowContext(ctx, query, owner.ID).Scan(&active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	return active, err
 }
 
-// sweepBrowsers closes, in the background, the tabs of attempts that ended
-// and the browsers no agent uses or whose runs ended. One sweep runs at a
+// sweepBrowsers closes, in the background, the tabs of attempts and planner
+// turns that ended and the browsers nothing is left in. One sweep runs at a
 // time and none outlives the dispatch loop.
 func (o *orchestrationLoop) sweepBrowsers(ctx context.Context) {
 	if o.browsers == nil || !o.browserSweep.CompareAndSwap(false, true) {
