@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { subscribeSSE } from "@/lib/sse-stream";
 import { API_BASE, apiFetch, buildAuthHeaders } from "./client";
 import { runQueryKeys } from "./hooks-runs";
-import type { AgentPage, RunBrowser } from "./hooks-types";
+import { plannerKeys } from "@/features/work-orders/planner-query-keys";
+import type { AgentPage, PlanningRunViewList, RunBrowser } from "./hooks-types";
 import { manualRefetchQueryOptions } from "./query-freshness";
 
 /**
@@ -15,6 +16,20 @@ export function useRunBrowser(runId: string | null) {
   return useQuery({
     queryKey: runId ? runQueryKeys.browser(runId) : ["runs", "__none__", "browser"],
     queryFn: runId ? () => apiFetch<RunBrowser>(`/runs/${runId}/browser`) : skipToken,
+    ...manualRefetchQueryOptions,
+    refetchOnMount: true,
+  });
+}
+
+/**
+ * The runs a planning session's planner opened, each with whether it has a
+ * Live App and the planner's page in it, or none without a session. The
+ * planner's stream refetches the list as it opens and leaves pages.
+ */
+export function usePlanningSessionRuns(sessionId: string | null) {
+  return useQuery({
+    queryKey: sessionId ? plannerKeys.runs(sessionId) : ["planning-sessions", "__none__", "runs"],
+    queryFn: sessionId ? () => apiFetch<PlanningRunViewList>(`/planning-sessions/${sessionId}/runs`) : skipToken,
     ...manualRefetchQueryOptions,
     refetchOnMount: true,
   });
