@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Capture } from "@/api/hooks-types";
 import { ActivityCapturesContext, captureName, useActivityCapture } from "./activity-capture-model";
+import { CaptureLightbox } from "./capture-lightbox";
 import type { ActivityItem } from "./activity-view";
 import { CaptureThumbnail } from "./capture-thumbnail";
 
@@ -24,7 +25,7 @@ const shots = [capture("cap-1", "call-1", "Home"), capture("cap-2", "call-2", "A
 
 function Row({ item }: { item: ActivityItem }) {
   const shot = useActivityCapture(item);
-  return shot ? <CaptureThumbnail capture={shot.capture} captures={shot.captures} /> : <p>No Screenshot</p>;
+  return shot ? <CaptureThumbnail capture={shot.capture} onOpen={shot.open} /> : <p>No Screenshot</p>;
 }
 
 const tool = (toolName: string, toolCallId: string): ActivityItem => ({ id: toolCallId, eventId: toolCallId, sequence: 1, kind: "tool", label: toolName, toolName, toolCallId });
@@ -32,7 +33,7 @@ const tool = (toolName: string, toolCallId: string): ActivityItem => ({ id: tool
 describe("screenshots in agent activity", () => {
   it("shows a screenshot call's capture by its call, and nothing for other calls", () => {
     render(
-      <ActivityCapturesContext value={shots}>
+      <ActivityCapturesContext value={{ captures: shots, open: () => {} }}>
         <Row item={tool("page_screenshot", "call-2")} />
         <Row item={tool("page_open", "call-1")} />
         <Row item={tool("page_screenshot", "call-unknown")} />
@@ -49,15 +50,25 @@ describe("screenshots in agent activity", () => {
     expect(captureName(shots[2])).toBe("/settings?tab=2");
   });
 
-  it("opens the full screenshot and steps through the attempt's others with the arrow keys", () => {
-    render(<CaptureThumbnail capture={shots[1]} captures={shots} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open screenshot of About" }));
+  it("opens a row's screenshot through the attempt's provider", () => {
+    const opened: Capture[] = [];
+    render(
+      <ActivityCapturesContext value={{ captures: shots, open: (capture) => opened.push(capture) }}>
+        <Row item={tool("page_screenshot", "call-1")} />
+      </ActivityCapturesContext>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open screenshot of Home" }));
+    expect(opened.map((capture) => capture.id)).toEqual(["cap-1"]);
+  });
+
+  it("shows the full screenshot and steps through the attempt's others with the arrow keys", () => {
+    render(<CaptureLightbox captures={shots} initial={shots[1]} onClose={() => {}} />);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("heading", { name: "About" })).toBeTruthy();
     expect(within(dialog).getByText("2 of 3")).toBeTruthy();
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(within(dialog).getByRole("heading", { name: "/settings?tab=2" })).toBeTruthy();
-    expect((within(dialog).getByRole("button", { name: "Next screenshot" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(dialog).getByRole("button", { name: "Next Screenshot" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     expect(within(dialog).getByRole("heading", { name: "Home" })).toBeTruthy();

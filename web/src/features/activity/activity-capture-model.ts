@@ -2,18 +2,22 @@ import { createContext, use } from "react";
 import type { Capture } from "@/api/hooks-types";
 import type { ActivityItem } from "./activity-view";
 
-/** The screenshots one run attempt took, oldest first. */
-export const ActivityCapturesContext = createContext<Capture[]>([]);
+/**
+ * The screenshots one run attempt took, oldest first, and how to open one
+ * full size. The open screenshot lives above the activity rows, which a long
+ * list unmounts as it scrolls.
+ */
+export const ActivityCapturesContext = createContext<{ captures: Capture[]; open: (capture: Capture) => void }>({ captures: [], open: () => {} });
 
 /**
- * The screenshot a page_screenshot row took, with the attempt's others to
- * step through, or nothing for any other row or before it is listed.
+ * The screenshot a page_screenshot row took, and how to open it full size,
+ * or nothing for any other row or before it is listed.
  */
-export function useActivityCapture(item: ActivityItem): { capture: Capture; captures: Capture[] } | undefined {
-  const captures = use(ActivityCapturesContext);
+export function useActivityCapture(item: ActivityItem): { capture: Capture; open: () => void } | undefined {
+  const { captures, open } = use(ActivityCapturesContext);
   if (item.toolName !== "page_screenshot" || !item.toolCallId) return undefined;
   const capture = captures.find((candidate) => candidate.call_id === item.toolCallId);
-  return capture ? { capture, captures } : undefined;
+  return capture ? { capture, open: () => open(capture) } : undefined;
 }
 
 /** A screenshot call that finished, whose capture is now listed. */

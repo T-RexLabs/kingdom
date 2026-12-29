@@ -292,7 +292,7 @@ function ActivityHistoryRow({
           </div>
         )}
       </details>
-      {shot && <CaptureThumbnail capture={shot.capture} captures={shot.captures} />}
+      {shot && <CaptureThumbnail capture={shot.capture} onOpen={shot.open} />}
     </div>
   );
 }
