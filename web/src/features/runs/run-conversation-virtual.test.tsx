@@ -47,6 +47,10 @@ const data = vi.hoisted(() => {
     ],
   };
 });
+vi.mock("@/api/hooks-captures", () => ({
+  useRunCaptures: () => ({ data: { captures: [] } }),
+  captureImageUrl: () => "",
+}));
 vi.mock("@/api/hooks-runs", () => ({
   useRunExecutionActivity: (_runId: string, attemptId: string) => ({
     data: {
