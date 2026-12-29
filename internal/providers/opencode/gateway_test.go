@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"kingdom/internal/agentbrowser"
 	"kingdom/internal/captures"
@@ -315,6 +316,10 @@ func (r *fakeRuns) Screenshot(_ context.Context, captureID string) (string, []by
 		return "", nil, errors.New("the project has no screenshot")
 	}
 	return "Screenshot cap_1 of run run.", []byte("jpeg of cap_1"), nil
+}
+
+func (r *fakeRuns) RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error {
+	return runlook.RecordView(ctx, tx, sessionID, runID, now)
 }
 
 func (r *fakeRuns) Exists(_ context.Context, runID string) error {

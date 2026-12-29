@@ -22,7 +22,6 @@ import (
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/runlook"
 	"kingdom/internal/showcase"
 )
 
@@ -81,6 +80,8 @@ type RunLooks interface {
 	List(ctx context.Context) (string, error)
 	Screenshot(ctx context.Context, captureID string) (string, []byte, error)
 	Exists(ctx context.Context, runID string) error
+	// RecordView notes in tx that the planning session opened the run.
+	RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error
 }
 
 type commandCancellation struct {
@@ -347,7 +348,7 @@ func (g *gateway) invokeRun(ctx context.Context, raw json.RawMessage) (any, erro
 			// The planning session keeps the runs it looked at, so it can
 			// show their Live Apps.
 			keepView = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-				return runlook.RecordView(ctx, tx, owner.PlanningSessionID, runID, now)
+				return runs.RecordView(ctx, tx, owner.PlanningSessionID, runID, now)
 			}
 		}
 	}
