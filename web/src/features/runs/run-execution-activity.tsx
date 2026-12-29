@@ -9,7 +9,7 @@ import {
 import { RunFinalResponse } from "./run-conversation";
 import { hasSettledResponse } from "./run-conversation-state";
 import { ActivityHistory } from "@/features/activity/activity-history";
-import { ActivityCapturesProvider } from "@/features/activity/activity-captures";
+import { AttemptCaptures } from "@/features/activity/activity-captures";
 import { ActivityDisclosure } from "@/features/activity/activity-disclosure";
 import { ActivitySources } from "@/features/activity/activity-sources";
 import { selectLiveRunActivity, useLiveRunActivity } from "./run-live-activity";
@@ -97,7 +97,7 @@ function RunAttemptActivity({
       </p>
     );
   return (
-    <ActivityCapturesProvider runId={runId} attemptId={attemptId}>
+    <AttemptCaptures runId={runId} attemptId={attemptId}>
       <section ref={activityRef} className="flex h-full min-h-0 flex-col gap-2" aria-label="Provider activity">
         <h3 className="sr-only">Provider Activity</h3>
         {showPhase && (
@@ -188,6 +188,6 @@ function RunAttemptActivity({
           <ActivitySources sources={state.sources} />
         </div>
       </section>
-    </ActivityCapturesProvider>
+    </AttemptCaptures>
   );
 }
