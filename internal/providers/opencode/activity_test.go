@@ -52,7 +52,8 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 	observed := projectEvents(t,
 		`{"type":"session.tool.input.started","created":1792359424000,"data":{"id":"call_1","name":"shell"}}`,
 		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":{"command":"false"}}}`,
-		`{"type":"session.tool.failed","created":1792359424002,"data":{"id":"call_1","content":[{"type":"text","text":"exit 1"}]}}`,
+		// As OpenCode sends it: the reason is the error's message.
+		`{"type":"session.tool.failed","created":1792359424002,"data":{"id":"call_1","error":{"type":"unknown","message":"the run's app is crashed: the server exited with status 1"},"executed":true}}`,
 		`{"type":"session.tool.failed","created":1792359424003,"data":{"id":"call_2"}}`,
 	)
 	var statuses []string
@@ -64,7 +65,7 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 	if strings.Join(statuses, ",") != "shell:pending,shell:running,shell:error" {
 		t.Fatalf("statuses %v", statuses)
 	}
-	if observed[1].Input.PreviewText() != `{"command":"false"}` || observed[2].Output.PreviewText() != "exit 1" {
+	if observed[1].Input.PreviewText() != `{"command":"false"}` || observed[2].Output.PreviewText() != "the run's app is crashed: the server exited with status 1" {
 		t.Fatalf("content %#v", observed)
 	}
 	if observed[3].Output.Availability != "not_provided" {

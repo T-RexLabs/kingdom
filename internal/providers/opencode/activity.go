@@ -45,6 +45,10 @@ type activityEvent struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
+		// Error says why a tool failed; a failed tool has no content.
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
 		Tokens *struct {
 			Input     int64 `json:"input"`
 			Output    int64 `json:"output"`
@@ -112,7 +116,7 @@ func (p *activityProjector) project(raw json.RawMessage) {
 		delete(p.calls, event.Data.ID)
 	case "session.tool.failed":
 		p.tool(&observation, event, "error")
-		observation.Output = toolOutput(event)
+		observation.Output = failureOutput(event)
 		delete(p.calls, event.Data.ID)
 	default:
 		return
@@ -126,6 +130,14 @@ func (p *activityProjector) tool(observation *ExecuteActivityObservation, event 
 	if call, ok := p.calls[event.Data.ID]; ok {
 		observation.ToolName, observation.Input, observation.ToolTitle = call.name, call.input, call.target
 	}
+}
+
+// failureOutput is why the tool failed, as the provider said it.
+func failureOutput(event activityEvent) providerexecution.ActivityContent {
+	if event.Data.Error == nil || strings.TrimSpace(event.Data.Error.Message) == "" {
+		return providerexecution.ActivityContent{Availability: "not_provided"}
+	}
+	return providerexecution.ActivityText(event.Data.Error.Message)
 }
 
 func toolOutput(event activityEvent) providerexecution.ActivityContent {
