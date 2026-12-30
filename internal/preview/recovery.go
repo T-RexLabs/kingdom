@@ -140,7 +140,9 @@ func (m *Manager) StopEndedRuns(ctx context.Context) error {
 }
 
 // releaseEnded stops the preview of an ended run if it runs since before the
-// end, and forgets it once nothing runs and no one views it.
+// end, and lets go of its port once nothing runs. It forgets the preview once
+// no one views it too, unless it crashed: then its reason and output are what
+// anyone can still learn, so they stay until it starts again.
 func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 	p.ops.Lock()
 	defer p.ops.Unlock()
@@ -161,7 +163,7 @@ func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 	// The manager's lock comes first, as everywhere both are held.
 	m.mu.Lock()
 	p.mu.Lock()
-	forget := p.server == nil && p.install == nil && len(p.viewers) == 0
+	forget := p.server == nil && p.install == nil && len(p.viewers) == 0 && p.state != StateCrashed
 	if p.server == nil && p.install == nil {
 		p.releasePortLocked()
 	}

@@ -281,6 +281,27 @@ func TestPreviewCrashKeepsItsOutputAndReason(t *testing.T) {
 	}
 }
 
+// A finished run's preview that crashes keeps saying why after the sweep,
+// though it lets go of its port: the crash is all anyone can learn from.
+func TestEndedRunsCrashedPreviewKeepsItsReasonAfterTheSweep(t *testing.T) {
+	f := newPreviewFixture(t, serveDeclaration("exit", ""))
+	f.runs.ended.Store(true)
+	if _, err := f.manager.Start(t.Context(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, StateCrashed)
+	if err := f.manager.StopEndedRuns(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	status := f.manager.Status("run_1")
+	if status.State != StateCrashed || status.Reason != "the server exited with status 3" || !slices.Contains(status.Output, "boom") {
+		t.Fatalf("after the sweep: %+v", status)
+	}
+	if status.URL != "" {
+		t.Fatalf("the crashed preview kept its address %s", status.URL)
+	}
+}
+
 func TestPreviewThatNeverAnswersIsStopped(t *testing.T) {
 	// Three seconds: macOS checks a freshly built binary on its first run,
 	// which can take a second before the server prints anything.
