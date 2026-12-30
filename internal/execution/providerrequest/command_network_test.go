@@ -64,7 +64,7 @@ func TestCommandClaimWithoutCanonicalNetworkOwnerRollsBack(t *testing.T) {
 
 func testCommandNetworkPolicy(t *testing.T) *policyguard.Guard {
 	t.Helper()
-	guard, err := policyguard.NewGuard(policyguard.RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}, policyguard.NetworkPolicy{
+	guard, err := policyguard.NewGuard(policyguard.NetworkPolicy{
 		Mode: "deny_by_default",
 		Roles: map[string]policyguard.NetworkRoleRule{
 			"role": {
@@ -76,7 +76,7 @@ func testCommandNetworkPolicy(t *testing.T) *policyguard.Guard {
 			},
 			"forged-role": {DefaultAllowedDomains: []string{"other-role.example"}},
 		},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

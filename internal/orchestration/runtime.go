@@ -32,7 +32,6 @@ import (
 type BootstrapPaths struct {
 	RetryPolicyPath    string
 	ProviderPolicyPath string
-	RolePolicyPath     string
 	NetworkPolicyPath  string
 }
 
@@ -44,7 +43,6 @@ func DefaultBootstrapPaths(kingdomHome string) BootstrapPaths {
 	return BootstrapPaths{
 		RetryPolicyPath:    filepath.Join(cleanRoot, "policies", "retry_policy.yaml"),
 		ProviderPolicyPath: filepath.Join(cleanRoot, "policies", "opencode_provider_policy.yaml"),
-		RolePolicyPath:     filepath.Join(cleanRoot, "policies", "role_policy.yaml"),
 		NetworkPolicyPath:  filepath.Join(cleanRoot, "policies", "network_policy.yaml"),
 	}
 }
@@ -201,7 +199,7 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 
 	guard := cfg.PolicyGuard
 	if guard == nil {
-		guard, err = policyguard.LoadFromFiles(cfg.Paths.RolePolicyPath, cfg.Paths.NetworkPolicyPath, nil)
+		guard, err = policyguard.Load(cfg.Paths.NetworkPolicyPath)
 		if err != nil {
 			return nil, err
 		}
@@ -1132,9 +1130,6 @@ func validatePaths(paths BootstrapPaths) error {
 	}
 	if strings.TrimSpace(paths.ProviderPolicyPath) == "" {
 		return fmt.Errorf("provider policy path is required")
-	}
-	if strings.TrimSpace(paths.RolePolicyPath) == "" {
-		return fmt.Errorf("role policy path is required")
 	}
 	if strings.TrimSpace(paths.NetworkPolicyPath) == "" {
 		return fmt.Errorf("network policy path is required")

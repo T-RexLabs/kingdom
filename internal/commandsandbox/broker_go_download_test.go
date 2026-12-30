@@ -24,7 +24,7 @@ func TestLiveBrokerColdGoModuleDownload(t *testing.T) {
 	}
 	repository := filepath.Join("..", "..")
 	policies := filepath.Join(repository, "policies")
-	guard, err := policyguard.LoadFromFiles(filepath.Join(policies, "role_policy.yaml"), filepath.Join(policies, "network_policy.yaml"), nil)
+	guard, err := policyguard.Load(filepath.Join(policies, "network_policy.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

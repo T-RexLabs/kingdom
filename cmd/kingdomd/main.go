@@ -152,7 +152,7 @@ func run() (exitCode int) {
 	}
 
 	bootstrapPaths := kingdom.DefaultBootstrapPaths(filepath.Dir(dbPath))
-	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
+	shellPolicy, err := policyguard.Load(bootstrapPaths.NetworkPolicyPath)
 	if err != nil {
 		log.Printf("load shell network policy: %v", err)
 		return exitFatalStartup
