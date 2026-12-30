@@ -123,3 +123,25 @@ func TestInspectionResponsesPersistWithoutTheirDisposableWorkspace(t *testing.T)
 		}
 	}
 }
+
+// Only the build step works in the run's own folder; every other node works
+// in a discarded copy or in none, whatever its id.
+func TestOnlyDelegatedExecutionWorksInTheRunFolder(t *testing.T) {
+	for _, tc := range []struct {
+		nodeID, nodeClass string
+		want              bool
+	}{
+		{"implementation", "", true},
+		{"build_api", NodeClassDelegatedExecution, true},
+		{"execution_review", "", false},
+		{"quality_validation", "", false},
+		{"open_items", "", false},
+		{"architecture_consultation", "", false},
+		{"work_intake", "", false},
+		{"implementation", NodeClassValidationGates, false},
+	} {
+		if got := WorksInRunFolder(tc.nodeID, tc.nodeClass); got != tc.want {
+			t.Errorf("WorksInRunFolder(%q, %q) = %t, want %t", tc.nodeID, tc.nodeClass, got, tc.want)
+		}
+	}
+}

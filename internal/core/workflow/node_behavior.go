@@ -150,8 +150,7 @@ func ResolveNodeClass(nodeID, nodeClass string) string {
 // folder, so that what they change lasts. Every other node works in a private
 // copy that is discarded, or in no folder at all.
 func WorksInRunFolder(nodeID, nodeClass string) bool {
-	return ResolveNodeClass(nodeID, nodeClass) == NodeClassDelegatedExecution &&
-		BehaviorForNode(nodeID, nodeClass).ExecutionOwnership == NodeExecutionOwnershipProviderBacked
+	return ResolveNodeClass(nodeID, nodeClass) == NodeClassDelegatedExecution
 }
 
 func BehaviorForNode(nodeID, nodeClass string) NodeBehavior {

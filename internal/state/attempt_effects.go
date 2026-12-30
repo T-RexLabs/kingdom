@@ -31,7 +31,8 @@ func attemptChangedSomething(ctx context.Context, q interface {
 		WHERE ae.attempt_id = ?`, attemptID).Scan(&nodeID, &nodeClass)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		// An attempt whose node is unknown is judged by its effects alone.
+		// An attempt Kingdom never recorded has no grants or commands either.
+		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("find attempt %q node: %w", attemptID, err)
 	case !workflow.WorksInRunFolder(nodeID, nodeClass):
@@ -52,7 +53,8 @@ func attemptChangedSomething(ctx context.Context, q interface {
 // before its provider admission was closed, so it must not be retried.
 var errStaleAttemptChanged = errors.New("stale attempt changed something before admission closed")
 
-// AttemptChangedSomething reports whether an attempt wrote a file or ran a command.
+// AttemptChangedSomething reports whether an attempt wrote a file or ran a
+// command in the run's own folder.
 func (s *TransitionService) AttemptChangedSomething(ctx context.Context, attemptID string) (bool, error) {
 	return attemptChangedSomething(ctx, s.db, attemptID)
 }
