@@ -336,7 +336,6 @@ escalation:
   unresolved_strategic_target_role: governance
   dead_letter_required: true
 `, "fallback_enabled"},
-		{"role", func(p *BootstrapPaths) *string { return &p.RolePolicyPath }, "version: v1\npolicy_id", "decode role policy"},
 		{"network", func(p *BootstrapPaths) *string { return &p.NetworkPolicyPath }, "version: v1\npolicy_id", "decode network policy"},
 	}
 	for _, tt := range tests {

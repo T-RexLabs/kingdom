@@ -91,12 +91,12 @@ func TestSandboxPreflightUsesApprovedDestinationsForCanonicalNode(t *testing.T) 
 			fixture.exec(`UPDATE attempt_executions SET state='queued',active_provider_invocation_id=NULL WHERE attempt_id='attempt'`)
 			fixture.exec(`DELETE FROM provider_invocations WHERE provider_invocation_id='invocation'`)
 			fixture.exec(`INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('correct','workflow','build-attempt','role',?,?)`, tc.class, fixture.now.Format(time.RFC3339Nano))
-			policy, err := policyguard.NewGuard(policyguard.RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}, policyguard.NetworkPolicy{
+			policy, err := policyguard.NewGuard(policyguard.NetworkPolicy{
 				Mode: "deny_by_default",
 				Roles: map[string]policyguard.NetworkRoleRule{
 					"role": {NodeClassOverrides: map[string][]string{workflow.NodeClassDelegatedExecution: {"registry.example"}}},
 				},
-			}, nil)
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

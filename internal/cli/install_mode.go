@@ -601,7 +601,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return err
 	}
 	bootstrapPaths := kingdom.DefaultBootstrapPaths(cfg.KingdomHome)
-	shellPolicy, err := policyguard.LoadFromFiles(bootstrapPaths.RolePolicyPath, bootstrapPaths.NetworkPolicyPath, nil)
+	shellPolicy, err := policyguard.Load(bootstrapPaths.NetworkPolicyPath)
 	if err != nil {
 		return fmt.Errorf("load shell network policy: %w", err)
 	}

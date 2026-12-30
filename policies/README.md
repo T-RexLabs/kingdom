@@ -1,8 +1,7 @@
 # Policy Pack
 
-These files define Kingdom's canonical runtime policy. Execution starts with no permissions, and policies grant only the capabilities required by the runtime contract.
+These files define Kingdom's canonical runtime policy. Sandboxed commands start with no outbound access, and the network policy grants only what the runtime contract requires. Which tools each role gets is set by Kingdom itself.
 
-- `role_policy.yaml`: tool, command, and path limits by role.
 - `network_policy.yaml`: approved CONNECT hostnames and initial TLS server names for sandboxed shell commands by role and node class.
 - `retry_policy.yaml`: retry classes, error code mapping, backoff, and escalation.
 - `opencode_provider_policy.yaml`: OpenCode provider timeouts, agent mapping, and retry boundaries. Model selection stays per run.
@@ -10,14 +9,13 @@ These files define Kingdom's canonical runtime policy. Execution starts with no 
 
 ## Editing Principles
 
-- Start with least privilege. New roles, tools, command classes, paths, and domains should remain denied until the runtime contract requires them.
+- Start with least privilege. New domains should remain denied until the runtime contract requires them.
 - These files are the only copy. They are built into `kd`, and `kd init` writes them into the project's `.kingdom/policies`.
 - Keep policy changes aligned across layers. A role or node class change may also require updates to schemas, provider policy role mapping, and tests.
 - Remove unsupported policy options instead of leaving inactive configuration behind.
 
 ## Which File to Edit
 
-- Edit `role_policy.yaml` when a role's allowed tool classes, command classes, path scopes, execution authority, or forbidden command classes change.
 - Edit `network_policy.yaml` when a role or node class needs outbound access to a specific domain.
 - Edit `retry_policy.yaml` when an error code needs a different retry class, backoff, or escalation path.
 - Edit `opencode_provider_policy.yaml` when the first-event, inactivity or cancellation timeouts, or role to agent mappings change.
@@ -28,22 +26,6 @@ These files define Kingdom's canonical runtime policy. Execution starts with no 
 A provider request has no total duration limit. It is stopped when it is silent for longer than `timeouts.stream_inactivity_timeout`, or `timeouts.first_event_timeout` before its first event. A shell command in progress is not silence: each command is bounded by its own timeout instead, 2 minutes by default and at most 2 hours.
 
 ## Typical Changes
-
-### Add a Command or Tool Capability to a Role
-
-If `builder` needs a new command class, extend only that role in `role_policy.yaml` and keep the scope narrow:
-
-```yaml
-roles:
-  builder:
-    allowed_command_classes:
-      - git_safe
-      - go_toolchain
-      - node_toolchain
-      - test_runner
-```
-
-Do not add the same capability to advisory or governance roles unless the accepted architecture changes.
 
 ### Allow Network Access for One Node Class
 
@@ -70,6 +52,8 @@ The `platform_node_class_overrides` key is gone: the shipped registry grants now
 
 A project created before these registries were added keeps its old list, in which large Go modules, PyPI, crates.io and Maven Central are blocked. Copy the shipped list into `.kingdom/policies/network_policy.yaml`, or rewrite the policy with `kd init --force`.
 
+An older project may still have `.kingdom/policies/role_policy.yaml`. Kingdom no longer reads it; delete it.
+
 ### Adjust Retry Behavior
 
 Map runtime error codes in `retry_policy.yaml` instead of hardcoding retry rules in Go. For example, the current policy maps timeouts to `transient_transport` and invalid output schemas to `non_retryable`:
@@ -88,7 +72,6 @@ Policy loading requirements:
 
 - Reject unknown fields.
 - Fail startup when a policy file is invalid.
-- Log policy decisions with their authority and reason.
 - Include allow, deny, and failure path tests with policy changes.
 
 A broken policy change should fail during bootstrap or runtime startup, not later on a request path.
@@ -112,6 +95,6 @@ A broken policy change should fail during bootstrap or runtime startup, not late
 
 Examples:
 
-- Role or network policy changes usually need `go test ./internal/core/... ./internal/orchestration ./internal/api`.
+- Network policy changes usually need `go test ./internal/core/... ./internal/orchestration ./internal/api`.
 - Retry policy changes usually need `go test ./internal/core/... ./internal/state ./internal/orchestration`.
 - Role communication changes usually need `go test ./internal/bootstrapassets ./internal/core/... ./internal/orchestration` and a fresh `kd init` when scaffolded prompts are affected.

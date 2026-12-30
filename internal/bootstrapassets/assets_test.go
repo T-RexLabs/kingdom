@@ -28,8 +28,8 @@ func TestWriteScaffoldDoesNotOverwriteWithoutForce(t *testing.T) {
 		t.Fatalf("initial scaffold write: %v", err)
 	}
 
-	rolePath := filepath.Join(kingdomHome, "policies", "role_policy.yaml")
-	if err := os.WriteFile(rolePath, []byte("custom"), 0o644); err != nil {
+	policyPath := filepath.Join(kingdomHome, "policies", "network_policy.yaml")
+	if err := os.WriteFile(policyPath, []byte("custom"), 0o644); err != nil {
 		t.Fatalf("write override file: %v", err)
 	}
 
@@ -37,9 +37,9 @@ func TestWriteScaffoldDoesNotOverwriteWithoutForce(t *testing.T) {
 		t.Fatalf("second scaffold write: %v", err)
 	}
 
-	raw, err := os.ReadFile(rolePath)
+	raw, err := os.ReadFile(policyPath)
 	if err != nil {
-		t.Fatalf("read role policy: %v", err)
+		t.Fatalf("read network policy: %v", err)
 	}
 	if string(raw) != "custom" {
 		t.Fatalf("expected existing policy preserved, got %q", string(raw))
@@ -49,9 +49,9 @@ func TestWriteScaffoldDoesNotOverwriteWithoutForce(t *testing.T) {
 		t.Fatalf("forced scaffold write: %v", err)
 	}
 
-	raw, err = os.ReadFile(rolePath)
+	raw, err = os.ReadFile(policyPath)
 	if err != nil {
-		t.Fatalf("read forced role policy: %v", err)
+		t.Fatalf("read forced network policy: %v", err)
 	}
 	if string(raw) == "custom" {
 		t.Fatalf("expected force to overwrite policy")
@@ -185,7 +185,7 @@ func TestWriteScaffoldIgnoresProjectFilesWithKingdomNames(t *testing.T) {
 			t.Fatalf("policy %s differs from kd's built-in copy", entry.Name())
 		}
 	}
-	want := []string{"network_policy.yaml", "opencode_provider_policy.yaml", "retry_policy.yaml", "role_policy.yaml"}
+	want := []string{"network_policy.yaml", "opencode_provider_policy.yaml", "retry_policy.yaml"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("policies = %v, want %v", names, want)
 	}

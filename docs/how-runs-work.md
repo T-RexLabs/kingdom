@@ -38,7 +38,7 @@ Some steps record a decision or hand the work to the next role. They do not call
 
 ## The crew
 
-Each role has one job, and Kingdom's [role policy](../policies/role_policy.yaml) limits what it may do.
+Each role has one job, and Kingdom limits what it may do: only the builder changes the project's files, the builder and the validators run commands in Kingdom's sandbox, the other agents only read, and outbound access follows the [network policy](../policies/network_policy.yaml).
 
 | Role | What it does |
 | --- | --- |

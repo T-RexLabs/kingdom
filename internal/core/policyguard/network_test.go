@@ -12,7 +12,7 @@ import (
 )
 
 func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
-	guard, err := NewGuard(RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}, NetworkPolicy{
+	guard, err := NewGuard(NetworkPolicy{
 		Mode: "deny_by_default",
 		GlobalDenies: NetworkGlobalDenies{
 			Hostnames:  []string{"DENIED.example."},
@@ -28,7 +28,7 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 			},
 			"qa-validator": {DefaultAllowedDomains: []string{"other-role.example"}},
 		},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +36,6 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 	want := []string{"default.example", "registry.example"}
 	if !slices.Equal(scope.AllowedDomains, want) {
 		t.Fatalf("allowed domains: got %q, want %q", scope.AllowedDomains, want)
-	}
-	if !scope.AllowsDomain("Registry.Example.") {
-		t.Fatal("normalized allowed hostname was refused")
-	}
-	for _, host := range []string{"denied.example", "other-node.example", "other-role.example", "nested.registry.example", "registry.example.evil", "127.0.0.1"} {
-		if scope.AllowsDomain(host) {
-			t.Errorf("unexpectedly allowed %q", host)
-		}
 	}
 	if domains := guard.NetworkScope("unrecognized", workflow.NodeClassDelegatedExecution).AllowedDomains; len(domains) != 0 {
 		t.Fatalf("unknown role was granted destinations: %q", domains)
@@ -60,19 +52,17 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 }
 
 func TestNetworkPolicyRejectsMisspelledFields(t *testing.T) {
-	rolePath, _ := policyPaths(t)
 	path := filepath.Join(t.TempDir(), "network_policy.yaml")
 	policy := "version: v1\npolicy_id: test\nmode: deny_by_default\nglobal_denies:\n  cidr_block: [10.0.0.0/8]\n"
 	if err := os.WriteFile(path, []byte(policy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadFromFiles(rolePath, path, nil); err == nil || !strings.Contains(err.Error(), "cidr_block") {
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "cidr_block") {
 		t.Fatalf("unexpected load error: %v", err)
 	}
 }
 
 func TestNetworkPolicyRejectsNoncanonicalNodeClasses(t *testing.T) {
-	rolePath, _ := policyPaths(t)
 	for _, test := range []struct{ key, override, suggestion string }{
 		{"build", "node_class_overrides:\n      build: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
 		{"dependency_install", "node_class_overrides:\n      dependency_install: [proxy.golang.org]", workflow.NodeClassDelegatedExecution},
@@ -85,7 +75,7 @@ func TestNetworkPolicyRejectsNoncanonicalNodeClasses(t *testing.T) {
 			if err := os.WriteFile(path, []byte(policy), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err := LoadFromFiles(rolePath, path, nil)
+			_, err := Load(path)
 			if err == nil || !strings.Contains(err.Error(), test.key) || !strings.Contains(err.Error(), test.suggestion) {
 				t.Fatalf("expected an actionable network node class error, got %v", err)
 			}
@@ -94,41 +84,39 @@ func TestNetworkPolicyRejectsNoncanonicalNodeClasses(t *testing.T) {
 }
 
 func TestNetworkScopeDeniesLiteralHostnameEntriesAsAddresses(t *testing.T) {
-	guard, err := NewGuard(RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}, NetworkPolicy{
+	guard, err := NewGuard(NetworkPolicy{
 		Mode: "deny_by_default",
 		GlobalDenies: NetworkGlobalDenies{
 			Hostnames:  []string{"8.8.4.4", "::ffff:8.8.4.4", "2606:4700:4700::1111"},
 			CIDRBlocks: []string{"8.8.4.4/32"},
 		},
 		Roles: map[string]NetworkRoleRule{"builder": {DefaultAllowedDomains: []string{"registry.example"}}},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
 	want := []netip.Prefix{netip.MustParsePrefix("8.8.4.4/32"), netip.MustParsePrefix("2606:4700:4700::1111/128")}
-	if !scope.AllowsDomain("registry.example") || !slices.Equal(scope.DeniedCIDRs, want) {
+	if !slices.Equal(scope.AllowedDomains, []string{"registry.example"}) || !slices.Equal(scope.DeniedCIDRs, want) {
 		t.Fatalf("approved names or dial-time denied addresses were not preserved: %+v", scope)
 	}
 }
 
 func TestNetworkPolicyRejectsMalformedDestinations(t *testing.T) {
-	role := RolePolicy{Mode: "deny_by_default", ForbiddenCommandClasses: []string{"git_destructive"}}
 	for _, host := range []string{"*.example.com", "https://example.com", "example.com:443", "localhost", "127.0.0.1", "example..com"} {
 		network := NetworkPolicy{Mode: "deny_by_default", Roles: map[string]NetworkRoleRule{"builder": {DefaultAllowedDomains: []string{host}}}}
-		if _, err := NewGuard(role, network, nil); err == nil {
+		if _, err := NewGuard(network); err == nil {
 			t.Errorf("invalid allowed hostname %q was accepted", host)
 		}
 	}
 	network := NetworkPolicy{Mode: "deny_by_default", GlobalDenies: NetworkGlobalDenies{CIDRBlocks: []string{"10.0.0.0/44"}}}
-	if _, err := NewGuard(role, network, nil); err == nil {
+	if _, err := NewGuard(network); err == nil {
 		t.Fatal("invalid denied CIDR was accepted")
 	}
 }
 
 func TestShippedNetworkPolicyGrantsRegistries(t *testing.T) {
-	rolePath, networkPath := policyPaths(t)
-	guard, err := LoadFromFiles(rolePath, networkPath, nil)
+	guard, err := Load(shippedNetworkPolicy(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +135,7 @@ func TestShippedNetworkPolicyGrantsRegistries(t *testing.T) {
 			"index.crates.io", "static.crates.io", "static.rust-lang.org",
 			"repo.maven.apache.org", "plugins.gradle.org", "plugins-artifacts.gradle.org",
 		} {
-			if !scope.AllowsDomain(registry) {
+			if !slices.Contains(scope.AllowedDomains, registry) {
 				t.Errorf("stock %s lacks %s: %q", role, registry, scope.AllowedDomains)
 			}
 		}

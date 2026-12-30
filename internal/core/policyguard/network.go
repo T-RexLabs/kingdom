@@ -16,10 +16,6 @@ type NetworkScope struct {
 	DeniedCIDRs    []netip.Prefix
 }
 
-func (s NetworkScope) AllowsDomain(host string) bool {
-	return slices.Contains(s.AllowedDomains, normalizeNetworkHost(host))
-}
-
 func (g *Guard) NetworkScope(roleID, nodeClass string) NetworkScope {
 	scope := NetworkScope{DeniedCIDRs: slices.Clone(g.deniedNetworkRanges)}
 	rules := g.networkPolicy.Roles[roleID]
