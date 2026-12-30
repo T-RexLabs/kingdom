@@ -1,6 +1,6 @@
 # Policy Pack
 
-These files define Kingdom's canonical runtime policy. Execution starts with no permissions, and policies grant only the capabilities required by the runtime contract.
+These files define Kingdom's canonical runtime policy. Sandboxed commands start with no outbound access, and the network policy grants only what the runtime contract requires. Which tools each role gets is set by Kingdom itself.
 
 - `network_policy.yaml`: approved CONNECT hostnames and initial TLS server names for sandboxed shell commands by role and node class.
 - `retry_policy.yaml`: retry classes, error code mapping, backoff, and escalation.
@@ -51,6 +51,8 @@ Replace the old `build` and `dependency_install` keys with the canonical class f
 The `platform_node_class_overrides` key is gone: the shipped registry grants now apply on every platform. Move any of its entries into `node_class_overrides` and delete the key, or rewrite the policy with `kd init --force`. Kingdom refuses to start while a policy still has it.
 
 A project created before these registries were added keeps its old list, in which large Go modules, PyPI, crates.io and Maven Central are blocked. Copy the shipped list into `.kingdom/policies/network_policy.yaml`, or rewrite the policy with `kd init --force`.
+
+An older project may still have `.kingdom/policies/role_policy.yaml`. Kingdom no longer reads it; delete it.
 
 ### Adjust Retry Behavior
 

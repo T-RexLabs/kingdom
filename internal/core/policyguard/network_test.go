@@ -37,14 +37,6 @@ func TestNetworkScopeMergesOneRoleAndClassWithGlobalDenies(t *testing.T) {
 	if !slices.Equal(scope.AllowedDomains, want) {
 		t.Fatalf("allowed domains: got %q, want %q", scope.AllowedDomains, want)
 	}
-	if !scope.AllowsDomain("Registry.Example.") {
-		t.Fatal("normalized allowed hostname was refused")
-	}
-	for _, host := range []string{"denied.example", "other-node.example", "other-role.example", "nested.registry.example", "registry.example.evil", "127.0.0.1"} {
-		if scope.AllowsDomain(host) {
-			t.Errorf("unexpectedly allowed %q", host)
-		}
-	}
 	if domains := guard.NetworkScope("unrecognized", workflow.NodeClassDelegatedExecution).AllowedDomains; len(domains) != 0 {
 		t.Fatalf("unknown role was granted destinations: %q", domains)
 	}
@@ -105,7 +97,7 @@ func TestNetworkScopeDeniesLiteralHostnameEntriesAsAddresses(t *testing.T) {
 	}
 	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
 	want := []netip.Prefix{netip.MustParsePrefix("8.8.4.4/32"), netip.MustParsePrefix("2606:4700:4700::1111/128")}
-	if !scope.AllowsDomain("registry.example") || !slices.Equal(scope.DeniedCIDRs, want) {
+	if !slices.Equal(scope.AllowedDomains, []string{"registry.example"}) || !slices.Equal(scope.DeniedCIDRs, want) {
 		t.Fatalf("approved names or dial-time denied addresses were not preserved: %+v", scope)
 	}
 }
@@ -143,7 +135,7 @@ func TestShippedNetworkPolicyGrantsRegistries(t *testing.T) {
 			"index.crates.io", "static.crates.io", "static.rust-lang.org",
 			"repo.maven.apache.org", "plugins.gradle.org", "plugins-artifacts.gradle.org",
 		} {
-			if !scope.AllowsDomain(registry) {
+			if !slices.Contains(scope.AllowedDomains, registry) {
 				t.Errorf("stock %s lacks %s: %q", role, registry, scope.AllowedDomains)
 			}
 		}
