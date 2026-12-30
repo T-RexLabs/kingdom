@@ -447,6 +447,25 @@ func TestBuilderIsToldItsPreviewStaysOnItsPort(t *testing.T) {
 	}
 }
 
+// A validator's copy holds no installed packages, so the builder declares how
+// they are installed and the validators install the same way before a check.
+func TestBuilderDeclaresTheInstallAndValidatorsUseIt(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	declare := "Declare how its packages are installed under `preview.setup`"
+	if !strings.Contains(catalog.RolePolicy.Roles["builder"].DefaultGuidance, declare) {
+		t.Errorf("builder guidance does not say %q", declare)
+	}
+	install := "Install the project's packages before a check that needs them, with `preview.setup` in `kingdom.yaml` when it declares one."
+	for _, role := range []string{"qa-validator", "security-validator", "resilience-validator"} {
+		if !strings.Contains(catalog.RolePolicy.Roles[role].DefaultGuidance, install) {
+			t.Errorf("%s guidance does not say %q", role, install)
+		}
+	}
+}
+
 func TestUserGuidanceHasNoScopeWrapperAndNeutralHasNoPersonaRestriction(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {
