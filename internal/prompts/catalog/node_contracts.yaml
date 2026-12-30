@@ -53,11 +53,11 @@ validation_gates:
     - "You can read files and run commands in this attempt's private copy of the implementation. Changes you make are discarded and do not repair the implementation."
     - "You can open the pages this work forms in a browser of your own and use them with the page tools. They show the run's work as it is now."
     - "This copy has no version control, so Git commands do not work here."
-    - "Generated content, such as installed packages or build output, may be absent from this copy. Recreate it with the project's own setup before a check that needs it; its absence is not a finding against the work."
+    - "Generated content may be absent from this copy; recreate it with the project's own setup before a check that needs it. Its absence is not a finding against the work, but a failure of the project's own setup is."
     - "Record the checks actually run and their results. Explain any limitation that prevents validation; do not report a check you did not run as passing."
   response_format:
     - "You are issuing the final validation outcome for this node now, not a progress update."
-    - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed. A check that cannot run because of this copy rather than the work, such as generated content you could not recreate, is a limitation to report, not a reason for rework. Weaknesses the work did not introduce are findings to report, not a reason for rework."
+    - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed. Weaknesses the work did not introduce are findings to report, not a reason for rework."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading, and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response; each REWORK costs another full attempt."
 open_items:
