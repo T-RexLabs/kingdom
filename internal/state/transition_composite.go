@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"kingdom/internal/core/workflow"
@@ -691,24 +692,6 @@ func validatePlanningOutputTransitionLineage(transition TransitionRequest, plann
 }
 
 func (s *TransitionService) QueuePendingNodeWave(ctx context.Context, req QueuePendingNodeWaveRequest) (QueuePendingNodeWaveResult, error) {
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		result, err := s.queuePendingNodeWaveOnce(ctx, req)
-		if err == nil {
-			return result, nil
-		}
-		if !IsUniqueViolation(err) {
-			return QueuePendingNodeWaveResult{}, err
-		}
-		lastErr = err
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("queue pending node wave failed")
-	}
-	return QueuePendingNodeWaveResult{}, lastErr
-}
-
-func (s *TransitionService) queuePendingNodeWaveOnce(ctx context.Context, req QueuePendingNodeWaveRequest) (QueuePendingNodeWaveResult, error) {
 	if strings.TrimSpace(req.RunID) == "" {
 		return QueuePendingNodeWaveResult{}, fmt.Errorf("run id is required")
 	}
@@ -4814,11 +4797,15 @@ func deterministicSystemAgentIDForRole(roleID string) string {
 	return "agent_" + cleaned
 }
 
+// generatedIDCounter keeps default IDs unique when two are made in the same
+// clock tick, as a wave of nodes queued together is.
+var generatedIDCounter atomic.Uint64
+
 func generateID(generate func(string) string, prefix string) string {
 	if generate != nil {
 		return generate(prefix)
 	}
-	return fmt.Sprintf("%s_%d", prefix, time.Now().UTC().UnixNano())
+	return fmt.Sprintf("%s_%d_%d", prefix, time.Now().UTC().UnixNano(), generatedIDCounter.Add(1))
 }
 
 func firstNonEmptyTrimmed(values ...string) string {

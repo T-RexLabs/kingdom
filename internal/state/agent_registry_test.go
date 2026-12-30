@@ -184,7 +184,11 @@ func TestAgentRegistryReassignWaitsForAnotherWriter(t *testing.T) {
 			MaxSpawnDepth: DefaultMaxSpawnDepth, UpdatedAt: "2026-03-01T12:00:02Z",
 		})
 	}()
-	time.Sleep(75 * time.Millisecond)
+	select {
+	case err := <-reassigned:
+		t.Fatalf("reassign finished while another writer held the lock: %v", err)
+	case <-time.After(75 * time.Millisecond):
+	}
 	if err := blocker.Commit(); err != nil {
 		t.Fatalf("release SQLite writer lock: %v", err)
 	}

@@ -325,7 +325,7 @@ func (r *operationRunner) interruptReasonOrNil(operationID string) *string {
 }
 
 func (r *operationRunner) execute(ctx context.Context, operationID string, source operationStartSource) error {
-	claimed, ok, err := r.claimOperationWithRetry(ctx, operationID, source)
+	claimed, ok, err := r.claimAndObserveOperation(ctx, operationID, source)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if reason := r.cancelReasonOrNil(operationID); reason != nil {
@@ -1303,7 +1303,7 @@ func (r *operationRunner) claimOperation(ctx context.Context, operationID string
 	return r.deps.store.ClaimOperation(ctx, operationID, r.deps.leaseOwner, now.Add(planningOperationLeaseTTL).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 }
 
-func (r *operationRunner) claimOperationWithRetry(ctx context.Context, operationID string, source operationStartSource) (state.PlanningOperation, bool, error) {
+func (r *operationRunner) claimAndObserveOperation(ctx context.Context, operationID string, source operationStartSource) (state.PlanningOperation, bool, error) {
 	claimed, claimedOK, err := r.claimOperation(ctx, operationID)
 	if err != nil {
 		r.observeClaimFailure(source, err)
