@@ -3,6 +3,7 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,45 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 	}
 	if observed[3].Output.Availability != "not_provided" {
 		t.Fatalf("an outcome without output claimed output: %#v", observed[3].Output)
+	}
+}
+
+// Recorded OpenCode failures give their reason only as the error's message, so
+// that is what a failed call shows.
+func TestActivityShowsTheReasonOpenCodeGivesForAFailedTool(t *testing.T) {
+	for _, file := range []string{"failed.json", "interrupted.json"} {
+		raw, err := os.ReadFile("protocol/testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var recording struct {
+			Events []json.RawMessage `json:"events"`
+		}
+		if err := json.Unmarshal(raw, &recording); err != nil {
+			t.Fatal(err)
+		}
+		failures := 0
+		for _, event := range recording.Events {
+			var failed struct {
+				Type string `json:"type"`
+				Data struct {
+					Error struct {
+						Message string `json:"message"`
+					} `json:"error"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(event, &failed); err != nil || failed.Type != "session.tool.failed" {
+				continue
+			}
+			failures++
+			observed := projectEvents(t, string(event))
+			if len(observed) != 1 || failed.Data.Error.Message == "" || observed[0].Output.PreviewText() != failed.Data.Error.Message {
+				t.Fatalf("%s: observed %#v, want the reason %q", file, observed, failed.Data.Error.Message)
+			}
+		}
+		if failures == 0 {
+			t.Fatalf("%s holds no failed tool", file)
+		}
 	}
 }
 

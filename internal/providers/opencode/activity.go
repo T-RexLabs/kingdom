@@ -45,7 +45,7 @@ type activityEvent struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
-		// Error says why a tool failed; a failed tool has no content.
+		// Error says why a tool failed: OpenCode sends the reason there, not in content.
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
