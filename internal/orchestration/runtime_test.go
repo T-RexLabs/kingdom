@@ -4827,7 +4827,7 @@ func TestCommitExecutionCompletionDetachedNoOpsAfterCommittedCancellation(t *tes
 		sleep: func(time.Duration) {},
 	}
 
-	if err := loop.commitExecutionCompletionWithRetryDetached(context.Background(), asyncExecutionResult{
+	if err := loop.commitExecutionCompletionDetached(context.Background(), asyncExecutionResult{
 		attemptID: attemptID,
 		run:       runSnapshot{RunID: "run_1", RunStatus: "failed", PlanState: "draft"},
 		attempt:   nodeAttempt{NodeRunID: "nr_1", NodeID: "work_intake", Attempt: 1},
@@ -4918,39 +4918,7 @@ func TestCommitProviderExecutionCompletionReplaysAcrossAdvancingClockAndRejectsC
 	}
 }
 
-func TestRetryDetachedCompletionHandoffRetriesOnlySQLiteBusy(t *testing.T) {
-	t.Parallel()
-
-	loop := orchestrationLoop{sleep: func(time.Duration) {}}
-	busyAttempts := 0
-	err := loop.retryDetachedCompletionHandoff(asyncExecutionResult{attemptID: "attempt_busy_retry"}, func() error {
-		busyAttempts++
-		if busyAttempts == 1 {
-			return fmt.Errorf("database is locked (5) (SQLITE_BUSY)")
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("retry detached completion handoff busy path: %v", err)
-	}
-	if busyAttempts != 2 {
-		t.Fatalf("expected busy retry to attempt twice, got %d", busyAttempts)
-	}
-
-	nonBusyAttempts := 0
-	err = loop.retryDetachedCompletionHandoff(asyncExecutionResult{attemptID: "attempt_non_busy_retry"}, func() error {
-		nonBusyAttempts++
-		return fmt.Errorf("boom")
-	})
-	if err == nil {
-		t.Fatal("expected non-busy handoff error to be returned")
-	}
-	if nonBusyAttempts != 1 {
-		t.Fatalf("expected non-busy error not to retry, got %d attempts", nonBusyAttempts)
-	}
-}
-
-func TestRuntimeGracefulCloseReportsNonBusyCompletionHandoffFailure(t *testing.T) {
+func TestRuntimeGracefulCloseReportsCompletionHandoffFailure(t *testing.T) {
 	t.Parallel()
 
 	drain := newExecutionDrainTracker()
@@ -4958,18 +4926,16 @@ func TestRuntimeGracefulCloseReportsNonBusyCompletionHandoffFailure(t *testing.T
 		asyncDrain: drain,
 		sleep:      func(time.Duration) {},
 	}
-	handoffFailure := errors.New("non-busy completion handoff failure")
+	handoffFailure := errors.New("completion handoff failure")
 	commitEntered := make(chan struct{})
 	releaseCommit := make(chan struct{})
 	handoffDone := make(chan error, 1)
 	drain.Start()
 	go func() {
 		defer drain.Done()
-		handoffDone <- loop.retryDetachedCompletionHandoff(asyncExecutionResult{attemptID: "attempt_non_busy_close"}, func() error {
-			close(commitEntered)
-			<-releaseCommit
-			return handoffFailure
-		})
+		close(commitEntered)
+		<-releaseCommit
+		handoffDone <- loop.reportDetachedCompletionFailure(asyncExecutionResult{attemptID: "attempt_close"}, handoffFailure)
 	}()
 
 	<-commitEntered
@@ -4985,30 +4951,10 @@ func TestRuntimeGracefulCloseReportsNonBusyCompletionHandoffFailure(t *testing.T
 	}
 	closeErr := <-closeDone
 	if !errors.Is(closeErr, handoffFailure) {
-		t.Fatalf("expected graceful close to report non-busy handoff failure, got %v", closeErr)
+		t.Fatalf("expected graceful close to report handoff failure, got %v", closeErr)
 	}
 	if count := strings.Count(closeErr.Error(), "durable completion handoff failed"); count != 1 {
 		t.Fatalf("expected graceful close to report handoff failure once, got %d occurrences in %q", count, closeErr)
-	}
-}
-
-func TestRetrySQLiteBusyWriteRetriesBusy(t *testing.T) {
-	t.Parallel()
-
-	loop := orchestrationLoop{sleep: func(time.Duration) {}}
-	attempts := 0
-	err := loop.retrySQLiteBusyWrite(context.Background(), func(context.Context) error {
-		attempts++
-		if attempts == 1 {
-			return fmt.Errorf("database is locked (5) (SQLITE_BUSY)")
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("retry sqlite busy write: %v", err)
-	}
-	if attempts != 2 {
-		t.Fatalf("expected busy write retry to attempt twice, got %d", attempts)
 	}
 }
 

@@ -1,7 +1,6 @@
 package state
 
 import (
-	"fmt"
 	"testing"
 
 	"kingdom/internal/testutil/testdb"
@@ -54,16 +53,5 @@ func TestIsUniqueViolationOnDistinguishesPrimaryKeyCollisions(t *testing.T) {
 	}
 	if !IsUniqueViolationOn(err, "idempotency_keys.idempotency_key_id") {
 		t.Fatalf("expected primary-key conflict to match primary-key target, got %v", err)
-	}
-}
-
-func TestIsSQLiteBusyMatchesBusyMarkers(t *testing.T) {
-	t.Parallel()
-
-	if !IsSQLiteBusy(fmt.Errorf("database is locked (5) (SQLITE_BUSY)")) {
-		t.Fatal("expected SQLITE_BUSY marker to be recognized")
-	}
-	if IsSQLiteBusy(fmt.Errorf("constraint failed")) {
-		t.Fatal("did not expect non-busy sqlite error to be classified as busy")
 	}
 }

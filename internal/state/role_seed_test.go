@@ -81,10 +81,11 @@ func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 	}
 }
 
-func TestEnsureCanonicalRolesRetriesBusyLock(t *testing.T) {
+// Seeding the roles waits for another writer to release the lock.
+func TestEnsureCanonicalRolesWaitsForAnotherWriter(t *testing.T) {
 	t.Parallel()
 
-	dsn := testdb.DSN(t)
+	dsn := testdb.RuntimeDSN(t)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)
@@ -113,7 +114,7 @@ func TestEnsureCanonicalRolesRetriesBusyLock(t *testing.T) {
 	}()
 
 	if err := EnsureCanonicalRoles(context.Background(), db, time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("expected role seed to recover from busy lock: %v", err)
+		t.Fatalf("role seed after another writer released the lock: %v", err)
 	}
 	<-releaseDone
 

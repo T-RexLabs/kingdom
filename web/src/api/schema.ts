@@ -2159,7 +2159,6 @@ export interface components {
             foreground_claim_successes: number;
             recovery_claim_successes: number;
             claim_failure_count: number;
-            claim_retry_count: number;
             start_failure_count: number;
             last_start_failure?: string;
             /** Format: date-time */

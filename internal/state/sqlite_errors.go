@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 
-	"kingdom/internal/sqlitex"
 	sqlite "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -65,11 +64,6 @@ func IsUniqueViolationOn(err error, targets ...string) bool {
 		remaining[target] = count - 1
 	}
 	return len(remaining) == 0
-}
-
-// IsSQLiteBusy reports whether err is a SQLite busy/locked condition.
-func IsSQLiteBusy(err error) bool {
-	return sqlitex.IsBusy(err)
 }
 
 func sqliteUniqueConstraintTargets(err error) ([]string, bool) {

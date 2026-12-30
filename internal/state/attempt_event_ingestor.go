@@ -12,7 +12,6 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/rolecomm"
 	"kingdom/internal/core/schemas"
-	"kingdom/internal/sqlitex"
 )
 
 const (
@@ -109,16 +108,6 @@ func (i *AttemptEventIngestor) WithRoleCommunicationPolicy(policy rolecomm.Polic
 }
 
 func (i *AttemptEventIngestor) Ingest(ctx context.Context, req AttemptEventIngestionRequest) (AttemptEventIngestionResult, error) {
-	result := AttemptEventIngestionResult{}
-	_, err := sqlitex.Retry(ctx, func() error {
-		current, err := i.ingestOnce(ctx, req)
-		result = current
-		return err
-	}, sqlitex.Options{})
-	return result, err
-}
-
-func (i *AttemptEventIngestor) ingestOnce(ctx context.Context, req AttemptEventIngestionRequest) (AttemptEventIngestionResult, error) {
 	if err := validateAttemptEventIngestionRequest(req); err != nil {
 		return AttemptEventIngestionResult{}, err
 	}

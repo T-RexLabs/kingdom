@@ -16,12 +16,13 @@ import (
 
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/core/workflow"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
 // The first agent update occurs after terminalization has selected the live
-// attempts. Commit a real preparation heartbeat on another WAL connection at
-// that boundary, invalidating the cancellation transaction's read snapshot.
+// attempts. A test starts a real preparation heartbeat on another connection
+// at that point.
 type cancelPreparationWALConnector struct {
 	dsn         string
 	base        driver.Driver
@@ -69,8 +70,10 @@ func (c *cancelPreparationWALConn) ExecContext(ctx context.Context, query string
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
 
-func TestServerCancelQueuedPreparationsRetriesConcurrentWALWriter(t *testing.T) {
-	dsn := testdb.DSN(t) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+// Cancelling a run holds the write lock from its start: a preparation
+// heartbeat that starts inside it waits, then finds its lease fenced.
+func TestServerCancelQueuedPreparationsSerializesConcurrentHeartbeat(t *testing.T) {
+	dsn := testdb.RuntimeDSN(t)
 	otherDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -117,21 +120,42 @@ func TestServerCancelQueuedPreparationsRetriesConcurrentWALWriter(t *testing.T) 
 		mustExecSQL(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version) VALUES (?, ?, ?, 1, 1, 'ready', ?, ?, 1)`, nodeRunID, run.RunId, nodeID, role, agentID)
 		mustExecSQL(t, db, `INSERT INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, created_at, updated_at) VALUES (?, ?, ?, 'queued', 'provider_backed', 'server_response', ?, ?, 1, '', ?, ?)`, run.RunId+":"+nodeID+":1", run.RunId, nodeRunID, fmt.Sprintf("preparation_%d", index), leaseUntil, now, now)
 	}
-	var writerErr error
+	type heartbeat struct {
+		renewed int64
+		err     error
+	}
+	beat := make(chan heartbeat, 1)
 	connector.beforeWrite = func() {
-		_, writerErr = otherDB.Exec(`UPDATE attempt_executions SET lease_expires_at = ? WHERE attempt_id = ?`, time.Now().UTC().Add(2*time.Minute).Format(time.RFC3339Nano), run.RunId+":advisor_0:1")
+		go func() {
+			result, err := otherDB.Exec(`UPDATE attempt_executions SET lease_expires_at = ? WHERE attempt_id = ? AND lease_owner = 'preparation_0'`, time.Now().UTC().Add(2*time.Minute).Format(time.RFC3339Nano), run.RunId+":advisor_0:1")
+			var renewed int64
+			if err == nil {
+				renewed, err = result.RowsAffected()
+			}
+			beat <- heartbeat{renewed: renewed, err: err}
+		}()
+		select {
+		case got := <-beat:
+			t.Errorf("heartbeat finished inside the open cancellation: %+v", got)
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	connector.armed.Store(true)
 	spec := requestSpec{method: http.MethodPost, path: "/api/v1/runs/" + run.RunId + "/cancel", body: map[string]any{"reason": "cancel active preparation"}, idempotencyKey: "cancel-four-preparations"}
 	res := performJSONRequest(t, handler, spec)
-	if writerErr != nil || connector.reads.Load() == 0 || connector.writes.Load() == 0 {
-		t.Fatalf("WAL interleaving not exercised: reads=%d writes=%d writer=%v", connector.reads.Load(), connector.writes.Load(), writerErr)
-	}
 	if res.Code != http.StatusOK {
-		t.Fatalf("cancel must retry its invalidated WAL snapshot: status=%d body=%s", res.Code, res.Body.String())
+		t.Fatalf("cancel with a concurrent heartbeat: status=%d body=%s", res.Code, res.Body.String())
 	}
-	if connector.reads.Load() < 2 || connector.writes.Load() < 5 {
-		t.Fatalf("expected a fresh cancellation transaction after WAL conflict: reads=%d writes=%d", connector.reads.Load(), connector.writes.Load())
+	if connector.reads.Load() == 0 || connector.writes.Load() == 0 {
+		t.Fatalf("the heartbeat did not start inside the cancellation: reads=%d writes=%d", connector.reads.Load(), connector.writes.Load())
+	}
+	select {
+	case got := <-beat:
+		if got.err != nil || got.renewed != 0 {
+			t.Fatalf("heartbeat after cancellation: renewed=%d err=%v", got.renewed, got.err)
+		}
+	case <-time.After(testutil.HangTimeout):
+		t.Fatal("heartbeat did not finish after the cancellation")
 	}
 	var summary gen.RunSummary
 	if err := json.Unmarshal(res.Body.Bytes(), &summary); err != nil {

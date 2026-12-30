@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/sqlitex"
 )
 
 // AttemptResumeBoundary identifies the projected history captured after the
@@ -66,16 +65,6 @@ func PersistAttemptResumeCheckpoint(ctx context.Context, db *sql.DB, req Attempt
 			return AttemptResumeCheckpoint{}, fmt.Errorf("complete resume checkpoint boundary is required")
 		}
 	}
-	var checkpoint AttemptResumeCheckpoint
-	_, err := sqlitex.Retry(ctx, func() error {
-		var persistErr error
-		checkpoint, persistErr = persistAttemptResumeCheckpointOnce(ctx, db, req)
-		return persistErr
-	}, sqlitex.Options{})
-	return checkpoint, err
-}
-
-func persistAttemptResumeCheckpointOnce(ctx context.Context, db *sql.DB, req AttemptResumeCheckpointRequest) (AttemptResumeCheckpoint, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return AttemptResumeCheckpoint{}, err

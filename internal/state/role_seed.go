@@ -12,8 +12,6 @@ import (
 	"kingdom/internal/core/workflow"
 )
 
-const canonicalRoleSeedRetryWindow = 3 * time.Second
-
 type CanonicalRole struct {
 	RoleID                         string
 	DisplayName                    string
@@ -193,7 +191,7 @@ func EnsureCanonicalRoles(ctx context.Context, db *sql.DB, now time.Time) error 
 			agentModelSelectorVisible = 1
 		}
 
-		if err := upsertCanonicalRoleWithRetry(ctx, db, role, canSpawn, agentModelSelectorVisible, ts); err != nil {
+		if err := upsertCanonicalRole(ctx, db, role, canSpawn, agentModelSelectorVisible, ts); err != nil {
 			return fmt.Errorf("upsert canonical role %q: %w", role.RoleID, err)
 		}
 	}
@@ -226,47 +224,30 @@ func validateCanonicalRole(role CanonicalRole, agentModelSelectorVisible bool) e
 	return nil
 }
 
-func upsertCanonicalRoleWithRetry(ctx context.Context, db *sql.DB, role CanonicalRole, canSpawn int, agentModelSelectorVisible int, createdAt string) error {
-	deadline := time.Now().Add(canonicalRoleSeedRetryWindow)
-	for {
-		_, err := db.ExecContext(
-			ctx,
-			`INSERT INTO roles (role_id, display_name, description, can_spawn, agent_model_selector_visible, agent_model_selector_section_id, agent_model_selector_section_label, agent_model_selector_section_order, agent_model_selector_role_order, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			 ON CONFLICT(role_id) DO UPDATE SET
-			   display_name = excluded.display_name,
-			   description = excluded.description,
-			   can_spawn = excluded.can_spawn,
-			   agent_model_selector_visible = excluded.agent_model_selector_visible,
-			   agent_model_selector_section_id = excluded.agent_model_selector_section_id,
-			   agent_model_selector_section_label = excluded.agent_model_selector_section_label,
-			   agent_model_selector_section_order = excluded.agent_model_selector_section_order,
-			   agent_model_selector_role_order = excluded.agent_model_selector_role_order`,
-			role.RoleID,
-			role.DisplayName,
-			role.Description,
-			canSpawn,
-			agentModelSelectorVisible,
-			role.AgentModelSelectorSectionID,
-			role.AgentModelSelectorSectionLabel,
-			role.AgentModelSelectorSectionOrder,
-			role.AgentModelSelectorRoleOrder,
-			createdAt,
-		)
-		if err == nil {
-			return nil
-		}
-		if !IsSQLiteBusy(err) {
-			return err
-		}
-		if time.Now().After(deadline) {
-			return err
-		}
-
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(75 * time.Millisecond):
-		}
-	}
+func upsertCanonicalRole(ctx context.Context, db *sql.DB, role CanonicalRole, canSpawn int, agentModelSelectorVisible int, createdAt string) error {
+	_, err := db.ExecContext(
+		ctx,
+		`INSERT INTO roles (role_id, display_name, description, can_spawn, agent_model_selector_visible, agent_model_selector_section_id, agent_model_selector_section_label, agent_model_selector_section_order, agent_model_selector_role_order, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(role_id) DO UPDATE SET
+		   display_name = excluded.display_name,
+		   description = excluded.description,
+		   can_spawn = excluded.can_spawn,
+		   agent_model_selector_visible = excluded.agent_model_selector_visible,
+		   agent_model_selector_section_id = excluded.agent_model_selector_section_id,
+		   agent_model_selector_section_label = excluded.agent_model_selector_section_label,
+		   agent_model_selector_section_order = excluded.agent_model_selector_section_order,
+		   agent_model_selector_role_order = excluded.agent_model_selector_role_order`,
+		role.RoleID,
+		role.DisplayName,
+		role.Description,
+		canSpawn,
+		agentModelSelectorVisible,
+		role.AgentModelSelectorSectionID,
+		role.AgentModelSelectorSectionLabel,
+		role.AgentModelSelectorSectionOrder,
+		role.AgentModelSelectorRoleOrder,
+		createdAt,
+	)
+	return err
 }

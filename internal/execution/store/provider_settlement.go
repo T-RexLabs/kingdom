@@ -502,16 +502,6 @@ func (s *Store) GetProviderInvocation(ctx context.Context, providerInvocationID 
 	return invocation, found, nil
 }
 
-func (s *Store) PersistProviderTerminalHandoff(ctx context.Context, req PersistProviderTerminalHandoffRequest) (PersistProviderTerminalHandoffResult, error) {
-	var result PersistProviderTerminalHandoffResult
-	_, err := sqlitex.Retry(ctx, func() error {
-		var retryErr error
-		result, retryErr = s.persistProviderTerminalHandoffOnce(ctx, req)
-		return retryErr
-	}, sqlitex.Options{})
-	return result, err
-}
-
 // MarkProviderTerminalHandoffPending durably fences stale-attempt recovery
 // before the terminal handoff file is published. A crash after this boundary
 // is recovered either from the file or as an explicit lost-handoff failure.
@@ -531,13 +521,10 @@ func (s *Store) MarkProviderTerminalHandoffPending(ctx context.Context, req Mark
 	if _, err := time.Parse(time.RFC3339Nano, req.MarkedAt); err != nil {
 		return fmt.Errorf("parse provider terminal recovery marker time: %w", err)
 	}
-	_, err := sqlitex.Retry(ctx, func() error {
-		return s.markProviderTerminalHandoffPendingOnce(ctx, req)
-	}, sqlitex.Options{})
-	return err
+	return s.markProviderTerminalHandoffPending(ctx, req)
 }
 
-func (s *Store) markProviderTerminalHandoffPendingOnce(ctx context.Context, req MarkProviderTerminalHandoffPendingRequest) error {
+func (s *Store) markProviderTerminalHandoffPending(ctx context.Context, req MarkProviderTerminalHandoffPendingRequest) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin provider terminal recovery marker transaction: %w", err)
@@ -696,16 +683,13 @@ func (s *Store) MarkProviderTerminalRecoveryRequired(ctx context.Context, req Ma
 	if _, err := time.Parse(time.RFC3339Nano, req.MarkedAt); err != nil {
 		return fmt.Errorf("parse provider terminal recovery marker time: %w", err)
 	}
-	_, err := sqlitex.Retry(ctx, func() error {
-		return s.markProviderTerminalRecoveryRequiredOnce(ctx, req)
-	}, sqlitex.Options{})
-	if err != nil {
+	if err := s.markProviderTerminalRecoveryRequired(ctx, req); err != nil {
 		return fmt.Errorf("mark provider terminal recovery required: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) markProviderTerminalRecoveryRequiredOnce(ctx context.Context, req MarkProviderTerminalRecoveryRequiredRequest) error {
+func (s *Store) markProviderTerminalRecoveryRequired(ctx context.Context, req MarkProviderTerminalRecoveryRequiredRequest) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin provider terminal recovery marker transaction: %w", err)
@@ -853,7 +837,7 @@ func runRequestTx(ctx context.Context, q providerrequest.Reader, providerInvocat
 	return providerrequest.RequiredForOwner(ctx, q, providerrequest.Owner{Kind: providerrequest.OwnerRun, InvocationID: providerInvocationID})
 }
 
-func (s *Store) persistProviderTerminalHandoffOnce(ctx context.Context, req PersistProviderTerminalHandoffRequest) (PersistProviderTerminalHandoffResult, error) {
+func (s *Store) PersistProviderTerminalHandoff(ctx context.Context, req PersistProviderTerminalHandoffRequest) (PersistProviderTerminalHandoffResult, error) {
 	result := PersistProviderTerminalHandoffResult{}
 	if s == nil || s.db == nil {
 		return result, fmt.Errorf("store database is required")
@@ -1140,23 +1124,20 @@ func (s *Store) MarkProviderTerminalHandoffFileCleanupPending(ctx context.Contex
 	if _, err := time.Parse(time.RFC3339Nano, markedAt); err != nil {
 		return fmt.Errorf("parse provider terminal handoff cleanup marker time: %w", err)
 	}
-	_, err := sqlitex.Retry(ctx, func() error {
-		result, execErr := s.db.ExecContext(ctx, `UPDATE provider_invocations
-			SET terminal_handoff_file_cleanup_pending_at = ?, updated_at = ?
-			WHERE provider_invocation_id = ?`, markedAt, markedAt, providerInvocationID)
-		if execErr != nil {
-			return execErr
-		}
-		rows, rowsErr := result.RowsAffected()
-		if rowsErr != nil {
-			return rowsErr
-		}
-		if rows != 1 {
-			return fmt.Errorf("provider invocation %q not found while recording handoff file cleanup", providerInvocationID)
-		}
-		return nil
-	}, sqlitex.Options{})
-	return err
+	result, err := s.db.ExecContext(ctx, `UPDATE provider_invocations
+		SET terminal_handoff_file_cleanup_pending_at = ?, updated_at = ?
+		WHERE provider_invocation_id = ?`, markedAt, markedAt, providerInvocationID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("provider invocation %q not found while recording handoff file cleanup", providerInvocationID)
+	}
+	return nil
 }
 
 func (s *Store) ListProviderTerminalHandoffFileCleanupCandidates(ctx context.Context, afterProviderInvocationID string, limit int) ([]ProviderTerminalHandoffFileCleanupCandidate, error) {
@@ -1211,14 +1192,11 @@ func (s *Store) ClearProviderTerminalHandoffFileCleanupPending(ctx context.Conte
 	if _, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil {
 		return fmt.Errorf("parse provider terminal handoff cleanup update time: %w", err)
 	}
-	_, err := sqlitex.Retry(ctx, func() error {
-		_, execErr := s.db.ExecContext(ctx, `UPDATE provider_invocations
-			SET terminal_handoff_file_cleanup_pending_at = NULL, updated_at = ?
-			WHERE provider_invocation_id = ? AND terminal_handoff_file_cleanup_pending_at IS NOT NULL
-			  AND (? = '' OR terminal_handoff_file_cleanup_pending_at = ?)`,
-			updatedAt, providerInvocationID, expectedMarkedAt, expectedMarkedAt)
-		return execErr
-	}, sqlitex.Options{})
+	_, err := s.db.ExecContext(ctx, `UPDATE provider_invocations
+		SET terminal_handoff_file_cleanup_pending_at = NULL, updated_at = ?
+		WHERE provider_invocation_id = ? AND terminal_handoff_file_cleanup_pending_at IS NOT NULL
+		  AND (? = '' OR terminal_handoff_file_cleanup_pending_at = ?)`,
+		updatedAt, providerInvocationID, expectedMarkedAt, expectedMarkedAt)
 	return err
 }
 
@@ -1231,7 +1209,7 @@ func (s *Store) ActivateProviderInvocation(ctx context.Context, req ActivateProv
 		return ProviderInvocation{}, err
 	}
 	var invocation ProviderInvocation
-	_, err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		var bodyErr error
 		invocation, bodyErr = createProviderInvocationTx(ctx, tx, createReq)
 		if bodyErr != nil {
@@ -1266,7 +1244,7 @@ func (s *Store) ActivateProviderInvocation(ctx context.Context, req ActivateProv
 			return providerSettlementError("activate_provider_invocation", "invocation_not_found", createReq.ProviderInvocationID, createReq.AttemptID, "")
 		}
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return s.reconcileProviderInvocationActivationFailure(ctx, createReq, invocation, expectedLeaseOwner, expectedLeaseVersion, req.RequestIdentity, err)
 	}
@@ -1343,16 +1321,6 @@ func providerInvocationActivationOutcomeUnknown(providerInvocationID string, act
 // state in one SQLite transaction. A projection can therefore never observe a
 // terminal attempt without its canonical provider settlement.
 func (s *Store) SettleProviderCompletionAndTerminal(ctx context.Context, req SettleProviderCompletionAndTerminalRequest) (ProviderCompletionSettlement, error) {
-	var settlement ProviderCompletionSettlement
-	_, err := sqlitex.Retry(ctx, func() error {
-		var retryErr error
-		settlement, retryErr = s.settleProviderCompletionAndTerminalOnce(ctx, req)
-		return retryErr
-	}, sqlitex.Options{})
-	return settlement, err
-}
-
-func (s *Store) settleProviderCompletionAndTerminalOnce(ctx context.Context, req SettleProviderCompletionAndTerminalRequest) (ProviderCompletionSettlement, error) {
 	if s == nil || s.db == nil {
 		return ProviderCompletionSettlement{}, fmt.Errorf("store database is required")
 	}
@@ -2101,13 +2069,10 @@ func (s *Store) InvalidateUnlaunchedProviderInvocation(ctx context.Context, req 
 	if err != nil {
 		return err
 	}
-	_, err = sqlitex.Retry(ctx, func() error {
-		return s.invalidateUnlaunchedProviderInvocationOnce(ctx, normalized, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion)
-	}, sqlitex.Options{})
-	return err
+	return s.invalidateUnlaunchedProviderInvocation(ctx, normalized, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion)
 }
 
-func (s *Store) invalidateUnlaunchedProviderInvocationOnce(ctx context.Context, req InvalidateProviderInvocationRequest, owner string, version int64) error {
+func (s *Store) invalidateUnlaunchedProviderInvocation(ctx context.Context, req InvalidateProviderInvocationRequest, owner string, version int64) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("store database is required")
 	}
@@ -2945,10 +2910,10 @@ func (s *Store) AbandonProviderRequest(ctx context.Context, invocationID string)
 		return providerexecution.RequestIdentity{}, fmt.Errorf("store database is required")
 	}
 	var identity providerexecution.RequestIdentity
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
 		identity, err = providerrequest.AbandonOwnerTx(ctx, tx, providerrequest.Owner{Kind: providerrequest.OwnerRun, InvocationID: strings.TrimSpace(invocationID)}, s.currentTime())
 		return err
-	}, sqlitex.Options{})
+	})
 	return identity, err
 }
 

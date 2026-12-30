@@ -116,9 +116,7 @@ func (s *MailboxStore) SendMessage(ctx context.Context, req SendMailboxMessageRe
 	}
 
 	var persisted MailboxMessage
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
-		// Identity is generated once, but mutable state must be reloaded after
-		// a competing WAL writer invalidates a transaction's read snapshot.
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		message := candidate
 		existing, found, err := loadMailboxMessageTx(ctx, tx, message.MessageID)
 		if err != nil {
@@ -167,7 +165,7 @@ func (s *MailboxStore) SendMessage(ctx context.Context, req SendMailboxMessageRe
 
 		persisted = message
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return MailboxMessage{}, err
 	}

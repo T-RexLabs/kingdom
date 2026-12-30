@@ -120,7 +120,7 @@ func (l *ProviderSessionLedger) MarkSessionsRemoved(ctx context.Context, session
 		return nil
 	}
 	removedAt := l.now().UTC().Format(time.RFC3339Nano)
-	_, err := sqlitex.Transaction(ctx, l.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, l.db, func(ctx context.Context, tx *sql.Tx) error {
 		for _, sessionID := range sessionIDs {
 			if strings.TrimSpace(sessionID) == "" {
 				return fmt.Errorf("provider session id is required")
@@ -131,7 +131,7 @@ func (l *ProviderSessionLedger) MarkSessionsRemoved(ctx context.Context, session
 			}
 		}
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return fmt.Errorf("record removed provider sessions: %w", err)
 	}

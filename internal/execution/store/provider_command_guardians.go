@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
-	"kingdom/internal/sqlitex"
 )
 
 const maxProviderCommandGuardianEvidenceBytes = 64 << 10
@@ -118,16 +117,6 @@ type IngestProviderCommandGuardianQuiescenceResult struct {
 }
 
 func (s *Store) AcknowledgeProviderCommandGuardian(ctx context.Context, req AcknowledgeProviderCommandGuardianRequest) (AcknowledgeProviderCommandGuardianResult, error) {
-	var result AcknowledgeProviderCommandGuardianResult
-	_, err := sqlitex.Retry(ctx, func() error {
-		var retryErr error
-		result, retryErr = s.acknowledgeProviderCommandGuardianOnce(ctx, req)
-		return retryErr
-	}, sqlitex.Options{})
-	return result, err
-}
-
-func (s *Store) acknowledgeProviderCommandGuardianOnce(ctx context.Context, req AcknowledgeProviderCommandGuardianRequest) (AcknowledgeProviderCommandGuardianResult, error) {
 	result := AcknowledgeProviderCommandGuardianResult{}
 	if s == nil || s.db == nil {
 		return result, fmt.Errorf("store database is required")
@@ -354,11 +343,10 @@ func (s *Store) CloseOrphanedProviderCommandGuardian(ctx context.Context, req Cl
 	if _, err := time.Parse(time.RFC3339Nano, req.QuiescentAt); err != nil {
 		return fmt.Errorf("parse orphaned guard quiescent_at: %w", err)
 	}
-	_, err := sqlitex.Retry(ctx, func() error { return s.closeOrphanedProviderCommandGuardianOnce(ctx, req) }, sqlitex.Options{})
-	return err
+	return s.closeOrphanedProviderCommandGuardian(ctx, req)
 }
 
-func (s *Store) closeOrphanedProviderCommandGuardianOnce(ctx context.Context, req CloseOrphanedProviderCommandGuardianRequest) error {
+func (s *Store) closeOrphanedProviderCommandGuardian(ctx context.Context, req CloseOrphanedProviderCommandGuardianRequest) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin orphaned provider command guardian transaction: %w", err)
@@ -400,16 +388,6 @@ func (s *Store) closeOrphanedProviderCommandGuardianOnce(ctx context.Context, re
 }
 
 func (s *Store) IngestProviderCommandGuardianQuiescence(ctx context.Context, req IngestProviderCommandGuardianQuiescenceRequest) (IngestProviderCommandGuardianQuiescenceResult, error) {
-	var result IngestProviderCommandGuardianQuiescenceResult
-	_, err := sqlitex.Retry(ctx, func() error {
-		var retryErr error
-		result, retryErr = s.ingestProviderCommandGuardianQuiescenceOnce(ctx, req)
-		return retryErr
-	}, sqlitex.Options{})
-	return result, err
-}
-
-func (s *Store) ingestProviderCommandGuardianQuiescenceOnce(ctx context.Context, req IngestProviderCommandGuardianQuiescenceRequest) (IngestProviderCommandGuardianQuiescenceResult, error) {
 	result := IngestProviderCommandGuardianQuiescenceResult{}
 	if s == nil || s.db == nil {
 		return result, fmt.Errorf("store database is required")

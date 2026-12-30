@@ -155,8 +155,9 @@ func TestAgentRegistryReassignRejectsDepthCapOverflow(t *testing.T) {
 	}
 }
 
-func TestAgentRegistryReassignRetriesSQLiteWriterContention(t *testing.T) {
-	db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=busy_timeout(1)&_pragma=journal_mode(WAL)")
+// A reassignment waits for another writer to release the lock, then commits.
+func TestAgentRegistryReassignWaitsForAnotherWriter(t *testing.T) {
+	db, err := sql.Open("sqlite", testdb.RuntimeDSN(t))
 	if err != nil {
 		t.Fatalf("open file-backed sqlite: %v", err)
 	}
@@ -183,14 +184,18 @@ func TestAgentRegistryReassignRetriesSQLiteWriterContention(t *testing.T) {
 			MaxSpawnDepth: DefaultMaxSpawnDepth, UpdatedAt: "2026-03-01T12:00:02Z",
 		})
 	}()
-	time.Sleep(75 * time.Millisecond)
+	select {
+	case err := <-reassigned:
+		t.Fatalf("reassign finished while another writer held the lock: %v", err)
+	case <-time.After(75 * time.Millisecond):
+	}
 	if err := blocker.Commit(); err != nil {
 		t.Fatalf("release SQLite writer lock: %v", err)
 	}
 	select {
 	case err := <-reassigned:
 		if err != nil {
-			t.Fatalf("reassign agent after transient SQLite contention: %v", err)
+			t.Fatalf("reassign agent after another writer released the lock: %v", err)
 		}
 	case <-time.After(testutil.HangTimeout):
 		t.Fatal("reassign agent did not finish after the SQLite writer lock was released")

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"kingdom/internal/acp"
-	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 )
 
@@ -326,7 +325,7 @@ func (r *operationRunner) interruptReasonOrNil(operationID string) *string {
 }
 
 func (r *operationRunner) execute(ctx context.Context, operationID string, source operationStartSource) error {
-	claimed, ok, err := r.claimOperationWithRetry(ctx, operationID, source)
+	claimed, ok, err := r.claimAndObserveOperation(ctx, operationID, source)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if reason := r.cancelReasonOrNil(operationID); reason != nil {
@@ -1301,18 +1300,10 @@ func (r *operationRunner) buildTerminalEventFromCursor(ctx context.Context, oper
 
 func (r *operationRunner) claimOperation(ctx context.Context, operationID string) (state.PlanningOperation, bool, error) {
 	now := nowTime(r.deps.nowString())
-	claimed, ok, err := r.deps.store.ClaimOperationWithObserver(ctx, operationID, r.deps.leaseOwner, now.Add(planningOperationLeaseTTL).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), func(stats sqlitex.Stats) {
-		if r.deps.metrics != nil && stats.Attempts > 1 {
-			r.deps.metrics.claimRetries.Add(uint64(stats.Attempts - 1))
-		}
-	})
-	if err != nil || !ok {
-		return claimed, ok, err
-	}
-	return claimed, true, nil
+	return r.deps.store.ClaimOperation(ctx, operationID, r.deps.leaseOwner, now.Add(planningOperationLeaseTTL).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 }
 
-func (r *operationRunner) claimOperationWithRetry(ctx context.Context, operationID string, source operationStartSource) (state.PlanningOperation, bool, error) {
+func (r *operationRunner) claimAndObserveOperation(ctx context.Context, operationID string, source operationStartSource) (state.PlanningOperation, bool, error) {
 	claimed, claimedOK, err := r.claimOperation(ctx, operationID)
 	if err != nil {
 		r.observeClaimFailure(source, err)

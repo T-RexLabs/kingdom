@@ -50,18 +50,7 @@ func (s *TransitionService) RecordInterruptedAttemptRecovery(ctx context.Context
 	}
 	var queued QueuedNodeAttempt
 	var scheduled bool
-	_, err := sqlitex.Retry(ctx, func() error {
-		queued, scheduled = QueuedNodeAttempt{}, false
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("begin interrupted attempt recovery: %w", err)
-		}
-		committed := false
-		defer func() {
-			if !committed {
-				_ = tx.Rollback()
-			}
-		}()
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		plan, eligible, err := planInterruptedAttemptRecoveryTx(ctx, tx, req)
 		if err != nil || !eligible {
 			return err
@@ -130,14 +119,13 @@ func (s *TransitionService) RecordInterruptedAttemptRecovery(ctx context.Context
 		}); err != nil {
 			return err
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit interrupted attempt recovery: %w", err)
-		}
-		committed = true
 		scheduled = true
 		return nil
-	}, sqlitex.Options{})
-	return queued, scheduled, err
+	})
+	if err != nil {
+		return QueuedNodeAttempt{}, false, err
+	}
+	return queued, scheduled, nil
 }
 
 type interruptedAttemptRecoveryPlan struct {

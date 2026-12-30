@@ -286,7 +286,7 @@ func (s *TransitionService) applyWithEffectsWithOptions(ctx context.Context, req
 			return err
 		}
 	}
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		if err := s.applyTxWithOptions(ctx, tx, req, opts); err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func (s *TransitionService) applyWithEffectsWithOptions(ctx context.Context, req
 			return effects(ctx, tx)
 		}
 		return nil
-	}, sqlitex.Options{})
+	})
 	return err
 }
 

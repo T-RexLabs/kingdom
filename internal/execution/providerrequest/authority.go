@@ -49,13 +49,13 @@ func (a *Authority) CommandRequiresProxy(ctx context.Context, attemptID string) 
 }
 
 func (a *Authority) transact(ctx context.Context, identity providerexecution.RequestIdentity, body func(Binding, time.Time, *sql.Tx) error) error {
-	_, err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
 		b, err := ByIdentity(ctx, tx, identity)
 		if err != nil {
 			return err
 		}
 		return body(b, a.now(), tx)
-	}, sqlitex.Options{})
+	})
 	return err
 }
 
@@ -157,16 +157,16 @@ func (a *Authority) Abandon(ctx context.Context, identity providerexecution.Requ
 // RegisterServerInstance records a started shared server. It is the guardian's
 // durable launch gate, so the server never runs unrecorded.
 func (a *Authority) RegisterServerInstance(ctx context.Context, instance ServerInstance) error {
-	_, err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
 		return RegisterServerInstanceTx(ctx, tx, instance, a.now())
-	}, sqlitex.Options{})
+	})
 	return err
 }
 
 // CloseServerInstance records that a shared server has been proven stopped.
 func (a *Authority) CloseServerInstance(ctx context.Context, id string, closure ServerClosure) error {
-	_, err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, a.db, func(ctx context.Context, tx *sql.Tx) error {
 		return CloseServerInstanceTx(ctx, tx, id, closure, a.now())
-	}, sqlitex.Options{})
+	})
 	return err
 }

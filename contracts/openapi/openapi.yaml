@@ -3612,7 +3612,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        [foreground_start_requests, recovery_start_requests, foreground_claim_successes, recovery_claim_successes, claim_failure_count, claim_retry_count, start_failure_count]
+        [foreground_start_requests, recovery_start_requests, foreground_claim_successes, recovery_claim_successes, claim_failure_count, start_failure_count]
       properties:
         foreground_start_requests:
           type: integer
@@ -3627,9 +3627,6 @@ components:
           type: integer
           minimum: 0
         claim_failure_count:
-          type: integer
-          minimum: 0
-        claim_retry_count:
           type: integer
           minimum: 0
         start_failure_count:

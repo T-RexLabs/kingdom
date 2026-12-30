@@ -13,8 +13,8 @@ import (
 	"kingdom/internal/testutil/testdb"
 )
 
-// Intercept the first mailbox mutation after SendMessage has read its WAL
-// snapshot. A separate real connection commits before that mutation executes.
+// Intercept the first mailbox mutation after SendMessage has read inside its
+// transaction, so a separate real connection can start a write right then.
 type mailboxWALConnector struct {
 	dsn         string
 	base        driver.Driver
@@ -54,10 +54,12 @@ func (c *mailboxWALConn) ExecContext(ctx context.Context, query string, args []d
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
 
-func TestMailboxSendRetriesConcurrentWALWriter(t *testing.T) {
+// A mailbox send holds the write lock from its start: a writer that starts
+// inside it waits, then commits on top of the send's result.
+func TestMailboxSendSerializesConcurrentWriter(t *testing.T) {
 	for _, scenario := range []string{"generated_id", "same_message", "replacement_read_marker"} {
 		t.Run(scenario, func(t *testing.T) {
-			dsn := testdb.DSN(t) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+			dsn := testdb.RuntimeDSN(t)
 			otherDB, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)
@@ -87,42 +89,55 @@ func TestMailboxSendRetriesConcurrentWALWriter(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			interleaved := false
-			var writerErr error
+			writer := make(chan error, 1)
+			var concurrentMessage MailboxMessage
 			connector.beforeWrite = func() {
-				interleaved = true
-				if scenario == "replacement_read_marker" {
-					writerErr = other.MarkRead(ctx, MarkMailboxMessageReadRequest{RunID: req.RunID, MessageID: req.MessageID, ReadAt: "2026-03-01T16:02:00Z"})
-					return
+				go func() {
+					if scenario == "replacement_read_marker" {
+						writer <- other.MarkRead(ctx, MarkMailboxMessageReadRequest{RunID: req.RunID, MessageID: req.MessageID, ReadAt: "2026-03-01T16:02:00Z"})
+						return
+					}
+					concurrent := req
+					concurrent.CreatedAt = "2026-03-01T16:00:30Z"
+					if scenario == "generated_id" {
+						concurrent.MessageID = "msg_independent"
+					}
+					var err error
+					concurrentMessage, err = other.SendMessage(ctx, concurrent)
+					writer <- err
+				}()
+				select {
+				case err := <-writer:
+					t.Errorf("concurrent writer finished inside the open send: %v", err)
+				case <-time.After(100 * time.Millisecond):
 				}
-				concurrent := req
-				concurrent.CreatedAt = "2026-03-01T16:00:30Z"
-				if scenario == "generated_id" {
-					concurrent.MessageID = "msg_independent"
-				}
-				_, writerErr = other.SendMessage(ctx, concurrent)
 			}
 			message, err := store.SendMessage(ctx, req)
-			if !interleaved || writerErr != nil {
-				t.Fatalf("concurrent writer did not commit: entered=%t err=%v", interleaved, writerErr)
-			}
 			if err != nil {
-				t.Fatalf("mailbox send must recover its invalidated WAL snapshot: %v", err)
+				t.Fatalf("mailbox send with a concurrent writer: %v", err)
+			}
+			select {
+			case err := <-writer:
+				if err != nil {
+					t.Fatalf("concurrent writer after the send: %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("concurrent writer did not finish after the send")
 			}
 			if scenario == "generated_id" {
-				if message.MessageID == "" || len(connector.insertIDs) != 2 || connector.insertIDs[0] != message.MessageID || connector.insertIDs[1] != message.MessageID {
-					t.Fatalf("retry changed generated message identity: message=%q inserts=%v", message.MessageID, connector.insertIDs)
+				if message.MessageID == "" || len(connector.insertIDs) != 1 || connector.insertIDs[0] != message.MessageID {
+					t.Fatalf("generated message identity: message=%q inserts=%v", message.MessageID, connector.insertIDs)
 				}
 			}
-			if scenario == "same_message" && message.CreatedAt != "2026-03-01T16:00:30Z" {
-				t.Fatalf("same-message retry must return the committed message: %+v", message)
+			if scenario == "same_message" && (message.CreatedAt != "2026-03-01T16:01:00Z" || concurrentMessage != message) {
+				t.Fatalf("a later send of the same message must return the committed one: first=%+v later=%+v", message, concurrentMessage)
 			}
-			if scenario == "replacement_read_marker" && (!message.ReadAt.Valid || message.ReadAt.String != "2026-03-01T16:02:00Z") {
-				t.Fatalf("replacement lost concurrently committed read marker: %+v", message.ReadAt)
+			if scenario == "replacement_read_marker" {
+				message.ReadAt = sql.NullString{String: "2026-03-01T16:02:00Z", Valid: true}
 			}
 			req.MessageID = message.MessageID
 			if replay, err := store.SendMessage(ctx, req); err != nil || replay != message {
-				t.Fatalf("idempotent replay changed message: replay=%+v err=%v", replay, err)
+				t.Fatalf("idempotent replay changed message: replay=%+v want=%+v err=%v", replay, message, err)
 			}
 			var messages, revisions, participants int
 			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mailbox_messages`).Scan(&messages); err != nil {
@@ -142,7 +157,7 @@ func TestMailboxSendRetriesConcurrentWALWriter(t *testing.T) {
 				wantRevisions = 2
 			}
 			if messages != wantMessages || revisions != wantRevisions || participants != 2 {
-				t.Fatalf("retry duplicated durable effects: messages=%d revisions=%d participants=%d", messages, revisions, participants)
+				t.Fatalf("durable effects: messages=%d revisions=%d participants=%d", messages, revisions, participants)
 			}
 		})
 	}

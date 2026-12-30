@@ -19,7 +19,6 @@ import (
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providerlimits"
 	"kingdom/internal/providers/opencode"
-	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 )
 
@@ -331,39 +330,24 @@ func (o *orchestrationLoop) persistObservedExecutionLaunch(ctx context.Context, 
 	return nil
 }
 
+// commitExecutionCompletionDetached commits a completion even after the
+// request that produced it was cancelled.
 func (o *orchestrationLoop) commitExecutionCompletionDetached(ctx context.Context, job asyncExecutionResult) error {
 	if o.forceCloseActive() {
 		return nil
 	}
 	queueCtx, cancel := detachedTimeoutContext(ctx, 5*time.Second)
 	defer cancel()
-	return o.commitExecutionCompletion(queueCtx, job)
+	return o.reportDetachedCompletionFailure(job, o.commitExecutionCompletion(queueCtx, job))
 }
 
-func (o *orchestrationLoop) commitExecutionCompletionWithRetryDetached(ctx context.Context, job asyncExecutionResult) error {
-	return o.retryDetachedCompletionHandoff(job, func() error {
-		return o.commitExecutionCompletionDetached(ctx, job)
-	})
-}
-
-func (o *orchestrationLoop) retryDetachedCompletionHandoff(job asyncExecutionResult, commit func() error) error {
-	_, lastErr := sqlitex.Retry(context.Background(), func() error {
-		if o.forceCloseActive() {
-			return nil
-		}
-		return commit()
-	}, sqlitex.Options{Sleep: func(_ context.Context, delay time.Duration) error {
-		if o.sleep != nil {
-			o.sleep(delay)
-			return nil
-		}
-		time.Sleep(delay)
-		return nil
-	}})
-	if lastErr != nil && o.asyncDrain != nil {
-		o.asyncDrain.RecordError(fmt.Errorf("durable completion handoff failed for attempt %q: %w", strings.TrimSpace(job.attemptID), lastErr))
+// reportDetachedCompletionFailure records a failed detached completion for
+// the shutdown drain, so a graceful close cannot claim the work was handed off.
+func (o *orchestrationLoop) reportDetachedCompletionFailure(job asyncExecutionResult, err error) error {
+	if err != nil && o.asyncDrain != nil {
+		o.asyncDrain.RecordError(fmt.Errorf("durable completion handoff failed for attempt %q: %w", strings.TrimSpace(job.attemptID), err))
 	}
-	return lastErr
+	return err
 }
 
 func detachedTimeoutContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {

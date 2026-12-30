@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -29,6 +28,7 @@ import (
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/shutdown"
+	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	webui "kingdom/web"
@@ -121,7 +121,7 @@ func run() (exitCode int) {
 		return exitFatalStartup
 	}
 
-	dsn, err := kingdomdSQLiteDSN(dbPath)
+	dsn, err := sqlitex.DSN(dbPath)
 	if err != nil {
 		log.Printf("resolve sqlite database path: %v", err)
 		return exitFatalStartup
@@ -315,20 +315,6 @@ func run() (exitCode int) {
 		log.Printf("serve http: %v", serveErr)
 		return exitServeFailure
 	}
-}
-
-func kingdomdSQLiteDSN(dbPath string) (string, error) {
-	absolutePath, err := filepath.Abs(dbPath)
-	if err != nil {
-		return "", fmt.Errorf("resolve sqlite path: %w", err)
-	}
-	sqliteURL := &url.URL{Scheme: "file", Path: absolutePath}
-	query := sqliteURL.Query()
-	for _, pragma := range []string{"busy_timeout(5000)", "foreign_keys(ON)", "journal_mode(WAL)", "synchronous(NORMAL)"} {
-		query.Add("_pragma", pragma)
-	}
-	sqliteURL.RawQuery = query.Encode()
-	return sqliteURL.String(), nil
 }
 
 func envOrDefault(key, fallback string) string {
