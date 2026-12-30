@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -38,6 +37,7 @@ import (
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/securefs"
 	"kingdom/internal/shutdown"
+	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 	"kingdom/internal/theme"
 	"kingdom/internal/workspace"
@@ -68,13 +68,6 @@ const (
 	// the drain, then the OpenCode service's stop.
 	summonStopWaitTimeout = summonGracefulShutdownTimeout + opencode.ServiceStopBudget
 )
-
-var sqliteConnectionPragmas = []string{
-	"busy_timeout(5000)",
-	"foreign_keys(ON)",
-	"journal_mode(WAL)",
-	"synchronous(NORMAL)",
-}
 
 type sqlitePoolOptions struct {
 	MaxOpenConns int
@@ -2316,7 +2309,7 @@ func ensureDatabaseSchemaWithContext(ctx context.Context, dbPath string) error {
 }
 
 func openSQLiteDatabase(dbPath string, pool sqlitePoolOptions) (*sql.DB, error) {
-	dsn, err := sqliteDSN(dbPath)
+	dsn, err := sqlitex.DSN(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -2331,34 +2324,6 @@ func openSQLiteDatabase(dbPath string, pool sqlitePoolOptions) (*sql.DB, error) 
 		db.SetMaxIdleConns(pool.MaxIdleConns)
 	}
 	return db, nil
-}
-
-func sqliteDSN(dbPath string) (string, error) {
-	trimmedPath := strings.TrimSpace(dbPath)
-	if trimmedPath == "" {
-		return "", fmt.Errorf("sqlite database path is required")
-	}
-
-	var sqliteURL *url.URL
-	switch {
-	case strings.HasPrefix(trimmedPath, "file:"):
-		parsed, err := url.Parse(trimmedPath)
-		if err != nil {
-			return "", fmt.Errorf("parse sqlite dsn %q: %w", trimmedPath, err)
-		}
-		sqliteURL = parsed
-	case trimmedPath == ":memory:":
-		sqliteURL = &url.URL{Scheme: "file", Opaque: ":memory:"}
-	default:
-		sqliteURL = &url.URL{Scheme: "file", Path: trimmedPath}
-	}
-
-	query := sqliteURL.Query()
-	for _, pragma := range sqliteConnectionPragmas {
-		query.Add("_pragma", pragma)
-	}
-	sqliteURL.RawQuery = query.Encode()
-	return sqliteURL.String(), nil
 }
 
 func acquirePIDFile(path string) (func(), error) {
