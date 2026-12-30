@@ -458,7 +458,7 @@ func TestBuilderDeclaresTheInstallAndValidatorsUseIt(t *testing.T) {
 	if !strings.Contains(catalog.RolePolicy.Roles["builder"].DefaultGuidance, declare) {
 		t.Errorf("builder guidance does not say %q", declare)
 	}
-	install := "Install the project's packages before a check that needs them, with `preview.setup` in `kingdom.yaml` when it declares one."
+	install := "Install the project's packages before a check that needs them, with `preview.setup` in `kingdom.yaml` when it declares one, run in the preview's `cwd`."
 	for _, role := range []string{"qa-validator", "security-validator", "resilience-validator"} {
 		if !strings.Contains(catalog.RolePolicy.Roles[role].DefaultGuidance, install) {
 			t.Errorf("%s guidance does not say %q", role, install)
@@ -681,8 +681,7 @@ func TestReworkScopeRulesReachOnlyTheirClasses(t *testing.T) {
 		{"Name the situations where fully meeting one requirement would break another", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"The plan chooses this, so it is not an Open Item.", []string{workflow.NodeClassAdvisorySynthesis}},
 		{"Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed.", []string{workflow.NodeClassValidationGates}},
-		{"A check that cannot run because of this copy rather than the work, such as generated content you could not recreate, is a limitation to report, not a reason for rework.", []string{workflow.NodeClassValidationGates}},
-		{"Recreate it with the project's own setup before a check that needs it; its absence is not a finding against the work.", []string{workflow.NodeClassValidationGates}},
+		{"recreate it with the project's own setup before a check that needs it. Its absence is not a finding against the work, but a failure of the project's own setup is.", []string{workflow.NodeClassValidationGates}},
 		{"Weaknesses the work did not introduce are findings to report, not a reason for rework.", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 		{"each REWORK costs another full attempt", []string{workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}},
 	}
