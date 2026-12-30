@@ -18,7 +18,7 @@ import (
 )
 
 // The first source read is after the prompt transaction's authority reads and
-// before its first write. A second WAL writer then invalidates that snapshot.
+// before its first write, so a test can act while the transaction is open.
 type gatedPromptSource struct {
 	*strings.Reader
 	once    sync.Once
@@ -34,10 +34,13 @@ func (r *gatedPromptSource) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-func TestPersistExecutionPromptRetriesConcurrentWALWriterWithExactSource(t *testing.T) {
+// A prompt transaction holds the write lock from its start: a concurrent writer
+// waits for it instead of invalidating its reads, and a lease replaced before
+// it starts is refused.
+func TestPersistExecutionPromptSerializesConcurrentWriters(t *testing.T) {
 	for _, scenario := range []string{"parallel_prompt", "lease_replaced"} {
 		t.Run(scenario, func(t *testing.T) {
-			db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+			db, err := sql.Open("sqlite", testdb.RuntimeDSN(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,35 +72,48 @@ func TestPersistExecutionPromptRetriesConcurrentWALWriterWithExactSource(t *test
 			var releaseOnce sync.Once
 			release := func() { releaseOnce.Do(func() { close(gate.release) }) }
 			defer release()
-			result := make(chan error, 1)
-			go func() {
-				_, err := PersistExecutionPrompt(ctx, db, first)
-				result <- err
-			}()
-			select {
-			case <-gate.entered:
-			case <-ctx.Done():
-				t.Fatal("first prompt did not reach its read-to-write boundary")
+			if scenario == "lease_replaced" {
+				mustExec(t, db, `UPDATE attempt_executions SET lease_owner='replacement',lease_version=lease_version+1 WHERE attempt_id='prompt_1'`)
+				release()
+				if _, err := PersistExecutionPrompt(ctx, db, first); err == nil || !strings.Contains(err.Error(), "lineage mismatch") {
+					t.Fatalf("revoked prompt lease result=%v", err)
+				}
 			}
 			if scenario == "parallel_prompt" {
-				if _, err := PersistExecutionPrompt(ctx, db, second); err != nil {
-					t.Fatalf("persist concurrent prompt: %v", err)
+				result := make(chan error, 1)
+				go func() {
+					_, err := PersistExecutionPrompt(ctx, db, first)
+					result <- err
+				}()
+				select {
+				case <-gate.entered:
+				case <-ctx.Done():
+					t.Fatal("first prompt did not reach its read-to-write boundary")
 				}
-			} else {
-				mustExec(t, db, `UPDATE attempt_executions SET lease_owner='replacement',lease_version=lease_version+1 WHERE attempt_id='prompt_1'`)
-			}
-			release()
-			select {
-			case err := <-result:
-				if scenario == "lease_replaced" {
-					if err == nil || !strings.Contains(err.Error(), "lineage mismatch") {
-						t.Fatalf("revoked prompt lease result=%v", err)
+				concurrent := make(chan error, 1)
+				go func() {
+					_, err := PersistExecutionPrompt(ctx, db, second)
+					concurrent <- err
+				}()
+				select {
+				case err := <-concurrent:
+					t.Fatalf("concurrent prompt finished inside the open prompt transaction: %v", err)
+				case <-time.After(100 * time.Millisecond):
+				}
+				release()
+				for _, wait := range []struct {
+					name   string
+					result chan error
+				}{{"first", result}, {"concurrent", concurrent}} {
+					select {
+					case err := <-wait.result:
+						if err != nil {
+							t.Fatalf("persist %s prompt: %v", wait.name, err)
+						}
+					case <-ctx.Done():
+						t.Fatalf("%s prompt persistence did not finish", wait.name)
 					}
-				} else if err != nil {
-					t.Fatalf("persist first prompt across concurrent writer: %v", err)
 				}
-			case <-ctx.Done():
-				t.Fatal("prompt persistence did not finish")
 			}
 			if scenario == "lease_replaced" {
 				for _, table := range []string{"execution_prompt_refs", "request_contents", "request_content_chunks"} {
@@ -111,7 +127,7 @@ func TestPersistExecutionPromptRetriesConcurrentWALWriterWithExactSource(t *test
 			var copied bytes.Buffer
 			ref, err := CopyRequestContent(ctx, db, "execution-prompt:prompt_1", &copied)
 			if err != nil || copied.String() != content || ref.SizeBytes != int64(len(content)) {
-				t.Fatalf("retried prompt was truncated or changed: bytes=%d err=%v", copied.Len(), err)
+				t.Fatalf("prompt was truncated or changed: bytes=%d err=%v", copied.Len(), err)
 			}
 			first.Source.Reader = strings.NewReader(content)
 			if replay, err := PersistExecutionPrompt(ctx, db, first); err != nil || replay != ref {

@@ -170,14 +170,9 @@ func (o *orchestrationLoop) persistProviderTerminalHandoffFile(ctx context.Conte
 	}
 	file.Identity = identity
 
-	var persisted executionstore.PersistProviderTerminalHandoffResult
-	err = o.retrySQLiteBusyWrite(ctx, func(writeCtx context.Context) error {
-		var persistErr error
-		request := providerTerminalHandoffStoreRequest(wire)
-		request.CopyContent = o.fsStore.CopyProviderContent
-		persisted, persistErr = o.executionStore.PersistProviderTerminalHandoff(writeCtx, request)
-		return persistErr
-	})
+	request := providerTerminalHandoffStoreRequest(wire)
+	request.CopyContent = o.fsStore.CopyProviderContent
+	persisted, err := o.executionStore.PersistProviderTerminalHandoff(ctx, request)
 	if err != nil {
 		return executionstore.PersistProviderTerminalHandoffResult{}, err
 	}
@@ -328,12 +323,9 @@ func (o *orchestrationLoop) recoverProviderTerminalHandoffFile(ctx context.Conte
 		return &providerTerminalHandoffInfrastructureError{cause: persistErr}
 	}
 	file.Identity = identity
-	if err := o.retrySQLiteBusyWrite(ctx, func(writeCtx context.Context) error {
-		request := providerTerminalHandoffStoreRequest(wire)
-		request.CopyContent = o.fsStore.CopyProviderContent
-		_, persistErr := o.executionStore.PersistProviderTerminalHandoff(writeCtx, request)
-		return persistErr
-	}); err != nil {
+	request := providerTerminalHandoffStoreRequest(wire)
+	request.CopyContent = o.fsStore.CopyProviderContent
+	if _, err := o.executionStore.PersistProviderTerminalHandoff(ctx, request); err != nil {
 		current, currentFound, readbackErr := o.executionStore.GetProviderInvocation(ctx, candidate.ProviderInvocationID)
 		if readbackErr == nil && currentFound && providerTerminalInvocationState(current.InvocationState) {
 			// A normal worker may have durably settled after this bounded file

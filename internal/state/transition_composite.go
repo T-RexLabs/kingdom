@@ -246,24 +246,6 @@ const (
 	SupersedeQueuedAttemptsOutcomeBlockedByNewerTerminalAttempt SupersedeQueuedAttemptsOutcome = "blocked_by_newer_terminal_attempt"
 )
 
-func (s *TransitionService) ReplayTerminalRun(ctx context.Context, req ReplayTerminalRunRequest) ([]QueuedNodeAttempt, error) {
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		queued, err := s.replayTerminalRunOnce(ctx, req)
-		if err == nil {
-			return queued, nil
-		}
-		if !IsUniqueViolation(err) && !sqlitex.IsBusy(err) {
-			return nil, err
-		}
-		lastErr = err
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("replay queue failed")
-	}
-	return nil, lastErr
-}
-
 func (s *TransitionService) RecordNodeCompletion(ctx context.Context, req NodeCompletionRecordRequest) error {
 	if err := validateNodeCompletionRecordRequest(req); err != nil {
 		return err
@@ -300,18 +282,7 @@ func (s *TransitionService) recordAutomaticWorkOrderRetry(ctx context.Context, r
 	}
 	var queued QueuedNodeAttempt
 	var scheduled bool
-	_, err := sqlitex.Retry(ctx, func() error {
-		queued, scheduled = QueuedNodeAttempt{}, false
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("begin automatic work order retry transaction: %w", err)
-		}
-		committed := false
-		defer func() {
-			if !committed {
-				_ = tx.Rollback()
-			}
-		}()
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		transition := req.Transition
 		if requireUnprojected {
 			err := tx.QueryRowContext(ctx, `SELECT nr.node_status
@@ -351,10 +322,11 @@ func (s *TransitionService) recordAutomaticWorkOrderRetry(ctx context.Context, r
 		}
 		decisionReq.NodeID = source.NodeID
 		if decisionReq.Decision == RetryDecisionRetry {
-			queued, err = s.insertPendingNodeAttemptWithAgentTx(ctx, tx, decisionReq.RunID, source.NodeID, source.RequiredRole, source.AgentID, source.Wave, req.Transition.OccurredAt, req.GenerateID)
+			next, err := s.insertPendingNodeAttemptWithAgentTx(ctx, tx, decisionReq.RunID, source.NodeID, source.RequiredRole, source.AgentID, source.Wave, req.Transition.OccurredAt, req.GenerateID)
 			if err != nil {
 				return err
 			}
+			queued = next
 			decisionReq.TargetNodeRunID = queued.NodeRunID
 			scheduled = true
 		}
@@ -403,13 +375,12 @@ func (s *TransitionService) recordAutomaticWorkOrderRetry(ctx context.Context, r
 				return err
 			}
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit automatic work order retry transaction: %w", err)
-		}
-		committed = true
 		return nil
-	}, sqlitex.Options{})
-	return queued, scheduled, err
+	})
+	if err != nil {
+		return QueuedNodeAttempt{}, false, err
+	}
+	return queued, scheduled, nil
 }
 
 func (s *TransitionService) deliverWorkOrderRetryExhaustionTx(ctx context.Context, tx *sql.Tx, decision RetryDecision, fromAgentID string) error {
@@ -541,18 +512,7 @@ func (s *TransitionService) ReleaseDueWorkOrderRetries(ctx context.Context, runI
 		return nil, fmt.Errorf("parse due work order retry timestamp: %w", err)
 	}
 	var released []QueuedNodeAttempt
-	_, err = sqlitex.Retry(ctx, func() error {
-		released = nil
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("begin due work order retry release transaction: %w", err)
-		}
-		committed := false
-		defer func() {
-			if !committed {
-				_ = tx.Rollback()
-			}
-		}()
+	err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		var after *dueWorkOrderRetryCandidate
 		for len(released) < workOrderRetryReleasePageSize {
 			candidates, err := listDueWorkOrderRetryPageTx(ctx, tx, strings.TrimSpace(runID), retryTimeString(occurredAtTime), after)
@@ -623,12 +583,8 @@ func (s *TransitionService) ReleaseDueWorkOrderRetries(ctx context.Context, runI
 			}
 			after = &candidates[len(candidates)-1]
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit due work order retry release transaction: %w", err)
-		}
-		committed = true
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -988,7 +944,7 @@ ORDER BY wn.node_id ASC`, placeholders)
 	return &attempt, nil
 }
 
-func (s *TransitionService) replayTerminalRunOnce(ctx context.Context, req ReplayTerminalRunRequest) ([]QueuedNodeAttempt, error) {
+func (s *TransitionService) ReplayTerminalRun(ctx context.Context, req ReplayTerminalRunRequest) ([]QueuedNodeAttempt, error) {
 	if strings.TrimSpace(req.RunID) == "" {
 		return nil, fmt.Errorf("run id is required")
 	}
@@ -1968,17 +1924,7 @@ func (s *TransitionService) RecordDirectExecutionTerminalWithRetry(ctx context.C
 	if transition.ToState != "failed" || (req.Decision.Decision != RetryDecisionFailFast && req.Decision.Decision != RetryDecisionExhausted) || req.Decision.SubjectKind != RetrySubjectKindWorkOrderAttempt || strings.TrimSpace(req.Decision.SourceAttemptID) != strings.TrimSpace(transition.AttemptID) {
 		return fmt.Errorf("direct execution retry disposition requires a matching failed work order attempt")
 	}
-	_, err := sqlitex.Retry(ctx, func() error {
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("begin direct execution retry disposition transaction: %w", err)
-		}
-		committed := false
-		defer func() {
-			if !committed {
-				_ = tx.Rollback()
-			}
-		}()
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		if err := requireDirectTerminalLeaseTx(ctx, tx, transition.AttemptID, req.ExpectedLeaseOwner, req.ExpectedLeaseVersion, transition.OccurredAt); err != nil {
 			return err
 		}
@@ -2068,12 +2014,8 @@ func (s *TransitionService) RecordDirectExecutionTerminalWithRetry(ctx context.C
 				return err
 			}
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit direct execution retry disposition transaction: %w", err)
-		}
-		committed = true
 		return nil
-	}, sqlitex.Options{})
+	})
 	return err
 }
 
@@ -2207,18 +2149,6 @@ func (s *TransitionService) RecoverSettledWithoutRunningConflict(ctx context.Con
 }
 
 func (s *TransitionService) ProjectNodeTerminalFromDurableAttempt(ctx context.Context, req DurableAttemptNodeProjectionRequest) (bool, error) {
-	var projected bool
-	_, err := sqlitex.Retry(ctx, func() error {
-		current, err := s.projectNodeTerminalFromDurableAttemptOnce(ctx, req)
-		if err == nil {
-			projected = current
-		}
-		return err
-	}, sqlitex.Options{})
-	return projected, err
-}
-
-func (s *TransitionService) projectNodeTerminalFromDurableAttemptOnce(ctx context.Context, req DurableAttemptNodeProjectionRequest) (bool, error) {
 	if strings.TrimSpace(req.RunID) == "" {
 		return false, fmt.Errorf("run id is required")
 	}
@@ -2512,9 +2442,9 @@ func (s *TransitionService) TerminalizeRunAndCancelLiveNodes(ctx context.Context
 		transition.OccurredAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	req.Transition = transition
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		return s.terminalizeRunAndCancelLiveNodesTx(ctx, tx, req)
-	}, sqlitex.Options{})
+	})
 	return err
 }
 
@@ -2562,29 +2492,6 @@ func (s *TransitionService) terminalizeRunAndCancelLiveNodesTx(ctx context.Conte
 		return err
 	}
 	return nil
-}
-
-func (s *TransitionService) ScheduleFencedStaleRetry(ctx context.Context, req ScheduleFencedStaleRetryRequest) (QueuedNodeAttempt, error) {
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		var queued QueuedNodeAttempt
-		_, err := sqlitex.Retry(ctx, func() error {
-			var retryErr error
-			queued, retryErr = s.scheduleFencedStaleRetryOnce(ctx, req)
-			return retryErr
-		}, sqlitex.Options{})
-		if err == nil {
-			return queued, nil
-		}
-		if !IsUniqueViolation(err) {
-			return QueuedNodeAttempt{}, err
-		}
-		lastErr = err
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("stale retry handoff failed")
-	}
-	return QueuedNodeAttempt{}, lastErr
 }
 
 func (s *TransitionService) loadLiveNodeAttemptsTx(ctx context.Context, tx *sql.Tx, runID string) ([]liveNodeAttempt, error) {
@@ -3913,7 +3820,7 @@ func closeAttemptSessionLeaseTx(ctx context.Context, tx *sql.Tx, sessionID, upda
 	return nil
 }
 
-func (s *TransitionService) scheduleFencedStaleRetryOnce(ctx context.Context, req ScheduleFencedStaleRetryRequest) (QueuedNodeAttempt, error) {
+func (s *TransitionService) ScheduleFencedStaleRetry(ctx context.Context, req ScheduleFencedStaleRetryRequest) (QueuedNodeAttempt, error) {
 	attempt := req.Attempt
 	occurredAt := strings.TrimSpace(req.OccurredAt)
 	if occurredAt == "" {

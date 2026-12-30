@@ -41,8 +41,7 @@ type runTerminalizationWALConn struct {
 
 func (c *runTerminalizationWALConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	// Run terminalization reads its live attempts, then releases an agent at
-	// the first write. Let a real preparation heartbeat invalidate that WAL
-	// snapshot before the underlying driver attempts the write upgrade.
+	// the first write. Start a real preparation write right then.
 	if strings.HasPrefix(strings.TrimSpace(query), "UPDATE agents") {
 		if before := c.connector.beforeWrite; before != nil {
 			c.connector.beforeWrite = nil
@@ -52,10 +51,12 @@ func (c *runTerminalizationWALConn) ExecContext(ctx context.Context, query strin
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
 
-func TestRunTerminalizationRetriesConcurrentPreparationWriter(t *testing.T) {
+// Run terminalization holds the write lock from its start: a preparation write
+// that starts inside it waits, then lands on the terminalized run.
+func TestRunTerminalizationSerializesConcurrentPreparationWriter(t *testing.T) {
 	for _, scenario := range []struct{ terminal, writer string }{{"cancelled", "heartbeat"}, {"failed", "heartbeat"}, {"cancelled", "provider_activated"}, {"cancelled", "default_timestamp"}} {
 		t.Run(scenario.terminal+"/"+scenario.writer, func(t *testing.T) {
-			dsn := testdb.DSN(t) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+			dsn := testdb.RuntimeDSN(t)
 			otherDB, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)
@@ -85,15 +86,16 @@ func TestRunTerminalizationRetriesConcurrentPreparationWriter(t *testing.T) {
 					t.Fatalf("claim preparation: acquired=%t err=%v", acquired, err)
 				}
 			}
-			interleaved := false
-			var writerErr error
+			writer := make(chan error, 1)
 			connector.beforeWrite = func() {
-				interleaved = true
-				if scenario.writer == "provider_activated" {
-					_, writerErr = store.ActivateProviderInvocation(ctx, withBoundRequest(executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_cancel_race", AttemptID: "run_1:advisor_0:1", RunID: "run_1", NodeRunID: "nr_advisor_0", LogicalSessionID: "session_advisor_0", CompletionMode: executionstore.ProviderCompletionModeServerResponse, ProviderSessionID: "provider_session_cancel_race", CreatedAt: "2026-03-01T12:00:01Z", OpenedAt: "2026-03-01T12:00:01Z", ExpectedLeaseOwner: "preparer_advisor_0", ExpectedLeaseVersion: 1}))
-					return
+				go func() {
+					writer <- preparationWrite(ctx, store, otherDB, scenario.writer)
+				}()
+				select {
+				case err := <-writer:
+					t.Errorf("preparation writer finished inside the open terminalization: %v", err)
+				case <-time.After(100 * time.Millisecond):
 				}
-				_, writerErr = otherDB.ExecContext(ctx, `UPDATE attempt_executions SET lease_expires_at='2026-03-01T12:02:00Z' WHERE attempt_id='run_1:advisor_0:1'`)
 			}
 			transition := baseTransitionRequest(EntityTypeRun, "running", scenario.terminal)
 			transition.EventType = "run.state_changed"
@@ -102,11 +104,22 @@ func TestRunTerminalizationRetriesConcurrentPreparationWriter(t *testing.T) {
 				transition.OccurredAt = ""
 			}
 			err = NewTransitionService(db, loadStateTestSchemas(t)).TerminalizeRunAndCancelLiveNodes(ctx, RunTerminalizationRequest{Transition: transition})
-			if !interleaved || writerErr != nil {
-				t.Fatalf("preparation writer did not commit across cancellation snapshot: interleaved=%t err=%v", interleaved, writerErr)
-			}
 			if err != nil {
-				t.Fatalf("run terminalization must retry invalidated WAL snapshot: %v", err)
+				t.Fatalf("run terminalization with a concurrent preparation writer: %v", err)
+			}
+			select {
+			case err := <-writer:
+				// An activation that waited for the cancellation finds no
+				// lease left to activate; a heartbeat still lands.
+				if scenario.writer == "provider_activated" {
+					if err == nil || !strings.Contains(err.Error(), "lease_lineage_mismatch") {
+						t.Fatalf("provider activation on a cancelled attempt: %v", err)
+					}
+				} else if err != nil {
+					t.Fatalf("preparation writer after terminalization: %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("preparation writer did not finish after terminalization")
 			}
 			var runStatus string
 			if err := db.QueryRow(`SELECT run_status FROM workflow_runs WHERE run_id='run_1'`).Scan(&runStatus); err != nil || runStatus != scenario.terminal {
@@ -116,16 +129,8 @@ func TestRunTerminalizationRetriesConcurrentPreparationWriter(t *testing.T) {
 			if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM attempt_cancel_outbox WHERE run_id='run_1' AND status='pending'), (SELECT COUNT(*) FROM attempt_executions WHERE run_id='run_1' AND state='committed_cancelled' AND lease_owner=''), (SELECT COUNT(*) FROM attempt_event_log WHERE run_id='run_1' AND event_type='attempt.cancelled')`).Scan(&handoffs, &cancelled, &events); err != nil {
 				t.Fatal(err)
 			}
-			wantCancelled := 4
-			if scenario.writer == "provider_activated" {
-				wantCancelled = 3
-				attempt, found, err := store.GetAttempt(ctx, "run_1:advisor_0:1")
-				if err != nil || !found || attempt.State == "committed_cancelled" || attempt.ActiveProviderInvocationID != "invocation_cancel_race" || attempt.LeaseOwner != "preparer_advisor_0" {
-					t.Fatalf("retry did not reload concurrently activated provider authority: %+v found=%t err=%v", attempt, found, err)
-				}
-			}
-			if handoffs != 4 || cancelled != wantCancelled || events != wantCancelled {
-				t.Fatalf("retry lost or duplicated durable effects: handoffs=%d cancelled=%d events=%d", handoffs, cancelled, events)
+			if handoffs != 4 || cancelled != 4 || events != 4 {
+				t.Fatalf("durable effects: handoffs=%d cancelled=%d events=%d", handoffs, cancelled, events)
 			}
 			if scenario.writer == "default_timestamp" {
 				var timestamp string
@@ -137,9 +142,20 @@ func TestRunTerminalizationRetriesConcurrentPreparationWriter(t *testing.T) {
 				}
 				var inconsistent int
 				if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM attempt_cancel_outbox WHERE run_id='run_1' AND requested_at<>?), (SELECT COUNT(*) FROM attempt_event_log WHERE run_id='run_1' AND event_type='attempt.cancelled' AND created_at<>?)`, timestamp, timestamp).Scan(&handoffs, &inconsistent); err != nil || handoffs != 0 || inconsistent != 0 {
-					t.Fatalf("retry changed normalized terminalization time: handoffs=%d events=%d err=%v", handoffs, inconsistent, err)
+					t.Fatalf("terminalization time not applied throughout: handoffs=%d events=%d err=%v", handoffs, inconsistent, err)
 				}
 			}
 		})
 	}
+}
+
+// preparationWrite is the concurrent write a preparing worker makes: a lease
+// heartbeat, or activating its provider invocation.
+func preparationWrite(ctx context.Context, store *executionstore.Store, db *sql.DB, kind string) error {
+	if kind == "provider_activated" {
+		_, err := store.ActivateProviderInvocation(ctx, withBoundRequest(executionstore.ActivateProviderInvocationRequest{ProviderInvocationID: "invocation_cancel_race", AttemptID: "run_1:advisor_0:1", RunID: "run_1", NodeRunID: "nr_advisor_0", LogicalSessionID: "session_advisor_0", CompletionMode: executionstore.ProviderCompletionModeServerResponse, ProviderSessionID: "provider_session_cancel_race", CreatedAt: "2026-03-01T12:00:01Z", OpenedAt: "2026-03-01T12:00:01Z", ExpectedLeaseOwner: "preparer_advisor_0", ExpectedLeaseVersion: 1}))
+		return err
+	}
+	_, err := db.ExecContext(ctx, `UPDATE attempt_executions SET lease_expires_at='2026-03-01T12:02:00Z' WHERE attempt_id='run_1:advisor_0:1' AND lease_owner='preparer_advisor_0'`)
+	return err
 }

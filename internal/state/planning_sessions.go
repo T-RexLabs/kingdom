@@ -451,7 +451,7 @@ func (s *PlanningStore) DeleteSession(ctx context.Context, planningSessionID str
 		return false, fmt.Errorf("planning session id is required")
 	}
 	var deleted bool
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		// Take the writer lock before inspecting request debts, serializing the
 		// checks and cascade against new admission, receipts, and settlement.
 		if _, err := tx.ExecContext(ctx, `UPDATE provider_requests SET binding_id=binding_id WHERE 0`); err != nil {
@@ -490,7 +490,7 @@ func (s *PlanningStore) DeleteSession(ctx context.Context, planningSessionID str
 		}
 		deleted = rowsAffected > 0
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return false, fmt.Errorf("delete planning session: %w", err)
 	}

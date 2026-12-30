@@ -118,7 +118,6 @@ type plannerMetrics struct {
 	foregroundClaims  atomic.Uint64
 	recoveryClaims    atomic.Uint64
 	claimFailures     atomic.Uint64
-	claimRetries      atomic.Uint64
 	startFailures     atomic.Uint64
 	mu                sync.Mutex
 	lastStartError    string
@@ -131,7 +130,6 @@ type PlannerDispatchMetrics struct {
 	ForegroundClaimSuccess  int    `json:"foreground_claim_successes"`
 	RecoveryClaimSuccess    int    `json:"recovery_claim_successes"`
 	ClaimFailureCount       int    `json:"claim_failure_count"`
-	ClaimRetryCount         int    `json:"claim_retry_count"`
 	StartFailureCount       int    `json:"start_failure_count"`
 	LastStartFailure        string `json:"last_start_failure,omitempty"`
 	LastStartFailureAt      string `json:"last_start_failure_at,omitempty"`
@@ -188,7 +186,6 @@ func (m *plannerMetrics) snapshotDispatchMetrics() PlannerDispatchMetrics {
 		ForegroundClaimSuccess:  int(m.foregroundClaims.Load()),
 		RecoveryClaimSuccess:    int(m.recoveryClaims.Load()),
 		ClaimFailureCount:       int(m.claimFailures.Load()),
-		ClaimRetryCount:         int(m.claimRetries.Load()),
 		StartFailureCount:       int(m.startFailures.Load()),
 		LastStartFailure:        strings.TrimSpace(m.lastStartError),
 		LastStartFailureAt:      strings.TrimSpace(m.lastStartErrorAt),

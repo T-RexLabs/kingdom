@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/sqlitex"
 
 	_ "modernc.org/sqlite"
 )
@@ -64,6 +65,26 @@ func DSN(t testing.TB) string {
 		t.Fatalf("write test database: %v", err)
 	}
 	return dsn(path)
+}
+
+// RuntimeDSN writes a database holding every canonical migration into the test's temporary directory and returns a
+// data source name for it with the connection settings Kingdom itself uses, for a test of concurrent connections.
+func RuntimeDSN(t testing.TB) string {
+	t.Helper()
+
+	image, err := schemaImage()
+	if err != nil {
+		t.Fatalf("build test schema: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "kingdom.db")
+	if err := os.WriteFile(path, image, 0o600); err != nil {
+		t.Fatalf("write test database: %v", err)
+	}
+	dsn, err := sqlitex.DSN(path)
+	if err != nil {
+		t.Fatalf("build runtime data source name: %v", err)
+	}
+	return dsn
 }
 
 // buildSchema migrates a scratch database the way runtime bootstrap does and returns its file image.

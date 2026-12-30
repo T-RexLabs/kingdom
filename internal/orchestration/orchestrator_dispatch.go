@@ -661,7 +661,7 @@ func (o *orchestrationLoop) commitRuntimeOwnedCompletion(ctx context.Context, jo
 	if o == nil || o.executionStore == nil {
 		return nil
 	}
-	if err := o.commitExecutionCompletionWithRetryDetached(ctx, job); err != nil {
+	if err := o.commitExecutionCompletionDetached(ctx, job); err != nil {
 		now := o.now().UTC().Format(time.RFC3339)
 		o.emitCompletionLifecycleObservation(context.WithoutCancel(ctx), job, "exec_outbox_enqueue_failed", now, map[string]any{"error": err.Error()})
 		slog.Warn("failed to queue runtime-owned execution completion outbox", "attempt_id", job.attemptID, "error", err)

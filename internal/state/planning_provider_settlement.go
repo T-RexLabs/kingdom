@@ -1047,9 +1047,9 @@ func (s *PlanningStore) AbandonPlanningProviderRequest(ctx context.Context, invo
 		return providerexecution.RequestIdentity{}, fmt.Errorf("planning store database is required")
 	}
 	var identity providerexecution.RequestIdentity
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
 		identity, err = providerrequest.AbandonOwnerTx(ctx, tx, providerrequest.Owner{Kind: providerrequest.OwnerPlanning, InvocationID: strings.TrimSpace(invocationID)}, s.leaseNow())
 		return err
-	}, sqlitex.Options{})
+	})
 	return identity, err
 }

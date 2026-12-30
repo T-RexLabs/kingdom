@@ -17,7 +17,6 @@ import (
 	"kingdom/internal/core/providerexecution"
 	executionstore "kingdom/internal/execution/store"
 	"kingdom/internal/providers/opencode"
-	"kingdom/internal/sqlitex"
 )
 
 var providerInvocationIDCounter atomic.Uint64
@@ -63,13 +62,6 @@ func (o *orchestrationLoop) activateProviderInvocationForExecution(ctx context.C
 		OpenedAt:             issuedAt,
 		ExpectedLeaseOwner:   attempt.LeaseOwner,
 		ExpectedLeaseVersion: attempt.LeaseVersion,
-	})
-	return err
-}
-
-func (o *orchestrationLoop) retrySQLiteBusyWrite(ctx context.Context, write func(context.Context) error) error {
-	_, err := sqlitex.Retry(ctx, func() error { return write(ctx) }, sqlitex.Options{
-		Sleep: func(ctx context.Context, delay time.Duration) error { return sleepWithContext(ctx, o.sleep, delay) },
 	})
 	return err
 }
@@ -216,10 +208,9 @@ func (o *orchestrationLoop) commitProviderExecutionCompletionWithRecovery(ctx co
 		FailureText:        strings.TrimSpace(currentOutcome.FailureText),
 		ProviderSessionID:  strings.TrimSpace(result.providerStreamObservation.ProviderSessionID),
 	}
-	// Content verification is proportional to durable bytes. A progressing
-	// local settlement must not acquire an implicit content-size ceiling from
-	// the old five-second whole-transaction deadline. SQLite contention retains
-	// its bounded retry policy, and guardian/lease fences remain transactional.
+	// Content verification is proportional to durable bytes, so a progressing
+	// local settlement gets no deadline that would cap its content size.
+	// Guardian and lease fences remain transactional.
 	settleCtx := ctx
 	committed, err := o.transitionService().SettleProviderExecution(settleCtx, executionstore.SettleProviderCompletionAndTerminalRequest{
 		Settlement:           settlement,

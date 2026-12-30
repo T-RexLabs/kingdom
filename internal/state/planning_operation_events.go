@@ -14,10 +14,10 @@ func (s *PlanningStore) AppendOperationEvent(ctx context.Context, req AppendPlan
 		return PlanningOperationEvent{}, err
 	}
 	var event PlanningOperationEvent
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
 		event, err = insertPlanningOperationEvent(ctx, tx, req)
 		return err
-	}, sqlitex.Options{})
+	})
 	return event, err
 }
 

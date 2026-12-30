@@ -1055,7 +1055,7 @@ func (s *Store) ClaimQueuedProviderAttempt(ctx context.Context, req ClaimQueuedP
 
 	var claim AttemptExecution
 	claimed := false
-	_, err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		var currentOwner string
 		var currentExpiry sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT lease_owner, lease_expires_at
@@ -1122,7 +1122,7 @@ func (s *Store) ClaimQueuedProviderAttempt(ctx context.Context, req ClaimQueuedP
 		}
 		claimed = true
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return AttemptExecution{}, false, fmt.Errorf("queued provider attempt claim transaction: %w", err)
 	}
@@ -1187,7 +1187,7 @@ func (s *Store) RenewProviderAttemptLease(ctx context.Context, req RenewProvider
 	leaseUntil = leaseUntilTime.UTC().Format(time.RFC3339Nano)
 
 	renewed := false
-	_, err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err = sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		var currentExpiry string
 		err := tx.QueryRowContext(ctx, `SELECT lease_expires_at
 			FROM attempt_executions
@@ -1234,7 +1234,7 @@ func (s *Store) RenewProviderAttemptLease(ctx context.Context, req RenewProvider
 		}
 		renewed = rows == 1
 		return nil
-	}, sqlitex.Options{})
+	})
 	if err != nil {
 		return false, err
 	}
@@ -1242,11 +1242,6 @@ func (s *Store) RenewProviderAttemptLease(ctx context.Context, req RenewProvider
 }
 
 func (s *Store) ObserveTerminal(ctx context.Context, req ObserveTerminalRequest) error {
-	_, err := sqlitex.Retry(ctx, func() error { return s.observeTerminalOnce(ctx, req) }, sqlitex.Options{})
-	return err
-}
-
-func (s *Store) observeTerminalOnce(ctx context.Context, req ObserveTerminalRequest) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("store database is required")
 	}
@@ -1472,16 +1467,6 @@ func commitTerminalTx(ctx context.Context, tx *sql.Tx, req CommitTerminalRequest
 }
 
 func (s *Store) CommitRecoveredTerminal(ctx context.Context, req CommitRecoveredTerminalRequest) (FinalizeTerminalResult, error) {
-	var result FinalizeTerminalResult
-	_, err := sqlitex.Retry(ctx, func() error {
-		var retryErr error
-		result, retryErr = s.commitRecoveredTerminalOnce(ctx, req)
-		return retryErr
-	}, sqlitex.Options{})
-	return result, err
-}
-
-func (s *Store) commitRecoveredTerminalOnce(ctx context.Context, req CommitRecoveredTerminalRequest) (FinalizeTerminalResult, error) {
 	result := FinalizeTerminalResult{}
 	if s == nil || s.db == nil {
 		return result, fmt.Errorf("store database is required")
@@ -1663,16 +1648,6 @@ func ensureRecoveredTerminalProviderAuthorityTx(ctx context.Context, tx *sql.Tx,
 }
 
 func (s *Store) FinalizeTerminal(ctx context.Context, req FinalizeTerminalRequest) (FinalizeTerminalResult, error) {
-	var result FinalizeTerminalResult
-	_, err := sqlitex.Retry(ctx, func() error {
-		var retryErr error
-		result, retryErr = s.finalizeTerminalOnce(ctx, req)
-		return retryErr
-	}, sqlitex.Options{})
-	return result, err
-}
-
-func (s *Store) finalizeTerminalOnce(ctx context.Context, req FinalizeTerminalRequest) (FinalizeTerminalResult, error) {
 	result := FinalizeTerminalResult{}
 	if s == nil || s.db == nil {
 		return result, fmt.Errorf("store database is required")
@@ -2245,7 +2220,7 @@ func (s *Store) MarkAttemptCancelPublished(ctx context.Context, cancelOutboxID, 
 		publishedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		var attemptID string
 		if err := tx.QueryRowContext(ctx, `SELECT attempt_id FROM attempt_cancel_outbox WHERE cancel_outbox_id=?`, cancelOutboxID).Scan(&attemptID); err != nil {
 			return err
@@ -2277,7 +2252,7 @@ func (s *Store) MarkAttemptCancelPublished(ctx context.Context, cancelOutboxID, 
 			return fmt.Errorf("attempt cancel outbox %q not pending", cancelOutboxID)
 		}
 		return nil
-	}, sqlitex.Options{})
+	})
 	return err
 }
 
@@ -2349,7 +2324,7 @@ func (s *Store) ExpireProviderExecutionLeases(ctx context.Context, expiredAt str
 		return 0, fmt.Errorf("lease expiry time is required: %w", err)
 	}
 	var expired int64
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE provider_invocations
 			SET terminal_recovery_required_at = ?,
 			    terminal_recovery_required_lease_owner = (SELECT ae.lease_owner FROM attempt_executions ae WHERE ae.attempt_id = provider_invocations.attempt_id),
@@ -2372,6 +2347,6 @@ func (s *Store) ExpireProviderExecutionLeases(ctx context.Context, expiredAt str
 		}
 		expired, err = result.RowsAffected()
 		return err
-	}, sqlitex.Options{})
+	})
 	return expired, err
 }

@@ -22,9 +22,9 @@ func (s *Store) CloseProviderServerInstance(ctx context.Context, id string, clos
 	if s == nil || s.db == nil {
 		return fmt.Errorf("store database is required")
 	}
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) error {
 		return providerrequest.CloseServerInstanceTx(ctx, tx, id, closure, s.currentTime())
-	}, sqlitex.Options{})
+	})
 	return err
 }
 
@@ -35,9 +35,9 @@ func (s *Store) AbortOrphanedCommandClaims(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("store database is required")
 	}
 	var aborted int64
-	_, err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
+	err := sqlitex.Transaction(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (err error) {
 		aborted, err = providerrequest.AbortOrphanedCommandClaimsTx(ctx, tx, s.currentTime())
 		return err
-	}, sqlitex.Options{})
+	})
 	return aborted, err
 }
