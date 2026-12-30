@@ -62,22 +62,13 @@
         "first_event_timeout",
         "stream_inactivity_timeout",
         "cancel_grace_timeout",
-        "cancel_force_timeout",
-        "node_wall_clock"
+        "cancel_force_timeout"
       ],
       "properties": {
         "first_event_timeout": {"type": "string", "minLength": 2},
         "stream_inactivity_timeout": {"type": "string", "minLength": 2},
         "cancel_grace_timeout": {"type": "string", "minLength": 2},
-        "cancel_force_timeout": {"type": "string", "minLength": 2},
-        "node_wall_clock": {
-          "type": "object",
-          "minProperties": 1,
-          "additionalProperties": {
-            "type": "string",
-            "minLength": 2
-          }
-        }
+        "cancel_force_timeout": {"type": "string", "minLength": 2}
       }
     },
     "escalation": {

@@ -63,7 +63,7 @@ func shellCall(bound *boundRun, callID, command string) commandInput {
 
 func shellCallWithTimeout(bound *boundRun, callID, command string, timeout int64) commandInput {
 	input, _ := json.Marshal(map[string]any{"command": command, "timeout": timeout})
-	return commandInput{Identity: bound.identity, MessageID: "msg_assistant", CallID: callID, Command: command, Cwd: bound.workspace, Timeout: timeout, ToolInput: input}
+	return commandInput{Identity: bound.identity, MessageID: "msg_assistant", CallID: callID, Command: command, Cwd: bound.workspace, ToolInput: input}
 }
 
 func TestCommandRunsGuardedAndIsClaimedOnce(t *testing.T) {
@@ -111,7 +111,7 @@ func TestCommandRunsInItsRequestedWorkspaceDirectory(t *testing.T) {
 			}
 			call := shellCall(bound, "call-nested", "pwd; echo ran >> runs.txt")
 			call.Cwd = directory
-			call.ToolInput, _ = json.Marshal(map[string]any{"command": call.Command, "timeout": call.Timeout, "workdir": workdir})
+			call.ToolInput, _ = json.Marshal(map[string]any{"command": call.Command, "timeout": 20000, "workdir": workdir})
 			result, err := bridge.invoke(context.Background(), call)
 			if err != nil {
 				t.Fatal(err)
@@ -150,7 +150,7 @@ func TestCommandRejectsInvalidWorkspaceDirectoriesBeforeClaiming(t *testing.T) {
 			if filepath.IsAbs(workdir) {
 				call.Cwd = workdir
 			}
-			call.ToolInput, _ = json.Marshal(map[string]any{"command": call.Command, "timeout": call.Timeout, "workdir": workdir})
+			call.ToolInput, _ = json.Marshal(map[string]any{"command": call.Command, "timeout": 20000, "workdir": workdir})
 			if _, err := bridge.invoke(context.Background(), call); err == nil {
 				t.Fatal("invalid directory accepted")
 			}
@@ -168,6 +168,98 @@ func TestCommandKeepsExitStatusAndBoundsOutput(t *testing.T) {
 	result, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "head -c 200000 /dev/zero | tr '\\000' x; exit 3"))
 	if err != nil || result.Exit != 3 || !result.Truncated || len(result.Output) != commandOutputLimit {
 		t.Fatalf("exit=%d truncated=%v output=%d error=%v", result.Exit, result.Truncated, len(result.Output), err)
+	}
+}
+
+// A shell call is activity from the moment it arrives, so a command waiting
+// for its turn is not silence either.
+func TestShellCallIsActivityWhileItHoldsItsTurn(t *testing.T) {
+	bound := newBoundRun(t)
+	bridge, _ := newTestBridge(t, bound)
+	if _, _, ok := bridge.shellActivity(bound.identity); ok {
+		t.Fatal("a request that never ran a command reported shell activity")
+	}
+	registration := bridge.registration(bound.identity)
+	if err := registration.turns.take(context.Background(), fileTools); err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() {
+		_, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "sleep 1"))
+		finished <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if _, _, ok := bridge.shellActivity(bound.identity); ok {
+		t.Fatal("a shell call waiting behind a file tool counted as activity")
+	}
+	registration.turns.leave()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if busy, _, _ := bridge.shellActivity(bound.identity); busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a running shell call is not activity")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	busy, sinceReturn, ok := bridge.shellActivity(bound.identity)
+	if !ok || busy || sinceReturn > 5*time.Second {
+		t.Fatalf("after its return: busy=%v since=%v ok=%v", busy, sinceReturn, ok)
+	}
+	if _, err := bridge.invoke(context.Background(), shellCall(bound, "call-2", "")); err == nil {
+		t.Fatal("an empty command was accepted")
+	}
+	if busy, _, _ := bridge.shellActivity(bound.identity); busy {
+		t.Fatal("a refused shell call stayed in progress")
+	}
+}
+
+// The plugin states the limits to the agent; they must be the ones Kingdom
+// enforces.
+func TestShellToolTextStatesTheEnforcedLimits(t *testing.T) {
+	source, err := pluginSource.ReadFile("plugin/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("default is %d minutes", int(defaultCommandTimeout.Minutes())),
+		fmt.Sprintf("up to %d hours", int(maxCommandTimeout.Hours())),
+		fmt.Sprintf("Defaults to %d (%d minutes)", defaultCommandTimeout.Milliseconds(), int(defaultCommandTimeout.Minutes())),
+		fmt.Sprintf("at most %d (%d hours)", maxCommandTimeout.Milliseconds(), int(maxCommandTimeout.Hours())),
+		fmt.Sprintf("cut off after %d KB", commandOutputLimit>>10),
+	} {
+		if !strings.Contains(string(source), want) {
+			t.Errorf("the shell tool text does not state %q", want)
+		}
+	}
+}
+
+func TestCommandTimeoutIsTheDefaultOrTheRequestUpToTheMaximum(t *testing.T) {
+	millis := func(value int64) *int64 { return &value }
+	for _, tc := range []struct {
+		name      string
+		requested *int64
+		want      time.Duration
+		refused   bool
+	}{
+		{name: "absent", want: defaultCommandTimeout},
+		{name: "one millisecond", requested: millis(1), want: time.Millisecond},
+		{name: "ten minutes", requested: millis(600_000), want: 10 * time.Minute},
+		{name: "the maximum", requested: millis(maxCommandTimeout.Milliseconds()), want: maxCommandTimeout},
+		{name: "above the maximum", requested: millis(1 << 62), want: maxCommandTimeout},
+		{name: "zero", requested: millis(0), refused: true},
+		{name: "negative", requested: millis(-1), refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := commandTimeout(tc.requested)
+			if tc.refused != (err != nil) || got != tc.want {
+				t.Fatalf("timeout %v error %v", got, err)
+			}
+		})
 	}
 }
 
@@ -268,8 +360,8 @@ func TestCommandIsRefusedBeforeAnyClaimWhenItIsNotTheToolCall(t *testing.T) {
 	background.ToolInput = json.RawMessage(`{"command":"true","timeout":20000,"background":true}`)
 	different := shellCall(bound, "call-3", "true")
 	different.ToolInput = json.RawMessage(`{"command":"false","timeout":20000}`)
-	timeout := shellCall(bound, "call-4", "true")
-	timeout.Timeout = 5
+	zero := shellCall(bound, "call-4", "true")
+	zero.ToolInput = json.RawMessage(`{"command":"true","timeout":0}`)
 	foreign := shellCall(bound, "call-5", "true")
 	foreign.Identity.RequestID = "msg_other"
 	if err := os.Mkdir(filepath.Join(bound.workspace, "nested"), 0o700); err != nil {
@@ -277,7 +369,7 @@ func TestCommandIsRefusedBeforeAnyClaimWhenItIsNotTheToolCall(t *testing.T) {
 	}
 	differentDirectory := shellCall(bound, "call-6", "true")
 	differentDirectory.Cwd = filepath.Join(bound.workspace, "nested")
-	for name, call := range map[string]commandInput{"cwd": elsewhere, "background": background, "other command": different, "other timeout": timeout, "unregistered": foreign, "other directory": differentDirectory} {
+	for name, call := range map[string]commandInput{"cwd": elsewhere, "background": background, "other command": different, "zero timeout": zero, "unregistered": foreign, "other directory": differentDirectory} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := bridge.invoke(context.Background(), call); err == nil {
 				t.Fatal("accepted a command that is not its tool call")

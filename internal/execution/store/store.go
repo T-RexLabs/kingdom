@@ -116,7 +116,6 @@ type AttemptExecution struct {
 	State                      string
 	ExecutionMode              ExecutionMode
 	CompletionMode             ProviderCompletionMode
-	ProviderTimeoutMillis      int64
 	LeaseOwner                 string
 	LeaseExpiresAt             string
 	LeaseVersion               int64
@@ -431,15 +430,14 @@ func (s *Store) currentTime() time.Time {
 }
 
 type EnqueueAttemptRequest struct {
-	AttemptID             string
-	RunID                 string
-	NodeRunID             string
-	ExecutionMode         ExecutionMode
-	CompletionMode        ProviderCompletionMode
-	ProviderTimeoutMillis int64
-	SessionRef            string
-	ProviderSessionID     string
-	CreatedAt             string
+	AttemptID         string
+	RunID             string
+	NodeRunID         string
+	ExecutionMode     ExecutionMode
+	CompletionMode    ProviderCompletionMode
+	SessionRef        string
+	ProviderSessionID string
+	CreatedAt         string
 }
 
 func (s *Store) EnqueueAttempt(ctx context.Context, req EnqueueAttemptRequest) error {
@@ -461,20 +459,14 @@ func (s *Store) EnqueueAttempt(ctx context.Context, req EnqueueAttemptRequest) e
 	if err := validateAttemptCompletionMode(executionMode, completionMode); err != nil {
 		return err
 	}
-	providerTimeoutMillis := req.ProviderTimeoutMillis
-	if providerTimeoutMillis < 0 {
-		providerTimeoutMillis = 0
-	}
-
 	result, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, provider_timeout_ms, lease_owner, lease_expires_at, lease_version, session_ref, provider_session_id, launch_started_at, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at)
-		 VALUES (?, ?, ?, 'queued', ?, ?, ?, '', NULL, 0, ?, ?, NULL, NULL, NULL, NULL, '', '', ?, ?)`,
+		`INSERT OR IGNORE INTO attempt_executions (attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, lease_owner, lease_expires_at, lease_version, session_ref, provider_session_id, launch_started_at, started_at, terminal_observed_at, committed_at, failure_code, failure_text, created_at, updated_at)
+		 VALUES (?, ?, ?, 'queued', ?, ?, '', NULL, 0, ?, ?, NULL, NULL, NULL, NULL, '', '', ?, ?)`,
 		strings.TrimSpace(req.AttemptID),
 		strings.TrimSpace(req.RunID),
 		strings.TrimSpace(req.NodeRunID),
 		string(executionMode),
 		string(completionMode),
-		providerTimeoutMillis,
 		strings.TrimSpace(req.SessionRef),
 		strings.TrimSpace(req.ProviderSessionID),
 		createdAt,
@@ -511,14 +503,14 @@ func (s *Store) GetAttempt(ctx context.Context, attemptID string) (AttemptExecut
 	var rec AttemptExecution
 	var executionMode, completionMode string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT attempt_id, run_id, node_run_id, state, execution_mode, completion_mode, provider_timeout_ms,
+		`SELECT attempt_id, run_id, node_run_id, state, execution_mode, completion_mode,
 		        lease_owner, COALESCE(lease_expires_at, ''), lease_version, session_ref, provider_session_id,
 		        COALESCE(active_provider_invocation_id, ''), COALESCE(canonical_settlement_id, ''),
 		        COALESCE(launch_started_at, ''), COALESCE(started_at, ''), COALESCE(terminal_observed_at, ''), COALESCE(committed_at, ''), failure_code, failure_text,
 		        COALESCE(progress_event_type, ''), COALESCE(progress_reason_code, ''), COALESCE(progress_at, '')
 		 FROM attempt_executions WHERE attempt_id = ?`,
 		attemptID,
-	).Scan(&rec.AttemptID, &rec.RunID, &rec.NodeRunID, &rec.State, &executionMode, &completionMode, &rec.ProviderTimeoutMillis, &rec.LeaseOwner, &rec.LeaseExpiresAt, &rec.LeaseVersion, &rec.SessionRef, &rec.ProviderSessionID, &rec.ActiveProviderInvocationID, &rec.CanonicalSettlementID, &rec.LaunchStartedAt, &rec.StartedAt, &rec.TerminalObservedAt, &rec.CommittedAt, &rec.FailureCode, &rec.FailureText, &rec.ProgressEventType, &rec.ProgressReasonCode, &rec.ProgressAt)
+	).Scan(&rec.AttemptID, &rec.RunID, &rec.NodeRunID, &rec.State, &executionMode, &completionMode, &rec.LeaseOwner, &rec.LeaseExpiresAt, &rec.LeaseVersion, &rec.SessionRef, &rec.ProviderSessionID, &rec.ActiveProviderInvocationID, &rec.CanonicalSettlementID, &rec.LaunchStartedAt, &rec.StartedAt, &rec.TerminalObservedAt, &rec.CommittedAt, &rec.FailureCode, &rec.FailureText, &rec.ProgressEventType, &rec.ProgressReasonCode, &rec.ProgressAt)
 	if err == sql.ErrNoRows {
 		return AttemptExecution{}, false, nil
 	}
@@ -1113,11 +1105,11 @@ func (s *Store) ClaimQueuedProviderAttempt(ctx context.Context, req ClaimQueuedP
 
 		var executionMode, completionMode string
 		err = tx.QueryRowContext(ctx, `SELECT attempt_id, run_id, node_run_id, state, execution_mode, completion_mode,
-		provider_timeout_ms, lease_owner, COALESCE(lease_expires_at, ''), lease_version,
+		lease_owner, COALESCE(lease_expires_at, ''), lease_version,
 		session_ref, provider_session_id, COALESCE(launch_started_at, ''), COALESCE(started_at, '')
 		FROM attempt_executions WHERE attempt_id = ?`, attemptID).Scan(
 			&claim.AttemptID, &claim.RunID, &claim.NodeRunID, &claim.State, &executionMode, &completionMode,
-			&claim.ProviderTimeoutMillis, &claim.LeaseOwner, &claim.LeaseExpiresAt, &claim.LeaseVersion,
+			&claim.LeaseOwner, &claim.LeaseExpiresAt, &claim.LeaseVersion,
 			&claim.SessionRef, &claim.ProviderSessionID, &claim.LaunchStartedAt, &claim.StartedAt,
 		)
 		if err != nil {

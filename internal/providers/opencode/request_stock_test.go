@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -351,6 +352,36 @@ func TestStockSilentRequestIsInterruptedAtItsLimit(t *testing.T) {
 	}
 	if !response.StreamObservation.TimedOut || response.StreamObservation.Request.Terminal.Outcome != providerexecution.RequestOutcomeInterrupted {
 		t.Fatalf("timeout is not proven by interrupted evidence: %#v", response.StreamObservation.Request)
+	}
+}
+
+// A command sends no events while it runs, but it is not silence: the request
+// lasts as long as the command's own timeout allows.
+func TestStockCommandLongerThanTheSilenceLimitCompletes(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
+	h.runOwner("attempt-long", "inv-long")
+	req := h.builderRequest("inv-long", "attempt-long", fakeToolScript(fakeToolCall{"shell", map[string]any{"command": "sleep 6; echo finished", "timeout": 30000}}))
+	req.StreamInactivityTimeout = 2 * time.Second
+	// Heartbeats arrive before the result, as they do for a command that
+	// outlasts the plugin's five-minute fetch limit.
+	h.service.requests.gateway.heartbeat = 500 * time.Millisecond
+	h.guardianRecorder(&req, "attempt-long", "inv-long")
+	prepared, err := h.service.Prepare(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bindRun(prepared, "attempt-long", "inv-long")
+	response, err := h.service.Execute(context.Background(), req)
+	if err != nil {
+		t.Fatalf("a running command was taken for silence: %v", err)
+	}
+	if response.Outcome.State != "success" {
+		t.Fatalf("request outcome %#v", response.Outcome)
+	}
+	calls := h.model.Calls()
+	if results := calls[len(calls)-1].ToolResults; len(results) != 1 || results[0] != "finished\n" {
+		t.Fatalf("the model was shown %q", results)
 	}
 }
 
@@ -931,5 +962,80 @@ func TestStockAgentIsToldHowItsCommandEnded(t *testing.T) {
 				t.Fatalf("the model was shown %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A command that returned no longer holds the request: quiet afterwards is
+// silence again.
+func TestStockQuietAfterACommandIsSilence(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
+	h.runOwner("attempt-after", "inv-after")
+	req := h.builderRequest("inv-after", "attempt-after", fakeToolScript(fakeToolCall{"shell", map[string]any{"command": "true"}})+" PAUSE_AFTER_TOOL:30")
+	req.StreamInactivityTimeout = 2 * time.Second
+	h.guardianRecorder(&req, "attempt-after", "inv-after")
+	prepared, err := h.service.Prepare(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bindRun(prepared, "attempt-after", "inv-after")
+	response, err := h.service.Execute(context.Background(), req)
+	if !errors.Is(err, context.DeadlineExceeded) || !response.StreamObservation.TimedOut {
+		t.Fatalf("a request quiet after its command returned must time out: %v", err)
+	}
+}
+
+// The agent is told how Kingdom runs commands, not OpenCode's own rules, and a
+// field the tool does not know is dropped rather than refused.
+func TestStockShellToolStatesKingdomsRules(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
+	h.runOwner("attempt-rules", "inv-rules")
+	req := h.builderRequest("inv-rules", "attempt-rules", fakeToolScript(fakeToolCall{"shell", map[string]any{"command": "echo ran", "description": "an extra field"}}))
+	h.guardianRecorder(&req, "attempt-rules", "inv-rules")
+	prepared, err := h.service.Prepare(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bindRun(prepared, "attempt-rules", "inv-rules")
+	response, err := h.service.Execute(context.Background(), req)
+	if err != nil || response.Outcome.State != "success" {
+		t.Fatalf("outcome %#v error %v", response.Outcome, err)
+	}
+	calls := h.model.Calls()
+	shell := calls[0].Definitions["shell"]
+	for _, rule := range []string{"stopped when its timeout passes", "The default is 2 minutes", "up to 2 hours", "There is no background mode", "cut off after 64 KB"} {
+		if !strings.Contains(shell.Description, rule) {
+			t.Errorf("the shell tool does not say %q: %s", rule, shell.Description)
+		}
+	}
+	if strings.Contains(shell.Description, "move to the background") {
+		t.Errorf("the shell tool still states OpenCode's background rule: %s", shell.Description)
+	}
+	var parameters struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(shell.Parameters, &parameters); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for name := range parameters.Properties {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"command", "timeout", "workdir"}) {
+		t.Fatalf("the shell tool offers %v", names)
+	}
+	if timeout := parameters.Properties["timeout"].Description; !strings.Contains(timeout, "7200000") || strings.Contains(timeout, "10 minutes") {
+		t.Fatalf("timeout field: %s", timeout)
+	}
+	if results := calls[len(calls)-1].ToolResults; len(results) != 1 || results[0] != "ran\n" {
+		t.Fatalf("the model was shown %q", results)
+	}
+	var input string
+	if err := h.db.QueryRow(`SELECT input_json FROM provider_command_calls`).Scan(&input); err != nil || strings.Contains(input, "description") {
+		t.Fatalf("claimed input %s %v", input, err)
 	}
 }

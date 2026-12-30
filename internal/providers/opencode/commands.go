@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,9 +21,12 @@ import (
 )
 
 const (
-	defaultCommandTimeoutMillis = 120_000
-	commandOutputLimit          = 64 << 10
-	commandCancelLimit          = 10 * time.Second
+	// A command's timeout is its only limit: a request waiting on a command is
+	// never taken for silence. The plugin's tool text states both values.
+	defaultCommandTimeout = 2 * time.Minute
+	maxCommandTimeout     = 2 * time.Hour
+	commandOutputLimit    = 64 << 10
+	commandCancelLimit    = 10 * time.Second
 )
 
 // commandInput is the plugin's report of one managed shell tool call.
@@ -32,7 +36,6 @@ type commandInput struct {
 	CallID    string                            `json:"callID"`
 	Command   string                            `json:"command"`
 	Cwd       string                            `json:"cwd"`
-	Timeout   int64                             `json:"timeout"`
 	ToolInput json.RawMessage                   `json:"toolInput"`
 }
 
@@ -60,6 +63,10 @@ type commandRegistration struct {
 	turns      workspaceTurns
 	// files holds the grants of file tools that have not reported their end.
 	files map[string]struct{}
+	// shells counts the shell calls in progress, and returned is when the last
+	// one returned; a request is not silent while it waits on a command.
+	shells   int
+	returned time.Time
 }
 
 type commandCall struct {
@@ -115,6 +122,32 @@ func (b *commandBridge) registration(identity providerexecution.RequestIdentity)
 	return b.registrations[identity]
 }
 
+func (b *commandBridge) shellBegan(registration *commandRegistration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	registration.shells++
+}
+
+func (b *commandBridge) shellReturned(registration *commandRegistration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	registration.shells--
+	registration.returned = time.Now()
+}
+
+// shellActivity reports whether a shell call of the request is in progress,
+// waiting included, and how long ago its last one returned. A request without
+// commands has none.
+func (b *commandBridge) shellActivity(identity providerexecution.RequestIdentity) (busy bool, sinceReturn time.Duration, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	registration := b.registrations[identity]
+	if registration == nil || (registration.shells == 0 && registration.returned.IsZero()) {
+		return false, 0, false
+	}
+	return registration.shells > 0, time.Since(registration.returned), true
+}
+
 // admitFileTool admits a file tool whose paths are inside the workspace. Its
 // turn lasts until finishFileTool, so no command can change what was checked.
 func (b *commandBridge) admitFileTool(ctx context.Context, call providerrequest.NativeCall, paths []string) (providerrequest.Grant, error) {
@@ -164,7 +197,7 @@ func (b *commandBridge) finishFileTool(identity providerexecution.RequestIdentit
 // invoke claims the exact tool call, then runs it once. Replays join the
 // running call or return its recorded result.
 func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandResult, error) {
-	if in.MessageID == "" || in.CallID == "" || strings.TrimSpace(in.Command) == "" || in.Timeout < 0 || in.Timeout > int64(time.Duration(1<<63-1)/time.Millisecond) {
+	if in.MessageID == "" || in.CallID == "" || strings.TrimSpace(in.Command) == "" {
 		return commandResult{}, fmt.Errorf("invalid managed command")
 	}
 	registration := b.registration(in.Identity)
@@ -174,6 +207,11 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	if err := registration.turns.take(ctx, shellCommands); err != nil {
 		return commandResult{}, err
 	}
+	// A shell call is activity once it holds its turn: waiting behind a file
+	// tool stays under the silence limit, so a stuck file tool still ends the
+	// request.
+	b.shellBegan(registration)
+	defer b.shellReturned(registration)
 	started := false
 	defer func() {
 		if !started {
@@ -184,7 +222,8 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	if err != nil {
 		return commandResult{}, err
 	}
-	if err := requireShellInput(in, registration.workspace, directory); err != nil {
+	timeout, err := requireShellInput(in, registration.workspace, directory)
+	if err != nil {
 		return commandResult{}, err
 	}
 	in.Cwd = directory
@@ -214,34 +253,51 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	registration.calls[key] = call
 	b.mu.Unlock()
 	started = true
-	go b.execute(runCtx, in, claim, registration, call)
+	go b.execute(runCtx, in, timeout, claim, registration, call)
 	return awaitCommand(ctx, call)
 }
 
-// requireShellInput ensures the guarded command is exactly what the stock tool
-// call asked for, so the projected tool and the durable claim stay comparable.
-func requireShellInput(in commandInput, workspace, directory string) error {
+// requireShellInput ensures the guarded command is exactly what the tool call
+// asked for, so the projected tool and the durable claim stay comparable, and
+// returns the call's timeout.
+func requireShellInput(in commandInput, workspace, directory string) (time.Duration, error) {
 	var input struct {
-		Command    string `json:"command"`
-		Workdir    string `json:"workdir"`
-		Timeout    *int64 `json:"timeout"`
-		Background bool   `json:"background"`
+		Command string `json:"command"`
+		Workdir string `json:"workdir"`
+		Timeout *int64 `json:"timeout"`
 	}
-	if err := json.Unmarshal(in.ToolInput, &input); err != nil {
-		return fmt.Errorf("managed command input is invalid")
+	decoder := json.NewDecoder(bytes.NewReader(in.ToolInput))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return 0, fmt.Errorf("managed command input is invalid: %w", err)
 	}
-	timeout := int64(defaultCommandTimeoutMillis)
-	if input.Timeout != nil {
-		timeout = *input.Timeout
+	timeout, err := commandTimeout(input.Timeout)
+	if err != nil {
+		return 0, err
 	}
 	workdir, err := resolveCommandDirectory(workspace, input.Workdir)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if input.Background || input.Command != in.Command || timeout != in.Timeout || workdir != directory {
-		return fmt.Errorf("managed command differs from its tool input")
+	if input.Command != in.Command || workdir != directory {
+		return 0, fmt.Errorf("managed command differs from its tool input")
 	}
-	return nil
+	return timeout, nil
+}
+
+// commandTimeout is the default without a requested timeout, and the request
+// lowered to the maximum otherwise.
+func commandTimeout(millis *int64) (time.Duration, error) {
+	if millis == nil {
+		return defaultCommandTimeout, nil
+	}
+	if *millis <= 0 {
+		return 0, fmt.Errorf("managed command timeout must be positive")
+	}
+	if *millis >= maxCommandTimeout.Milliseconds() {
+		return maxCommandTimeout, nil
+	}
+	return time.Duration(*millis) * time.Millisecond, nil
 }
 
 // resolveCommandDirectory permits existing directories inside the workspace,
@@ -270,15 +326,11 @@ func awaitCommand(ctx context.Context, call *commandCall) (commandResult, error)
 	}
 }
 
-func (b *commandBridge) execute(ctx context.Context, in commandInput, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall) {
+func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout time.Duration, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall) {
 	defer close(call.done)
 	defer call.cancel()
-	timeout := time.Duration(in.Timeout) * time.Millisecond
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	ordinal := int(claim.Ordinal)
 	started := time.Now().UTC().Format(time.RFC3339Nano)
 	var handle processguardian.Handle

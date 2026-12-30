@@ -662,7 +662,7 @@ def build_rework_analysis(
         str(item.get("reason_code") or "") == "llm_invalid_response"
         for item in failure_reasons
     )
-    node_wall_clock_timeout_hit = any(
+    silence_timeout_hit = any(
         str(item.get("reason_code") or "") == "timeout" for item in failure_reasons
     )
 
@@ -708,8 +708,8 @@ def build_rework_analysis(
             failure_classification = "provider_stream_inactivity_timeout"
         else:
             failure_classification = "timeout"
-    elif node_wall_clock_timeout_hit:
-        failure_classification = "node_wall_clock_timeout"
+    elif silence_timeout_hit:
+        failure_classification = "provider_silence_timeout"
     elif any(str(item.get("reason_code") or "") == "validation_gate_rework" for item in failure_reasons):
         failure_classification = "validation_gate_rework"
     elif any(str(item.get("reason_code") or "") == "execution_review_rework" for item in failure_reasons):

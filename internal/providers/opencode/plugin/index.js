@@ -22,6 +22,28 @@ const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATIO
 // implementation below.
 const KINGDOM_RUN_TOOLS = new Set(["shell"])
 
+// The shell tool as Kingdom runs it. The default and the maximum timeout are
+// Kingdom's (commands.go), which applies them.
+const SHELL_DESCRIPTION = [
+  "Run a shell command in the project and return its output.",
+  "Commands run with /bin/sh, or cmd.exe on Windows.",
+  "Quote file paths that contain spaces or special characters.",
+  "Prefer the dedicated tools to shell commands for reading, searching and changing files.",
+  "A command is stopped when its timeout passes. The default is 2 minutes, so give installs, builds and test suites that take longer a timeout that fits them, up to 2 hours.",
+  "There is no background mode: a command that does not exit on its own, such as a server or a watcher, is stopped at its timeout.",
+  "The output is the command's standard output followed by its standard error, each cut off after 64 KB.",
+].join(" ")
+const SHELL_INPUT = {
+  type: "object",
+  properties: {
+    command: { type: "string", description: "The shell command to run." },
+    workdir: { type: "string", description: "The folder to run the command in, inside the project. Defaults to the project folder. Prefer this to changing folders in the command." },
+    timeout: { type: "integer", minimum: 1, description: "Milliseconds after which the command is stopped. Defaults to 120000 (2 minutes); at most 7200000 (2 hours)." },
+  },
+  required: ["command"],
+  additionalProperties: false,
+}
+
 // Kingdom's tool registry names every tool; this plugin keeps no list of its
 // own. OpenCode runs a native tool only after Kingdom grants the exact call. A
 // list the plugin cannot honour is refused whole, and setup does not start, so
@@ -63,7 +85,9 @@ async function call(route, body, signal = AbortSignal.timeout(20_000)) {
     signal,
   })
   const data = await response.json()
-  if (!response.ok) throw new Error(data.error || "Kingdom rejected the request")
+  // Kingdom reports a refusal in the body, also after a heartbeat has already
+  // committed the status as OK.
+  if (!response.ok || data.error) throw new Error(data.error || "Kingdom rejected the request")
   return data
 }
 
@@ -317,10 +341,14 @@ export default {
           }
         })
       }
+      // Kingdom runs every command itself, so the tool tells the agent Kingdom's
+      // rules instead of OpenCode's: no background mode, and a timeout that
+      // stops the command. Kingdom decides the timeout from this input.
       editor.update("shell", (tool) => {
+        tool.description = SHELL_DESCRIPTION
+        tool.input = SHELL_INPUT
         tool.execute = async (input, context) => {
           const identity = identityFor(context)
-          if (input.background) throw new Error("Managed background commands are not supported")
           await ctx.permission.assert({
             sessionID: context.sessionID,
             agent: context.agent,
@@ -335,7 +363,7 @@ export default {
             const started = performance.now()
             const result = await call(
               "/v1/command/invoke",
-              { identity, messageID: context.messageID, callID: context.id, command: input.command, cwd: path.resolve(location, input.workdir || "."), timeout: input.timeout ?? 120_000, toolInput: input },
+              { identity, messageID: context.messageID, callID: context.id, command: input.command, cwd: path.resolve(location, input.workdir || "."), toolInput: input },
               context.signal,
             )
             const exitCode = result.exit < 0 ? null : result.exit

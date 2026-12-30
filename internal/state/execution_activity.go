@@ -19,13 +19,6 @@ type ExecutionActivityQuerier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// HasRecentTimeoutActivity reports whether the current work-order-execution node
-// has seen timeout-suppressing activity within the supplied window. Runtime
-// observation polling must not extend the timeout budget.
-func HasRecentTimeoutActivity(ctx context.Context, q ExecutionActivityQuerier, nodeRunID string, nowTime time.Time, threshold time.Duration) (bool, error) {
-	return hasRecentExecutionMatch(ctx, q, nodeRunID, nowTime, threshold, timeoutEventShowsRecentActivity)
-}
-
 // HasRecentExecutionLiveness reports whether the current work-order-execution node
 // has recent evidence that the execution is still live. Stale recovery uses
 // this broader signal so long-running quiet tool calls are not failed or
@@ -92,29 +85,6 @@ func hasRecentExecutionMatch(ctx context.Context, q ExecutionActivityQuerier, no
 		return false, fmt.Errorf("iterate execution activity for node_run=%q: %w", nodeRunID, err)
 	}
 	return false, nil
-}
-
-func timeoutEventShowsRecentActivity(eventType, reasonCode, payloadRaw string) bool {
-	switch strings.TrimSpace(eventType) {
-	case AttemptActivityEventType:
-		return strings.TrimSpace(reasonCode) == "provider_activity"
-	case "attempt.progress":
-		return timeoutProgressShowsRecentActivity(reasonCode, payloadRaw)
-	default:
-		return false
-	}
-}
-
-func timeoutProgressShowsRecentActivity(reasonCode, payloadRaw string) bool {
-	trimmedReason := strings.TrimSpace(reasonCode)
-	switch trimmedReason {
-	case "stream_event":
-		return true
-	case "runtime_completion_observation":
-		return completionObservationShowsRecentExecutionActivity(payloadRaw)
-	default:
-		return false
-	}
 }
 
 func livenessEventShowsRecentActivity(eventType, reasonCode, payloadRaw string) bool {

@@ -658,7 +658,6 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 			return fmt.Errorf("outbox completion mode %q does not match persisted attempt completion mode %q", result.completionMode, persisted.CompletionMode)
 		}
 		result.completionMode = persisted.CompletionMode
-		result.attempt.ProviderTimeoutMillis = persisted.ProviderTimeoutMillis
 		if strings.TrimSpace(result.attempt.SessionRef) == "" {
 			result.attempt.SessionRef = persisted.SessionRef
 		}

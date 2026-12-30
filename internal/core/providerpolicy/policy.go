@@ -32,11 +32,10 @@ type AgentPolicy struct {
 }
 
 type Timeouts struct {
-	FirstEventTimeout       string            `yaml:"first_event_timeout" json:"first_event_timeout"`
-	StreamInactivityTimeout string            `yaml:"stream_inactivity_timeout" json:"stream_inactivity_timeout"`
-	CancelGraceTimeout      string            `yaml:"cancel_grace_timeout" json:"cancel_grace_timeout"`
-	CancelForceTimeout      string            `yaml:"cancel_force_timeout" json:"cancel_force_timeout"`
-	NodeWallClock           map[string]string `yaml:"node_wall_clock" json:"node_wall_clock"`
+	FirstEventTimeout       string `yaml:"first_event_timeout" json:"first_event_timeout"`
+	StreamInactivityTimeout string `yaml:"stream_inactivity_timeout" json:"stream_inactivity_timeout"`
+	CancelGraceTimeout      string `yaml:"cancel_grace_timeout" json:"cancel_grace_timeout"`
+	CancelForceTimeout      string `yaml:"cancel_force_timeout" json:"cancel_force_timeout"`
 }
 
 type Escalation struct {
@@ -52,7 +51,7 @@ func LoadPolicyFromFile(policyPath string) (Policy, error) {
 	}
 
 	if err := validatePolicySchema(raw); err != nil {
-		return Policy{}, err
+		return Policy{}, fmt.Errorf("provider policy %q: %w", policyPath, err)
 	}
 
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
@@ -117,17 +116,6 @@ func normalizeAndValidate(policy *Policy) error {
 	}
 	if err := validateTimeout(policy.Timeouts.CancelForceTimeout, "cancel_force_timeout"); err != nil {
 		return err
-	}
-	if len(policy.Timeouts.NodeWallClock) == 0 {
-		return fmt.Errorf("provider policy timeouts.node_wall_clock is required")
-	}
-	for nodeClass, timeout := range policy.Timeouts.NodeWallClock {
-		if strings.TrimSpace(nodeClass) == "" {
-			return fmt.Errorf("provider policy timeouts.node_wall_clock contains empty node class")
-		}
-		if err := validateTimeout(timeout, fmt.Sprintf("timeouts.node_wall_clock[%s]", nodeClass)); err != nil {
-			return err
-		}
 	}
 
 	if policy.Escalation.RetryExhaustedTargetRole == "" {

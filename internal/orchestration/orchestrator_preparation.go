@@ -103,7 +103,7 @@ func (o *orchestrationLoop) dispatchNodeAttempt(ctx context.Context, run runSnap
 	if err != nil {
 		return err
 	}
-	prep.leaseDuration = o.providerExecutionLeaseDuration(node.NodeID, node.NodeClass)
+	prep.leaseDuration = o.providerExecutionLeaseDuration()
 	if prep.leaseDuration <= 0 {
 		return fmt.Errorf("provider execution lease duration is required for node %q", node.NodeID)
 	}
@@ -216,17 +216,15 @@ func (o *orchestrationLoop) enqueueDispatchAttempt(ctx context.Context, run runS
 		if resume, err := o.loadDispatchResume(ctx, attempt.NodeRunID); err == nil && resume != nil {
 			attempt.SessionRef = resume.Binding.LogicalSessionID
 		}
-		attempt.ProviderTimeoutMillis = o.providerTimeoutMillisForNode(node.NodeID, node.NodeClass)
 	}
 	err := o.executionStore.EnqueueAttempt(ctx, executionstore.EnqueueAttemptRequest{
-		AttemptID:             attemptID,
-		RunID:                 run.RunID,
-		NodeRunID:             attempt.NodeRunID,
-		ExecutionMode:         spec.Mode,
-		CompletionMode:        spec.CompletionMode,
-		ProviderTimeoutMillis: attempt.ProviderTimeoutMillis,
-		SessionRef:            attempt.SessionRef,
-		CreatedAt:             now,
+		AttemptID:      attemptID,
+		RunID:          run.RunID,
+		NodeRunID:      attempt.NodeRunID,
+		ExecutionMode:  spec.Mode,
+		CompletionMode: spec.CompletionMode,
+		SessionRef:     attempt.SessionRef,
+		CreatedAt:      now,
 	})
 	if err != nil {
 		return attempt, fmt.Errorf("enqueue durable attempt execution %q: %w", attemptID, err)

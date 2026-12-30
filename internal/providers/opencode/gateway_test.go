@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"kingdom/internal/execution/providerrequest"
 )
@@ -214,5 +219,49 @@ func TestRecoverReceiptsForOneRequestIgnoresAnotherRequestsReceipts(t *testing.T
 	}
 	if err := recoverReceipts(context.Background(), outbox, bound.authority, &bound.identity); err != nil {
 		t.Fatalf("an unrelated undeliverable receipt blocked this request: %v", err)
+	}
+}
+
+// A call that outlasts the heartbeat keeps its connection busy with newlines,
+// and its body is still one JSON value, a refusal included.
+func TestGatewayHeartbeatKeepsALongCallAlive(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	g.heartbeat = 20 * time.Millisecond
+	for _, tc := range []struct {
+		name       string
+		wait       time.Duration
+		err        error
+		status     int
+		heartbeats bool
+		want       string
+	}{
+		{name: "quick answer", status: http.StatusOK, want: `{"ok":true}`},
+		{name: "quick refusal", err: errors.New("refused"), status: http.StatusConflict, want: `{"error":"refused"}`},
+		{name: "long answer", wait: 200 * time.Millisecond, status: http.StatusOK, heartbeats: true, want: `{"ok":true}`},
+		{name: "long refusal", wait: 200 * time.Millisecond, err: errors.New("refused"), status: http.StatusOK, heartbeats: true, want: `{"error":"refused"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(g.handle(func(context.Context, json.RawMessage) (any, error) {
+				time.Sleep(tc.wait)
+				if tc.err != nil {
+					return nil, tc.err
+				}
+				return map[string]bool{"ok": true}, nil
+			}))
+			defer server.Close()
+			request, _ := http.NewRequest(http.MethodPost, server.URL, strings.NewReader("{}"))
+			request.Header.Set("Authorization", "Bearer "+g.token)
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			body, _ := io.ReadAll(response.Body)
+			value := strings.TrimLeft(string(body), "\n")
+			if response.StatusCode != tc.status || strings.TrimSpace(value) != tc.want || (len(value) < len(body)) != tc.heartbeats {
+				t.Fatalf("status %d body %q", response.StatusCode, body)
+			}
+		})
 	}
 }

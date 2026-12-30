@@ -180,7 +180,7 @@ func TestDispatchPreparationFailureUsesCurrentLeaseTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitPreparationEntered(t, entered)
-	clock.Store(base.Add(rt.orchestrator.providerExecutionLeaseDuration(node.NodeID, node.NodeClass) + time.Second).UnixNano())
+	clock.Store(base.Add(rt.orchestrator.providerExecutionLeaseDuration() + time.Second).UnixNano())
 	if err := os.RemoveAll(rt.orchestrator.yoloRoot); err != nil {
 		t.Fatal(err)
 	}

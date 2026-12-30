@@ -24,14 +24,21 @@ type fakeModel struct {
 }
 
 type fakeModelCall struct {
-	Tools    []string
-	System   []string
-	LastUser string
+	Tools []string
+	// Definitions holds what the model was told about each tool.
+	Definitions map[string]fakeToolDefinition
+	System      []string
+	LastUser    string
 	// ToolResults holds the content of every tool result the model was shown.
 	ToolResults []string
 	// Text is everything the model was shown, whatever its role.
 	Text     string
 	Messages int
+}
+
+type fakeToolDefinition struct {
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
 }
 
 var (
@@ -108,6 +115,7 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		Tools    []struct {
 			Function struct {
 				Name string `json:"name"`
+				fakeToolDefinition
 			} `json:"function"`
 		} `json:"tools"`
 	}
@@ -115,9 +123,10 @@ func (m *fakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	call := fakeModelCall{Messages: len(body.Messages)}
+	call := fakeModelCall{Messages: len(body.Messages), Definitions: map[string]fakeToolDefinition{}}
 	for _, tool := range body.Tools {
 		call.Tools = append(call.Tools, tool.Function.Name)
+		call.Definitions[tool.Function.Name] = tool.Function.fakeToolDefinition
 	}
 	toolResults := map[string]bool{}
 	turn := 0

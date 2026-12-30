@@ -311,14 +311,13 @@ func (h terminalHandoffHarness) addInvocation(t *testing.T, index int) execution
 	owner := fmt.Sprintf("handoff-worker-%03d", index)
 	mustExec(t, h.db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES (%q, 'run_terminal_handoff', 'implementation', %d, 1, 'running', 'builder', 'agent_terminal_handoff', 1, %q, NULL)`, nodeRunID, index, terminalHandoffFixtureNow))
 	if err := h.store.EnqueueAttempt(context.Background(), executionstore.EnqueueAttemptRequest{
-		AttemptID:             attemptID,
-		RunID:                 "run_terminal_handoff",
-		NodeRunID:             nodeRunID,
-		ExecutionMode:         executionstore.ExecutionModeProviderBacked,
-		CompletionMode:        executionstore.ProviderCompletionModeServerResponse,
-		ProviderTimeoutMillis: 60000,
-		SessionRef:            sessionID,
-		CreatedAt:             terminalHandoffFixtureNow,
+		AttemptID:      attemptID,
+		RunID:          "run_terminal_handoff",
+		NodeRunID:      nodeRunID,
+		ExecutionMode:  executionstore.ExecutionModeProviderBacked,
+		CompletionMode: executionstore.ProviderCompletionModeServerResponse,
+		SessionRef:     sessionID,
+		CreatedAt:      terminalHandoffFixtureNow,
 	}); err != nil {
 		t.Fatalf("enqueue provider attempt %d: %v", index, err)
 	}

@@ -20,12 +20,12 @@ These files define Kingdom's canonical runtime policy. Execution starts with no 
 - Edit `role_policy.yaml` when a role's allowed tool classes, command classes, path scopes, execution authority, or forbidden command classes change.
 - Edit `network_policy.yaml` when a role or node class needs outbound access to a specific domain.
 - Edit `retry_policy.yaml` when an error code needs a different retry class, backoff, or escalation path.
-- Edit `opencode_provider_policy.yaml` when dispatch timeouts, stream inactivity windows, or role to agent mappings change.
+- Edit `opencode_provider_policy.yaml` when the first-event, inactivity or cancellation timeouts, or role to agent mappings change.
 - Edit `internal/prompts/catalog/` when shipped role instructions, default guidance, planning contracts, node contracts, communication styles, or mailbox templates change.
 
 ## Timeout Behavior
 
-`timeouts.node_wall_clock` is an activity gated budget for provider backed work order execution nodes. It is not an unconditional kill switch. Exceeding the wall clock budget becomes terminal only after a full `timeouts.stream_inactivity_timeout` without real execution activity or active completion settlement observation. Synthetic runtime polling does not count as real execution activity.
+A provider request has no total duration limit. It is stopped when it is silent for longer than `timeouts.stream_inactivity_timeout`, or `timeouts.first_event_timeout` before its first event. A shell command in progress is not silence: each command is bounded by its own timeout instead, 2 minutes by default and at most 2 hours.
 
 ## Typical Changes
 
