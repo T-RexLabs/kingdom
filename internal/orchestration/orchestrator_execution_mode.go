@@ -44,12 +44,13 @@ func executionSpecForNode(nodeID, nodeClass string) nodeExecutionSpec {
 		persistence = nodeArtifactPersistenceDirect
 	}
 	workspaceKind := workspacePrivateSource
-	if mode == executionstore.ExecutionModeRuntimeOwned {
+	switch {
+	case mode == executionstore.ExecutionModeRuntimeOwned:
 		workspaceKind = workspaceNone
-	} else {
+	case coreworkflow.WorksInRunFolder(nodeID, nodeClass):
+		workspaceKind = workspaceCanonical
+	default:
 		switch coreworkflow.ResolveNodeClass(nodeID, nodeClass) {
-		case coreworkflow.NodeClassDelegatedExecution:
-			workspaceKind = workspaceCanonical
 		case coreworkflow.NodeClassExecutionReview, coreworkflow.NodeClassValidationGates, coreworkflow.NodeClassOpenItems:
 			workspaceKind = workspacePrivateSnapshot
 		}

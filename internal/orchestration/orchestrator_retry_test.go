@@ -58,11 +58,13 @@ func TestClassifyExecutionReasonCodeUsesCanonicalTerminalCodes(t *testing.T) {
 
 // settleProviderFailureAfterTools runs one attempt through the real request
 // layer: Kingdom grants each tool, the agent streams text, and the provider then
-// fails with the reason code. It returns the recorded retry decision.
-func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...string) (decision, operatorText string, changed bool, node executionstore.RunNodeExecutionRecord) {
+// fails with the reason code. The attempt's node has the given class. It
+// returns the recorded retry decision.
+func settleProviderFailureAfterTools(t *testing.T, nodeClass, reasonCode string, tools ...string) (decision, operatorText string, changed bool, node executionstore.RunNodeExecutionRecord) {
 	t.Helper()
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_nodes SET node_class = '`+nodeClass+`' WHERE node_id = 'work_intake'`)
 	const attemptID = "run_1:work_intake:1"
 	const invocationID = "pinv_failure_after_tools"
 	const sessionID = "session_failure_after_tools"
@@ -128,7 +130,7 @@ func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...s
 	loop := &orchestrationLoop{db: db, transition: state.NewTransitionService(db, nil), executionStore: store, retryEngine: retries, now: func() time.Time { return nowTime }}
 	job := asyncExecutionResult{
 		run:                       runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "draft"},
-		node:                      nodeDefinition{NodeID: "work_intake", RequiredRole: "governance", NodeClass: "work_intake"},
+		node:                      nodeDefinition{NodeID: "work_intake", RequiredRole: "governance", NodeClass: nodeClass},
 		attempt:                   nodeAttempt{NodeRunID: "nr_1", NodeID: "work_intake", Attempt: 1, RequiredRole: "governance", AgentID: "agent_governance", ExecutionMode: executionstore.ExecutionModeProviderBacked, CompletionMode: executionstore.ProviderCompletionModeServerResponse},
 		attemptID:                 attemptID,
 		sessionID:                 sessionID,
@@ -173,21 +175,25 @@ func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...s
 }
 
 // A provider failure is retried when the attempt only read files and wrote
-// text, whatever the failure, and never once Kingdom granted it a write.
+// text, whatever the failure, and never once Kingdom granted it a write in the
+// run's folder. A write in a validator's private copy is discarded, so it
+// does not stop the retry.
 func TestAutomaticWorkOrderRetryDependsOnlyOnWhetherTheAttemptChangedSomething(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
+		nodeClass  string
 		reasonCode string
 		tools      []string
 		decision   state.RetryDecisionKind
 	}{
-		{reasonCode: "llm_content_filtered", tools: []string{"read", "glob", "grep"}, decision: state.RetryDecisionRetry},
-		{reasonCode: "timeout", tools: []string{"read"}, decision: state.RetryDecisionRetry},
-		{reasonCode: "llm_content_filtered", tools: []string{"read", "patch"}, decision: state.RetryDecisionFailFast},
+		{nodeClass: "delegated_execution", reasonCode: "llm_content_filtered", tools: []string{"read", "glob", "grep"}, decision: state.RetryDecisionRetry},
+		{nodeClass: "delegated_execution", reasonCode: "timeout", tools: []string{"read"}, decision: state.RetryDecisionRetry},
+		{nodeClass: "delegated_execution", reasonCode: "llm_content_filtered", tools: []string{"read", "patch"}, decision: state.RetryDecisionFailFast},
+		{nodeClass: "validation_gates", reasonCode: "llm_content_filtered", tools: []string{"read", "patch"}, decision: state.RetryDecisionRetry},
 	} {
-		t.Run(fmt.Sprintf("%s_after_%s", tc.reasonCode, strings.Join(tc.tools, "_")), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s_%s_after_%s", tc.nodeClass, tc.reasonCode, strings.Join(tc.tools, "_")), func(t *testing.T) {
 			t.Parallel()
-			decision, text, changed, node := settleProviderFailureAfterTools(t, tc.reasonCode, tc.tools...)
+			decision, text, changed, node := settleProviderFailureAfterTools(t, tc.nodeClass, tc.reasonCode, tc.tools...)
 			wantChanged := tc.decision == state.RetryDecisionFailFast
 			if decision != string(tc.decision) || changed != wantChanged {
 				t.Fatalf("decision=%s changed=%t text=%q, want %s", decision, changed, text, tc.decision)

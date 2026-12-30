@@ -798,6 +798,7 @@ func TestReconcilerFailsStaleAttemptThatWroteAFileWithoutSuccessor(t *testing.T)
 	t.Parallel()
 
 	db, store, attemptID, invocationID := staleAttemptWithActivity(t)
+	worksInRunFolder(t, db)
 	ctx := context.Background()
 	const now = "2026-03-01T12:13:00Z"
 	mustExec(t, db, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,outcome,started,completed_at,created_at) SELECT 'grant',pr.binding_id,'message','write','write','{}','`+strings.Repeat("c", 64)+`',1,'completed',1,'2026-03-01T12:01:06Z','2026-03-01T12:01:05Z' FROM provider_requests pr WHERE pr.run_invocation_id = '`+invocationID+`'`)
@@ -879,6 +880,7 @@ func TestFencedStaleRetryRefusesAnAttemptThatChangedBeforeAdmissionClosed(t *tes
 	t.Parallel()
 
 	db, _, attemptID, invocationID := staleAttemptWithActivity(t)
+	worksInRunFolder(t, db)
 	mustExec(t, db, `INSERT INTO provider_tool_grants(grant_id,binding_id,message_id,call_id,tool,input_json,identity_digest,changes_workspace,outcome,started,completed_at,created_at) SELECT 'grant',pr.binding_id,'message','write','write','{}','`+strings.Repeat("c", 64)+`',1,'completed',1,'2026-03-01T12:01:06Z','2026-03-01T12:01:05Z' FROM provider_requests pr WHERE pr.run_invocation_id = '`+invocationID+`'`)
 	attempt := withLeaseSnapshot(t, db, staleAttempt{NodeRunID: "nr_1", RunID: "run_1", NodeID: "work_intake", Attempt: 1, Wave: 1, RequiredRole: "governance", AgentID: "agent_governance", CurrentStatus: "running", StartedAt: "2026-03-01T12:00:00Z"}, attemptID)
 	_, err := NewTransitionService(db, nil).ScheduleFencedStaleRetry(context.Background(), ScheduleFencedStaleRetryRequest{
@@ -1193,6 +1195,7 @@ func TestReconcilerChangedAttemptDoesNotEscalateExhaustedRetry(t *testing.T) {
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	worksInRunFolder(t, db)
 	ctx := context.Background()
 	store := executionstore.New(db)
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at) VALUES ('nr_prior_retry', 'run_1', 'work_intake', 2, 2, 'ready', 'governance', 'agent_governance', 1, NULL)`)
