@@ -864,7 +864,7 @@ func TestGatesAreToldToCheckTheirEarlierRoundsFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const rule = "When Earlier Rounds are shown, first judge whether what you asked for there is now done, then what the rework changed. Raise something new only when the rework broke it or introduced it."
+	const rule = "When Earlier Rounds are shown, first judge whether what you asked for there is now done, then what the rework changed. Treat as new rework only what the rework broke or introduced, or a requirement the work still does not meet; report other new observations as findings."
 	for _, tc := range []struct {
 		role, class string
 		told        bool

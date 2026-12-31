@@ -265,3 +265,27 @@ func TestReviewRoundsRememberWhatTheyAskedFor(t *testing.T) {
 		t.Fatalf("a gate with no findings of its own has no earlier rounds:\n%s", validation)
 	}
 }
+
+// Each earlier answer is labelled with the outcome the builder was told: a
+// review that passed reads as passed, one that asked for rework as rework.
+func TestEarlierAnswersCarryTheirOutcome(t *testing.T) {
+	db := testdb.Open(t)
+	seedUXReviewFlowRun(t, db, 2)
+	adapter := runUXReviewFlow(t, db, map[string]scriptedExecutionStep{
+		"run_ux_flow:execution_kickoff:1":  {output: "Kickoff confirmed."},
+		"run_ux_flow:implementation:1":     {output: "Built the app."},
+		"run_ux_flow:execution_review:1":   {output: "VERDICT: PASS\nThe work does what was asked."},
+		"run_ux_flow:ux_review:1":          {output: "VERDICT: REWORK\nThe empty list shows no hint of what to do first."},
+		"run_ux_flow:implementation:2":     {output: "Added an empty-list hint."},
+		"run_ux_flow:execution_review:2":   {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:ux_review:2":          {output: "VERDICT: PASS\nFixed."},
+		"run_ux_flow:quality_validation:1": {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:completion:1":         {output: "Closed."},
+	}, "succeeded")
+	if review := requestPrompt(t, adapter, "run_ux_flow:execution_review:2"); !strings.Contains(review, "Attempt 1 - Execution Review - Passed\nThe work does what was asked.") {
+		t.Fatalf("an earlier pass is not shown as a pass:\n%s", review)
+	}
+	if ux := requestPrompt(t, adapter, "run_ux_flow:ux_review:2"); !strings.Contains(ux, "Review - Rework Required\nThe empty list shows no hint of what to do first.") {
+		t.Fatalf("an earlier rework is not shown as rework:\n%s", ux)
+	}
+}

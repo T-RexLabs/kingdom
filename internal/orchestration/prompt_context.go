@@ -213,28 +213,36 @@ func (o *orchestrationLoop) gateRoundsDocument(ctx context.Context, runID, nodeI
 	if err != nil || len(rounds) < 2 {
 		return promptDocument{}, promptDocument{}, err
 	}
+	// A round's answer is the step's last verdict on that build: a pass, or
+	// what the builder was told as rework. Failed attempts that were retried
+	// are not answers.
 	var parts []promptDocument
 	for _, r := range rounds[:len(rounds)-1] {
-		for _, record := range r.responses {
-			if record.NodeID != nodeID {
-				continue
+		var answer *executionstore.RunExecutionOutputRecord
+		for i, record := range r.responses {
+			reason := reasonCodeOf(record)
+			if record.NodeID == nodeID && (record.State == "committed_success" || isOwnerFailureReasonCode(reason)) {
+				answer = &r.responses[i]
 			}
-			doc := promptAgentOutput(o.executionOutputDocument(record))
-			doc.sanitize = true
-			body, err := a.prepare(doc)
-			if err != nil {
-				return promptDocument{}, promptDocument{}, err
-			}
-			if body.size == 0 {
-				continue
-			}
-			outcome := "Passed"
-			if reason := reasonCodeOf(record); verdict.IsReworkReasonCode(reason) {
-				outcome = failureReasonLabel(record.NodeID, record.NodeClass, reason)
-			}
-			label := fmt.Sprintf("Attempt %d - %s - %s", r.attempt, humanizePromptIdentifier(record.NodeID), outcome)
-			parts = append(parts, promptJoin("\n", promptLiteral(label), promptPrepared(body)))
 		}
+		if answer == nil {
+			continue
+		}
+		doc := promptAgentOutput(o.executionOutputDocument(*answer))
+		doc.sanitize = true
+		body, err := a.prepare(doc)
+		if err != nil {
+			return promptDocument{}, promptDocument{}, err
+		}
+		if body.size == 0 {
+			continue
+		}
+		outcome := "Passed"
+		if reason := reasonCodeOf(*answer); isOwnerFailureReasonCode(reason) {
+			outcome = failureReasonLabel(answer.NodeID, answer.NodeClass, reason)
+		}
+		label := fmt.Sprintf("Attempt %d - %s - %s", r.attempt, humanizePromptIdentifier(answer.NodeID), outcome)
+		parts = append(parts, promptJoin("\n", promptLiteral(label), promptPrepared(body)))
 	}
 	if len(parts) == 0 {
 		return promptDocument{}, promptDocument{}, nil
