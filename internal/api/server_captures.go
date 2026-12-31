@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"kingdom/internal/agentbrowser"
 	gen "kingdom/internal/apigen"
 	"kingdom/internal/captures"
 	"kingdom/internal/core/errorcatalog"
@@ -59,9 +62,46 @@ func (s *Server) handleListPlanningSessionRuns(w http.ResponseWriter, r *http.Re
 	}
 	list := gen.PlanningRunViewList{Runs: make([]gen.PlanningRunView, len(views))}
 	for i, view := range views {
-		list.Runs[i] = gen.PlanningRunView{RunId: view.RunID, WorkOrderTitle: view.Title, LastViewedAt: mustParseRFC3339(view.LastViewedAt)}
+		run := gen.PlanningRunView{RunId: view.RunID, WorkOrderTitle: view.Title, LastViewedAt: mustParseRFC3339(view.LastViewedAt)}
+		if s.previews != nil {
+			if run.LiveApp, err = s.previews.Declared(r.Context(), view.RunID); err != nil {
+				s.writeInternalError(w, "read the run's Live App failed")
+				return
+			}
+		}
+		if run.PlannerPage, err = s.plannerPage(r.Context(), sessionID, view.RunID); err != nil {
+			s.writeInternalError(w, "read the planner's page failed")
+			return
+		}
+		list.Runs[i] = run
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// plannerPage is the page the session's planner has open in the run's
+// browser, while its turn is at work and has one there; a page of a turn
+// that ended closes at the next sweep.
+func (s *Server) plannerPage(ctx context.Context, sessionID, runID string) (*gen.AgentPage, error) {
+	if s.browsers == nil {
+		return nil, nil
+	}
+	for _, page := range s.browsers.Status(runID).Pages {
+		if page.Owner.Kind != agentbrowser.OwnerPlanner {
+			continue
+		}
+		owner, err := s.findPageOwner(ctx, page.Owner)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if owner.planningSession == sessionID && owner.atWork {
+			found := agentPage(owner, page.Page)
+			return &found, nil
+		}
+	}
+	return nil, nil
 }
 
 func captureList(kept []captures.Capture) gen.CaptureListResponse {

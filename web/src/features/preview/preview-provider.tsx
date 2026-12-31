@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShowcases, type ShowcaseScope } from "@/api/hooks";
-import { useRunBrowser } from "@/api/hooks-browser";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePlanningSessionRuns, useRunBrowser } from "@/api/hooks-browser";
+import { invalidateRunQuerySurfaces } from "@/api/hooks-runs";
+import { plannerKeys } from "@/features/work-orders/planner-query-keys";
+import type { AgentPage } from "@/api/hooks-types";
 import { useRunPreview } from "@/api/hooks-preview";
 import { roleIdentity, useTheme } from "@/theme";
 import { FOCUS_PREVIEW_EVENT } from "@/hooks/use-keyboard-shortcuts";
 import { PreviewContext, type PreviewContextValue } from "./preview-context";
-import { agentSourceId, showcaseSources, type AgentSource } from "./preview-model";
+import { agentSourceId, liveAppSource, showcaseSources, type AgentSource } from "./preview-model";
 import { usePreviewState } from "./preview-state";
 
 const FOCUSABLE = "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])";
@@ -22,22 +26,32 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
   const scopeKey = !scope ? "" : scope.kind === "run" ? `run:${scope.runId}` : `planning:${scope.sessionId}`;
   const query = useShowcases(scope);
   const showcases = useMemo(() => showcaseSources(query.data), [query.data]);
-  // A run whose folder declares a preview has a Live App; a planning session never does.
+  // A run whose folder declares a preview has a Live App of its own.
   const runId = scope?.kind === "run" ? scope.runId : null;
-  const live = Boolean(useRunPreview(runId).data?.declared);
+  const declared = Boolean(useRunPreview(runId).data?.declared);
+  const live = useMemo(() => (runId && declared ? liveAppSource(runId) : null), [runId, declared]);
+  // A planner chat offers the Live Apps of the runs its planner opened, and
+  // the planner's page while its turn has one.
+  const sessionId = scope?.kind === "planning" ? scope.sessionId : null;
+  const lookedRuns = usePlanningSessionRuns(sessionId).data?.runs;
+  const lookedAt = useMemo(
+    () => (lookedRuns ?? []).filter((run) => run.live_app).map((run) => liveAppSource(run.run_id, `${run.work_order_title} Live App`)),
+    [lookedRuns],
+  );
   // Each agent, or planner, with a page open in the run's browser can be watched.
   const { theme } = useTheme();
-  const pages = useRunBrowser(runId).data?.pages;
-  const agents = useMemo<AgentSource[]>(
-    () =>
-      (pages ?? []).map((page) => {
-        const owner = { kind: page.owner_kind, id: page.owner_id };
-        return { kind: "agent", id: agentSourceId(owner), owner, title: `${roleIdentity(theme, page.role).name}'s Browser` };
-      }),
-    [pages, theme],
-  );
+  const runPages = useRunBrowser(runId).data?.pages;
+  const agents = useMemo<AgentSource[]>(() => {
+    const pages: { runId: string; page: AgentPage }[] = runId
+      ? (runPages ?? []).map((page) => ({ runId, page }))
+      : (lookedRuns ?? []).flatMap((run) => (run.planner_page ? [{ runId: run.run_id, page: run.planner_page }] : []));
+    return pages.map(({ runId, page }) => {
+      const owner = { kind: page.owner_kind, id: page.owner_id };
+      return { kind: "agent", id: agentSourceId(owner), runId, owner, title: `${roleIdentity(theme, page.role).name}'s Browser` };
+    });
+  }, [runId, runPages, lookedRuns, theme]);
   const [splitWidth, setSplitWidth] = useState<number | null>(null);
-  const state = usePreviewState({ scopeKey, live, agents, showcases, loaded: query.isSuccess, splitWidth });
+  const state = usePreviewState({ scopeKey, live, lookedAt, agents, showcases, loaded: query.isSuccess, splitWidth });
   const { layout, setOpen: setStateOpen, show: showInState } = state;
 
   // Closing the pane from inside it hands focus back to what opened it (a card
@@ -100,6 +114,11 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
     return () => window.removeEventListener(FOCUS_PREVIEW_EVENT, onFocusPreview);
   }, [hasSources, layout, pane, setOpen]);
 
-  const value: PreviewContextValue = { ...state, setOpen, show, paneId, runId, showcases, reportSplitWidth: setSplitWidth };
+  const queryClient = useQueryClient();
+  const refreshBrowsers = useCallback(() => {
+    if (runId) invalidateRunQuerySurfaces(queryClient, runId, ["browser"]);
+    if (sessionId) void queryClient.invalidateQueries({ queryKey: plannerKeys.runs(sessionId), exact: true });
+  }, [queryClient, runId, sessionId]);
+  const value: PreviewContextValue = { ...state, setOpen, show, paneId, runId, showcases, refreshBrowsers, reportSplitWidth: setSplitWidth };
   return <PreviewContext.Provider value={value}>{children}</PreviewContext.Provider>;
 }

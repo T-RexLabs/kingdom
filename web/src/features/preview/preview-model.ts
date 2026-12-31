@@ -30,16 +30,19 @@ export type ShowcaseSource = {
 /** Where cards for a showcase belong: the run attempt, the planner turn or the role that published it. */
 export type ShowcaseAnchor = { attemptId: string } | { sourceRunId: string } | { role: string };
 
-/** The run's own app, served live by its dev server. */
-export type LiveAppSource = { kind: "live"; id: typeof LIVE_APP_ID; title: string };
-export const LIVE_APP_ID = "live";
-export const LIVE_APP_SOURCE: LiveAppSource = { kind: "live", id: LIVE_APP_ID, title: "Live App" };
+/** A run's app, served live by its dev server. */
+export type LiveAppSource = { kind: "live"; id: string; title: string; runId: string };
+
+/** A run's Live App, as the pane lists it: the run's own page names it Live App, the planner chat by the run. */
+export function liveAppSource(runId: string, title = "Live App"): LiveAppSource {
+  return { kind: "live", id: `live:${runId}`, title, runId };
+}
 
 /**
  * One agent's or the planner's page in the run's browser, watched live. A page that closed
  * while someone watched it stays as closed until they pick another source.
  */
-export type AgentSource = { kind: "agent"; id: string; title: string; owner: PageOwner; closed?: boolean };
+export type AgentSource = { kind: "agent"; id: string; title: string; runId: string; owner: PageOwner; closed?: boolean };
 
 /** The pane's id for the browser page of an agent or the planner. */
 export function agentSourceId(owner: PageOwner) {
@@ -49,9 +52,13 @@ export function agentSourceId(owner: PageOwner) {
 /** What the pane can show: the run's Live App, an agent's browser, or a showcase. */
 export type PreviewSource = LiveAppSource | AgentSource | ({ kind: "showcase" } & ShowcaseSource);
 
-/** The pane's sources: the Live App first when the run has one, then the agents' browsers, then the showcases. */
-export function previewSources(live: boolean, agents: AgentSource[], showcases: ShowcaseSource[]): PreviewSource[] {
-  return [...(live ? [LIVE_APP_SOURCE] : []), ...agents, ...showcases.map((showcase) => ({ kind: "showcase" as const, ...showcase }))];
+/**
+ * The pane's sources: the Live Apps first (the run's own, or the runs the
+ * planner opened), then the agents' or the planner's browsers, then the
+ * showcases.
+ */
+export function previewSources(lives: LiveAppSource[], agents: AgentSource[], showcases: ShowcaseSource[]): PreviewSource[] {
+  return [...lives, ...agents, ...showcases.map((showcase) => ({ kind: "showcase" as const, ...showcase }))];
 }
 
 export type FrameWidth = "desktop" | "tablet" | "mobile";

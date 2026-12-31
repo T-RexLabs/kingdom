@@ -110,7 +110,7 @@ func TestPlanningSessionCapturesAndRuns(t *testing.T) {
 	}
 	res = performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/planning-sessions/session-look/runs"})
 	var runs gen.PlanningRunViewList
-	if err := json.Unmarshal(res.Body.Bytes(), &runs); err != nil || len(runs.Runs) != 1 || runs.Runs[0].RunId != runID || runs.Runs[0].WorkOrderTitle == "" {
+	if err := json.Unmarshal(res.Body.Bytes(), &runs); err != nil || len(runs.Runs) != 1 || runs.Runs[0].RunId != runID || runs.Runs[0].WorkOrderTitle == "" || runs.Runs[0].LiveApp || runs.Runs[0].PlannerPage != nil {
 		t.Fatalf("runs = %d %s", res.Code, res.Body.String())
 	}
 	for _, path := range []string{"/api/v1/planning-sessions/session-missing/captures", "/api/v1/planning-sessions/session-missing/runs"} {

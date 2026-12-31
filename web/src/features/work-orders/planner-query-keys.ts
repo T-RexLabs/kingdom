@@ -40,6 +40,8 @@ export const plannerKeys = {
   pendingPlan: () => ["planning-sessions", PLANNER_PENDING_KEY, "plan"] as const,
   pendingVariants: () => ["planning-sessions", PLANNER_PENDING_KEY, "variants"] as const,
   pendingOperation: () => ["planning-operations", PLANNER_PENDING_KEY, "detail"] as const,
+  pendingCaptures: () => ["planning-sessions", PLANNER_PENDING_KEY, "captures"] as const,
+  pendingRuns: () => ["planning-sessions", PLANNER_PENDING_KEY, "runs"] as const,
 
   /** Exact key for the sessions list query. */
   list: (limit = PLANNER_LIST_LIMIT, search = "") => search.trim()
@@ -67,6 +69,12 @@ export const plannerKeys = {
 
   /** Exact key for the showcases a session's planner chat published. */
   showcases: (sessionId: string) => ["planning-sessions", sessionId, "showcases"] as const,
+
+  /** Exact key for the screenshots a session's planner took of runs' pages. */
+  captures: (sessionId: string) => ["planning-sessions", sessionId, "captures"] as const,
+
+  /** Exact key for the runs a session's planner opened a page of. */
+  runs: (sessionId: string) => ["planning-sessions", sessionId, "runs"] as const,
 
   /** Exact key for an operation detail. */
   operation: (operationId: string) => ["planning-operations", operationId] as const,

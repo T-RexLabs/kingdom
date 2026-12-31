@@ -5,6 +5,7 @@ import { PageContent, PageHeader } from "@/components/page-layout";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Modal } from "@/components/ui/modal-shell";
+import { PlanningSessionCaptures } from "@/features/activity/activity-captures";
 import { usePreview } from "@/features/preview/preview-context";
 import { PreviewProvider } from "@/features/preview/preview-provider";
 import { PreviewSplit } from "@/features/preview/preview-split";
@@ -16,7 +17,9 @@ export function WorkOrdersWorkspaceLayout() {
   const sessionId = useParams({ strict: false, select: (params) => params.sessionId });
   return (
     <PreviewProvider scope={sessionId ? { kind: "planning", sessionId } : null}>
-      <PlanningWorkspace />
+      <PlanningSessionCaptures sessionId={sessionId ?? null}>
+        <PlanningWorkspace />
+      </PlanningSessionCaptures>
     </PreviewProvider>
   );
 }

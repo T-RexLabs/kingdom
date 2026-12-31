@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -77,5 +79,32 @@ func TestRunBrowserShowsItsInstallAndPages(t *testing.T) {
 		if res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: path}); res.Code != want {
 			t.Fatalf("%s = %d %s", path, res.Code, res.Body.String())
 		}
+	}
+}
+
+// A planner turn's page is named by the planner and its chat, and counts as
+// at work only while the turn is queued or running: a turn that ended has
+// left its page, which closes at the next sweep.
+func TestAPlannerPageIsAtWorkOnlyWhileItsTurnIs(t *testing.T) {
+	_, db := newAPIServerForTest(t)
+	execShowcaseSeed(t, db,
+		`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES('session-a','Plan','custom','active','processing','/project','{}','`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
+		`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES('session-b','Plan','custom','active','ready','/project','{}','`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
+		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,created_at) VALUES('turn-running','acp-running','session-a','reply','running','{}','`+showcaseTestStamp+`')`,
+		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,created_at) VALUES('turn-done','acp-done','session-b','reply','succeeded','{}','`+showcaseTestStamp+`')`,
+	)
+	s := &Server{db: db}
+	for id, want := range map[string]pageOwner{
+		"turn-running": {role: planningAssistantRole, planningSession: "session-a", atWork: true},
+		"turn-done":    {role: planningAssistantRole, planningSession: "session-b", atWork: false},
+	} {
+		owner, err := s.findPageOwner(t.Context(), agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: id})
+		want.Owner = agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: id}
+		if err != nil || owner != want {
+			t.Fatalf("%s: %+v, %v; want %+v", id, owner, err, want)
+		}
+	}
+	if _, err := s.findPageOwner(t.Context(), agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "turn-missing"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("a missing turn: %v", err)
 	}
 }

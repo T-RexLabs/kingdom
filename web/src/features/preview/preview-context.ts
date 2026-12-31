@@ -8,6 +8,8 @@ export type PreviewContextValue = PreviewState & {
   /** The run whose Live App the pane can show, or null on a planning page. */
   runId: string | null;
   showcases: ShowcaseSource[];
+  /** Refetches the browser pages the pane lists: the run's, or those of the runs a planner chat opened. */
+  refreshBrowsers(): void;
   /** The split reports the width it shares, which decides whether the pane can dock. */
   reportSplitWidth(width: number): void;
 };
