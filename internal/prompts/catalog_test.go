@@ -108,7 +108,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		{"usability-advisor", "responsible for the practical needs of the people who use the result", "who pays the day-2 cost"},
 		{"builder", "Address every requested rework item and keep what earlier rework asked for; when the two pull against each other, find work that satisfies both.", "Preserve the accepted architecture and public contracts unless the work order changes them."},
 		{"reviewer", "Evaluate submitted implementation against the work order, approved plan, and accepted rework", "whether the chosen implementation shape is sound"},
-		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, usability, accessibility, and operator-visible behavior"},
+		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, accessibility, and operator-visible behavior"},
 		{"security-validator", "Validate those failure modes with actual evidence within policy limits.", "Exercise hostile inputs and negative paths"},
 		{"ux-reviewer", "Evaluate the submitted result by using it as those people would", "Use the result as a newcomer would."},
 	}
@@ -880,5 +880,35 @@ func TestGatesAreToldToCheckTheirEarlierRoundsFirst(t *testing.T) {
 		if got := strings.Count(prompt, rule); got != map[bool]int{true: 1, false: 0}[tc.told] {
 			t.Errorf("%s is told the earlier-rounds rule %d times, want told=%t", tc.role, got, tc.told)
 		}
+	}
+}
+
+// What people use is built and judged against the user's direction and
+// checked with screenshots; each role keeps its own part of it.
+func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guidance := func(role string) string { return catalog.RolePolicy.Roles[role].DefaultGuidance }
+	for role, phrases := range map[string][]string{
+		"builder": {
+			"Take direction in this order: what the user asked for in the work order, the existing app's design",
+			"a conflict with the request is an Open Item, not a redesign",
+			"Look at a few real products of the same kind on the web for patterns, never to copy them.",
+			"Leave out slogans and taglines, motivational quotes, fake people, accounts or testimonials, decorative emoji",
+			"Judge how they look from screenshots",
+		},
+		"ux-reviewer": {"take one of each page and state you judge at each width, and say which you took"},
+		"plan-author": {"Write the agreed direction into the plan and name the showcase that holds it."},
+	} {
+		for _, phrase := range phrases {
+			if !strings.Contains(guidance(role), phrase) {
+				t.Errorf("%s guidance does not say %q", role, phrase)
+			}
+		}
+	}
+	if strings.Contains(guidance("reviewer"), "showcase") || strings.Contains(guidance("qa-validator"), "usability") {
+		t.Error("the reviewer or QA still judges how the result looks and feels, which is the UX Reviewer's")
 	}
 }
