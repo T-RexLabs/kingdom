@@ -24,6 +24,7 @@ import (
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/idempotency"
 	"kingdom/internal/localauth"
+	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 	"kingdom/internal/workspace"
 )
@@ -670,7 +671,7 @@ func (r *Runtime) handleGitHubKeyProvision(args []string, rotate bool) error {
 	}
 	secretsRoot := filepath.Dir(credentialPath)
 	dbPath := filepath.Join(filepath.Dir(secretsRoot), "kingdom.db")
-	db, err := openSQLiteDatabase(dbPath, sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err := sqlitex.Open(dbPath, 1)
 	if err != nil {
 		return fmt.Errorf("open Kingdom state: %w", err)
 	}

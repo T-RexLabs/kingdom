@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kingdom/internal/external"
+	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 )
 
@@ -100,7 +101,7 @@ func TestInstalledBrowserFixtureValidationSatisfiesCanonicalHealth(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := openSQLiteDatabase(cfg.DBPath, sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err := sqlitex.Open(cfg.DBPath, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
