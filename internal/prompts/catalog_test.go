@@ -432,6 +432,21 @@ func TestBuilderDefaultPreservesChangeAndVerificationReporting(t *testing.T) {
 	}
 }
 
+// A dev server that moves off $PORT is never reached: on macOS Kingdom holds
+// the port on every address, which Vite 8 reads as taken.
+func TestBuilderIsToldItsPreviewStaysOnItsPort(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guidance := catalog.RolePolicy.Roles["builder"].DefaultGuidance
+	for _, text := range []string{"It stays on `$PORT` and fails rather than moving to another port", "for Vite add `--strictPort`"} {
+		if !strings.Contains(guidance, text) {
+			t.Errorf("builder guidance does not say %q", text)
+		}
+	}
+}
+
 func TestUserGuidanceHasNoScopeWrapperAndNeutralHasNoPersonaRestriction(t *testing.T) {
 	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
 	if err != nil {

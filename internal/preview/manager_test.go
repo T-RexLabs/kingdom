@@ -112,10 +112,15 @@ const testUIOrigin = "http://127.0.0.1:47100"
 type testRuns struct {
 	folder string
 	ended  atomic.Bool
+	// endedChecks counts the questions whether a run ended.
+	endedChecks atomic.Int64
 }
 
 func (r *testRuns) Folder(context.Context, string) (string, error) { return r.folder, nil }
-func (r *testRuns) Ended(context.Context, string) (bool, error)    { return r.ended.Load(), nil }
+func (r *testRuns) Ended(context.Context, string) (bool, error) {
+	r.endedChecks.Add(1)
+	return r.ended.Load(), nil
+}
 
 // testSandboxes give servers and installs the bare sandbox, offline, and
 // keep installs apart from commands through real gates.
@@ -278,6 +283,38 @@ func TestPreviewCrashKeepsItsOutputAndReason(t *testing.T) {
 	crashed := f.waitFor(t, StateCrashed)
 	if crashed.Reason != "the server exited with status 3" || !slices.Contains(crashed.Output, "boom") {
 		t.Fatalf("crash %+v", crashed)
+	}
+}
+
+// A finished run's preview that crashes keeps saying why after the sweep,
+// though it lets go of its port: the crash is all anyone can learn from.
+func TestEndedRunsCrashedPreviewKeepsItsReasonAfterTheSweep(t *testing.T) {
+	f := newPreviewFixture(t, serveDeclaration("exit", ""))
+	f.runs.ended.Store(true)
+	if _, err := f.manager.Start(t.Context(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, StateCrashed)
+	if err := f.manager.StopEndedRuns(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	status := f.manager.Status("run_1")
+	if status.State != StateCrashed || status.Reason != "the server exited with status 3" || !slices.Contains(status.Output, "boom") {
+		t.Fatalf("after the sweep: %+v", status)
+	}
+	if status.URL != "" {
+		t.Fatalf("the crashed preview kept its address %s", status.URL)
+	}
+	if _, err := os.Stat(f.manager.logFolder("run_1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the crashed preview's log stayed: %v", err)
+	}
+	// Once let go of, the sweep leaves it alone.
+	checks := f.runs.endedChecks.Load()
+	if err := f.manager.StopEndedRuns(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if again := f.runs.endedChecks.Load(); again != checks {
+		t.Fatalf("the sweep asked about the let-go preview again: %d checks, was %d", again, checks)
 	}
 }
 

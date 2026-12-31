@@ -110,9 +110,9 @@ func (m *Manager) removeUnrecordedFolders(ctx context.Context) {
 
 // StopEndedRuns stops the previews whose runs ended since they started, and
 // lets go of every unviewed preview of an ended run that no longer runs:
-// its port, its entry and its log. One sweep covers every way a run ends. A
-// preview started on a run that had already ended runs until no one views
-// it.
+// its port, its log and, unless it crashed, its entry. One sweep covers every
+// way a run ends. A preview started on a run that had already ended runs
+// until no one views it.
 func (m *Manager) StopEndedRuns(ctx context.Context) error {
 	m.mu.Lock()
 	previews := make([]*preview, 0, len(m.previews))
@@ -124,7 +124,9 @@ func (m *Manager) StopEndedRuns(ctx context.Context) error {
 	for _, p := range previews {
 		p.mu.Lock()
 		busy := p.server != nil || p.install != nil
-		due := busy && p.stopAtRunEnd || !busy && len(p.viewers) == 0
+		// A crashed preview already let go of has nothing left to release.
+		letGo := p.state == StateCrashed && p.front == nil
+		due := busy && p.stopAtRunEnd || !busy && len(p.viewers) == 0 && !letGo
 		p.mu.Unlock()
 		if !due {
 			continue
@@ -140,7 +142,10 @@ func (m *Manager) StopEndedRuns(ctx context.Context) error {
 }
 
 // releaseEnded stops the preview of an ended run if it runs since before the
-// end, and forgets it once nothing runs and no one views it.
+// end, and lets go of its port once nothing runs. Once no one views it either,
+// its log goes and the preview is forgotten, unless it crashed: then its
+// reason and output are all anyone can still learn, so they stay in memory
+// until it starts again.
 func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 	p.ops.Lock()
 	defer p.ops.Unlock()
@@ -161,16 +166,17 @@ func (m *Manager) releaseEnded(ctx context.Context, p *preview) error {
 	// The manager's lock comes first, as everywhere both are held.
 	m.mu.Lock()
 	p.mu.Lock()
-	forget := p.server == nil && p.install == nil && len(p.viewers) == 0
-	if p.server == nil && p.install == nil {
+	idle := p.server == nil && p.install == nil
+	if idle {
 		p.releasePortLocked()
 	}
-	if forget && m.previews[p.runID] == p {
+	unviewed := idle && len(p.viewers) == 0
+	if unviewed && p.state != StateCrashed && m.previews[p.runID] == p {
 		delete(m.previews, p.runID)
 	}
 	p.mu.Unlock()
 	m.mu.Unlock()
-	if !forget {
+	if !unviewed {
 		return nil
 	}
 	if err := os.RemoveAll(m.logFolder(p.runID)); err != nil {
