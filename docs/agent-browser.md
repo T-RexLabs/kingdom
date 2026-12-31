@@ -21,7 +21,7 @@ Every result names the page and its size, lists the console errors since the age
 
 A screenshot is captured once. The model sees a JPEG of it, scaled so its long edge is at most 1568 pixels, since models scale larger images down anyway. Kingdom keeps the lossless PNG of the same capture with the call's receipt, as evidence. Agent Activity shows it under the call that took it, named by the page's title. A click opens it at full size, with the attempt's other screenshots one arrow key away. A page or element larger than 8000 pixels tall, 4096 wide or 12 million pixels in all is cut to its top left.
 
-Kingdom offers `page_screenshot` only when OpenCode lists image input among the model's capabilities. It reads them where it lists models, since OpenCode lists none for a folder it has only just met, such as a review's private copy. A model that takes text only still has every other page tool. The image the model saw stays in the request's stored evidence, twice, as OpenCode's events and messages carry it.
+Kingdom offers `page_screenshot` only when OpenCode lists image input among the model's capabilities. It reads them where it lists models, which OpenCode has loaded; a folder OpenCode has only just met, such as a review's private copy, may list none yet. When OpenCode cannot say, the agent goes without screenshots and Kingdom logs a warning. A model that takes text only still has every other page tool. The image the model saw stays in the request's stored evidence, twice, as OpenCode's events and messages carry it.
 
 ## The Planner
 

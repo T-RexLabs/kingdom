@@ -191,3 +191,17 @@ func TestV2ClientCancellationAndEmptyCatalog(t *testing.T) {
 		t.Fatalf("lost cancellation: %v", err)
 	}
 }
+
+// A model the location does not list has unknown capabilities, which is an
+// error the caller reports, never a silent "no images".
+func TestV2ClientAcceptsImagesRefusesAnUnlistedModel(t *testing.T) {
+	c := testV2Client(t, func(r *http.Request) (int, string) {
+		return 200, `{"location":{"directory":"/tmp/project"},"data":[{"id":"seeing","providerID":"fixture","capabilities":{"input":["text","image"]}}]}`
+	})
+	if images, err := c.AcceptsImages(context.Background(), "/tmp/project", ModelRef{ProviderID: "fixture", ID: "seeing"}); err != nil || !images {
+		t.Fatalf("listed model: images=%t err=%v", images, err)
+	}
+	if _, err := c.AcceptsImages(context.Background(), "/tmp/project", ModelRef{ProviderID: "fixture", ID: "missing"}); err == nil {
+		t.Fatal("an unlisted model reads as taking no images")
+	}
+}
