@@ -12,6 +12,9 @@ type windowsSandboxPolicy struct {
 	denied   []string
 	proxy    string
 	peer     string
+	// inbound admits connections from this host to the command's listeners.
+	// ProcessContainer cannot limit them to one port.
+	inbound bool
 }
 
 // Keep PSEC serialization portable so its wire format can be tested without
@@ -31,6 +34,12 @@ func encodeWindowsSandboxPolicy(policy windowsSandboxPolicy) []byte {
 		FsReadOnly:                policy.readOnly,
 		FsDeny:                    policy.denied,
 		NetworkPolicy:             network,
+	}
+	if policy.inbound {
+		// An AppContainer accepts connections only with a server
+		// capability. Untested on a Windows host.
+		network.Ingress.HostLoopback = psecwire.FilterActionallow
+		spec.Capabilities = "privateNetworkClientServer"
 	}
 	if policy.proxy != "" {
 		spec.Capabilities = "privateNetworkClientServer"

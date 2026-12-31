@@ -14,7 +14,10 @@ import (
 func TestGeneratedDirectoriesAreExcludedWithoutReservingFileNames(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	generated := []string{"node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox", ".nox", ".terraform"}
+	generated := []string{".mypy_cache", ".next", ".nox", ".nuxt", ".parcel-cache", ".pytest_cache", ".ruff_cache", ".svelte-kit", ".terraform", ".tox", ".turbo", ".venv", "__pycache__", "node_modules"}
+	if names := GeneratedDirectoryNames(); !reflect.DeepEqual(names, generated) {
+		t.Fatalf("GeneratedDirectoryNames() = %v, want %v", names, generated)
+	}
 	want := map[string]bool{}
 	write := func(path string) {
 		t.Helper()

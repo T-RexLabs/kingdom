@@ -51,3 +51,58 @@ func TestValidateSandboxSpecChecksLoopbackPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateSandboxSpecChecksWritableNames(t *testing.T) {
+	workspace := t.TempDir()
+	command := func(readOnly bool, names ...string) Command {
+		return Command{Path: "/bin/true", Dir: workspace, Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(),
+			ReadOnlyWorkspace: readOnly, WritableNames: names,
+		}}
+	}
+	for name, valid := range map[string]Command{
+		"read-only":            command(true),
+		"read-only with names": command(true, "node_modules", ".next"),
+	} {
+		if err := validateSandboxSpec(valid); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, invalid := range map[string]Command{
+		"names on a writable workspace": command(false, "node_modules"),
+		"empty":                         command(true, ""),
+		"dot":                           command(true, "."),
+		"parent":                        command(true, ".."),
+		"nested":                        command(true, "web/node_modules"),
+		"backslash":                     command(true, `web\node_modules`),
+		"duplicate":                     command(true, ".next", ".next"),
+	} {
+		if err := validateSandboxSpec(invalid); err == nil || !strings.Contains(err.Error(), "writable name") {
+			t.Errorf("%s: got %v, want a refusal", name, err)
+		}
+	}
+}
+
+func TestValidateSandboxSpecChecksVariables(t *testing.T) {
+	workspace := t.TempDir()
+	command := func(variables ...string) Command {
+		return Command{Path: "/bin/true", Dir: workspace, Sandbox: &SandboxSpec{
+			Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), Variables: variables,
+		}}
+	}
+	if err := validateSandboxSpec(command("PORT=4173", "EMPTY=", "_UNDERSCORE1=x")); err != nil {
+		t.Fatal(err)
+	}
+	for name, invalid := range map[string]Command{
+		"no value":  command("PORT"),
+		"no name":   command("=4173"),
+		"bad name":  command("BAD-NAME=x"),
+		"digit":     command("1PORT=x"),
+		"nul":       command("PORT=41\x0073"),
+		"duplicate": command("PORT=1", "PORT=2"),
+	} {
+		if err := validateSandboxSpec(invalid); err == nil || !strings.Contains(err.Error(), "variable") {
+			t.Errorf("%s: got %v, want a refusal", name, err)
+		}
+	}
+}

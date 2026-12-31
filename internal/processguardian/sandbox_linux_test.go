@@ -121,7 +121,7 @@ func TestLinuxSandboxRejectsWorkspaceHardlinkToHostFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rootFile.Close()
-	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &SandboxSpec{}); err == nil || !strings.Contains(err.Error(), "hard link outside") {
+	if _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &SandboxSpec{}); err == nil || !strings.Contains(err.Error(), "hard link outside") {
 		t.Fatalf("expected an error for the workspace alias: %v", err)
 	}
 }
@@ -149,12 +149,13 @@ func TestLinuxSandboxAcceptsLinksWithReservedNames(t *testing.T) {
 	defer rootFile.Close()
 	link := filepath.Join(workspace, "opencode.json")
 	spec := SandboxSpec{ProtectedPaths: []string{link}, ReservedNames: []string{"opencode.json", "opencode.jsonc"}}
-	args, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &spec)
+	layout, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &spec)
+	args := layout.masks
 	if want := []string{"--ro-bind", "/dev/null", masked}; err != nil || !slices.Equal(args, want) {
 		t.Fatalf("masks=%q err=%v, want %q", args, err, want)
 	}
 	spec.ConfiguredProtectedPaths = []string{link}
-	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &spec); err == nil {
+	if _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, &spec); err == nil {
 		t.Fatal("a protected path was left without a mask")
 	}
 }
@@ -205,7 +206,8 @@ func TestLinuxSandboxPinsAncestorsOfProtectedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := &SandboxSpec{ReservedNames: []string{".git"}}
-	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
+	layout, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
+	args, pins := layout.masks, layout.pins
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +215,7 @@ func TestLinuxSandboxPinsAncestorsOfProtectedPaths(t *testing.T) {
 	if !slices.Equal(args, want) || !slices.Equal(pins, []string{parent}) {
 		t.Fatalf("mount arguments %q, pins %q, want %q and %q", args, pins, want, parent)
 	}
-	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, protected, spec); err == nil || !strings.Contains(err.Error(), "inside a protected workspace path") {
+	if _, err := linuxWorkspaceMasks(rootFile, workspace, protected, spec); err == nil || !strings.Contains(err.Error(), "inside a protected workspace path") {
 		t.Fatalf("expected protected command directory to block admission: %v", err)
 	}
 }
@@ -271,10 +273,10 @@ func TestLinuxSandboxRelayTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer relay.Close()
-	go forwardLinuxSandboxRelay(host, []linuxRelayTarget{
+	go serveLinuxSandboxRelay(host, []linuxRelayTarget{
 		{network: "unix", address: broker.Addr().String()},
 		{network: "tcp4", address: port.Addr().String()},
-	})
+	}, nil)
 	for index, want := range []string{"broker ping", "port ping"} {
 		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		if err != nil {
@@ -584,7 +586,7 @@ func TestLinuxSandboxVerifiesPinnedAncestorIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rootFile.Close()
-	args, binds, files, err := linuxSandboxWorkspaceBinds(rootFile, workspace, []string{ancestor})
+	args, binds, files, err := linuxSandboxWorkspaceBinds(rootFile, workspace, false, []string{ancestor}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,11 +613,12 @@ func TestLinuxSandboxRejectsMissingConfiguredPathWithoutCreatingPlaceholder(t *t
 	state := filepath.Join(workspace, "state.db-wal")
 	projectOnly := filepath.Join(workspace, "opencode.json")
 	spec := &SandboxSpec{ProtectedPaths: []string{projectOnly}, ConfiguredProtectedPaths: []string{state}}
-	if _, _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec); err == nil || !strings.Contains(err.Error(), "missing inside the writable workspace") {
+	if _, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec); err == nil || !strings.Contains(err.Error(), "missing inside the writable workspace") {
 		t.Fatalf("expected missing configured state to block admission: %v", err)
 	}
 	spec.ConfiguredProtectedPaths = nil
-	args, pins, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
+	layout, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
+	args, pins := layout.masks, layout.pins
 	if err != nil || len(args) != 0 || len(pins) != 0 {
 		t.Fatalf("missing project-only names should leave the workspace unmodified: %q %q %v", args, pins, err)
 	}
@@ -735,6 +738,42 @@ func TestLinuxSandboxRefusesLoopbackPortHold(t *testing.T) {
 	err = attachGuardianReservation(&exec.Cmd{}, &SandboxSpec{LoopbackPorts: []LoopbackPort{{Port: 41001, Hold: hold}}})
 	if err == nil || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("expected a refusal of the port hold, got %v", err)
+	}
+}
+
+// A read-only workspace is bound read-only, and each existing folder with a
+// writable name read-write, outermost only and after its parents.
+func TestLinuxSandboxBindsAReadOnlyWorkspaceWithWritableFolders(t *testing.T) {
+	workspace := t.TempDir()
+	for _, folder := range []string{"node_modules/pkg/node_modules", "web/node_modules", "web/src", ".git"} {
+		if err := os.MkdirAll(filepath.Join(workspace, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rootFile, err := pinLinuxSandboxWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	spec := &SandboxSpec{ReadOnlyWorkspace: true, WritableNames: []string{"node_modules", ".next"}, ReservedNames: []string{".git"}}
+	layout, err := linuxWorkspaceMasks(rootFile, workspace, workspace, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(workspace, "node_modules"), filepath.Join(workspace, "web/node_modules")}; !slices.Equal(layout.writable, want) {
+		t.Fatalf("writable folders %q, want %q", layout.writable, want)
+	}
+	args, _, files, err := linuxSandboxWorkspaceBinds(rootFile, workspace, true, layout.pins, layout.writable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFiles(files[1:]...)
+	want := []string{"--ro-bind-fd", "9", workspace, "--bind-fd", "10", filepath.Join(workspace, "node_modules"), "--bind-fd", "11", filepath.Join(workspace, "web/node_modules")}
+	if !slices.Equal(args, want) {
+		t.Fatalf("Bubblewrap mount arguments %q, want %q", args, want)
+	}
+	if !slices.Contains(layout.masks, filepath.Join(workspace, ".git")) {
+		t.Fatalf("reserved .git is not masked: %q", layout.masks)
 	}
 }
 

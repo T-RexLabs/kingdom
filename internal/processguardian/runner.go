@@ -155,7 +155,7 @@ func (r *Runner) Start(ctx context.Context, command Command, persist PersistOwne
 
 	cmd := exec.Command(r.executable, HiddenGuardianMode)
 	configureGuardianIO(cmd, specReader, controlReader, statusWriter, stdoutWriter, stderrWriter, childStdinReader)
-	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || holdsLoopbackPort(command.Sandbox) || runtime.GOOS == "windows")
+	retainGuardian := command.Sandbox != nil && (command.Sandbox.BrokerReservation != nil || holdsPort(command.Sandbox) || runtime.GOOS == "windows")
 	if err := attachGuardianReservation(cmd, command.Sandbox); err != nil {
 		closeFiles(specReader, controlReader, controlWriter, statusReader, statusWriter, stdoutReader, stdoutWriter, stderrReader, stderrWriter, childStdinReader, childStdinWriter)
 		return nil, err
@@ -675,7 +675,9 @@ func closeFiles(files ...*os.File) {
 	}
 }
 
-// holdsLoopbackPort reports whether the guardian will keep a port hold.
-func holdsLoopbackPort(sandbox *SandboxSpec) bool {
-	return slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Hold != nil })
+// holdsPort reports whether the guardian will keep a socket that owns a
+// port: a loopback port's hold or the inbound port's socket.
+func holdsPort(sandbox *SandboxSpec) bool {
+	return slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Hold != nil }) ||
+		(sandbox.InboundPort != nil && sandbox.InboundPort.Socket != nil)
 }

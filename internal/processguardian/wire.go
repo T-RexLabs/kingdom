@@ -144,6 +144,14 @@ func validateSandboxSpec(command Command) error {
 	if err := validateToolchainEnvironment(sandbox); err != nil {
 		return err
 	}
+	seenVariables := map[string]bool{}
+	for _, variable := range sandbox.Variables {
+		name, _, found := strings.Cut(variable, "=")
+		if !found || !variableName(name) || strings.ContainsRune(variable, 0) || seenVariables[strings.ToUpper(name)] {
+			return fmt.Errorf("sandbox variable %q must be a distinct NAME=value entry", name)
+		}
+		seenVariables[strings.ToUpper(name)] = true
+	}
 	for _, hidden := range sandbox.HiddenPaths {
 		inside := false
 		for _, root := range sandbox.ToolchainRoots {
@@ -156,8 +164,16 @@ func validateSandboxSpec(command Command) error {
 		}
 	}
 	for _, name := range sandbox.ReservedNames {
-		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
+		if !singlePathComponent(name) {
 			return fmt.Errorf("sandbox reserved name must be a single path component")
+		}
+	}
+	if len(sandbox.WritableNames) > 0 && !sandbox.ReadOnlyWorkspace {
+		return fmt.Errorf("sandbox writable names need a read-only workspace")
+	}
+	for index, name := range sandbox.WritableNames {
+		if !singlePathComponent(name) || slices.Contains(sandbox.WritableNames[:index], name) {
+			return fmt.Errorf("sandbox writable name %q must be a distinct single path component", name)
 		}
 	}
 	if sandbox.ProxySocket != "" && (!filepath.IsAbs(sandbox.ProxySocket) || sandbox.ProxyURL == "") {
@@ -188,7 +204,24 @@ func validateSandboxSpec(command Command) error {
 			return fmt.Errorf("sandbox loopback port %d must be a distinct unprivileged TCP port other than the broker's", grant.Port)
 		}
 	}
+	if inbound := sandbox.InboundPort; inbound != nil && (inbound.Port < 1024 || inbound.Port > 65535 || inbound.Port == brokerPort ||
+		slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Port == inbound.Port })) {
+		return fmt.Errorf("sandbox inbound port %d must be an unprivileged TCP port other than the broker's and the loopback ports", inbound.Port)
+	}
 	return nil
+}
+
+// variableName is a portable environment variable name: letters, digits and
+// underscores, not starting with a digit.
+func variableName(name string) bool {
+	if name == "" || (name[0] >= '0' && name[0] <= '9') {
+		return false
+	}
+	return strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") == ""
+}
+
+func singlePathComponent(name string) bool {
+	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && !strings.ContainsAny(name, "/\\")
 }
 
 // pathInside reports whether path is root or inside it.

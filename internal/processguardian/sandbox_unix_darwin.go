@@ -76,7 +76,7 @@ func seatbeltDescriptorTable(descriptors []seatbeltDescriptor) (int, error) {
 
 // attachGuardianReservation passes the guardian what keeps the command's
 // Seatbelt port grants safe: the broker's listener and port hold, then one
-// hold per loopback port. Seatbelt grants a port on every address of this
+// hold per loopback port, then the inbound port's hold. Seatbelt grants a port on every address of this
 // Mac, so each granted port is held on every address for the command's life.
 func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 	if sandbox == nil {
@@ -100,6 +100,12 @@ func attachGuardianReservation(cmd *exec.Cmd, sandbox *SandboxSpec) error {
 		}
 		cmd.ExtraFiles = append(cmd.ExtraFiles, grant.Hold)
 	}
+	if inbound := sandbox.InboundPort; inbound != nil {
+		if err := validatePortHold(inbound.Socket, inbound.Port); err != nil {
+			return fmt.Errorf("Seatbelt inbound %w", err)
+		}
+		cmd.ExtraFiles = append(cmd.ExtraFiles, inbound.Socket)
+	}
 	return nil
 }
 
@@ -113,6 +119,9 @@ func guardianReservationDescriptors(spec wireSpec) int {
 	count := len(sandbox.LoopbackPorts)
 	if sandbox.ProxyURL != "" {
 		count += 2
+	}
+	if sandbox.InboundPort != nil {
+		count++
 	}
 	return count
 }
@@ -144,6 +153,12 @@ func guardianReservation(spec wireSpec) ([]*os.File, error) {
 		if err := validatePortHold(open("guardian-loopback-port-hold"), grant.Port); err != nil {
 			closeFiles(files...)
 			return nil, fmt.Errorf("Seatbelt loopback %w", err)
+		}
+	}
+	if inbound := sandbox.InboundPort; inbound != nil {
+		if err := validatePortHold(open("guardian-inbound-port-hold"), inbound.Port); err != nil {
+			closeFiles(files...)
+			return nil, fmt.Errorf("Seatbelt inbound %w", err)
 		}
 	}
 	return files, nil
@@ -207,6 +222,6 @@ func seatbeltSocketListening(socket *os.File) (bool, error) {
 }
 
 // The Darwin backend uses the shared, gated launch.
-func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File, []*os.File) (bool, error) {
+func runNativeUnixGuardian(wireSpec, *os.File, *os.File, *os.File, *os.File, *os.File, []*os.File, []*os.File) (bool, error) {
 	return false, nil
 }

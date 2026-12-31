@@ -47,6 +47,10 @@ const (
 	// FailureDescendantLeak means the command ended but left processes behind,
 	// which the guardian stopped.
 	FailureDescendantLeak = "provider_descendant_leak"
+	// FailureInboundPortExposed means the guardian could no longer keep the
+	// command's inbound port to loopback, such as when the port was taken on
+	// a new network address, so it stopped the command.
+	FailureInboundPortExposed = "provider_inbound_port_exposed"
 )
 
 // Command contains the guarded executable metadata supplied over private
@@ -90,6 +94,16 @@ type SandboxSpec struct {
 	// of the run, so package caches persist across its steps.
 	ScratchDir string
 	HomeDir    string
+	// ReadOnlyWorkspace lets the command read the workspace but write only
+	// in its scratch, its home and the folders named WritableNames, at any
+	// depth. Reserved and protected paths stay out of reach inside them.
+	// Linux and Windows grant the named folders that exist at launch, so the
+	// caller creates the ones the command needs first.
+	ReadOnlyWorkspace bool     `json:",omitempty"`
+	WritableNames     []string `json:",omitempty"`
+	// Variables are NAME=value entries the command gets besides the ones the
+	// sandbox sets, which they cannot replace.
+	Variables []string `json:",omitempty"`
 	// TrackScratch records the application-owned scratch and home before release.
 	TrackScratch bool `json:"-"`
 	ProxyURL     string
@@ -107,6 +121,25 @@ type SandboxSpec struct {
 	// rendezvous service under its own process ID for its helpers. Linux
 	// needs nothing for it; Windows refuses it.
 	Chromium bool `json:",omitempty"`
+	// InboundPort is the one TCP port on which the command may serve the
+	// host, on loopback only.
+	InboundPort *InboundPort `json:",omitempty"`
+}
+
+// InboundPort lets the host connect to the command's listener on Port.
+type InboundPort struct {
+	Port int
+	// Socket owns Port for the command's life, as
+	// commandsandbox.ReserveInboundPort makes it, and the guardian keeps it
+	// until the command is proven stopped. The caller owns its copy.
+	//   - macOS: a hold on [::]:Port. The command listens on 127.0.0.1 or ::1
+	//     itself, and the guardian also holds Port on every other address of
+	//     this Mac, so the command cannot serve the network.
+	//   - Linux: a listener on 127.0.0.1:Port. The guardian relays each
+	//     connection to the command's listener on Port in its own network
+	//     namespace.
+	//   - Windows: none. The command listens itself; under construction.
+	Socket *os.File `json:"-"`
 }
 
 // LoopbackPort grants TCP connections to 127.0.0.1:Port.

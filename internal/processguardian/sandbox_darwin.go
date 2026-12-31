@@ -106,8 +106,21 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 		parameters = append(parameters, "-D", key+"="+path)
 		fmt.Fprintf(&profile, "(%s (%s (param %q)))\n", operation, filter, key)
 	}
-	for _, directory := range []string{workspace, scratch, home} {
+	workspaceAccess := "allow file-read* file-write* file-map-executable process-exec"
+	if spec.ReadOnlyWorkspace {
+		workspaceAccess = "allow file-read* file-map-executable process-exec"
+	}
+	addPathRule(workspaceAccess, "subpath", workspace)
+	for _, directory := range []string{scratch, home} {
 		addPathRule("allow file-read* file-write* file-map-executable process-exec", "subpath", directory)
+	}
+	if len(spec.WritableNames) > 0 {
+		names := make([]string, len(spec.WritableNames))
+		for index, name := range spec.WritableNames {
+			names[index] = regexp.QuoteMeta(name)
+		}
+		parameters = append(parameters, "-D", "WRITABLE_PATHS=^"+regexp.QuoteMeta(workspace)+`(/[^/]+)*/(`+strings.Join(names, "|")+`)(/|$)`)
+		profile.WriteString("(allow file-write* (regex (param \"WRITABLE_PATHS\")))\n")
 	}
 	for _, root := range spec.ToolchainRoots {
 		addPathRule("allow file-read* file-map-executable process-exec", "subpath", root)
@@ -125,6 +138,12 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	reserved := `/(\.[Gg][Ii][Tt]|\.[Kk][Ii][Nn][Gg][Dd][Oo][Mm]|\.[Oo][Pp][Ee][Nn][Cc][Oo][Dd][Ee]|[Oo][Pp][Ee][Nn][Cc][Oo][Dd][Ee]\.[Jj][Ss][Oo][Nn][Cc]?)(/|$)`
 	parameters = append(parameters, "-D", "RESERVED_PATHS=^"+regexp.QuoteMeta(workspace)+`(/[^/]+)*`+reserved)
 	profile.WriteString("(deny file-read* file-write* file-map-executable process-exec (regex (param \"RESERVED_PATHS\")))\n")
+	if spec.InboundPort != nil {
+		// FSEvents is out of reach: it reports changes anywhere on this Mac.
+		// Node's fsevents module would leave a server's file watcher silently
+		// dead, so it is hidden and the watcher polls.
+		profile.WriteString("(deny file-read* file-map-executable (regex #\"/node_modules/fsevents(/|$)\"))\n")
+	}
 	pinned := make(map[string]bool)
 	protectAncestors := func(path string) {
 		for ancestor := filepath.Dir(path); withinSeatbeltRoot(workspace, ancestor); ancestor = filepath.Dir(ancestor) {
@@ -157,7 +176,7 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 	for _, grant := range spec.LoopbackPorts {
 		ports = append(ports, grant.Port)
 	}
-	if len(ports) > 0 {
+	if len(ports) > 0 || spec.InboundPort != nil {
 		// Seatbelt grants a port only on "localhost", which is every address
 		// of this Mac. The guardian keeps each port held on every IPv4 and
 		// IPv6 address until the command is proven stopped, and the port's
@@ -172,6 +191,15 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 		// gate execs sandbox-exec, the helper and the browser in turn, so the
 		// browser runs with this process's ID and no other service matches.
 		fmt.Fprintf(&profile, "(allow mach-register mach-lookup (global-name \"org.chromium.Chromium.MachPortRendezvousServer.%d\"))\n", os.Getpid())
+	}
+	if inbound := spec.InboundPort; inbound != nil {
+		// The command listens on its port itself, on either loopback
+		// address: a browser may try ::1 first for localhost. The grant
+		// admits every address, and Seatbelt cannot filter connections by
+		// peer, so the guardian holds the port on every other address.
+		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET6) (socket-type SOCK_STREAM)))\n")
+		fmt.Fprintf(&profile, "(allow network-bind network-inbound (local tcp \"localhost:%d\"))\n", inbound.Port)
+		fmt.Fprintf(&profile, "(allow network-outbound (remote tcp \"localhost:%d\"))\n", inbound.Port)
 	}
 	if spec.ProxyURL != "" {
 		// Programs that use the system's certificate verification, such as
@@ -244,6 +272,9 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 			return fmt.Errorf("loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
 		}
 		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
+	}
+	if env, err = appendSandboxVariables(env, spec.Command.Sandbox.Variables); err != nil {
+		return err
 	}
 	if err := prepareSeatbeltExecDescriptors(execStatus.Fd(), spec.ExtraFiles); err != nil {
 		return err
