@@ -140,10 +140,20 @@ func (o *orchestrationLoop) cleanupManagedRunWorktree(ctx context.Context, runID
 		return failCleanup(fmt.Sprintf("registered git worktrees could not be listed: %v", err))
 	}
 	entry, wasRegistered := registeredBefore.Lookup(trimmedPath)
-	if !wasRegistered {
-		if pathExists {
+	// Git's view of a checkout decides only whether Kingdom starts removing
+	// it. Batches remove entries in the order the filesystem lists them, so
+	// once one has removed the checkout's .git file, Git reports the worktree
+	// prunable and any git worktree prune in the repository deregisters it,
+	// while the rest of the checkout is still there.
+	if pathExists && !record.CleanupStarted {
+		if !wasRegistered {
 			return failCleanup("managed worktree path is present but not registered with git; refusing to remove an unregistered path")
 		}
+		if entry.Prunable {
+			return failCleanup("managed git worktree is prunable while its path is present; refusing cleanup")
+		}
+	}
+	if !wasRegistered && !pathExists {
 		pathExists, err = managedWorktreePathExists(trimmedPath)
 		if err != nil || pathExists {
 			if err == nil {
@@ -164,9 +174,6 @@ func (o *orchestrationLoop) cleanupManagedRunWorktree(ctx context.Context, runID
 	if entry.Locked {
 		return failCleanup("managed git worktree is locked and cannot be cleaned automatically")
 	}
-	if entry.Prunable && pathExists {
-		return failCleanup("managed git worktree is prunable while its path is present; refusing cleanup")
-	}
 	started, err := o.runWorktrees.BeginCleanupDeletion(ctx, claim)
 	if err != nil {
 		return false, fmt.Errorf("start managed run worktree deletion: %w", err)
@@ -174,7 +181,7 @@ func (o *orchestrationLoop) cleanupManagedRunWorktree(ctx context.Context, runID
 	if !started {
 		return false, nil
 	}
-	if entry.Prunable {
+	if !pathExists {
 		return o.pruneAndMarkRunWorktreeCleaned(ctx, claim, trimmedMainWorktreeRoot, trimmedPath, now, failCleanup)
 	}
 

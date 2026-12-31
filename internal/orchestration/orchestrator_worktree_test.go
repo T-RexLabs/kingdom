@@ -1959,14 +1959,90 @@ func TestRunWorktreeCleanupClaimCommitErrorIsReconciled(t *testing.T) {
 }
 
 func TestGitPruneDeregistersWorktreeAfterBoundedTreeRemoval(t *testing.T) {
+	worktree := newBatchCleanupWorktree(t)
+	worktree.cleanUp(t)
+	worktree.requireRemoved(t)
+}
+
+// The batches remove entries in the order the filesystem lists them, so on
+// ext4 an early batch can remove the checkout's .git file. Git then reports
+// the worktree prunable while the rest of the checkout is still present.
+func TestWorktreeCleanupContinuesAfterItsOwnBatchRemovesTheGitFile(t *testing.T) {
+	worktree := newBatchCleanupWorktree(t)
+	if complete := worktree.batch(t); complete {
+		t.Fatal("cleanup finished in one batch; the test needs more entries than one batch removes")
+	}
+	if err := os.Remove(filepath.Join(worktree.path, ".git")); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("remove the checkout's .git file: %v", err)
+	}
+	worktree.cleanUp(t)
+	worktree.requireRemoved(t)
+}
+
+// Another run's cleanup or dispatch prunes the whole repository, which
+// deregisters a checkout whose .git file is already gone.
+func TestWorktreeCleanupContinuesAfterAnotherPruneDeregistersItsCheckout(t *testing.T) {
+	worktree := newBatchCleanupWorktree(t)
+	if complete := worktree.batch(t); complete {
+		t.Fatal("cleanup finished in one batch; the test needs more entries than one batch removes")
+	}
+	if err := os.Remove(filepath.Join(worktree.path, ".git")); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("remove the checkout's .git file: %v", err)
+	}
+	if _, err := worktree.runner.Run(worktree.repoRoot, "worktree", "prune", "--expire", "now"); err != nil {
+		t.Fatalf("prune the repository's worktrees: %v", err)
+	}
+	if registered, err := workspace.ListRegisteredWorktrees(worktree.repoRoot, worktree.runner); err != nil {
+		t.Fatalf("list worktrees after prune: %v", err)
+	} else if _, ok := registered.Lookup(worktree.path); ok {
+		t.Fatal("git worktree prune kept the checkout registered; the test needs it deregistered")
+	}
+	worktree.cleanUp(t)
+	worktree.requireRemoved(t)
+}
+
+func TestWorktreeCleanupRefusesAPrunableCheckoutItHasNotStartedRemoving(t *testing.T) {
+	worktree := newBatchCleanupWorktree(t)
+	if err := os.Remove(filepath.Join(worktree.path, ".git")); err != nil {
+		t.Fatalf("remove the checkout's .git file: %v", err)
+	}
+	if complete := worktree.batch(t); complete {
+		t.Fatal("cleanup removed a prunable checkout it had not started removing")
+	}
+	record, err := worktree.store.GetByRun(worktree.ctx, worktree.runID)
+	if err != nil {
+		t.Fatalf("load worktree after refused cleanup: %v", err)
+	}
+	if record.State != workspace.RunWorktreeStateCleanupFailed || record.CleanupStarted || !strings.Contains(record.FailureReason, "prunable while its path is present") {
+		t.Fatalf("state %q, started %t, reason %q; want a refused cleanup that never started", record.State, record.CleanupStarted, record.FailureReason)
+	}
+	if _, err := os.Lstat(filepath.Join(worktree.path, "README.md")); err != nil {
+		t.Fatalf("refused cleanup removed checkout files: %v", err)
+	}
+}
+
+// batchCleanupWorktree is a registered run worktree, scheduled for cleanup,
+// with more provider files than one removal batch takes.
+type batchCleanupWorktree struct {
+	ctx      context.Context
+	runID    string
+	repoRoot string
+	path     string
+	runner   workspace.ExecGitRunner
+	store    *workspace.RunWorktreeStore
+	loop     orchestrationLoop
+	now      string
+}
+
+func newBatchCleanupWorktree(t *testing.T) *batchCleanupWorktree {
+	t.Helper()
 	ctx := context.Background()
 	runner := workspace.ExecGitRunner{}
 	if err := runner.LookPath(); err != nil {
 		t.Skipf("git is unavailable: %v", err)
 	}
 
-	repoRoot := t.TempDir()
-	repoRoot, err := filepath.EvalSymlinks(repoRoot)
+	repoRoot, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatalf("resolve canonical git repository root: %v", err)
 	}
@@ -2026,31 +2102,47 @@ func TestGitPruneDeregistersWorktreeAfterBoundedTreeRemoval(t *testing.T) {
 	if err := store.ScheduleTerminalCleanup(ctx, now.Format(time.RFC3339), now.Format(time.RFC3339)); err != nil {
 		t.Fatalf("schedule managed worktree cleanup: %v", err)
 	}
-	loop := orchestrationLoop{runWorktrees: store, gitRunner: runner, now: func() time.Time { return now }}
-	complete := false
-	for batches := 0; !complete; batches++ {
+	return &batchCleanupWorktree{
+		ctx: ctx, runID: runID, repoRoot: repoRoot, path: worktreePath, runner: runner, store: store,
+		loop: orchestrationLoop{runWorktrees: store, gitRunner: runner, now: func() time.Time { return now }},
+		now:  now.Format(time.RFC3339),
+	}
+}
+
+func (w *batchCleanupWorktree) batch(t *testing.T) bool {
+	t.Helper()
+	record, err := w.store.GetByRun(w.ctx, w.runID)
+	if err != nil {
+		t.Fatalf("load worktree before cleanup batch: %v", err)
+	}
+	complete, err := w.loop.cleanupRunWorktree(w.ctx, record, w.now)
+	if err != nil {
+		t.Fatalf("cleanup worktree batch: %v", err)
+	}
+	return complete
+}
+
+func (w *batchCleanupWorktree) cleanUp(t *testing.T) {
+	t.Helper()
+	for batches := 0; !w.batch(t); batches++ {
 		if batches > 8 {
-			record, recordErr := store.GetByRun(ctx, runID)
-			registered, listErr := workspace.ListRegisteredWorktrees(repoRoot, runner)
+			record, recordErr := w.store.GetByRun(w.ctx, w.runID)
+			registered, listErr := workspace.ListRegisteredWorktrees(w.repoRoot, w.runner)
 			t.Fatalf("worktree cleanup exceeded expected bounded batches: record=%#v recordErr=%v registered=%#v listErr=%v", record, recordErr, registered.Ordered, listErr)
 		}
-		record, err := store.GetByRun(ctx, runID)
-		if err != nil {
-			t.Fatalf("load worktree before cleanup batch: %v", err)
-		}
-		complete, err = loop.cleanupRunWorktree(ctx, record, now.Format(time.RFC3339))
-		if err != nil {
-			t.Fatalf("cleanup worktree batch: %v", err)
-		}
 	}
-	registered, err := workspace.ListRegisteredWorktrees(repoRoot, runner)
+}
+
+func (w *batchCleanupWorktree) requireRemoved(t *testing.T) {
+	t.Helper()
+	registered, err := workspace.ListRegisteredWorktrees(w.repoRoot, w.runner)
 	if err != nil {
 		t.Fatalf("list worktrees after cleanup: %v", err)
 	}
-	if _, ok := registered.Lookup(worktreePath); ok {
+	if _, ok := registered.Lookup(w.path); ok {
 		t.Fatal("Git still lists the managed worktree after bounded removal and prune")
 	}
-	if _, err := os.Lstat(worktreePath); !os.IsNotExist(err) {
+	if _, err := os.Lstat(w.path); !os.IsNotExist(err) {
 		t.Fatalf("managed worktree path remains after Git prune: %v", err)
 	}
 }
