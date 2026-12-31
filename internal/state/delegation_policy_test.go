@@ -313,5 +313,5 @@ func seedRoleCatalog(t *testing.T, db *sql.DB) {
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('reviewer', 'Reviewer Reviewer', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'Scout', 0, '2026-03-01T12:00:00Z')`)
 	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('security-validator', 'Security Validator', 0, '2026-03-01T12:00:00Z')`)
-	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('resilience-validator', 'Loki Servant', 0, '2026-03-01T12:00:00Z')`)
+	mustExec(t, db, `INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('ux-reviewer', 'Stormchaser', 0, '2026-03-01T12:00:00Z')`)
 }

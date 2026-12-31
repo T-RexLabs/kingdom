@@ -6,7 +6,7 @@ import (
 )
 
 func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) {
-	for _, agent := range []string{"planning-assistant", "plan-author", "architecture-advisor", "reviewer", "coordinator", "builder", "qa-validator", "security-validator", "resilience-validator"} {
+	for _, agent := range []string{"planning-assistant", "plan-author", "architecture-advisor", "reviewer", "coordinator", "builder", "qa-validator", "security-validator", "ux-reviewer"} {
 		t.Run(agent, func(t *testing.T) {
 			actions := Permissions(agent)
 			for _, action := range []string{"read", "glob", "grep"} {
@@ -22,7 +22,7 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 			if slices.Contains(actions, "edit") != (agent == "builder") {
 				t.Fatal("write authority changed")
 			}
-			wantShell := agent == "builder" || agent == "qa-validator" || agent == "security-validator" || agent == "resilience-validator"
+			wantShell := agent == "builder" || agent == "qa-validator" || agent == "security-validator" || agent == "ux-reviewer"
 			if slices.Contains(actions, "shell") != wantShell || RunsCommands(agent) != wantShell {
 				t.Fatal("shell authority changed")
 			}
@@ -33,7 +33,7 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 			// Agents of a run open their own run's pages; the planner opens any
 			// run's with run_open, after run_list. Both act on the page they
 			// opened with the other page tools.
-			wantOpen := agent == "builder" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "resilience-validator"
+			wantOpen := agent == "builder" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "ux-reviewer"
 			wantRuns := agent == "planning-assistant"
 			if slices.Contains(actions, "page_open") != wantOpen {
 				t.Fatalf("page_open permitted %t, want %t", slices.Contains(actions, "page_open"), wantOpen)

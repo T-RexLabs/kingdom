@@ -18,9 +18,9 @@ agent_policy:
     usability-advisor: advisor
     qa-validator: qa-validator
     security-validator: security-validator
-    resilience-validator: resilience-validator
     builder: builder
     reviewer: reviewer
+    ux-reviewer: ux-reviewer
 
 timeouts:
   first_event_timeout: 60s

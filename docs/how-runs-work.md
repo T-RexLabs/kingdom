@@ -31,7 +31,7 @@ In this workflow, separate advisor roles consider the request before a planner r
 | Planning | Advisors look at the request from different angles. The planner turns their input into a plan. |
 | Plan decision | Kingdom approves the plan automatically or waits for you, based on the approval setting. |
 | Build | The builder works in the run’s project workspace. |
-| Review | A reviewer checks the changes and can ask for another pass. |
+| Review | The reviewer checks the changes and the UX reviewer uses the result as the people it is for would. They review together, and either can ask for another pass; the builder gets both answers at once. |
 | Validate | The quality and security validators check the result. |
 | Open Items | Turns what the steps left for a person into one list you can act on. |
 | Final decision | Kingdom closes the run automatically or waits for your decision. |
@@ -54,9 +54,9 @@ Each role has one job, and Kingdom limits what it may do: only the builder chang
 | `usability-advisor` | Looks at how easy the result will be to use, run, and support. |
 | `builder` | Makes the changes the approved plan describes. |
 | `reviewer` | Reads the builder's changes and checks them against the Work Order and the plan. |
+| `ux-reviewer` | Uses the result as the people it is for would, and checks how it looks and feels. |
 | `qa-validator` | Checks that the result works and that tests cover what was asked. |
 | `security-validator` | Checks the result for security problems. |
-| `resilience-validator` | Checks how the result handles failures and recovery. |
 
 ## Decide how much to oversee
 

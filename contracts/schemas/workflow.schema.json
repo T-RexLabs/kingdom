@@ -69,9 +69,9 @@
             "usability-advisor",
             "builder",
             "reviewer",
+            "ux-reviewer",
             "qa-validator",
-            "security-validator",
-            "resilience-validator"
+            "security-validator"
           ]
         },
         "node_class": {

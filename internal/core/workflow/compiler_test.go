@@ -271,7 +271,7 @@ func newTestCompiler(t *testing.T) *Compiler {
 		"reviewer",
 		"qa-validator",
 		"security-validator",
-		"resilience-validator",
+		"ux-reviewer",
 	})
 
 	return NewCompiler(schemaSet, parser)

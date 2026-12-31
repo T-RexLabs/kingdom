@@ -10,7 +10,7 @@ import (
 var canonicalRoleIDsForTest = []string{
 	"operator", "governance", "coordinator", "plan-author", "architecture-advisor",
 	"risk-advisor", "systems-advisor", "usability-advisor", "builder", "reviewer",
-	"qa-validator", "security-validator", "resilience-validator",
+	"ux-reviewer", "qa-validator", "security-validator",
 }
 
 func TestCatalogProvidesProtectedRoleAndMailboxPolicy(t *testing.T) {

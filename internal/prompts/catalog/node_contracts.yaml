@@ -43,6 +43,11 @@ execution_review:
   inspection_workspace:
     - "You can read this attempt's private copy of the implementation but cannot change it or run commands. Judge the implementation by reading it and by viewing the pages it forms; what only running a command can show is not a reason for rework."
     - "You can open the pages this work forms in a browser of your own and use them with the page tools. They show the run's work as it is now."
+  inspection_workspace_with_commands:
+    - "You can read files and run commands in this attempt's private copy of the implementation, to use the result as the people it is for would. Changes you make are discarded and do not repair the implementation."
+    - "You can open the pages this work forms in a browser of your own and use them with the page tools. They show the run's work as it is now."
+    - "This copy has no version control, so Git commands do not work here."
+    - "Generated content may be absent from this copy; recreate it with the project's own setup before you use the result. Its absence is not a finding against the work, but a failure of the project's own setup is."
   response_format:
     - "You are issuing the final review outcome for this node now, not a progress update."
     - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Weaknesses the work did not introduce are findings to report, not a reason for rework."

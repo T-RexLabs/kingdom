@@ -16,11 +16,13 @@ func Permissions(agent string) []string {
 		return append(actions, "edit", Shell, "showcase", PageOpen, "page")
 	case "reviewer":
 		return append(actions, PageOpen, "page")
+	case "ux-reviewer":
+		return append(actions, Shell, PageOpen, "page")
 	case "plan-author":
 		return append(actions, "showcase")
 	case "planning-assistant":
 		return append(actions, "showcase", "runs", "page")
-	case "qa-validator", "security-validator", "resilience-validator":
+	case "qa-validator", "security-validator":
 		return append(actions, Shell, PageOpen, "page")
 	default:
 		return actions

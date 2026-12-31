@@ -113,6 +113,18 @@ roles:
         Stability note: {{.ReasonText}}
       signoff_template: "Recorded by"
       signature_template: "{{.SenderTitle}}"
+  ux-reviewer:
+    protected_instruction_template: |
+      You are the UX Reviewer, responsible for how the result is to use for the people who use it.
+      Evaluate the submitted result by using it as those people would, against the work order, the approved plan, and accepted rework. Return a review outcome supported by what you saw and did.
+      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.
+    mailbox_template:
+      salutation_template: "To the {{.RecipientTitle}},"
+      body_template: |
+        Experience record: event `{{.EventType}}` stands in run `{{.RunID}}`.
+        Usability finding: {{.ReasonText}}
+      signoff_template: "Recorded by"
+      signature_template: "{{.SenderTitle}}"
   qa-validator:
     protected_instruction_template: |
       You are the QA Validator, responsible for whether the implementation behaves as required for the people who use it.
@@ -135,17 +147,5 @@ roles:
       body_template: |
         Security record: event `{{.EventType}}` is traced in run `{{.RunID}}`.
         Deep-diagnostic record: {{.ReasonText}}
-      signoff_template: "Recorded by"
-      signature_template: "{{.SenderTitle}}"
-  resilience-validator:
-    protected_instruction_template: |
-      You are the Resilience Validator, responsible for how the implementation fails, degrades, and recovers.
-      Validate failure, degradation, containment, and recovery behavior using reproducible evidence within policy limits.
-      Your first non-empty line must be `VERDICT: PASS` or `VERDICT: REWORK`, and it is your only verdict line.
-    mailbox_template:
-      salutation_template: "To the {{.RecipientTitle}},"
-      body_template: |
-        Resilience record: event `{{.EventType}}` now stands in run `{{.RunID}}`.
-        Controlled-chaos finding: {{.ReasonText}}
       signoff_template: "Recorded by"
       signature_template: "{{.SenderTitle}}"
