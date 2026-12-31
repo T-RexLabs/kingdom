@@ -477,7 +477,10 @@ func (r promptContextReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID, nodeID, nodeClass, finalChecks string, workOrder, plan, guidance promptDocument) promptDocument {
+// buildNodeContextDocument frames a step's Run Context. A review or
+// validation step in a later round also gets its own earlier answers and the
+// builder's report on the work it now judges (gateRoundsDocument).
+func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID, nodeID, nodeClass, finalChecks string, workOrder, plan, guidance, earlierRounds, builderReport promptDocument) promptDocument {
 	classID := resolvedNodeClass(nodeID, nodeClass)
 	workOrder = promptFiltered(workOrder)
 	workOrder.fallback = "No work order text was provided."
@@ -499,6 +502,8 @@ func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID,
 	blocks = append(blocks,
 		promptSection(guidanceTitle, promptFiltered(guidance)),
 		promptSection("Submitted Work", promptLiteral(submittedWork)),
+		promptSection("Earlier Rounds", earlierRounds),
+		promptSection("Builder's Report", builderReport),
 	)
 	return promptInstructions(
 		promptSection("Run Context", promptJoin("\n\n", blocks...)),

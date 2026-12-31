@@ -35,7 +35,7 @@ func TestPromptDocumentPreservesSectionAndStrippingSemantics(t *testing.T) {
 		guidance := "Upstream text\nroyal_verdict : removed\nPreserved guidance"
 		want := o.buildNodePrompt(context.Background(), "run", "node", "nr", "plan-author", class, workOrder, plan, guidance, "")
 		finalChecks := catalog.FinalChecksSection(resolvedNodeClass("node", class))
-		doc := o.buildNodeContextDocument(context.Background(), "run", "node", class, finalChecks, promptSource(func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(workOrder)), nil }), promptLiteral(plan), promptLiteral(guidance))
+		doc := o.buildNodeContextDocument(context.Background(), "run", "node", class, finalChecks, promptSource(func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(workOrder)), nil }), promptLiteral(plan), promptLiteral(guidance), promptDocument{}, promptDocument{})
 		file, err := preparePromptDocument(context.Background(), doc)
 		if err != nil {
 			t.Fatal(err)

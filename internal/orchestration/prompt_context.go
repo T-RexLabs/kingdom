@@ -116,49 +116,46 @@ func (o *orchestrationLoop) advisorSynthesisDocument(ctx context.Context, runID 
 // findings are already part of the files the gates check.
 const earlierReworkRounds = 3
 
-// failureContextDocument returns the rework the builder's next attempt answers
-// and the rework of the rounds before it, oldest first, so a fix one round
-// asked for is not undone by the next. A round is one builder attempt and the
-// gate responses that judged it. Only rework judged against the latest
-// approved plan counts; a revised plan replaces what earlier rounds asked for.
-func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID string, a *promptAssembly) (current, earlier promptDocument, err error) {
+// reworkRound is one builder attempt and the gate responses that judged it.
+type reworkRound struct {
+	attempt   int
+	builder   executionstore.RunExecutionOutputRecord
+	responses []executionstore.RunExecutionOutputRecord
+}
+
+// reworkRounds returns the run's rounds since its latest approved plan, oldest
+// first: a revised plan replaces what earlier rounds asked for. Each round's
+// responses read in one gate order: reviews first, then the validators, each
+// by node.
+func (o *orchestrationLoop) reworkRounds(ctx context.Context, runID string) ([]reworkRound, error) {
 	// Commit order is causal here: a gate commits only after the builder
 	// attempt it judged, with a model turn in between.
 	history, err := o.canonicalExecutionStore().ListRunExecutionOutputs(ctx, executionstore.ListRunExecutionOutputsRequest{RunID: runID, NodeClasses: []string{workflow.NodeClassDelegatedExecution, workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates}, States: []string{"committed_success", "committed_failure"}})
 	if err != nil {
-		return promptDocument{}, promptDocument{}, err
+		return nil, err
 	}
 	var since time.Time
 	if approval, found, err := state.NewRunPlanReviewStore(o.db).LatestApprovedRunPlanReview(ctx, runID); err != nil {
-		return promptDocument{}, promptDocument{}, err
+		return nil, err
 	} else if found {
 		if since, err = time.Parse(time.RFC3339Nano, approval.CreatedAt); err != nil {
-			return promptDocument{}, promptDocument{}, fmt.Errorf("parse plan approval time: %w", err)
+			return nil, fmt.Errorf("parse plan approval time: %w", err)
 		}
 	}
-	type round struct {
-		attempt   int
-		responses []executionstore.RunExecutionOutputRecord
-	}
-	var rounds []round
+	var rounds []reworkRound
 	for _, record := range history {
 		committed, err := time.Parse(time.RFC3339Nano, firstNonEmptyString(nullStringValue(record.CommittedAt), nullStringValue(record.TerminalObservedAt)))
 		if err != nil {
-			return promptDocument{}, promptDocument{}, fmt.Errorf("parse commit time of attempt %q: %w", record.AttemptID, err)
+			return nil, fmt.Errorf("parse commit time of attempt %q: %w", record.AttemptID, err)
 		}
 		switch {
 		case committed.Before(since):
 		case resolvedNodeClass(record.NodeID, record.NodeClass) == workflow.NodeClassDelegatedExecution:
-			rounds = append(rounds, round{attempt: record.Attempt})
+			rounds = append(rounds, reworkRound{attempt: record.Attempt, builder: record})
 		case len(rounds) > 0:
 			rounds[len(rounds)-1].responses = append(rounds[len(rounds)-1].responses, record)
 		}
 	}
-	if len(rounds) == 0 {
-		return promptDocument{}, promptDocument{}, nil
-	}
-	// Validators commit in whichever order they finish, so each round reads
-	// in one gate order: review first, then the validators by node.
 	for _, r := range rounds {
 		sort.SliceStable(r.responses, func(i, j int) bool {
 			left, right := resolvedNodeClass(r.responses[i].NodeID, r.responses[i].NodeClass), resolvedNodeClass(r.responses[j].NodeID, r.responses[j].NodeClass)
@@ -173,10 +170,21 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 			return r.responses[i].NodeID < r.responses[j].NodeID
 		})
 	}
+	return rounds, nil
+}
+
+// failureContextDocument returns the rework the builder's next attempt answers
+// and the rework of the rounds before it, oldest first, so a fix one round
+// asked for is not undone by the next.
+func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID string, a *promptAssembly) (current, earlier promptDocument, err error) {
+	rounds, err := o.reworkRounds(ctx, runID)
+	if err != nil || len(rounds) == 0 {
+		return promptDocument{}, promptDocument{}, err
+	}
 	if current, err = o.reworkResponsesDocument(rounds[len(rounds)-1].responses, 0, isOwnerFailureReasonCode, a); err != nil {
 		return promptDocument{}, promptDocument{}, err
 	}
-	var reworked []round
+	var reworked []reworkRound
 	for _, r := range rounds[:len(rounds)-1] {
 		if slices.ContainsFunc(r.responses, func(record executionstore.RunExecutionOutputRecord) bool {
 			return verdict.IsReworkReasonCode(reasonCodeOf(record))
@@ -193,6 +201,51 @@ func (o *orchestrationLoop) failureContextDocument(ctx context.Context, runID st
 		parts = append(parts, doc)
 	}
 	return current, promptInstructions(parts...), nil
+}
+
+// gateRoundsDocument returns what a review or validation step answered in the
+// rounds before the one it now judges, and what the builder reported for the
+// work it now judges, so a later round checks what it asked for instead of
+// starting over. Only the step's own answers count, so each gate keeps its
+// lens; a step that has not answered since the plan was approved gets neither.
+func (o *orchestrationLoop) gateRoundsDocument(ctx context.Context, runID, nodeID string, a *promptAssembly) (earlier, report promptDocument, err error) {
+	rounds, err := o.reworkRounds(ctx, runID)
+	if err != nil || len(rounds) < 2 {
+		return promptDocument{}, promptDocument{}, err
+	}
+	var parts []promptDocument
+	for _, r := range rounds[:len(rounds)-1] {
+		for _, record := range r.responses {
+			if record.NodeID != nodeID {
+				continue
+			}
+			doc := promptAgentOutput(o.executionOutputDocument(record))
+			doc.sanitize = true
+			body, err := a.prepare(doc)
+			if err != nil {
+				return promptDocument{}, promptDocument{}, err
+			}
+			if body.size == 0 {
+				continue
+			}
+			outcome := "Passed"
+			if reason := reasonCodeOf(record); verdict.IsReworkReasonCode(reason) {
+				outcome = failureReasonLabel(record.NodeID, record.NodeClass, reason)
+			}
+			label := fmt.Sprintf("Attempt %d - %s - %s", r.attempt, humanizePromptIdentifier(record.NodeID), outcome)
+			parts = append(parts, promptJoin("\n", promptLiteral(label), promptPrepared(body)))
+		}
+	}
+	if len(parts) == 0 {
+		return promptDocument{}, promptDocument{}, nil
+	}
+	builder := promptAgentOutput(o.executionOutputDocument(rounds[len(rounds)-1].builder))
+	builder.sanitize = true
+	body, err := a.prepare(builder)
+	if err != nil {
+		return promptDocument{}, promptDocument{}, err
+	}
+	return promptInstructions(parts[max(0, len(parts)-earlierReworkRounds):]...), promptPrepared(body), nil
 }
 
 func reasonCodeOf(record executionstore.RunExecutionOutputRecord) string {
@@ -399,7 +452,13 @@ func (o *orchestrationLoop) prepareDispatchPrompt(ctx context.Context, run runSn
 	if err != nil {
 		return nil, "", dispatchPromptConfiguration{}, err
 	}
-	doc := o.buildNodeContextDocument(ctx, run.RunID, node.NodeID, node.NodeClass, finalChecks, promptSource(workOrder), approved, guidance)
+	var earlierRounds, builderReport promptDocument
+	if class := resolvedNodeClass(node.NodeID, node.NodeClass); class == workflow.NodeClassExecutionReview || class == workflow.NodeClassValidationGates {
+		if earlierRounds, builderReport, err = o.gateRoundsDocument(ctx, run.RunID, node.NodeID, a); err != nil {
+			return nil, "", dispatchPromptConfiguration{}, err
+		}
+	}
+	doc := o.buildNodeContextDocument(ctx, run.RunID, node.NodeID, node.NodeClass, finalChecks, promptSource(workOrder), approved, guidance, earlierRounds, builderReport)
 	file, err := preparePromptDocument(ctx, doc)
 	if err != nil {
 		return nil, "", dispatchPromptConfiguration{}, err
