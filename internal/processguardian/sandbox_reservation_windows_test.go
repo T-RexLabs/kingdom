@@ -56,3 +56,14 @@ func TestWindowsGuardianBrokerReservationKeepsEndpointBound(t *testing.T) {
 	}
 	_ = rebound.Close()
 }
+
+func TestWindowsRefusesLoopbackPortsAndChromium(t *testing.T) {
+	for name, sandbox := range map[string]*SandboxSpec{
+		"loopback ports": {LoopbackPorts: []LoopbackPort{{Port: 41001}}},
+		"chromium":       {Chromium: true},
+	} {
+		if err := attachGuardianReservation(nil, sandbox); err == nil {
+			t.Fatalf("Windows accepted a sandbox with %s", name)
+		}
+	}
+}
