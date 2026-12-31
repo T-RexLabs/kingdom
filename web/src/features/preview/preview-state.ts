@@ -4,6 +4,7 @@ import {
   latestVersion,
   previewSources,
   shownVersion,
+  type AgentSource,
   type FrameWidth,
   type PreviewSource,
   type ShowcaseSource,
@@ -88,10 +89,10 @@ export type PreviewState = {
   /** Showcases with a version published during this visit that the pane hasn't shown yet. */
   unseen: ReadonlySet<string>;
   setOpen(open: boolean): void;
-  /** Shows a source: the Live App's id or a showcase's. */
+  /** Shows a source: the Live App's id, an agent's browser's or a showcase's. */
   select(sourceId: string): void;
-  /** Opens the pane on one showcase, at a version if given: what an inline card does. */
-  show(showcaseId: string, version?: number): void;
+  /** Opens the pane on a source, a showcase at a version if given: what an inline card or a View Browser button does. */
+  show(sourceId: string, version?: number): void;
   pickVersion(version: number): void;
   setFrameWidth(width: FrameWidth): void;
   setExpanded(expanded: boolean): void;
@@ -102,6 +103,7 @@ export type PreviewState = {
 export function usePreviewState({
   scopeKey,
   live,
+  agents,
   showcases,
   loaded,
   splitWidth,
@@ -110,6 +112,8 @@ export function usePreviewState({
   scopeKey: string;
   /** Whether the scope has a Live App: a run whose folder declares a preview. */
   live: boolean;
+  /** The pages the run's agents have open in its browser. */
+  agents: AgentSource[];
   showcases: ShowcaseSource[];
   /** Whether the list has loaded, so what it holds now counts as already seen. */
   loaded: boolean;
@@ -121,6 +125,8 @@ export function usePreviewState({
   const [sheetScope, setSheetScope] = useState<string | null>(null);
   const [expandedScope, setExpandedScope] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<PerScope<string>>({});
+  // The agent's browser last picked, kept to say it closed once its page is gone.
+  const [heldAgents, setHeldAgents] = useState<PerScope<AgentSource>>({});
   const [pickedVersions, setPickedVersions] = useState<Record<string, number>>({});
   const [frameWidths, setFrameWidths] = useState<PerScope<FrameWidth>>({});
   const [seen, setSeen] = useState<PerScope<Record<string, number>>>({});
@@ -130,15 +136,24 @@ export function usePreviewState({
   // cover the page, so it stays closed rather than flash open in the wrong place.
   const docks = splitWidth !== null && splitWidth >= MIN_CONTENT_WIDTH + MIN_PANE_WIDTH;
   const choice = choices[scopeKey] ?? readOpenChoice(scopeKey);
-  const sources = previewSources(live, showcases);
+  const selectedId = selectedIds[scopeKey];
+  const held = heldAgents[scopeKey];
+  const heldClosed = held && held.id === selectedId && !agents.some((agent) => agent.id === held.id);
+  const sources = previewSources(live, heldClosed ? [...agents, { ...held, closed: true }] : agents, showcases);
+  // Only the Live App and showcases open the pane by themselves: watching an
+  // agent keeps its browser running, so it is always someone's own choice.
+  const opensItself = live || showcases.length > 0;
+  // Until something is picked, the Live App, or else the newest showcase. An
+  // agent's browser is shown only once picked, even after a reload.
+  const selected =
+    sources.find((source) => source.id === selectedId) ??
+    (live ? sources[0] : [...sources].reverse().find((source) => source.kind === "showcase"));
   const open =
-    splitWidth !== null && sources.length > 0 && (docks ? choice !== "closed" : sheetScope === scopeKey);
+    splitWidth !== null &&
+    selected !== undefined &&
+    (docks ? choice === "open" || (choice !== "closed" && opensItself) : sheetScope === scopeKey);
   const layout: PaneLayout = !open ? "closed" : docks && expandedScope === scopeKey ? "expanded" : "docked";
 
-  // Until something is picked, the Live App, or else the newest showcase.
-  const selectedId = selectedIds[scopeKey];
-  const selected =
-    sources.find((source) => source.id === selectedId) ?? (live ? sources[0] : sources[sources.length - 1]);
   const version =
     selected?.kind === "showcase" ? shownVersion(selected, pickedVersions[versionKey(scopeKey, selected.id)]) : undefined;
 
@@ -183,8 +198,12 @@ export function usePreviewState({
   );
 
   const select = useCallback(
-    (sourceId: string) => setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId })),
-    [scopeKey],
+    (sourceId: string) => {
+      const agent = agents.find((source) => source.id === sourceId);
+      if (agent) setHeldAgents((previous) => ({ ...previous, [scopeKey]: agent }));
+      setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId }));
+    },
+    [agents, scopeKey],
   );
 
   // Picking the newest goes back to following new versions as they arrive.
@@ -209,10 +228,10 @@ export function usePreviewState({
   );
 
   const show = useCallback(
-    (showcaseId: string, version?: number) => {
-      const showcase = showcases.find((item) => item.id === showcaseId);
+    (sourceId: string, version?: number) => {
+      const showcase = showcases.find((item) => item.id === sourceId);
       if (showcase && version !== undefined) pick(showcase, version);
-      select(showcaseId);
+      select(sourceId);
       setOpen(true);
     },
     [pick, select, setOpen, showcases],

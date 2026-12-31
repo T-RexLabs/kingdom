@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,9 +13,6 @@ import (
 	"kingdom/internal/core/errorcatalog"
 	"kingdom/internal/preview"
 )
-
-// previewKeepAlive keeps an idle preview stream open through proxies.
-const previewKeepAlive = 15 * time.Second
 
 func (s *Server) handleGetRunPreview(w http.ResponseWriter, r *http.Request) {
 	runID, ok := s.previewRun(w, r)
@@ -82,36 +78,22 @@ func (s *Server) handleStreamRunPreviewEvents(w http.ResponseWriter, r *http.Req
 		return
 	}
 	defer unsubscribe()
-	rc := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-	write := func(event string, payload any) bool {
-		data, err := json.Marshal(payload)
-		if err != nil {
-			return false
-		}
-		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
-	}
+	stream := startEventStream(w)
 	writeStatus := func(status preview.Status) bool {
 		result, err := s.runPreview(r.Context(), runID, status)
-		return err == nil && write("status", result)
+		return err == nil && stream.send("status", result)
 	}
 	if !writeStatus(status) {
 		return
 	}
-	keepAlive := time.NewTicker(previewKeepAlive)
+	keepAlive := time.NewTicker(sseKeepAlive)
 	defer keepAlive.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-keepAlive.C:
-			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil || rc.Flush() != nil {
+			if !stream.keepAlive() {
 				return
 			}
 		case event, open := <-events:
@@ -122,7 +104,7 @@ func (s *Server) handleStreamRunPreviewEvents(w http.ResponseWriter, r *http.Req
 			if event.Status != nil {
 				sent = writeStatus(*event.Status)
 			} else {
-				sent = write("output", previewOutputLine{Line: event.Line})
+				sent = stream.send("output", previewOutputLine{Line: event.Line})
 			}
 			if !sent {
 				return
@@ -134,15 +116,21 @@ func (s *Server) handleStreamRunPreviewEvents(w http.ResponseWriter, r *http.Req
 // previewRun is the run the request names, once it exists and Kingdom runs
 // previews.
 func (s *Server) previewRun(w http.ResponseWriter, r *http.Request) (string, bool) {
+	return s.serviceRun(w, r, s.previews != nil, "previews are unavailable", "api.run_preview")
+}
+
+// serviceRun is the run the request names, once it exists and Kingdom runs
+// the service the endpoint belongs to.
+func (s *Server) serviceRun(w http.ResponseWriter, r *http.Request, available bool, unavailable, action string) (string, bool) {
 	runID := strings.TrimSpace(r.PathValue("id"))
-	if s.previews == nil {
-		writeCanonicalError(w, http.StatusServiceUnavailable, errorcatalog.CodeDependencyBlocked, "previews are unavailable", "api.run_preview", nil)
+	if !available {
+		writeCanonicalError(w, http.StatusServiceUnavailable, errorcatalog.CodeDependencyBlocked, unavailable, action, nil)
 		return "", false
 	}
 	var exists int
 	err := s.db.QueryRowContext(r.Context(), `SELECT 1 FROM workflow_runs WHERE run_id = ?`, runID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.run_preview", map[string]any{"run_id": runID})
+		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", action, map[string]any{"run_id": runID})
 		return "", false
 	}
 	if err != nil {

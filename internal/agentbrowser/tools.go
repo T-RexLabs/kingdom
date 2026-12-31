@@ -377,7 +377,7 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	if err != nil {
 		return Result{}, err
 	}
-	p.tab.address = page.Address
+	p.shown(tab, page)
 	area := "the viewport"
 	switch {
 	case options.FullPage:
@@ -421,7 +421,7 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 	if err != nil {
 		return Result{}, err
 	}
-	p.tab.address = page.Address
+	p.shown(tab, page)
 	var out strings.Builder
 	for _, note := range p.notes {
 		out.WriteString(note + "\n")
@@ -438,6 +438,13 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 	out.WriteString("Snapshot:\n")
 	out.WriteString(capSnapshot(tree))
 	return Result{Text: out.String()}, nil
+}
+
+// shown records where the agent's page is, for a reopen and for the people
+// watching it.
+func (p *pageCall) shown(tab *browserruntime.Tab, page browserruntime.Page) {
+	p.tab.address = page.Address
+	p.tab.views.show(tab, PageView{Address: page.Address, Title: page.Title, Width: p.tab.width, Height: p.tab.height})
 }
 
 // writeConsole writes the page's console errors since the agent's last call.

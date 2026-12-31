@@ -1500,6 +1500,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{id}/browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch the run's agent browser and the pages its agents have open. */
+        get: operations["getRunBrowser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{id}/browser/pages/{attempt_id}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watch one agent's page over SSE.
+         * @description Sends a `page` event with the agent's page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt ends.
+         *     A watcher keeps the run's browser running; a slow one skips frames.
+         */
+        get: operations["streamRunAgentView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{id}/executions": {
         parameters: {
             query?: never;
@@ -3331,6 +3369,32 @@ export interface components {
             };
             /** Format: date-time */
             created_at: string;
+        };
+        RunBrowser: {
+            /**
+             * @description Where the install of the browser agents use is; a failed install is tried again at the next page call.
+             * @enum {string}
+             */
+            install: "not_started" | "preparing" | "ready" | "failed";
+            /** @description Why the browser could not be installed, with what to do about it. Present only when the install failed. */
+            problem?: string;
+            /** @description The command that installs what the browser lacks, such as missing Linux libraries. Present only when the install failed for that reason and the system's package manager is known. */
+            fix?: string;
+            /** @description The pages the run's agents have open, one per agent. */
+            pages: components["schemas"]["AgentPage"][];
+        };
+        AgentPage: {
+            /** @description The run attempt whose agent has the page open. */
+            attempt_id: string;
+            /** @description The role of that attempt's agent, such as builder. */
+            role: string;
+            /** @description The page, such as http://localhost:51182/about. */
+            address: string;
+            /** @description The page's title, empty when it has none. */
+            title: string;
+            /** @description The width of the agent's viewport, in CSS pixels. */
+            width: number;
+            height: number;
         };
         CaptureListResponse: {
             captures: components["schemas"]["Capture"][];
@@ -7644,6 +7708,61 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Preview events (SSE): `status` carries a RunPreview, `output` a JSON object `{"line": "..."}`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            503: components["responses"]["ServiceUnavailableError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    getRunBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The browser's install and the agents' open pages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunBrowser"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            503: components["responses"]["ServiceUnavailableError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    streamRunAgentView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RunId"];
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Agent View events (SSE): `page` carries an AgentPage, `frame` a JSON object `{"data": "<base64 JPEG>", "width": 1280, "height": 800}`, `closed` an empty object. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { MonitorPlay } from "lucide-react";
+import { useRunBrowser } from "@/api/hooks-browser";
+import { useAgentBrowser } from "@/features/preview/preview-context";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 import type { RunNodeExecution } from "@/api/hooks";
@@ -23,6 +26,7 @@ export function RunLiveStatus({
   onSelect?: (nodeId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const pageAttempts = new Set((useRunBrowser(runId).data?.pages ?? []).map((page) => page.attempt_id));
   const active = nodes.filter((node) =>
     isActiveProviderBackedExecution(node.current_execution),
   );
@@ -45,6 +49,7 @@ export function RunLiveStatus({
           node={node}
           connected={connected}
           onSelect={onSelect}
+          hasPage={pageAttempts.has(node.current_execution!.attempt_id)}
         />
       ))}
       {active.length > 2 && (
@@ -66,14 +71,18 @@ function LiveAgent({
   node,
   connected,
   onSelect,
+  hasPage,
 }: {
   runId: string;
   node: RunNodeExecution;
   connected: boolean;
   onSelect?: (nodeId: string) => void;
+  /** The agent has a page open in the run's browser. */
+  hasPage: boolean;
 }) {
   const execution = node.current_execution!;
   const identity = useRoleIdentity(node.required_role);
+  const viewBrowser = useAgentBrowser(execution.attempt_id, hasPage);
   const buffer = useLiveRunActivity(runId);
   const live = selectLiveRunActivity(buffer, execution.attempt_id).at(-1);
   // A single bounded durable observation makes reopening an active run useful
@@ -116,25 +125,38 @@ function LiveAgent({
       ? `Recorded: ${timestampDescription(event.recordedAt)} (${event.recordedAt})`
       : null;
   return (
-    <button
-      type="button"
-      onClick={() => onSelect?.(node.node_id)}
-      title={[identity.canonicalName, `Attempt ${execution.attempt}`, eventTime]
-        .filter(Boolean)
-        .join(" · ")}
-      className="flex min-h-8 min-w-0 max-w-80 items-center gap-2 text-left text-xs hover:text-accent focus-visible:outline-accent"
-    >
-      <span
-        aria-hidden="true"
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-          observed
-            ? "bg-status-running motion-safe:animate-pulse"
-            : "bg-foreground-muted"
-        }`}
-      />
-      <RoleAvatar role={node.required_role} size={22} />
-      <span className="shrink-0 font-medium">{identity.name}</span>
-      <span className="truncate text-foreground-muted">{label}</span>
-    </button>
+    <span className="flex min-w-0 items-center gap-1">
+      <button
+        type="button"
+        onClick={() => onSelect?.(node.node_id)}
+        title={[identity.canonicalName, `Attempt ${execution.attempt}`, eventTime]
+          .filter(Boolean)
+          .join(" · ")}
+        className="flex min-h-8 min-w-0 max-w-80 items-center gap-2 text-left text-xs hover:text-accent focus-visible:outline-accent"
+      >
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+            observed
+              ? "bg-status-running motion-safe:animate-pulse"
+              : "bg-foreground-muted"
+          }`}
+        />
+        <RoleAvatar role={node.required_role} size={22} />
+        <span className="shrink-0 font-medium">{identity.name}</span>
+        <span className="truncate text-foreground-muted">{label}</span>
+      </button>
+      {viewBrowser && (
+        <button
+          type="button"
+          onClick={viewBrowser}
+          aria-label={`View ${identity.name}'s browser`}
+          title={`View ${identity.name}'s Browser`}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground-muted hover:bg-surface-raised hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <MonitorPlay aria-hidden="true" className="h-4 w-4" />
+        </button>
+      )}
+    </span>
   );
 }

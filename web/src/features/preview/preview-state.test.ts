@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ShowcaseSource } from "./preview-model";
+import { agentSourceId, type AgentSource, type ShowcaseSource } from "./preview-model";
 import { readOpenChoice, rememberOpenChoice, REMEMBERED_SCOPES, usePreviewState } from "./preview-state";
 
 function showcase(id: string, versions = 1): ShowcaseSource {
@@ -16,13 +16,17 @@ function showcase(id: string, versions = 1): ShowcaseSource {
   };
 }
 
-type Props = { scopeKey: string; live: boolean; showcases: ShowcaseSource[]; loaded: boolean; splitWidth: number | null };
+type Props = { scopeKey: string; live: boolean; agents: AgentSource[]; showcases: ShowcaseSource[]; loaded: boolean; splitWidth: number | null };
+
+function agent(attemptId: string): AgentSource {
+  return { kind: "agent", id: agentSourceId(attemptId), attemptId, title: "Chief Engineer's Browser" };
+}
 const WIDE = 1200;
 const NARROW = 500;
 
 function render(initial: Partial<Props> = {}) {
   return renderHook((props: Props) => usePreviewState(props), {
-    initialProps: { scopeKey: "run:a", live: false, showcases: [showcase("one")], loaded: true, splitWidth: WIDE, ...initial },
+    initialProps: { scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE, ...initial },
   });
 }
 
@@ -32,7 +36,7 @@ describe("usePreviewState", () => {
   it("stays closed until the split is measured, then docks where there is room", () => {
     const { result, rerender } = render({ splitWidth: null });
     expect(result.current.layout).toBe("closed");
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
     expect(result.current).toMatchObject({ layout: "docked", docks: true });
     expect(result.current.selected?.id).toBe("one");
   });
@@ -40,12 +44,12 @@ describe("usePreviewState", () => {
   it("opens itself once a scope has a showcase, and remembers a close for that scope only", () => {
     const { result, rerender } = render({ showcases: [] });
     expect(result.current.layout).toBe("closed");
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
     expect(result.current.layout).toBe("docked");
 
     act(() => result.current.setOpen(false));
     expect(result.current.layout).toBe("closed");
-    rerender({ scopeKey: "run:b", live: false, showcases: [showcase("two")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:b", live: false, agents: [], showcases: [showcase("two")], loaded: true, splitWidth: WIDE });
     expect(result.current.layout).toBe("docked");
     expect(render().result.current.layout).toBe("closed");
   });
@@ -72,21 +76,21 @@ describe("usePreviewState", () => {
   it("keeps a sheet closed once the pane was closed while docked", () => {
     const { result, rerender } = render({ splitWidth: NARROW });
     act(() => result.current.show("one"));
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
     expect(result.current.docks).toBe(true);
     act(() => result.current.setOpen(false));
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one")], loaded: true, splitWidth: NARROW });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: NARROW });
     expect(result.current.layout).toBe("closed");
   });
 
   it("never lets a newer showcase take over the one on screen", () => {
     const { result, rerender } = render();
     expect(result.current.selected?.id).toBe("one");
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one"), showcase("two")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one"), showcase("two")], loaded: true, splitWidth: WIDE });
     expect(result.current.selected?.id).toBe("one");
     act(() => result.current.select("two"));
     expect(result.current.selected?.id).toBe("two");
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
     expect(result.current.selected?.id).toBe("one");
   });
 
@@ -94,17 +98,17 @@ describe("usePreviewState", () => {
     const { result, rerender } = render({ showcases: [showcase("one", 2)] });
     expect(result.current.version?.version).toBe(2);
     act(() => result.current.pickVersion(1));
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one", 3)], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one", 3)], loaded: true, splitWidth: WIDE });
     expect(result.current.version?.version).toBe(1);
     act(() => result.current.pickVersion(3));
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one", 4)], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one", 4)], loaded: true, splitWidth: WIDE });
     expect(result.current.version?.version).toBe(4);
   });
 
   it("marks versions published during the visit until the pane shows them", () => {
     const { result, rerender } = render({ showcases: [showcase("one"), showcase("two")], splitWidth: NARROW });
     expect(result.current.unseen.size).toBe(0);
-    rerender({ scopeKey: "run:a", live: false, showcases: [showcase("one"), showcase("two", 2)], loaded: true, splitWidth: NARROW });
+    rerender({ scopeKey: "run:a", live: false, agents: [], showcases: [showcase("one"), showcase("two", 2)], loaded: true, splitWidth: NARROW });
     expect([...result.current.unseen]).toEqual(["two"]);
     act(() => result.current.show("two"));
     expect(result.current.unseen.size).toBe(0);
@@ -113,11 +117,11 @@ describe("usePreviewState", () => {
   it("opens on the Live App once the run declares one, and a showcase never takes over", () => {
     const { result, rerender } = render({ showcases: [] });
     expect(result.current.layout).toBe("closed");
-    rerender({ scopeKey: "run:a", live: true, showcases: [], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: true, agents: [], showcases: [], loaded: true, splitWidth: WIDE });
     expect(result.current.layout).toBe("docked");
     expect(result.current.selected).toMatchObject({ kind: "live", title: "Live App" });
     expect(result.current.version).toBeUndefined();
-    rerender({ scopeKey: "run:a", live: true, showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: true, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
     expect(result.current.selected?.kind).toBe("live");
     expect(result.current.sources.map((source) => source.id)).toEqual(["live", "one"]);
     act(() => result.current.select("one"));
@@ -129,7 +133,7 @@ describe("usePreviewState", () => {
   it("keeps a showcase on screen when the run declares its Live App later", () => {
     const { result, rerender } = render();
     expect(result.current.selected?.id).toBe("one");
-    rerender({ scopeKey: "run:a", live: true, showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    rerender({ scopeKey: "run:a", live: true, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
     expect(result.current.selected?.id).toBe("one");
   });
 
@@ -138,5 +142,32 @@ describe("usePreviewState", () => {
     act(() => result.current.setFraction(0.95));
     expect(result.current.fraction).toBe(0.72);
     expect(render({ scopeKey: "run:other" }).result.current.fraction).toBe(0.72);
+  });
+
+  it("lists the agents' browsers after the Live App and before the showcases, and opens one on request", () => {
+    const { result } = render({ live: true, agents: [agent("attempt-1")] });
+    expect(result.current.sources.map((source) => source.id)).toEqual(["live", "agent:attempt-1", "one"]);
+    expect(result.current.selected?.id).toBe("live");
+    act(() => result.current.show(agentSourceId("attempt-1")));
+    expect(result.current.selected?.id).toBe("agent:attempt-1");
+  });
+
+  it("keeps a watched agent's page as closed once it is gone, until another source is picked", () => {
+    const { result, rerender } = render({ live: true, agents: [agent("attempt-1")] });
+    act(() => result.current.select(agentSourceId("attempt-1")));
+    rerender({ scopeKey: "run:a", live: true, agents: [], showcases: [showcase("one")], loaded: true, splitWidth: WIDE });
+    expect(result.current.selected).toMatchObject({ id: "agent:attempt-1", closed: true });
+    act(() => result.current.select("live"));
+    expect(result.current.sources.map((source) => source.id)).toEqual(["live", "one"]);
+  });
+
+  it("never opens itself or picks an agent's browser on its own, even after it was opened before", () => {
+    rememberOpenChoice("run:a", "open");
+    const { result } = render({ live: false, agents: [agent("attempt-1")], showcases: [] });
+    expect(result.current.layout).toBe("closed");
+    expect(result.current.selected).toBeUndefined();
+    act(() => result.current.show(agentSourceId("attempt-1")));
+    expect(result.current.layout).toBe("docked");
+    expect(result.current.selected?.id).toBe("agent:attempt-1");
   });
 });

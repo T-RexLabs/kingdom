@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { versionPublishedAt, type ShowcaseAnchor, type ShowcaseSource, type ShowcaseVersionView } from "./preview-model";
+import { agentSourceId, versionPublishedAt, type ShowcaseAnchor, type ShowcaseSource, type ShowcaseVersionView } from "./preview-model";
 import type { PreviewState } from "./preview-state";
 
 export type PreviewContextValue = PreviewState & {
@@ -18,6 +18,16 @@ export function usePreview(): PreviewContextValue {
   const preview = useContext(PreviewContext);
   if (!preview) throw new Error("usePreview must be used within PreviewProvider");
   return preview;
+}
+
+/**
+ * Opens the pane on an agent's browser, or nothing where the page has no
+ * Preview or the agent has no page open.
+ */
+export function useAgentBrowser(attemptId: string, open: boolean): (() => void) | undefined {
+  const preview = useContext(PreviewContext);
+  if (!preview || !open) return undefined;
+  return () => preview.show(agentSourceId(attemptId));
 }
 
 export type AnchoredShowcase = { showcase: ShowcaseSource; version: ShowcaseVersionView };

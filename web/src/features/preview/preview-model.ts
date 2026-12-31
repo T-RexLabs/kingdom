@@ -34,12 +34,23 @@ export type LiveAppSource = { kind: "live"; id: typeof LIVE_APP_ID; title: strin
 export const LIVE_APP_ID = "live";
 export const LIVE_APP_SOURCE: LiveAppSource = { kind: "live", id: LIVE_APP_ID, title: "Live App" };
 
-/** What the pane can show: the run's Live App, or a showcase. */
-export type PreviewSource = LiveAppSource | ({ kind: "showcase" } & ShowcaseSource);
+/**
+ * One agent's page in the run's browser, watched live. A page that closed
+ * while someone watched it stays as closed until they pick another source.
+ */
+export type AgentSource = { kind: "agent"; id: string; title: string; attemptId: string; closed?: boolean };
 
-/** The pane's sources: the Live App first when the run has one, then the showcases. */
-export function previewSources(live: boolean, showcases: ShowcaseSource[]): PreviewSource[] {
-  return [...(live ? [LIVE_APP_SOURCE] : []), ...showcases.map((showcase) => ({ kind: "showcase" as const, ...showcase }))];
+/** The pane's id for an agent's browser. */
+export function agentSourceId(attemptId: string) {
+  return `agent:${attemptId}`;
+}
+
+/** What the pane can show: the run's Live App, an agent's browser, or a showcase. */
+export type PreviewSource = LiveAppSource | AgentSource | ({ kind: "showcase" } & ShowcaseSource);
+
+/** The pane's sources: the Live App first when the run has one, then the agents' browsers, then the showcases. */
+export function previewSources(live: boolean, agents: AgentSource[], showcases: ShowcaseSource[]): PreviewSource[] {
+  return [...(live ? [LIVE_APP_SOURCE] : []), ...agents, ...showcases.map((showcase) => ({ kind: "showcase" as const, ...showcase }))];
 }
 
 export type FrameWidth = "desktop" | "tablet" | "mobile";

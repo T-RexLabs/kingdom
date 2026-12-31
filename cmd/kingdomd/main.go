@@ -253,6 +253,7 @@ func run() (exitCode int) {
 		AutonomousApprovalsDefault: &autonomousApprovals,
 		ProviderService:            providerService,
 		Previews:                   runtime.Previews(),
+		Browsers:                   runtime.Browsers(),
 		ProviderModelCatalog:       api.NewOpenCodeProviderModelCatalog(providerService, nil, api.ProviderModelCatalogTTL),
 		ProviderPolicyPath:         bootstrapPaths.ProviderPolicyPath,
 		ProjectRoot:                repoRoot,

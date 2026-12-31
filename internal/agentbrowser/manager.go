@@ -50,9 +50,11 @@ type Runs interface {
 	AttemptActive(ctx context.Context, attemptID string) (bool, error)
 }
 
-// Executables hand out the installed browser, installing it first if needed.
+// Executables hand out the installed browser, installing it first if needed,
+// and say where its install is.
 type Executables interface {
 	Executable(ctx context.Context) (string, error)
+	State() (InstallState, error)
 }
 
 // Config is what a Manager needs.
@@ -215,7 +217,18 @@ func (m *Manager) running(ctx context.Context, b *runBrowser) (*session, error) 
 	s := b.session
 	b.mu.Unlock()
 	if s != nil {
-		return s, nil
+		select {
+		case <-s.browser.Done():
+			// The browser died, as in a crash, and watch has not dealt with
+			// its end yet: wait for that, then start a new one.
+			select {
+			case <-s.ended:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		default:
+			return s, nil
+		}
 	}
 	s, err = m.launch(ctx, b, executable)
 	if err != nil {
