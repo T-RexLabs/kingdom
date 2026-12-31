@@ -132,6 +132,9 @@ func TestToolActivityLabelsNamePageCalls(t *testing.T) {
 		{"page_press", `{"key":"Escape"}`, "Pressing Escape", "Pressed Escape"},
 		{"page_resize", `{"width":390,"height":844}`, "Resizing the page to 390×844", "Resized the page to 390×844"},
 		{"page_console", `{}`, "Reading the page's console", "Read the page's console"},
+		{"page_screenshot", `{}`, "Taking a screenshot", "Took a screenshot"},
+		{"page_screenshot", `{"fullPage":true}`, "Taking a screenshot of the full page", "Took a screenshot of the full page"},
+		{"page_screenshot", `{"ref":"e3"}`, "Taking a screenshot of an element", "Took a screenshot of an element"},
 	} {
 		// A call whose input has not arrived yet reads whole too.
 		if label := ToolActivityLabel(test.tool, "pending", "", ""); strings.HasSuffix(label, " to") || !strings.Contains(label, " ") {

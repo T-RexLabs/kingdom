@@ -12,21 +12,15 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// ScreenshotFormat is what a screenshot is for.
-type ScreenshotFormat int
-
+// A capture is bounded, whatever the page: one that grows without end, such
+// as one that loads more as it scrolls, or overflows sideways, still gives a
+// screenshot of a size Kingdom can decode and keep. A larger area is cut to
+// its top left.
 const (
-	// FormatPNG is lossless at the page's own size, for evidence.
-	FormatPNG ScreenshotFormat = iota
-	// FormatModelJPEG is a JPEG whose long edge is at most modelLongEdge
-	// pixels: models scale larger images down anyway, so more pixels cost
-	// tokens and show them nothing.
-	FormatModelJPEG
-)
-
-const (
-	modelLongEdge    = 1568
-	modelJPEGQuality = 80
+	maxCaptureWidth  = maxViewport
+	maxCaptureHeight = 8000
+	// maxCapturePixels bounds the area, so the widest capture is shorter.
+	maxCapturePixels = 12_000_000
 )
 
 // ScreenshotOptions choose what a screenshot shows: the viewport, the whole
@@ -34,18 +28,27 @@ const (
 type ScreenshotOptions struct {
 	FullPage bool
 	Ref      string
-	Format   ScreenshotFormat
+}
+
+// Screenshot is a lossless PNG of what the page shows, at one image pixel per
+// CSS pixel.
+type Screenshot struct {
+	PNG           []byte
+	Width, Height int
+	// Cut is set when the page or element was larger than a capture may be,
+	// so the screenshot shows its top left.
+	Cut bool
 }
 
 // Screenshot captures the page.
-func (t *Tab) Screenshot(ctx context.Context, options ScreenshotOptions) ([]byte, error) {
+func (t *Tab) Screenshot(ctx context.Context, options ScreenshotOptions) (Screenshot, error) {
 	if options.FullPage && options.Ref != "" {
-		return nil, errors.New("a screenshot shows the full page or an element, not both")
+		return Screenshot{}, errors.New("a screenshot shows the full page or an element, not both")
 	}
-	return run(t, ctx, chromedp.Action[[]byte](func(ctx context.Context, target *chromedp.Target) ([]byte, error) {
+	return run(t, ctx, chromedp.Action[Screenshot](func(ctx context.Context, target *chromedp.Target) (Screenshot, error) {
 		metrics, err := cdp.Call(ctx, target, page.GetLayoutMetrics, cdp.Empty{})
 		if err != nil {
-			return nil, fmt.Errorf("measure the page: %w", err)
+			return Screenshot{}, fmt.Errorf("measure the page: %w", err)
 		}
 		visual := metrics.CSSVisualViewport
 		clip := page.Viewport{X: visual.PageX, Y: visual.PageY, Width: visual.ClientWidth, Height: visual.ClientHeight}
@@ -54,26 +57,30 @@ func (t *Tab) Screenshot(ctx context.Context, options ScreenshotOptions) ([]byte
 			clip = page.Viewport{Width: metrics.CSSContentSize.Width, Height: metrics.CSSContentSize.Height}
 		case options.Ref != "":
 			if clip, err = t.elementClip(ctx, target, options.Ref); err != nil {
-				return nil, err
+				return Screenshot{}, err
 			}
 		}
 		clip.X, clip.Y = math.Round(clip.X), math.Round(clip.Y)
 		clip.Width, clip.Height = math.Round(clip.Width), math.Round(clip.Height)
 		if clip.Width < 1 || clip.Height < 1 {
-			return nil, errors.New("there is nothing to capture: the area is empty")
+			return Screenshot{}, errors.New("there is nothing to capture: the area is empty")
+		}
+		cut := false
+		if clip.Width > maxCaptureWidth {
+			clip.Width, cut = maxCaptureWidth, true
+		}
+		if most := math.Min(maxCaptureHeight, math.Floor(maxCapturePixels/clip.Width)); clip.Height > most {
+			clip.Height, cut = most, true
 		}
 		clip.Scale = 1
-		params := page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng, Clip: &clip, CaptureBeyondViewport: &options.FullPage}
-		if options.Format == FormatModelJPEG {
-			quality := int64(modelJPEGQuality)
-			params.Format, params.Quality = page.CaptureScreenshotFormatJpeg, &quality
-			clip.Scale = math.Min(1, modelLongEdge/math.Max(clip.Width, clip.Height))
-		}
-		shot, err := cdp.Call(ctx, target, page.CaptureScreenshot, params)
+		// The page or an element can reach past the viewport, which the
+		// browser paints only when asked to; a viewport shot never does.
+		beyond := options.FullPage || options.Ref != ""
+		shot, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng, Clip: &clip, CaptureBeyondViewport: &beyond})
 		if err != nil {
-			return nil, fmt.Errorf("capture the page: %w", err)
+			return Screenshot{}, fmt.Errorf("capture the page: %w", err)
 		}
-		return shot.Data, nil
+		return Screenshot{PNG: shot.Data, Width: int(clip.Width), Height: int(clip.Height), Cut: cut}, nil
 	}))
 }
 

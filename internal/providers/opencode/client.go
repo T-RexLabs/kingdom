@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -168,6 +169,31 @@ func (r locationResponse[T]) validate(directory, operation string) error {
 		return &ProtocolError{Operation: operation, Cause: errors.New("missing data or mismatched location")}
 	}
 	return nil
+}
+
+// AcceptsImages reports whether the location's model takes images as input,
+// as OpenCode lists its capabilities. A model OpenCode does not list takes
+// none.
+func (c *Client) AcceptsImages(ctx context.Context, directory string, ref ModelRef) (bool, error) {
+	var models locationResponse[struct {
+		ID           string `json:"id"`
+		ProviderID   string `json:"providerID"`
+		Capabilities struct {
+			Input []string `json:"input"`
+		} `json:"capabilities"`
+	}]
+	if err := c.get(ctx, "/api/model", directory, &models); err != nil {
+		return false, err
+	}
+	if err := models.validate(directory, "models"); err != nil {
+		return false, err
+	}
+	for _, model := range *models.Data {
+		if model.ProviderID == ref.ProviderID && model.ID == ref.ID {
+			return slices.Contains(model.Capabilities.Input, "image"), nil
+		}
+	}
+	return false, nil
 }
 
 // Models returns the location's enabled, available models. The stock endpoint

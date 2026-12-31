@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -155,6 +156,19 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		return Prepared{}, fmt.Errorf("model must name a provider and a model")
 	}
 	model := ModelRef{ProviderID: providerID, ID: modelID, Variant: req.Variant}
+	// A screenshot shows the model an image, so only a model that accepts
+	// images is offered one; every other page tool works for every model.
+	// When OpenCode can't say, the agent goes without screenshots rather
+	// than without its step.
+	if slices.Contains(actions, "page") {
+		images, err := started.client.AcceptsImages(ctx, directory, model)
+		if err != nil {
+			slog.Warn("offering no screenshots: the model's capabilities are unknown", "model", req.Model, "error", err)
+		}
+		if images {
+			actions = append(actions, "screenshot")
+		}
+	}
 	if req.ResumeFrom != nil {
 		if err := s.verifyResumeCheckpoint(ctx, req); err != nil {
 			return Prepared{}, err

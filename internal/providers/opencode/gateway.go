@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"kingdom/internal/agentbrowser"
+	"kingdom/internal/captures"
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
@@ -76,7 +79,7 @@ type pageInvocation struct {
 
 // PageTools run page tool calls in the browser of the call's run.
 type PageTools interface {
-	Act(ctx context.Context, call agentbrowser.Call) (string, error)
+	Act(ctx context.Context, call agentbrowser.Call) (agentbrowser.Result, error)
 }
 
 type commandCancellation struct {
@@ -218,7 +221,7 @@ func (g *gateway) finish(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	// The tool has ended even if its receipt cannot be recorded yet.
 	g.commands.finishFileTool(receipt.Identity, receipt.GrantID)
-	if err := g.authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
+	if err := g.authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt(), nil); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"acknowledged": true}, nil
@@ -283,22 +286,48 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 		return nil, err
 	}
 	if !grant.Execute {
+		if in.Tool == agenttools.PageScreenshot {
+			return nil, errors.New("this screenshot was already taken; call page_screenshot again to take another")
+		}
 		return nil, errors.New("this page call already ran; call page_snapshot to see the page")
 	}
-	text, failure := "", errors.New("page tools work only in a run")
+	result, failure := agentbrowser.Result{}, errors.New("page tools work only in a run")
 	if owner.Kind == providerrequest.OwnerRun {
-		text, failure = pages.Act(ctx, agentbrowser.Call{RunID: owner.RunID, AttemptID: owner.AttemptID, Tool: in.Tool, Input: in.Input})
+		result, failure = pages.Act(ctx, agentbrowser.Call{RunID: owner.RunID, AttemptID: owner.AttemptID, Tool: in.Tool, Input: in.Input})
 	}
 	outcome, started := "completed", true
 	if failure != nil {
 		outcome = "failed"
 	}
 	receipt := providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: outcome, Started: &started}
-	if err := g.authority.FinishTool(context.WithoutCancel(ctx), in.Identity, receipt); err != nil {
-		return nil, errors.Join(failure, err)
+	// A screenshot is kept with the receipt, so it exists exactly when its
+	// call completed.
+	var keep func(context.Context, *sql.Tx, time.Time) error
+	var keepErr error
+	if capture := result.Capture; failure == nil && capture != nil {
+		keep = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+			_, keepErr = captures.Record(ctx, tx, captures.Shot{
+				GrantID: grant.ID, RunID: owner.RunID, AttemptID: owner.AttemptID, MessageID: in.MessageID, CallID: in.CallID,
+				Address: capture.Address, Title: capture.Title, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
+			}, now)
+			return keepErr
+		}
+	}
+	finishCtx := context.WithoutCancel(ctx)
+	if err := g.authority.FinishTool(finishCtx, in.Identity, receipt, keep); err != nil {
+		if keepErr == nil {
+			return nil, errors.Join(failure, err)
+		}
+		// The screenshot could not be kept, so the call failed.
+		receipt.Outcome = "failed"
+		return nil, errors.Join(fmt.Errorf("keep the screenshot: %w", keepErr), g.authority.FinishTool(finishCtx, in.Identity, receipt, nil))
 	}
 	if failure != nil {
 		return nil, failure
 	}
-	return map[string]string{"text": text}, nil
+	response := map[string]string{"text": result.Text}
+	if len(result.Image) > 0 {
+		response["image"] = base64.StdEncoding.EncodeToString(result.Image)
+	}
+	return response, nil
 }

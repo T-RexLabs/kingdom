@@ -91,7 +91,7 @@ func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...s
 				return opencode.ExecuteResponse{}, err
 			}
 			started := true
-			if err := requests.authority.FinishTool(ctx, binding.Identity, providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}); err != nil {
+			if err := requests.authority.FinishTool(ctx, binding.Identity, providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}, nil); err != nil {
 				return opencode.ExecuteResponse{}, err
 			}
 			digests, err := providerexecution.ToolInputDigests(input)

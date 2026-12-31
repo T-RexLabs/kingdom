@@ -79,6 +79,7 @@ export const runQueryKeys = {
 	timelineRoot: (runId: string) => ["runs", runId, "timeline"] as const,
 	timeline: (runId: string, limit: number) => ["runs", runId, "timeline", limit] as const,
 	showcases: (runId: string) => ["runs", runId, "showcases"] as const,
+	captures: (runId: string) => ["runs", runId, "captures"] as const,
 	preview: (runId: string) => ["runs", runId, "preview"] as const,
 
 };
@@ -95,6 +96,7 @@ export type RunQuerySurface =
 	| "executions"
 	| "timeline"
 	| "showcases"
+	| "captures"
 	| "preview";
 
 interface RunDetailRecoveryInvalidation {
@@ -111,6 +113,7 @@ const RUN_DETAIL_RECOVERY_SURFACES: readonly RunQuerySurface[] = [
 	"executions",
 	"timeline",
 	"showcases",
+	"captures",
 ];
 
 function runQuerySurfaceInvalidation(runId: string, surface: RunQuerySurface): RunDetailRecoveryInvalidation {
@@ -131,6 +134,8 @@ function runQuerySurfaceInvalidation(runId: string, surface: RunQuerySurface): R
 			return { queryKey: runQueryKeys.timelineRoot(runId), exact: false };
 		case "showcases":
 			return { queryKey: runQueryKeys.showcases(runId), exact: true };
+		case "captures":
+			return { queryKey: runQueryKeys.captures(runId), exact: true };
 		case "preview":
 			return { queryKey: runQueryKeys.preview(runId), exact: true };
 

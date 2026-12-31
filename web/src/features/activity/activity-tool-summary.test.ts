@@ -35,6 +35,11 @@ describe("quiet tool summaries", () => {
     expect(activityToolSummary(tool({ toolName: "shell", toolTitle: "python3 - <<'PY'…" }))).toBe("Run Command");
     expect(activityToolSummary(tool({ toolName: "shell" }))).toBe("Run Command");
   });
+  it("names what a screenshot covers", () => {
+    expect(activityToolSummary(tool({ toolName: "page_screenshot" }))).toBe("Take Screenshot");
+    expect(activityToolSummary(tool({ toolName: "page_screenshot", toolTitle: "of the full page" }))).toBe("Take Full-Page Screenshot");
+    expect(activityToolSummary(tool({ toolName: "page_screenshot", toolTitle: "of an element" }))).toBe("Take Element Screenshot");
+  });
   it("names page calls without a target by their action alone", () => {
     expect(activityToolSummary(tool({ toolName: "page_click" }))).toBe("Click on Page");
     expect(activityToolSummary(tool({ toolName: "page_snapshot" }))).toBe("Read Page");

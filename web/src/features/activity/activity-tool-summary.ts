@@ -16,8 +16,14 @@ const actions: Record<string, string> = {
   page_press: "Press",
   page_resize: "Resize Page to",
   page_console: "Read Console",
+  page_screenshot: "Take Screenshot",
   todowrite: "Update Tasks",
   todoread: "Read Tasks",
+};
+
+const screenshotSummaries: Record<string, string> = {
+  "of the full page": "Take Full-Page Screenshot",
+  "of an element": "Take Element Screenshot",
 };
 
 /** Tools whose summary names the target Kingdom read, after the action. */
@@ -56,6 +62,8 @@ export function activityToolSummary(item: ActivityItem): string {
     const counts = reportedTaskCounts(name === "todowrite" ? item.inputContent?.preview : item.outputContent?.preview);
     return counts ? `${action} · ${counts.completed} of ${counts.total}` : action;
   }
+  // Kingdom names what a screenshot covers in a fixed phrase.
+  if (name === "page_screenshot") return screenshotSummaries[item.toolTitle ?? ""] ?? action;
   // The status badge reports a failure, so the summary names only the work.
   if (targeted.has(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
   if (!["read", "write", "edit"].includes(name)) return action;

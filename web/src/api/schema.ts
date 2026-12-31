@@ -1314,6 +1314,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{id}/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the screenshots a run's agents took of the pages their work forms. */
+        get: operations["listRunCaptures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{id}/captures/{capture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch one of a run's screenshots as a lossless PNG. */
+        get: operations["getRunCapture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{id}/artifacts/archive": {
         parameters: {
             query?: never;
@@ -3295,6 +3329,30 @@ export interface components {
             summary?: {
                 [key: string]: unknown;
             };
+            /** Format: date-time */
+            created_at: string;
+        };
+        CaptureListResponse: {
+            captures: components["schemas"]["Capture"][];
+        };
+        /** @description A screenshot an agent took of a page its work forms, kept as the lossless image its model was shown a smaller copy of. */
+        Capture: {
+            id: string;
+            /** @description The run attempt whose agent took it. */
+            attempt_id: string;
+            message_id: string;
+            /** @description The page_screenshot call that took it, as the attempt's activity names the call in tool_call_id. */
+            call_id: string;
+            /** @description The page captured, such as http://localhost:51182/about. */
+            address: string;
+            /** @description The page's title when it was captured, empty when it has none. */
+            title: string;
+            width: number;
+            height: number;
+            sha256: string;
+            size_bytes: number;
+            /** @description The API path of the PNG, relative to the API's base. */
+            url: string;
             /** Format: date-time */
             created_at: string;
         };
@@ -7303,6 +7361,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShowcaseListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    listRunCaptures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's screenshots, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    getRunCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RunId"];
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The screenshot. It never changes, so it may be cached for good. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
                 };
             };
             400: components["responses"]["BadRequestError"];

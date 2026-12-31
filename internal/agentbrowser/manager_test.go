@@ -3,11 +3,14 @@
 package agentbrowser
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"os"
 	"os/exec"
@@ -202,13 +205,20 @@ func newBrowserFixture(t *testing.T, idle time.Duration) *browserFixture {
 	return &browserFixture{manager: manager, db: db, previews: previews, runs: runs, state: state, app: app}
 }
 
-func (f *browserFixture) act(t *testing.T, attemptID, tool string, input any) (string, error) {
+func (f *browserFixture) call(t *testing.T, attemptID, tool string, input any) (Result, error) {
 	t.Helper()
 	raw, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return f.manager.Act(t.Context(), Call{RunID: "run_1", AttemptID: attemptID, Tool: tool, Input: raw})
+}
+
+// act is call for the result's text.
+func (f *browserFixture) act(t *testing.T, attemptID, tool string, input any) (string, error) {
+	t.Helper()
+	result, err := f.call(t, attemptID, tool, input)
+	return result.Text, err
 }
 
 func (f *browserFixture) mustAct(t *testing.T, attemptID, tool string, input any) string {
@@ -526,5 +536,37 @@ func TestCloseDoesNotWaitForACallWaitingOnTheInstall(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close waited behind a call waiting on the install")
+	}
+}
+
+// A screenshot shows the model a JPEG of the very capture Kingdom keeps as a
+// lossless PNG, and names the page and what it shows; it takes no snapshot.
+func TestScreenshotGivesTheModelAnImageAndKeepsTheCapture(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
+	shot, err := f.call(t, "attempt_1", agenttools.PageScreenshot, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shot.Text, `Screenshot of the run's app at /about titled "About": the viewport, 1280×800.`) || strings.Contains(shot.Text, "Snapshot:") {
+		t.Fatalf("screenshot text:\n%s", shot.Text)
+	}
+	if shot.Capture == nil || shot.Capture.Width != 1280 || shot.Capture.Height != 800 || shot.Capture.Address != f.app+"/about" || shot.Capture.Title != "About" {
+		t.Fatalf("capture %+v", shot.Capture)
+	}
+	captured, err := png.Decode(bytes.NewReader(shot.Capture.PNG))
+	if err != nil || captured.Bounds().Dx() != 1280 {
+		t.Fatalf("the capture is not the PNG of the viewport: %v", err)
+	}
+	seen, err := jpeg.Decode(bytes.NewReader(shot.Image))
+	if err != nil || seen.Bounds().Size() != captured.Bounds().Size() {
+		t.Fatalf("the model's image is not the capture as a JPEG: %v", err)
+	}
+	full, err := f.call(t, "attempt_1", agenttools.PageScreenshot, map[string]any{"fullPage": true})
+	if err != nil || !strings.Contains(full.Text, ": the full page, 1280×") {
+		t.Fatalf("full page: %v\n%s", err, full.Text)
+	}
+	if _, err := f.call(t, "attempt_1", agenttools.PageScreenshot, map[string]any{"fullPage": true, "ref": "e1"}); err == nil {
+		t.Fatal("a full-page element screenshot was taken")
 	}
 }

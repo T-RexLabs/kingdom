@@ -6,8 +6,10 @@ import type { components } from "@/api/schema";
 import type { ActivityGap } from "@/api/activity-history";
 import { MarkdownBlock } from "@/components/ui/markdown-block";
 import { activityToolBadge, activityToolSummary, type ActivityToolBadge } from "./activity-tool-summary";
+import { useActivityCapture } from "./activity-capture-model";
 import { ActivityChecklist } from "./activity-checklist";
 import type { ActivityContent, ActivityItem } from "./activity-view";
+import { CaptureThumbnail } from "./capture-thumbnail";
 import {
   initialActivityPosition,
   reconcileActivityPosition,
@@ -226,69 +228,72 @@ function ActivityHistoryRow({
 }) {
   const checklistTool = item.kind === "tool" ? item.toolName?.toLowerCase() : undefined;
   const badge = item.kind === "tool" ? activityToolBadge(item.toolStatus, hasEnded) : undefined;
+  const shot = useActivityCapture(item);
   if (item.kind === "thinking") {
     return <div data-activity-event={item.eventId} className="py-2">
       <ActivityContentReader label="Provider Reasoning" presentation="reasoning" content={item.reasoningContent ?? { availability: "not_provided" }} open={expanded.row ?? false} onOpenChange={(open) => setExpanded("row", open)} />
     </div>;
   }
   return (
-    <details
-      data-activity-event={item.eventId}
-      open={expanded.row ?? false}
-      onToggle={(event) => {
-        if (event.target === event.currentTarget)
-          setExpanded("row", event.currentTarget.open);
-      }}
-      className="py-1 text-foreground-muted"
-    >
-      <summary className="min-h-9 cursor-pointer py-2 text-[13px] marker:text-foreground-subtle">
-        <span className="inline-block max-w-[90%] truncate align-bottom">
-          {item.kind === "tool" ? activityToolSummary(item) : item.label}
-        </span>
-        {badge && (
-          <span
-            aria-label={badge.tone === "active" ? "Tool running" : undefined}
-            className={`ml-2 text-xs ${badgeTone[badge.tone]}`}
-          >
-            {badge.label}
+    <div data-activity-event={item.eventId}>
+      <details
+        open={expanded.row ?? false}
+        onToggle={(event) => {
+          if (event.target === event.currentTarget)
+            setExpanded("row", event.currentTarget.open);
+        }}
+        className="py-1 text-foreground-muted"
+      >
+        <summary className="min-h-9 cursor-pointer py-2 text-[13px] marker:text-foreground-subtle">
+          <span className="inline-block max-w-[90%] truncate align-bottom">
+            {item.kind === "tool" ? activityToolSummary(item) : item.label}
           </span>
-        )}
-      </summary>
-      {expanded.row && (
-        <div className="space-y-3 py-3 pl-4">
-          {item.kind === "message" && (
-            <ActivityContentReader
-              label="Observed Message"
-              presentation="message"
-              content={item.messageContent ?? { availability: "not_provided" }}
-            />
+          {badge && (
+            <span
+              aria-label={badge.tone === "active" ? "Tool running" : undefined}
+              className={`ml-2 text-xs ${badgeTone[badge.tone]}`}
+            >
+              {badge.label}
+            </span>
           )}
-          {item.kind === "tool" ? (
-            <>
+        </summary>
+        {expanded.row && (
+          <div className="space-y-3 py-3 pl-4">
+            {item.kind === "message" && (
               <ActivityContentReader
-                label="Input"
-                open={expanded.input ?? false}
-                onOpenChange={(open) => setExpanded("input", open)}
-                content={item.inputContent ?? { availability: "not_provided" }}
-                checklist={checklistTool === "todowrite"}
+                label="Observed Message"
+                presentation="message"
+                content={item.messageContent ?? { availability: "not_provided" }}
               />
-              <ActivityContentReader
-                label="Output"
-                open={expanded.output ?? false}
-                onOpenChange={(open) => setExpanded("output", open)}
-                content={item.outputContent ?? { availability: "not_provided" }}
-                checklist={checklistTool === "todoread"}
-              />
-            </>
-          ) : null}
-          {item.kind === "progress" && item.detail ? (
-            <p className="whitespace-pre-wrap text-xs text-foreground-subtle">
-              {item.detail}
-            </p>
-          ) : null}
-        </div>
-      )}
-    </details>
+            )}
+            {item.kind === "tool" ? (
+              <>
+                <ActivityContentReader
+                  label="Input"
+                  open={expanded.input ?? false}
+                  onOpenChange={(open) => setExpanded("input", open)}
+                  content={item.inputContent ?? { availability: "not_provided" }}
+                  checklist={checklistTool === "todowrite"}
+                />
+                <ActivityContentReader
+                  label="Output"
+                  open={expanded.output ?? false}
+                  onOpenChange={(open) => setExpanded("output", open)}
+                  content={item.outputContent ?? { availability: "not_provided" }}
+                  checklist={checklistTool === "todoread"}
+                />
+              </>
+            ) : null}
+            {item.kind === "progress" && item.detail ? (
+              <p className="whitespace-pre-wrap text-xs text-foreground-subtle">
+                {item.detail}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </details>
+      {shot && <CaptureThumbnail capture={shot.capture} onOpen={shot.open} />}
+    </div>
   );
 }
 

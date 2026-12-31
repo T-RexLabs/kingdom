@@ -9,6 +9,7 @@ import {
 import { RunFinalResponse } from "./run-conversation";
 import { hasSettledResponse } from "./run-conversation-state";
 import { ActivityHistory } from "@/features/activity/activity-history";
+import { ActivityCapturesProvider } from "@/features/activity/activity-captures";
 import { ActivityDisclosure } from "@/features/activity/activity-disclosure";
 import { ActivitySources } from "@/features/activity/activity-sources";
 import { selectLiveRunActivity, useLiveRunActivity } from "./run-live-activity";
@@ -96,95 +97,97 @@ function RunAttemptActivity({
       </p>
     );
   return (
-    <section ref={activityRef} className="flex h-full min-h-0 flex-col gap-2" aria-label="Provider activity">
-      <h3 className="sr-only">Provider Activity</h3>
-      {showPhase && (
-        <p role="status" className="py-2 text-sm text-foreground-muted">
-          {phaseLabel}
-        </p>
-      )}
-      {durable.isLoading && (
-        <p className="py-2 text-xs text-foreground-muted">Loading activity…</p>
-      )}
-      {durable.isError && (
-        <p role="alert" className="text-xs text-status-failed">
-          Activity could not be loaded.{" "}
-          <button
-            type="button"
-            className="min-h-9 underline"
-            onClick={() => void durable.refetch()}
-          >
-            Retry Activity
-          </button>
-        </p>
-      )}
-      {isRunning && !showPhase && !hasHistory && !durable.isLoading && !durable.isError && (
-        <p role="status" className="py-6 text-sm text-foreground-muted">
-          Waiting for provider activity.
-        </p>
-      )}
-      {!isRunning &&
-        !showPhase &&
-        !durable.isLoading &&
-        !durable.isError &&
-        !conversationItems.length &&
-        !hasSettledResponse(detail) && (
-          <p className="py-6 text-sm text-foreground-muted">
-            {durable.gaps.length > 0
-              ? "No thinking or tool calls appear in this loaded window. Load earlier events below."
-              : isQueuedExecutionStatus(status)
-                ? "This attempt is queued. Provider activity will appear when it starts."
-                : hasFinished
-                  ? "No thinking, tool activity, or settled response is available for this attempt."
-                  : "No provider activity has been recorded yet."}
+    <ActivityCapturesProvider runId={runId} attemptId={attemptId}>
+      <section ref={activityRef} className="flex h-full min-h-0 flex-col gap-2" aria-label="Provider activity">
+        <h3 className="sr-only">Provider Activity</h3>
+        {showPhase && (
+          <p role="status" className="py-2 text-sm text-foreground-muted">
+            {phaseLabel}
           </p>
         )}
-      {liveItems.some(
-        (item) => item.sequence > (durable.data?.snapshotThrough ?? 0),
-      ) && (
-        <p className="text-xs text-foreground-muted">
-          New live activity is awaiting durable reconciliation.
-        </p>
-      )}
-      {hasHistory && !folded && (
-        <div className="min-h-0 flex-1">
-          <ActivityHistory
-            fill
-            scopeKey={JSON.stringify([runId, attemptId])}
-            items={conversationItems}
-            hasEnded={hasFinished}
-            gaps={durable.gaps}
-            isLoadingMore={durable.isLoadingMore}
-            loadError={durable.loadError}
-            loadMore={durable.loadMore}
-          />
-        </div>
-      )}
-      {/* While the history streams it owns the space; once folded, the work,
-          response and sources scroll together. */}
-      <div
-        className={
-          hasHistory && !folded
-            ? "max-h-[45%] shrink-0 overflow-y-auto"
-            : "min-h-0 flex-1 space-y-2 overflow-y-auto"
-        }
-      >
-        {hasHistory && folded && (
-          <ActivityDisclosure
-            scopeKey={JSON.stringify([runId, attemptId])}
-            items={conversationItems}
-            hasEnded={hasFinished}
-            gaps={durable.gaps}
-            isLoadingMore={durable.isLoadingMore}
-            loadError={durable.loadError}
-            loadMore={durable.loadMore}
-            isLive={false}
-          />
+        {durable.isLoading && (
+          <p className="py-2 text-xs text-foreground-muted">Loading activity…</p>
         )}
-        <RunFinalResponse key={attemptId} detail={detail} />
-        <ShowcaseCards anchor={attemptId ? { attemptId } : null} />
-        <ActivitySources sources={state.sources} />
-      </div>
-    </section>
+        {durable.isError && (
+          <p role="alert" className="text-xs text-status-failed">
+            Activity could not be loaded.{" "}
+            <button
+              type="button"
+              className="min-h-9 underline"
+              onClick={() => void durable.refetch()}
+            >
+              Retry Activity
+            </button>
+          </p>
+        )}
+        {isRunning && !showPhase && !hasHistory && !durable.isLoading && !durable.isError && (
+          <p role="status" className="py-6 text-sm text-foreground-muted">
+            Waiting for provider activity.
+          </p>
+        )}
+        {!isRunning &&
+          !showPhase &&
+          !durable.isLoading &&
+          !durable.isError &&
+          !conversationItems.length &&
+          !hasSettledResponse(detail) && (
+            <p className="py-6 text-sm text-foreground-muted">
+              {durable.gaps.length > 0
+                ? "No thinking or tool calls appear in this loaded window. Load earlier events below."
+                : isQueuedExecutionStatus(status)
+                  ? "This attempt is queued. Provider activity will appear when it starts."
+                  : hasFinished
+                    ? "No thinking, tool activity, or settled response is available for this attempt."
+                    : "No provider activity has been recorded yet."}
+            </p>
+          )}
+        {liveItems.some(
+          (item) => item.sequence > (durable.data?.snapshotThrough ?? 0),
+        ) && (
+          <p className="text-xs text-foreground-muted">
+            New live activity is awaiting durable reconciliation.
+          </p>
+        )}
+        {hasHistory && !folded && (
+          <div className="min-h-0 flex-1">
+            <ActivityHistory
+              fill
+              scopeKey={JSON.stringify([runId, attemptId])}
+              items={conversationItems}
+              hasEnded={hasFinished}
+              gaps={durable.gaps}
+              isLoadingMore={durable.isLoadingMore}
+              loadError={durable.loadError}
+              loadMore={durable.loadMore}
+            />
+          </div>
+        )}
+        {/* While the history streams it owns the space; once folded, the work,
+            response and sources scroll together. */}
+        <div
+          className={
+            hasHistory && !folded
+              ? "max-h-[45%] shrink-0 overflow-y-auto"
+              : "min-h-0 flex-1 space-y-2 overflow-y-auto"
+          }
+        >
+          {hasHistory && folded && (
+            <ActivityDisclosure
+              scopeKey={JSON.stringify([runId, attemptId])}
+              items={conversationItems}
+              hasEnded={hasFinished}
+              gaps={durable.gaps}
+              isLoadingMore={durable.isLoadingMore}
+              loadError={durable.loadError}
+              loadMore={durable.loadMore}
+              isLive={false}
+            />
+          )}
+          <RunFinalResponse key={attemptId} detail={detail} />
+          <ShowcaseCards anchor={attemptId ? { attemptId } : null} />
+          <ActivitySources sources={state.sources} />
+        </div>
+      </section>
+    </ActivityCapturesProvider>
   );
 }

@@ -13,8 +13,15 @@ The builder, the reviewer and the validators can look at the pages their work fo
 | `page_press` | Presses one key, such as Enter, Tab or Escape. |
 | `page_resize` | Sets the page's size, such as 390 pixels wide for a phone. A page starts at 1280 by 800. |
 | `page_console` | Reads the page's console errors, failed loads and dialogs since the agent's last page call. |
+| `page_screenshot` | Shows the agent's model an image of the viewport, the whole page, or one element. Offered only when the run's model accepts images. |
 
-Every result names the page and its size, lists the console errors since the agent's last page call, and, except for `page_console`, gives the page's accessibility snapshot. In the snapshot each element an agent can act on has a ref, such as `e12`, which the next click or typing names. A page's text is marked as untrusted data, not instructions. Agent Activity shows each call by what it did, such as Opened /settings or Typed ada@example.com.
+Every result names the page and its size, lists the console errors since the agent's last page call, and, except for `page_console` and `page_screenshot`, gives the page's accessibility snapshot. In the snapshot each element an agent can act on has a ref, such as `e12`, which the next click or typing names. A page's text is marked as untrusted data, not instructions. Agent Activity shows each call by what it did, such as Opened /settings or Typed ada@example.com.
+
+## Screenshots
+
+A screenshot is captured once. The model sees a JPEG of it, scaled so its long edge is at most 1568 pixels, since models scale larger images down anyway. Kingdom keeps the lossless PNG of the same capture with the call's receipt, as evidence. Agent Activity shows it under the call that took it, named by the page's title. A click opens it at full size, with the attempt's other screenshots one arrow key away. A page or element larger than 8000 pixels tall, 4096 wide or 12 million pixels in all is cut to its top left.
+
+Kingdom offers `page_screenshot` only when OpenCode lists image input among the model's capabilities. A model that takes text only still has every other page tool. The image the model saw stays in the request's stored evidence, twice, as OpenCode's events and messages carry it.
 
 ## What It Can Reach
 
