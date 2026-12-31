@@ -894,13 +894,13 @@ func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
 	for role, phrases := range map[string][]string{
 		"builder": {
 			"Take direction in this order: what the user asked for in the work order, the existing app's design",
-			"a conflict with the request is an Open Item, not a redesign",
-			"Look at a few real products of the same kind on the web for patterns, never to copy them.",
+			"the request wins, and your report says what you changed",
+			"When you can reach the web, look at a few real products of the same kind for patterns, never to copy them.",
 			"Leave out slogans and taglines, eyebrow labels and subtitles that only restate a heading, motivational quotes",
 			"When you can take screenshots, judge how they look from them",
 		},
-		"ux-reviewer": {"take one of each page and state you judge at each width, and say which you took"},
-		"plan-author": {"offer to show the direction as a showcase mockup", "Write the agreed direction into the plan and name the showcase that holds it."},
+		"ux-reviewer": {"take a screenshot of each page and state you judge, at each width, and say which you took"},
+		"plan-author": {"Write the direction into the plan, and name the showcase that holds it when there is one."},
 	} {
 		for _, phrase := range phrases {
 			if !strings.Contains(guidance(role), phrase) {
@@ -910,5 +910,27 @@ func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
 	}
 	if strings.Contains(guidance("reviewer"), "showcase") || strings.Contains(guidance("qa-validator"), "usability") {
 		t.Error("the reviewer or QA still judges how the result looks and feels, which is the UX Reviewer's")
+	}
+}
+
+// Only the planner chat asks the user how the result should look and offers
+// a mockup; the plan step works from what was settled.
+func TestOnlyThePlannerChatOffersAMockup(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const offer = "offer in your context sentences to show the direction as a showcase"
+	for mode, want := range map[string]bool{"reply": true, "formalize": false} {
+		prompt, err := catalog.PlanningSystemPrompt("", "", mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(prompt, offer) != want {
+			t.Errorf("%s mode offers a mockup = %t, want %t", mode, !want, want)
+		}
+	}
+	if strings.Contains(catalog.RolePolicy.Roles["plan-author"].DefaultGuidance, "offer") {
+		t.Error("the plan author's shared guidance tells it to offer, which only the chat can")
 	}
 }
