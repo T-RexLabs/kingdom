@@ -536,7 +536,11 @@ func (o *orchestrationLoop) runShowcasesText(ctx context.Context, runID string) 
 		if !first.FromPlanning {
 			origin = "by the " + strings.ToLower(humanizePromptIdentifier(first.Role))
 		}
-		lines = append(lines, fmt.Sprintf("- %s: version %d, %s", item.Title, newest.Number, origin))
+		line := fmt.Sprintf("- %s: version %d, %s", item.Title, newest.Number, origin)
+		if newest.Number > 1 {
+			line = fmt.Sprintf("- %s: version %d; version 1 %s", item.Title, newest.Number, origin)
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n"), nil
 }

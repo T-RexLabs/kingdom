@@ -312,3 +312,22 @@ func TestTheCrewIsToldTheRunsShowcases(t *testing.T) {
 		}
 	}
 }
+
+// A showcase a step published is listed by who made it, and a later version
+// says where version 1 came from.
+func TestTheCrewIsToldWhoMadeEachShowcase(t *testing.T) {
+	db := testdb.Open(t)
+	seedUXReviewFlowRun(t, db, 2)
+	mustExec(t, db, `INSERT INTO showcases(showcase_id,run_id,title,created_at) VALUES('shc_kept','run_ux_flow','Mockup','2026-03-01T12:00:00Z')`)
+	for version, digest := range map[int]string{1: strings.Repeat("a", 64), 2: strings.Repeat("b", 64)} {
+		mustExec(t, db, `INSERT INTO showcase_versions(showcase_id,version,message_id,call_id,sha256,size_bytes,created_at,html) VALUES('shc_kept',?,'msg',?,?,3,'2026-03-01T12:00:00Z','abc')`, version, fmt.Sprintf("call-%d", version), digest)
+	}
+	loop := orchestrationLoop{db: db}
+	text, err := loop.runShowcasesText(context.Background(), "run_ux_flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "- Mockup: version 2; version 1 from planning" {
+		t.Fatalf("showcases = %q", text)
+	}
+}
