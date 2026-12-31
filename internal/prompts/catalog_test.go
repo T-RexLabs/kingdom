@@ -108,7 +108,7 @@ func TestRoleDutiesStayProtectedAndWorkingMethodsAreEditable(t *testing.T) {
 		{"usability-advisor", "responsible for the practical needs of the people who use the result", "who pays the day-2 cost"},
 		{"builder", "Address every requested rework item and keep what earlier rework asked for; when the two pull against each other, find work that satisfies both.", "Preserve the accepted architecture and public contracts unless the work order changes them."},
 		{"reviewer", "Evaluate submitted implementation against the work order, approved plan, and accepted rework", "whether the chosen implementation shape is sound"},
-		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, usability, accessibility, and operator-visible behavior"},
+		{"qa-validator", "responsible for whether the implementation behaves as required for the people who use it", "Validate functional behavior, regressions, accessibility, and operator-visible behavior"},
 		{"security-validator", "Validate those failure modes with actual evidence within policy limits.", "Exercise hostile inputs and negative paths"},
 		{"ux-reviewer", "Evaluate the submitted result by using it as those people would", "Use the result as a newcomer would."},
 	}
@@ -880,5 +880,58 @@ func TestGatesAreToldToCheckTheirEarlierRoundsFirst(t *testing.T) {
 		if got := strings.Count(prompt, rule); got != map[bool]int{true: 1, false: 0}[tc.told] {
 			t.Errorf("%s is told the earlier-rounds rule %d times, want told=%t", tc.role, got, tc.told)
 		}
+	}
+}
+
+// What people use is built and judged against the user's direction and
+// checked with screenshots; each role keeps its own part of it.
+func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guidance := func(role string) string { return catalog.RolePolicy.Roles[role].DefaultGuidance }
+	for role, phrases := range map[string][]string{
+		"builder": {
+			"Take direction in this order: what the user asked for in the work order, the existing app's design",
+			"the request wins, and your report says what you changed",
+			"When you can reach the web, look at a few real products of the same kind for patterns, never to copy them.",
+			"Leave out slogans and taglines, eyebrow labels and subtitles that only restate a heading, motivational quotes",
+			"When you can take screenshots, judge how they look from them",
+			"a device repeated on every section, such as the same small label over each heading or one coloured word in each headline, reads as a template",
+		},
+		"ux-reviewer": {"take a screenshot of each page and state you judge, at each width, and say which you took", "the same flourish repeated on every section, so the page reads as a template", "covered by decoration"},
+		"plan-author": {"Write the direction into the plan, including what makes the look specific to this subject"},
+	} {
+		for _, phrase := range phrases {
+			if !strings.Contains(guidance(role), phrase) {
+				t.Errorf("%s guidance does not say %q", role, phrase)
+			}
+		}
+	}
+	if strings.Contains(guidance("reviewer"), "showcase") || strings.Contains(guidance("qa-validator"), "usability") {
+		t.Error("the reviewer or QA still judges how the result looks and feels, which is the UX Reviewer's")
+	}
+}
+
+// Only the planner chat asks the user how the result should look and offers
+// a mockup; the plan step works from what was settled.
+func TestOnlyThePlannerChatOffersAMockup(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const offer = "end your context sentences with one that offers to show the direction as a showcase mockup"
+	for mode, want := range map[string]bool{"reply": true, "formalize": false} {
+		prompt, err := catalog.PlanningSystemPrompt("", "", mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(prompt, offer) != want {
+			t.Errorf("%s mode offers a mockup = %t, want %t", mode, !want, want)
+		}
+	}
+	if strings.Contains(catalog.RolePolicy.Roles["plan-author"].DefaultGuidance, "offer") {
+		t.Error("the plan author's shared guidance tells it to offer, which only the chat can")
 	}
 }

@@ -172,8 +172,8 @@ func (r locationResponse[T]) validate(directory, operation string) error {
 }
 
 // AcceptsImages reports whether the location's model takes images as input,
-// as OpenCode lists its capabilities. A model OpenCode does not list takes
-// none.
+// as OpenCode lists its capabilities. A model the location does not list has
+// unknown capabilities, which is an error.
 func (c *Client) AcceptsImages(ctx context.Context, directory string, ref ModelRef) (bool, error) {
 	var models locationResponse[struct {
 		ID           string `json:"id"`
@@ -193,7 +193,7 @@ func (c *Client) AcceptsImages(ctx context.Context, directory string, ref ModelR
 			return slices.Contains(model.Capabilities.Input, "image"), nil
 		}
 	}
-	return false, nil
+	return false, fmt.Errorf("OpenCode does not list model %s/%s at this location", ref.ProviderID, ref.ID)
 }
 
 // Models returns the location's enabled, available models. The stock endpoint

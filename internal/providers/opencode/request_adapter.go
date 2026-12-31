@@ -161,8 +161,12 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	// images is offered one, and the planner a run's stored ones; every
 	// other page and run tool works for every model. When OpenCode can't
 	// say, the agent goes without screenshots rather than without its step.
+	// A model's capabilities are the same in every folder, since workspace
+	// configuration is disabled, so they are read at the service's own folder,
+	// where Kingdom lists models and which OpenCode has loaded; a folder it has
+	// only just met, such as a review's private copy, may list none yet.
 	if slices.Contains(actions, "page") {
-		images, err := started.client.AcceptsImages(ctx, directory, model)
+		images, err := started.client.AcceptsImages(ctx, s.workDir, model)
 		if err != nil {
 			slog.Warn("offering no screenshots: the model's capabilities are unknown", "model", req.Model, "error", err)
 		}

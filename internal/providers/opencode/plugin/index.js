@@ -30,7 +30,7 @@ const PAGE_TOOLS = [
     name: "open",
     permission: "page_open",
     description:
-      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. This browser reaches only the run's app and showcases, so what the page loads from the internet, such as a web font, does not load here, though it does in a person's browser. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
+      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. This browser reaches only the run's app and showcases, so what the page loads from the internet, such as a web font, does not load here, though it does in a person's browser. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {
@@ -97,7 +97,7 @@ const PAGE_TOOLS = [
     // Only a profile whose model accepts images is granted this action.
     permission: "screenshot",
     description:
-      "Look at the page you have open as an image: the viewport, the whole page, or one element. Use it to check how the page looks to a person, such as its layout, spacing, colors and what overflows. A very large page or element is cut to its top left, and a large image is scaled down for you, so for detail look at the viewport or an element.",
+      "Look at the page you have open as an image: the viewport, the whole page, or one element. It shows how the page looks to a person, which the snapshot does not: its layout, spacing, colors, fonts and what overflows. A very large page or element is cut to its top left, and a large image is scaled down for you, so for detail look at the viewport or an element.",
     input: {
       type: "object",
       properties: {
@@ -130,7 +130,7 @@ const RUN_TOOLS = [
     name: "open",
     permission: "runs",
     description:
-      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. This browser reaches only the run's app and showcases. Returns the page's accessibility snapshot, in which each element you can act on has a ref such as e12.",
+      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. This browser reaches only the run's app and showcases. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {
