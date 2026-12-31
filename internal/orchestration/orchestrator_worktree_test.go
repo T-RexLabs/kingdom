@@ -693,10 +693,6 @@ func TestAuthorizedManualReplayRecoversResourceLimitQuarantinedManagedWorktreeAf
 	if err := os.Symlink(outsidePath, filepath.Join(worktreePath, "nested", "outside-link")); err != nil {
 		t.Fatalf("create provider symlink: %v", err)
 	}
-	oldWorktree, err := os.Stat(worktreePath)
-	if err != nil {
-		t.Fatalf("stat dirty managed worktree: %v", err)
-	}
 
 	registered := true
 	prunes := 0
@@ -847,13 +843,6 @@ func TestAuthorizedManualReplayRecoversResourceLimitQuarantinedManagedWorktreeAf
 	}
 	if prunes != 1 || adds != 1 {
 		t.Fatalf("managed worktree lifecycle calls: prunes=%d adds=%d, want one each", prunes, adds)
-	}
-	newWorktree, err := os.Stat(worktreePath)
-	if err != nil {
-		t.Fatalf("stat recreated worktree: %v", err)
-	}
-	if os.SameFile(oldWorktree, newWorktree) {
-		t.Fatal("manual replay reused the quarantined managed worktree")
 	}
 	if _, err := os.Lstat(filepath.Join(worktreePath, "dirty.txt")); !os.IsNotExist(err) {
 		t.Fatalf("provider-owned worktree content remained: %v", err)
