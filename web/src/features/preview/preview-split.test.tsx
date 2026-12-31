@@ -43,9 +43,9 @@ const list: ShowcaseListResponse = {
   ],
 };
 
-function renderPage(children: ReactNode = null) {
+function renderPage(children: ReactNode = null, showcases: ShowcaseListResponse = list) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(showcasesQueryKey(scope), list);
+  client.setQueryData(showcasesQueryKey(scope), showcases);
   return render(
     <QueryClientProvider client={client}>
       <TestThemeProvider>
@@ -113,6 +113,13 @@ describe("PreviewSplit", () => {
     expect(screen.queryByRole("button", { name: "Page Action" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Restore preview" }));
     expect(pane().querySelector("iframe")).toBe(frame);
+  });
+
+  it("marks a mockup the run kept from planning as such", () => {
+    const kept = { version: 1, url: "http://localhost:49231/showcases/shc_kept/" + "a".repeat(64), sha256: "a".repeat(64), size_bytes: 10, message_id: "msg", call_id: "call-plan", created_at: "2026-12-26T09:00:00Z", from_planning: true };
+    renderPage(null, { showcases: [{ id: "shc_kept", title: "Habit Tracker Mockup", created_at: "2026-12-30T10:00:00Z", versions: [kept] }] });
+    layOut(1200);
+    expect(within(pane()).getByText(/From Planning/)).toBeInTheDocument();
   });
 
   it("loads each version in a fresh frame, so switching adds no browser history", async () => {

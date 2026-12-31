@@ -39,8 +39,8 @@ type Version struct {
 	FromPlanning bool
 }
 
-// Showcase is one titled page of a run or planning session, oldest version
-// first.
+// Showcase is one titled page of a run, planning session or work order,
+// oldest version first.
 type Showcase struct {
 	ID        string
 	Title     string
@@ -180,21 +180,23 @@ func StartRunTx(ctx context.Context, tx *sql.Tx, workOrderID, runID, now string)
 }
 
 // copyNewestTx copies the newest version of each showcase one owner holds to
-// another owner as version 1. The owner columns are constants, never input.
+// another owner as version 1, keeping when it was published. The owner
+// columns are constants, never input. Each copy holds its own page: pages are
+// at most MaxHTMLBytes, and a work order has few runs.
 func copyNewestTx(ctx context.Context, tx *sql.Tx, fromOwner, fromID, toOwner, toID, now string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT s.title,v.message_id,v.call_id,v.sha256,v.size_bytes,v.html FROM showcases s JOIN showcase_versions v ON v.showcase_id=s.showcase_id
+	rows, err := tx.QueryContext(ctx, `SELECT s.title,v.message_id,v.call_id,v.sha256,v.size_bytes,v.created_at,v.html FROM showcases s JOIN showcase_versions v ON v.showcase_id=s.showcase_id
 WHERE s.`+fromOwner+`=? AND v.version=(SELECT MAX(version) FROM showcase_versions WHERE showcase_id=s.showcase_id) ORDER BY s.rowid`, fromID)
 	if err != nil {
 		return err
 	}
 	type kept struct {
-		title, messageID, callID, sha256, html string
-		size                                   int
+		title, messageID, callID, sha256, created, html string
+		size                                            int
 	}
 	var copies []kept
 	for rows.Next() {
 		var k kept
-		if err := rows.Scan(&k.title, &k.messageID, &k.callID, &k.sha256, &k.size, &k.html); err != nil {
+		if err := rows.Scan(&k.title, &k.messageID, &k.callID, &k.sha256, &k.size, &k.created, &k.html); err != nil {
 			rows.Close()
 			return err
 		}
@@ -211,7 +213,7 @@ WHERE s.`+fromOwner+`=? AND v.version=(SELECT MAX(version) FROM showcase_version
 		if _, err := tx.ExecContext(ctx, `INSERT INTO showcases(showcase_id,`+toOwner+`,title,created_at) VALUES(?,?,?,?)`, id, toID, k.title, now); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO showcase_versions(showcase_id,version,grant_id,message_id,call_id,sha256,size_bytes,created_at,html) VALUES(?,1,NULL,?,?,?,?,?,?)`, id, k.messageID, k.callID, k.sha256, k.size, now, k.html); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO showcase_versions(showcase_id,version,grant_id,message_id,call_id,sha256,size_bytes,created_at,html) VALUES(?,1,NULL,?,?,?,?,?,?)`, id, k.messageID, k.callID, k.sha256, k.size, k.created, k.html); err != nil {
 			return err
 		}
 	}

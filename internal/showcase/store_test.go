@@ -251,7 +251,7 @@ func TestAWorkOrderKeepsItsPlanningShowcasesForItsRuns(t *testing.T) {
 		}
 	}
 	builder := f.runRequest("run-1", "attempt-1")
-	stamp := fixtureNow.Format(time.RFC3339Nano)
+	stamp := fixtureNow.Add(72 * time.Hour).Format(time.RFC3339Nano) // the run starts days after planning
 	tx, err := f.db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -284,6 +284,9 @@ func TestAWorkOrderKeepsItsPlanningShowcasesForItsRuns(t *testing.T) {
 	kept := showcases[0].Versions
 	if len(kept) != 1 || kept[0].Number != 1 || !kept[0].FromPlanning || kept[0].Role != "" || kept[0].CallID != "call-2" {
 		t.Fatalf("kept version = %+v, want version 1 of the agreed mockup, from planning", kept)
+	}
+	if kept[0].CreatedAt != fixtureNow.Format(time.RFC3339Nano) {
+		t.Fatalf("kept version created at %s, want when the planner published it", kept[0].CreatedAt)
 	}
 	if html, ok, err := f.store.Content(context.Background(), kept[0].ShowcaseID, kept[0].SHA256); err != nil || !ok || html != "<p>agreed</p>" {
 		t.Fatalf("kept content = %q %t %v", html, ok, err)

@@ -24,8 +24,8 @@ CREATE TABLE showcase_versions (
   showcase_id TEXT NOT NULL REFERENCES showcases(showcase_id) ON DELETE CASCADE,
   version INTEGER NOT NULL CHECK (version >= 1),
   grant_id TEXT UNIQUE REFERENCES provider_tool_grants(grant_id) ON DELETE CASCADE,
-  -- The role and attempt are set for a run's version; a planning session has
-  -- one agent.
+  -- The role and attempt are set for a version a run's step published; a
+  -- planning session has one agent, and a copy names no step.
   role_id TEXT REFERENCES roles(role_id),
   attempt_id TEXT REFERENCES attempt_executions(attempt_id),
   message_id TEXT NOT NULL CHECK (TRIM(message_id) <> ''),

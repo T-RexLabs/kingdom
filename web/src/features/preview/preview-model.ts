@@ -12,12 +12,14 @@ export type ShowcaseVersionView = {
   version: number;
   url: string;
   createdAt: string;
-  /** The role that published this version, the planner's for a planning session. */
+  /** The role that published this version, the planner's for a planning session or a copy kept from it. */
   role: string;
   /** The run attempt that published it; absent for a planning session. */
   attemptId?: string;
   /** The planning turn that published it; absent for a run. */
   sourceRunId?: string;
+  /** Set on a run's copy of a mockup from the planning session its Work Order came from. */
+  fromPlanning?: true;
 };
 
 /** One titled page an agent published, oldest version first. */
@@ -86,6 +88,7 @@ export function showcaseSources(list: ShowcaseListResponse | undefined): Showcas
       role: version.role ?? PLANNER_ROLE,
       ...(version.attempt_id ? { attemptId: version.attempt_id } : {}),
       ...(version.source_run_id ? { sourceRunId: version.source_run_id } : {}),
+      ...(version.from_planning ? { fromPlanning: true as const } : {}),
     })),
   }));
 }
