@@ -900,7 +900,7 @@ func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
 			"When you can take screenshots, judge how they look from them",
 		},
 		"ux-reviewer": {"take one of each page and state you judge at each width, and say which you took"},
-		"plan-author": {"Write the agreed direction into the plan and name the showcase that holds it."},
+		"plan-author": {"offer to show the direction as a showcase mockup", "Write the agreed direction into the plan and name the showcase that holds it."},
 	} {
 		for _, phrase := range phrases {
 			if !strings.Contains(guidance(role), phrase) {
