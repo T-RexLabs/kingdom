@@ -1,4 +1,4 @@
-package opencode
+package agenttools
 
 import (
 	"slices"
@@ -8,7 +8,7 @@ import (
 func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) {
 	for _, agent := range []string{"planning-assistant", "plan-author", "architecture-advisor", "reviewer", "coordinator", "builder", "qa-validator", "security-validator", "resilience-validator"} {
 		t.Run(agent, func(t *testing.T) {
-			actions := profileActions(agent)
+			actions := Permissions(agent)
 			for _, action := range []string{"read", "glob", "grep"} {
 				if !slices.Contains(actions, action) {
 					t.Errorf("%s cannot %s", agent, action)
@@ -23,7 +23,7 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 				t.Fatal("write authority changed")
 			}
 			wantShell := agent == "builder" || agent == "qa-validator" || agent == "security-validator" || agent == "resilience-validator"
-			if slices.Contains(actions, "shell") != wantShell {
+			if slices.Contains(actions, "shell") != wantShell || RunsCommands(agent) != wantShell {
 				t.Fatal("shell authority changed")
 			}
 			wantShowcase := agent == "builder" || agent == "plan-author" || agent == "planning-assistant"

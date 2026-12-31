@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
@@ -117,7 +118,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 	if err := requirePrepareRequest(req); err != nil {
 		return Prepared{}, err
 	}
-	actions := profileActions(req.Agent)
+	actions := agenttools.Permissions(req.Agent)
 	if slices.Contains(actions, "shell") {
 		if s.probeShell == nil {
 			return Prepared{}, &providerrequest.SandboxPreflightError{
@@ -229,7 +230,7 @@ func requirePrepareRequest(req ExecuteRequest) error {
 		return fmt.Errorf("workspace path must be absolute")
 	case strings.TrimSpace(req.System) == "" || strings.TrimSpace(req.Agent) == "":
 		return fmt.Errorf("agent and system instruction are required")
-	case slices.Contains(profileActions(req.Agent), "shell") && strings.TrimSpace(req.RunID) == "":
+	case slices.Contains(agenttools.Permissions(req.Agent), "shell") && strings.TrimSpace(req.RunID) == "":
 		return fmt.Errorf("a shell request must belong to a run")
 	case req.ResumeFrom != nil && (req.ProviderSessionID != "" || req.ForceNewSession || req.OpenContinuationPrompt == nil):
 		return fmt.Errorf("explicit resume requires a continuation prompt without another session selection")
