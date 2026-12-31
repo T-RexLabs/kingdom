@@ -53,7 +53,7 @@ validation_gates:
     - "You can read files and run commands in this attempt's private copy of the implementation. Changes you make are discarded and do not repair the implementation."
     - "You can open the pages this work forms in a browser of your own and use them with the page tools. They show the run's work as it is now."
     - "This copy has no version control, so Git commands do not work here."
-    - "Generated content may be absent from this copy; recreate it with the project's own setup when a check needs it."
+    - "Generated content may be absent from this copy; recreate it with the project's own setup before a check that needs it. Its absence is not a finding against the work, but a failure of the project's own setup is."
     - "Record the checks actually run and their results. Explain any limitation that prevents validation; do not report a check you did not run as passing."
   response_format:
     - "You are issuing the final validation outcome for this node now, not a progress update."
