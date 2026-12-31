@@ -3573,7 +3573,7 @@ export interface components {
          */
         CreateRunRequest: {
             work_order_id: string;
-            /** @description When false, the run's workflow has no review step. Defaults to true. */
+            /** @description When false, the run's workflow has no review steps. Defaults to true. */
             reviews?: boolean;
             /** @description When false, the run's workflow has no validation steps. Defaults to true. */
             validations?: boolean;
@@ -3640,12 +3640,12 @@ export interface components {
              */
             started_at?: string;
             start_state: components["schemas"]["RunStartState"];
-            /** @description Whether the run's workflow has a review step. */
+            /** @description Whether the run's workflow has review steps. */
             reviews?: boolean;
             /** @description Whether the run's workflow has validation steps. */
             validations?: boolean;
             when_rounds_run_out?: components["schemas"]["WhenRoundsRunOut"];
-            /** @description Review rounds before the limit applies. `0` when the run has no review step. */
+            /** @description Review rounds before the limit applies. `0` when the run has no review steps. */
             max_execution_review_cycles?: number;
             /** @description Validation rounds before the limit applies. `0` when the run has no validation steps. */
             max_validation_rework_cycles?: number;

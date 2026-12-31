@@ -6061,7 +6061,7 @@ components:
           minLength: 1
         reviews:
           type: boolean
-          description: When false, the run's workflow has no review step. Defaults to true.
+          description: When false, the run's workflow has no review steps. Defaults to true.
         validations:
           type: boolean
           description: When false, the run's workflow has no validation steps. Defaults to true.
@@ -6149,7 +6149,7 @@ components:
           $ref: "#/components/schemas/RunStartState"
         reviews:
           type: boolean
-          description: Whether the run's workflow has a review step.
+          description: Whether the run's workflow has review steps.
         validations:
           type: boolean
           description: Whether the run's workflow has validation steps.
@@ -6158,7 +6158,7 @@ components:
         max_execution_review_cycles:
           type: integer
           minimum: 0
-          description: Review rounds before the limit applies. `0` when the run has no review step.
+          description: Review rounds before the limit applies. `0` when the run has no review steps.
         max_validation_rework_cycles:
           type: integer
           minimum: 0
