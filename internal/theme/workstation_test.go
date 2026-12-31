@@ -64,7 +64,7 @@ func TestBuiltinThemeRevisionDigests(t *testing.T) {
 		"astral-council": "ee7b24149ccc9877498fabe2e39fc00638ffda63dd3174c54f1902a25b8b08e6",
 		"nautilus":       "8feee58b14e35fdd91205b4cefaa8047298c20467dd1b66f0bc287c0a7b06c20",
 		"obsidian-court": "714bc772a9344c90167e103452343a3e5888cb680f2e11ff4fff0523cc094626",
-		"software-lab":   "c8889cf06ccc3d096c2d3916aa08edba6a3aa082c8ba2e2a6a862c3de59e22d6",
+		"software-lab":   "169f5f24335465fd9daf1d5223f56bb1bc605ec8975b342fd90d208d9647a090",
 		"workstation-98": "091108670b0f3af3262175fa4f7bd3f4bf6257325a7f0d94a86a2990bf3f45d9",
 	}
 	for _, p := range resolverForTest(t).Builtins() {
