@@ -36,9 +36,11 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 					}
 				}
 			})
+			// Snapshot IDs must stay unique across the database this size
+			// shares, which -count and -cpu run Capture against again.
+			captures := 0
 			b.Run("Capture", func(b *testing.B) {
 				b.ReportAllocs()
-				captures := 0
 				for b.Loop() {
 					captures++
 					if _, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: fmt.Sprintf("capture-%d", captures), RunID: "benchmark", SnapshotKind: "baseline", RootPath: root, CreatedAt: "2026-03-01T12:00:00Z"}); err != nil {
