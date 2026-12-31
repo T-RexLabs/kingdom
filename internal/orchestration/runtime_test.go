@@ -277,7 +277,7 @@ func newMemoryRuntime(t *testing.T, cfg Config) (*Runtime, error) {
 		defer cancel()
 		if err := rt.GracefulClose(cleanupCtx); err != nil {
 			_ = rt.ForceClose()
-			t.Errorf("cleanup close runtime: %v", err)
+			t.Errorf("cleanup close runtime: %v\n\ngoroutines:\n%s", err, testutil.GoroutineStacks())
 			return
 		}
 		if err := rt.orchestrator.waitForAsyncDrain(cleanupCtx); err != nil {
