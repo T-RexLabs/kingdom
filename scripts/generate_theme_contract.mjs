@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 const schemaPath = new URL("../contracts/theme/theme.schema.json", import.meta.url);
 const apiPath = new URL("../contracts/openapi/openapi.yaml", import.meta.url);
@@ -47,7 +46,7 @@ const finish = original.indexOf(end);
 if ((start === -1) !== (finish === -1)) throw new Error("Incomplete generated theme contract markers");
 const output = start < 0 ? `${original.trimEnd()}\n${generated}` : original.slice(0, start) + generated + original.slice(finish + end.length);
 if (process.argv.includes("--check")) {
-  if (output !== original) throw new Error(`Theme contract is stale. Run node ${fileURLToPath(import.meta.url)}`);
+  if (output !== original) throw new Error("Theme contract is stale. Run make contracts-generate.");
 } else if (output !== original) {
   writeFileSync(apiPath, output);
 }

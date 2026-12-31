@@ -3,7 +3,6 @@
 // browser cannot let Ajv compile the schema at runtime.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../web/package.json", import.meta.url));
 const { default: Ajv } = require("ajv");
@@ -36,7 +35,7 @@ const current = (() => {
   }
 })();
 if (process.argv.includes("--check")) {
-  if (output !== current) throw new Error(`Theme validator is stale. Run node ${fileURLToPath(import.meta.url)}`);
+  if (output !== current) throw new Error("Theme validator is stale. Run make contracts-generate.");
 } else if (output !== current) {
   writeFileSync(outputPath, output);
 }

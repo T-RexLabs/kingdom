@@ -4,7 +4,7 @@ Use this guide when changing Kingdom itself. If you only want to run it on a pro
 
 ## Install the tools
 
-Kingdom pins its Go, Node, and pnpm versions in the Makefile. Check them with `make tool-versions`. You also need OpenCode V2 installed and signed in to the providers you plan to use.
+Kingdom pins Go in `go.mod`, and Node (`devEngines.runtime`) and pnpm (`packageManager`) in `web/package.json`. Install Go and [pnpm](https://pnpm.io/installation): pnpm switches to the pinned pnpm version and downloads the pinned Node, which runs the web app's scripts. `make tool-versions` prints the versions in use. You also need OpenCode V2 installed and signed in to the providers you plan to use.
 
 From the repository root, run:
 
@@ -13,7 +13,7 @@ make install
 export PATH="$PATH:$(go env GOPATH)/bin"
 ```
 
-Corepack uses the pinned pnpm version to install and build the web app. The command also installs `kd`. It does not change your shell settings, so add the Go bin folder to your PATH again in a new terminal if needed.
+The command installs and builds the web app with the pinned pnpm, then installs `kd`. It does not change your shell settings, so add the Go bin folder to your PATH again in a new terminal if needed.
 
 On Linux, stop any running Kingdom instance with its installed version before replacing the binary. An existing process recorded with the previous identity format can remain unverified until it stops.
 
