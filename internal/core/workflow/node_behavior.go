@@ -146,6 +146,13 @@ func ResolveNodeClass(nodeID, nodeClass string) string {
 	return CanonicalNodeClassForNodeID(nodeID)
 }
 
+// WorksInRunFolder reports whether a node's attempts work in the run's own
+// folder, so that what they change lasts. Every other node works in a private
+// copy that is discarded, or in no folder at all.
+func WorksInRunFolder(nodeID, nodeClass string) bool {
+	return ResolveNodeClass(nodeID, nodeClass) == NodeClassDelegatedExecution
+}
+
 func BehaviorForNode(nodeID, nodeClass string) NodeBehavior {
 	contract, ok := canonicalNodeContracts[ResolveNodeClass(nodeID, nodeClass)]
 	if !ok {

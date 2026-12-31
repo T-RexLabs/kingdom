@@ -171,9 +171,9 @@ func planInterruptedAttemptRecoveryTx(ctx context.Context, tx *sql.Tx, req Inter
 	}
 	plan.sourceAttemptID, plan.sourceNodeRunID = strings.TrimSpace(transition.AttemptID), transition.NodeRunID.String
 	plan.trigger = RecoveryTriggerRestartRerun
-	// Only a delegated execution step publishes the files it changes: it is the
-	// one class orchestration runs in the canonical workspace (executionSpecForNode).
-	if workflow.ResolveNodeClass(plan.nodeID, nodeClass) != workflow.NodeClassDelegatedExecution {
+	// Only a step that works in the run's own folder can resume or has changed
+	// something; every other step starts again.
+	if !workflow.WorksInRunFolder(plan.nodeID, nodeClass) {
 		return plan, true, nil
 	}
 	sourceID, resumable, err := restartResumeSourceTx(ctx, tx, transition.RunID, plan.nodeID)
