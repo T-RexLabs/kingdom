@@ -14,6 +14,9 @@ import (
 )
 
 func attachGuardianReservation(_ *exec.Cmd, sandbox *SandboxSpec) error {
+	if sandbox != nil && len(sandbox.LoopbackPorts) > 0 {
+		return fmt.Errorf("sandbox loopback ports are unsupported on Windows")
+	}
 	if sandbox == nil || sandbox.ProxyURL == "" {
 		return nil
 	}

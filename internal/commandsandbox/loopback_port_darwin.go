@@ -12,20 +12,21 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// listenBrokerTCP finds a port that no IPv4 socket uses, holds it on the
+// ReserveLoopbackPort finds a port that no IPv4 socket uses, holds it on the
 // dual-stack wildcard address [::], which covers every IPv4 and IPv6 address
 // of this Mac, and listens on IPv4 loopback at that port. Seatbelt can grant a
-// port only on every address ("localhost:P"). While the hold is open, the
-// kernel refuses that port to other wildcard and loopback listeners, with or
-// without address reuse. A listener can still take it on one exact address
-// other than 127.0.0.1 with address reuse. The broker's own listener shares
-// the port because Go's listeners set SO_REUSEADDR.
-func listenBrokerTCP(ctx context.Context) (net.Listener, *os.File, error) {
+// port only on every address ("localhost:P"), so every port a sandboxed
+// command may reach needs such a hold for the command's whole life. While the
+// hold is open, the kernel refuses that port to other wildcard and loopback
+// listeners, with or without address reuse. A listener can still take it on
+// one exact address other than 127.0.0.1 with address reuse. The returned
+// listener shares the port because Go's listeners set SO_REUSEADDR.
+func ReserveLoopbackPort(ctx context.Context) (net.Listener, *os.File, error) {
 	var err error
-	for range brokerPortAttempts {
+	for range loopbackPortAttempts {
 		var listener net.Listener
 		var hold *os.File
-		listener, hold, err = listenOnFreePort(ctx)
+		listener, hold, err = reserveFreePort(ctx)
 		if !errors.Is(err, syscall.EADDRINUSE) {
 			return listener, hold, err
 		}
@@ -33,19 +34,19 @@ func listenBrokerTCP(ctx context.Context) (net.Listener, *os.File, error) {
 	return nil, nil, err
 }
 
-// brokerPortAttempts bounds the search for a port. The IPv4 probe cannot see
-// IPv6-only sockets, such as outgoing IPv6 connections, so the hold's bind
+// loopbackPortAttempts bounds the search for a port. The IPv4 probe cannot
+// see IPv6-only sockets, such as outgoing IPv6 connections, so the hold's bind
 // can find its port taken; a loopback listener bound in the meantime refuses
-// the broker's own. Both fail closed, and the next port is tried.
-const brokerPortAttempts = 16
+// the reservation's own. Both fail closed, and the next port is tried.
+const loopbackPortAttempts = 16
 
-func listenOnFreePort(ctx context.Context) (net.Listener, *os.File, error) {
+func reserveFreePort(ctx context.Context) (net.Listener, *os.File, error) {
 	// The kernel picks an IPv6 port without regard to IPv4 sockets, and an
 	// address-reusing loopback listener would share a port with an IPv4
 	// server on the wildcard or a network address. An IPv4 wildcard bind
 	// without address reuse picks a port that no IPv4 socket uses. It stays
 	// open until the hold and the listener own the port.
-	probe, err := newBrokerSocket(unix.AF_INET, "sandbox HTTPS broker port probe")
+	probe, err := newPortSocket(unix.AF_INET, "loopback port probe")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -59,9 +60,9 @@ func listenOnFreePort(ctx context.Context) (net.Listener, *os.File, error) {
 	}
 	bound, ok := address.(*unix.SockaddrInet4)
 	if !ok || bound.Port == 0 {
-		return nil, nil, fmt.Errorf("sandbox HTTPS broker port probe has no port")
+		return nil, nil, fmt.Errorf("loopback port probe has no port")
 	}
-	hold, err := newBrokerSocket(unix.AF_INET6, "sandbox HTTPS broker port hold")
+	hold, err := newPortSocket(unix.AF_INET6, "loopback port hold")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -78,7 +79,7 @@ func listenOnFreePort(ctx context.Context) (net.Listener, *os.File, error) {
 	return listener, hold, nil
 }
 
-func newBrokerSocket(family int, name string) (*os.File, error) {
+func newPortSocket(family int, name string) (*os.File, error) {
 	syscall.ForkLock.RLock()
 	fd, err := unix.Socket(family, unix.SOCK_STREAM, unix.IPPROTO_TCP)
 	if err == nil {

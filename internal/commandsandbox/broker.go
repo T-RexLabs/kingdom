@@ -111,7 +111,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 		socketPath = filepath.Join(socketDir, "proxy.sock")
 		listener, err = net.Listen("unix", socketPath)
 	} else {
-		listener, portHold, err = listenBrokerTCP(parent)
+		listener, portHold, err = ReserveLoopbackPort(parent)
 	}
 	if err != nil {
 		if socketDir != "" {

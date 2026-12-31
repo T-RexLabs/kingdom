@@ -54,18 +54,25 @@ func runLinuxSandboxPayload() (int, error) {
 	if err := validateLinuxSandboxBinds(payload.Binds); err != nil {
 		return 0, err
 	}
-	if payload.ProxyPort != 0 {
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: payload.ProxyPort})
-		if err != nil {
-			return 0, fmt.Errorf("start sandbox proxy relay: %w", err)
-		}
-		defer listener.Close()
+	extraFiles, err := linuxSandboxExtraFiles(len(payload.Binds), payload.ExtraFiles)
+	if err != nil {
+		return 0, err
+	}
+	defer closeFiles(extraFiles...)
+	if len(payload.Relays) > 0 {
 		stream, err := linuxRelayConn(relay)
 		if err != nil {
 			return 0, err
 		}
 		defer stream.Close()
-		go sendLinuxProxyConnections(listener, stream)
+		for index, port := range payload.Relays {
+			listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+			if err != nil {
+				return 0, fmt.Errorf("start sandbox loopback relay: %w", err)
+			}
+			defer listener.Close()
+			go sendLinuxRelayConnections(listener, stream, byte(index))
+		}
 	}
 	if _, err := status.Write([]byte{linuxSandboxReady}); err != nil {
 		return 0, err
@@ -99,10 +106,12 @@ func runLinuxSandboxPayload() (int, error) {
 	command.Dir = payload.Dir
 	command.Env = payload.Env
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, stderr
+	command.ExtraFiles = extraFiles
 	if err := command.Start(); err != nil {
 		return 0, fmt.Errorf("start sandboxed command: %w", err)
 	}
 	close(commandStarted)
+	closeFiles(extraFiles...)
 	if _, err := status.Write([]byte{linuxSandboxStarted}); err != nil {
 		return 0, err
 	}
@@ -132,6 +141,25 @@ func runLinuxSandboxPayload() (int, error) {
 		return 0, err
 	}
 	return code, nil
+}
+
+// linuxSandboxExtraFiles opens the command's extra files, which Bubblewrap
+// passed on right after the bind descriptors. They stay private to this init
+// until the command starts.
+func linuxSandboxExtraFiles(binds, count int) ([]*os.File, error) {
+	if count < 0 || count > maxCommandExtraFiles {
+		return nil, fmt.Errorf("sandboxed command has %d extra files, at most %d are supported", count, maxCommandExtraFiles)
+	}
+	files := make([]*os.File, count)
+	for index := range files {
+		fd := linuxFirstBindFD + binds + index
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+			closeFiles(files[:index]...)
+			return nil, fmt.Errorf("open sandboxed command extra file %d: %w", index, err)
+		}
+		files[index] = os.NewFile(uintptr(fd), fmt.Sprintf("sandbox-extra-file-%d", index))
+	}
+	return files, nil
 }
 
 func linuxNamespaceHasLiveDescendants(wait bool) (bool, error) {
@@ -175,7 +203,9 @@ func linuxRelayConn(file *os.File) (*net.UnixConn, error) {
 	return unixConn, nil
 }
 
-func sendLinuxProxyConnections(listener *net.TCPListener, relay *net.UnixConn) {
+// sendLinuxRelayConnections passes each accepted connection to the guardian,
+// tagged with the index of its host target.
+func sendLinuxRelayConnections(listener *net.TCPListener, relay *net.UnixConn, target byte) {
 	for {
 		conn, err := listener.AcceptTCP()
 		if err != nil {
@@ -186,7 +216,7 @@ func sendLinuxProxyConnections(listener *net.TCPListener, relay *net.UnixConn) {
 		if err != nil {
 			continue
 		}
-		_, _, err = relay.WriteMsgUnix([]byte{'C'}, unix.UnixRights(int(file.Fd())), nil)
+		_, _, err = relay.WriteMsgUnix([]byte{target}, unix.UnixRights(int(file.Fd())), nil)
 		_ = file.Close()
 		if err != nil {
 			return
@@ -194,14 +224,21 @@ func sendLinuxProxyConnections(listener *net.TCPListener, relay *net.UnixConn) {
 	}
 }
 
-func forwardLinuxSandboxProxy(file *os.File, socketPath string) {
+// forwardLinuxSandboxRelay connects each relayed connection to its tagged
+// host target.
+func forwardLinuxSandboxRelay(file *os.File, targets []linuxRelayTarget) {
 	relay, err := linuxRelayConn(file)
 	_ = file.Close()
 	if err != nil {
 		return
 	}
 	defer relay.Close()
-	active := make(chan struct{}, 32)
+	// Each target has its own limit, so connections to one granted port
+	// cannot starve the broker or another port.
+	active := make([]chan struct{}, len(targets))
+	for index := range active {
+		active[index] = make(chan struct{}, 32)
+	}
 	packet := make([]byte, 1)
 	control := make([]byte, unix.CmsgSpace(4))
 	for {
@@ -220,16 +257,17 @@ func forwardLinuxSandboxProxy(file *os.File, socketPath string) {
 			}
 			for _, fd := range fds {
 				unix.CloseOnExec(fd)
-				client := os.NewFile(uintptr(fd), "sandbox-proxy-connection")
-				if packet[0] != 'C' || flags&(unix.MSG_TRUNC|unix.MSG_CTRUNC) != 0 {
+				client := os.NewFile(uintptr(fd), "sandbox-relay-connection")
+				if int(packet[0]) >= len(targets) || flags&(unix.MSG_TRUNC|unix.MSG_CTRUNC) != 0 {
 					_ = client.Close()
 					continue
 				}
+				target, slots := targets[packet[0]], active[packet[0]]
 				select {
-				case active <- struct{}{}:
+				case slots <- struct{}{}:
 					go func() {
-						defer func() { <-active }()
-						forwardLinuxProxyStream(client, socketPath)
+						defer func() { <-slots }()
+						forwardLinuxRelayStream(client, target)
 					}()
 				default:
 					_ = client.Close()
@@ -239,25 +277,26 @@ func forwardLinuxSandboxProxy(file *os.File, socketPath string) {
 	}
 }
 
-func forwardLinuxProxyStream(file *os.File, socketPath string) {
+func forwardLinuxRelayStream(file *os.File, target linuxRelayTarget) {
 	conn, err := net.FileConn(file)
 	_ = file.Close()
 	if err != nil {
 		return
 	}
 	defer conn.Close()
-	broker, err := net.DialTimeout("unix", socketPath, 2*time.Second)
+	peer, err := net.DialTimeout(target.network, target.address, 2*time.Second)
 	if err != nil {
 		return
 	}
-	defer broker.Close()
+	defer peer.Close()
 	done := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(broker, conn)
-		_ = broker.(*net.UnixConn).CloseWrite()
+		_, _ = io.Copy(peer, conn)
+		// Both endpoint kinds are stream sockets that can half-close.
+		_ = peer.(interface{ CloseWrite() error }).CloseWrite()
 		close(done)
 	}()
-	_, _ = io.Copy(conn, broker)
+	_, _ = io.Copy(conn, peer)
 	_ = conn.Close()
 	<-done
 }
