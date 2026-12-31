@@ -8152,22 +8152,25 @@ func TestLatestExecutionFailureContextsForRunPreservesNonEmptyInvalidVerdictBody
 func TestShouldUseErrorAsResponseFallbackExcludesOwnerFailureClasses(t *testing.T) {
 	t.Parallel()
 
-	if shouldUseErrorAsResponseFallback("quality_validation", &invalidValidationVerdictError{reason: "missing line"}, "") {
+	if shouldUseErrorAsResponseFallback("quality_validation", "", &invalidValidationVerdictError{reason: "missing line"}, "") {
 		t.Fatal("expected invalid validation verdict errors to skip error-text fallback")
 	}
-	if shouldUseErrorAsResponseFallback("execution_review", &invalidExecutionReviewVerdictError{reason: "missing line"}, "") {
+	if shouldUseErrorAsResponseFallback("execution_review", "", &invalidExecutionReviewVerdictError{reason: "missing line"}, "") {
 		t.Fatal("expected invalid review verdict errors to skip error-text fallback")
 	}
-	if shouldUseErrorAsResponseFallback("quality_validation", &providerEmptyOutputError{NodeID: "quality_validation", AttemptID: "run:x:1"}, "") {
+	if shouldUseErrorAsResponseFallback("quality_validation", "", &providerEmptyOutputError{NodeID: "quality_validation", AttemptID: "run:x:1"}, "") {
 		t.Fatal("expected provider empty output errors to skip error-text fallback")
 	}
-	if shouldUseErrorAsResponseFallback("execution_review", errors.New("provider request failed: incomplete"), "provider_incomplete_turn") {
+	if shouldUseErrorAsResponseFallback("execution_review", "", errors.New("provider request failed: incomplete"), "provider_incomplete_turn") {
 		t.Fatal("expected durable provider_incomplete_turn reason code to skip owner error-text fallback")
 	}
-	if !shouldUseErrorAsResponseFallback("implementation", errors.New("provider response is incomplete"), "provider_incomplete_turn") {
+	if shouldUseErrorAsResponseFallback("ux_review", "execution_review", errors.New("provider request failed: incomplete"), "provider_incomplete_turn") {
+		t.Fatal("expected a review step whose ID names no class to skip owner error-text fallback")
+	}
+	if !shouldUseErrorAsResponseFallback("implementation", "", errors.New("provider response is incomplete"), "provider_incomplete_turn") {
 		t.Fatal("expected non-owner incomplete-turn errors to retain error-text fallback")
 	}
-	if !shouldUseErrorAsResponseFallback("implementation", errors.New("dial tcp timeout"), "") {
+	if !shouldUseErrorAsResponseFallback("implementation", "", errors.New("dial tcp timeout"), "") {
 		t.Fatal("expected non-owner failures to allow error-text fallback")
 	}
 }
@@ -10109,7 +10112,7 @@ func seedCanonicalPlanningOutput(t *testing.T, db *sql.DB, planningOutputID, run
 			attemptNumber = parsed
 		}
 	}
-	nodeClass := nodeClassForNodeID(nodeID)
+	nodeClass := resolvedNodeClass(nodeID, "")
 	switch kind {
 	case state.RunPlanningOutputKindAdvisoryGuidance:
 		nodeClass = "advisory_synthesis"

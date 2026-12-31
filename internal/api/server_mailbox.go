@@ -136,13 +136,18 @@ func (s *Server) handleListRunMailboxMessages(w http.ResponseWriter, r *http.Req
 		s.writeInternalError(w, "resolve mailbox agent names failed")
 		return
 	}
+	nodeClasses, err := s.runNodeClasses(r.Context(), runID)
+	if err != nil {
+		s.writeInternalError(w, "resolve mailbox step classes failed")
+		return
+	}
 	for _, message := range messages {
 		payload, _, _, _ := parseMailboxPayload(message.PayloadJSON)
 		resolvedType := mailboxCommunicationType(payload, message)
 		if !isUserFacingMailboxMessage(message, payload, resolvedType) {
 			continue
 		}
-		summary := summarizeMailboxMessage(message, agentNames)
+		summary := summarizeMailboxMessage(message, agentNames, nodeClasses)
 		if summary.HasFullContent {
 			contentURL := s.mailboxContentURL(runID, message.MessageID)
 			summary.FullContentURL = &contentURL
@@ -249,7 +254,12 @@ func (s *Server) handleGetRunMailboxMessage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	detail := detailMailboxMessage(message, agentNames)
+	nodeClasses, err := s.runNodeClasses(r.Context(), runID)
+	if err != nil {
+		s.writeInternalError(w, "resolve mailbox step classes failed")
+		return
+	}
+	detail := detailMailboxMessage(message, agentNames, nodeClasses)
 	if detail.HasFullContent {
 		contentURL := s.mailboxContentURL(runID, messageID)
 		detail.FullContentURL = &contentURL
@@ -338,7 +348,7 @@ func (s *Server) loadMailboxMessageByID(ctx context.Context, runID, messageID st
 	return message, true, nil
 }
 
-func summarizeMailboxMessage(message state.MailboxMessage, agentNames map[string]string) runMailboxMessageSummary {
+func summarizeMailboxMessage(message state.MailboxMessage, agentNames, nodeClasses map[string]string) runMailboxMessageSummary {
 	description := state.DescribeMailboxContent(message.PayloadJSON)
 	payload, format, _, fallbackPreview := parseMailboxPayload(message.PayloadJSON)
 	communicationType := mailboxCommunicationType(payload, message)
@@ -351,7 +361,7 @@ func summarizeMailboxMessage(message state.MailboxMessage, agentNames map[string
 	}
 	nodeID := mailboxNodeID(payload)
 	reasonCode := mailboxReasonCode(payload)
-	verdictType, verdictStatus := mailboxVerdictSummary(payload, nodeID, reasonCode)
+	verdictType, verdictStatus := mailboxVerdictSummary(workflow.ResolveNodeClass(nodeID, nodeClasses[nodeID]), reasonCode)
 	return runMailboxMessageSummary{
 		HasFullContent:    description.HasContent,
 		ContentIsPreview:  description.IsPreview,
@@ -377,7 +387,7 @@ func summarizeMailboxMessage(message state.MailboxMessage, agentNames map[string
 	}
 }
 
-func detailMailboxMessage(message state.MailboxMessage, agentNames map[string]string) runMailboxMessageDetail {
+func detailMailboxMessage(message state.MailboxMessage, agentNames, nodeClasses map[string]string) runMailboxMessageDetail {
 	description := state.DescribeMailboxContent(message.PayloadJSON)
 	payload, format, content, _ := parseMailboxPayload(message.PayloadJSON)
 	if description.IsPreview {
@@ -386,7 +396,7 @@ func detailMailboxMessage(message state.MailboxMessage, agentNames map[string]st
 	}
 	nodeID := mailboxNodeID(payload)
 	reasonCode := mailboxReasonCode(payload)
-	verdictType, verdictStatus := mailboxVerdictSummary(payload, nodeID, reasonCode)
+	verdictType, verdictStatus := mailboxVerdictSummary(workflow.ResolveNodeClass(nodeID, nodeClasses[nodeID]), reasonCode)
 	return runMailboxMessageDetail{
 		HasFullContent:    description.HasContent,
 		ContentIsPreview:  description.IsPreview,
@@ -487,8 +497,11 @@ func mailboxReasonCode(payload any) string {
 	return mailboxview.ReasonCode(payload)
 }
 
-func mailboxVerdictSummary(_ any, nodeID, reasonCode string) (string, string) {
-	typeLabel := mailboxVerdictType(nodeID)
+// mailboxVerdictSummary labels a gate's message by its step's class (the one
+// the run's workflow stores, else the canonical class of a built-in step's
+// ID), and its status by the reason code.
+func mailboxVerdictSummary(nodeClass, reasonCode string) (string, string) {
+	typeLabel := mailboxVerdictType(nodeClass)
 	if typeLabel == "" {
 		return "", ""
 	}
@@ -505,8 +518,8 @@ func mailboxVerdictSummary(_ any, nodeID, reasonCode string) (string, string) {
 	return typeLabel, ""
 }
 
-func mailboxVerdictType(nodeID string) string {
-	switch workflow.CanonicalNodeClassForNodeID(nodeID) {
+func mailboxVerdictType(nodeClass string) string {
+	switch nodeClass {
 	case workflow.NodeClassExecutionReview:
 		return "review"
 	case workflow.NodeClassValidationGates:
@@ -573,6 +586,24 @@ func agentDisplayNameFor(names map[string]string, agentID string) string {
 		return label
 	}
 	return trimmedID
+}
+
+// runNodeClasses maps each step of the run's workflow to its class.
+func (s *Server) runNodeClasses(ctx context.Context, runID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT wn.node_id, wn.node_class FROM workflow_runs wr JOIN workflow_nodes wn ON wn.workflow_definition_id = wr.workflow_definition_id WHERE wr.run_id = ?`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	classes := make(map[string]string)
+	for rows.Next() {
+		var nodeID, nodeClass string
+		if err := rows.Scan(&nodeID, &nodeClass); err != nil {
+			return nil, err
+		}
+		classes[nodeID] = nodeClass
+	}
+	return classes, rows.Err()
 }
 
 func (s *Server) lookupAgentDisplayNames(ctx context.Context, messages []state.MailboxMessage) (map[string]string, error) {

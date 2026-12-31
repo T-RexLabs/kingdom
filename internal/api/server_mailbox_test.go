@@ -702,14 +702,54 @@ func TestServerRunMailboxMessagesDoesNotDropOlderUserFacingMessagesWhenNewerSyst
 // mailbox, whether its limit or the Operator's Continue was the cause.
 func TestMailboxVerdictSummaryReadsEveryNotRerunCause(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ nodeID, reasonCode, wantType string }{
+	for _, tc := range []struct{ nodeClass, reasonCode, wantType string }{
 		{"execution_review", "execution_review_cap_auto_succeeded", "review"},
 		{"execution_review", "execution_review_operator_continued", "review"},
-		{"quality_validation", "validation_gate_cap_auto_succeeded", "validation"},
-		{"quality_validation", "validation_gate_operator_continued", "validation"},
+		{"validation_gates", "validation_gate_cap_auto_succeeded", "validation"},
+		{"validation_gates", "validation_gate_operator_continued", "validation"},
 	} {
-		if typeLabel, status := mailboxVerdictSummary(nil, tc.nodeID, tc.reasonCode); typeLabel != tc.wantType || status != "not_rerun" {
+		if typeLabel, status := mailboxVerdictSummary(tc.nodeClass, tc.reasonCode); typeLabel != tc.wantType || status != "not_rerun" {
 			t.Fatalf("%s: got %q %q", tc.reasonCode, typeLabel, status)
 		}
 	}
+}
+
+// A gate's message is labelled by its step's class as the run's workflow
+// stores it, so the UX review, whose ID names no class, reads as a review.
+func TestMailboxLabelsTheUXReviewAsAReview(t *testing.T) {
+	t.Parallel()
+
+	handler, db := newAPIServerForTest(t)
+	runID := seedRunViaAPI(t, handler)
+	now := time.Now().UTC().Format(time.RFC3339)
+	mustExecSQL(t, db, `INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) SELECT 'wn-mail-ux', workflow_definition_id, 'ux_review', 'ux-reviewer', 'execution_review', ? FROM workflow_runs WHERE run_id = ?`, now, runID)
+	mustExecSQL(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent-mail-ux', 'ux-reviewer', 'idle', NULL, 0, ?, ?)`, now, now)
+	mustExecSQL(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent-mail-plan', 'plan-author', 'idle', NULL, 0, ?, ?)`, now, now)
+	mustExecSQL(t, db, `INSERT INTO mailbox_messages (message_id, run_id, from_agent_id, to_agent_id, thread_id, message_type, priority, payload_json, created_at, read_at) VALUES ('msg-ux', ?, 'agent-mail-ux', 'agent-mail-plan', 'thread-ux', 'status_update', 'normal', ?, '2026-03-02T09:00:00Z', NULL)`,
+		runID, `{"message_source":"communication","communication_type":"response_received","response_full":"Not rerun.","node_id":"ux_review","reason_code":"execution_review_cap_auto_succeeded"}`)
+
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/mailbox/messages?limit=50"})
+	if res.Code != http.StatusOK {
+		t.Fatalf("mailbox list: %d (%s)", res.Code, res.Body.String())
+	}
+	var listed struct {
+		Items []struct {
+			MessageID     string  `json:"message_id"`
+			VerdictType   *string `json:"verdict_type"`
+			VerdictStatus *string `json:"verdict_status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range listed.Items {
+		if item.MessageID != "msg-ux" {
+			continue
+		}
+		if item.VerdictType == nil || *item.VerdictType != "review" || item.VerdictStatus == nil || *item.VerdictStatus != "not_rerun" {
+			t.Fatalf("UX review message labelled %v %v, want review not_rerun", item.VerdictType, item.VerdictStatus)
+		}
+		return
+	}
+	t.Fatalf("UX review message not listed: %s", res.Body.String())
 }

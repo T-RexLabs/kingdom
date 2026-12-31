@@ -550,10 +550,6 @@ func conditionMatches(on, predecessorStatus, planState string) bool {
 	}
 }
 
-func nodeClassForNodeID(nodeID string) string {
-	return coreworkflow.CanonicalNodeClassForNodeID(nodeID)
-}
-
 func resolvedNodeClass(nodeID, nodeClass string) string {
 	return coreworkflow.ResolveNodeClass(nodeID, nodeClass)
 }
