@@ -10825,17 +10825,12 @@ func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(
 	}()
 
 	// These periodic dispatch assertions must tolerate cross-package test load.
-	planProgressDiagnostics := ""
-	awaitRunState(t, db, "run_dispatch", 25*time.Millisecond, func(_ string, planState string) error {
+	awaitRunState(t, db, "run_dispatch", 25*time.Millisecond, func(status string, planState string) error {
 		if planState != "awaiting_plan_decision" {
-			if planProgressDiagnostics == "" {
-				var nodeStatus, attemptState, failureCode string
-				var activeInvocation sql.NullString
-				nodeErr := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'plan_drafting' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus)
-				attemptErr := db.QueryRow(`SELECT state, failure_code, active_provider_invocation_id FROM attempt_executions WHERE attempt_id = 'run_dispatch:plan_drafting:1'`).Scan(&attemptState, &failureCode, &activeInvocation)
-				planProgressDiagnostics = fmt.Sprintf("plan_node=%s node_err=%v attempt_state=%s failure_code=%s active_invocation=%s attempt_err=%v", nodeStatus, nodeErr, attemptState, failureCode, activeInvocation.String, attemptErr)
-			}
-			return fmt.Errorf("plan_state=%s %s", planState, planProgressDiagnostics)
+			return fmt.Errorf("run_status=%s plan_state=%s nodes=[%s] attempts=[%s] agents=[%s]", status, planState,
+				joinedTestRows(db, `SELECT node_id || ':' || attempt || ':' || node_status || ':' || COALESCE(agent_id, '') FROM node_runs WHERE run_id = 'run_dispatch' ORDER BY node_run_id`),
+				joinedTestRows(db, `SELECT attempt_id || ':' || state || ':' || COALESCE(failure_code, '') FROM attempt_executions WHERE run_id = 'run_dispatch' ORDER BY attempt_id`),
+				joinedTestRows(db, `SELECT agent_id || ':' || role_id || ':' || status FROM agents ORDER BY agent_id`))
 		}
 		return nil
 	})
@@ -11781,6 +11776,28 @@ func awaitRunState(t *testing.T, db *sql.DB, runID string, interval time.Duratio
 		status, planState := queryRunState(t, db, runID)
 		return condition(status, planState)
 	})
+}
+
+// joinedTestRows returns a one-column query's rows joined by commas, for a
+// wait's failure message.
+func joinedTestRows(db *sql.DB, query string) string {
+	rows, err := db.Query(query)
+	if err != nil {
+		return "query failed: " + err.Error()
+	}
+	defer rows.Close()
+	var values []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return "scan failed: " + err.Error()
+		}
+		values = append(values, value)
+	}
+	if err := rows.Err(); err != nil {
+		return "rows failed: " + err.Error()
+	}
+	return strings.Join(values, ", ")
 }
 
 func queryLatestEventPayload(t *testing.T, db *sql.DB, attemptID, eventType string) map[string]any {
