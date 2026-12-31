@@ -30,7 +30,7 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 			}
 			b.Run("Count", func(b *testing.B) {
 				b.ReportAllocs()
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					if n, err := store.CountChangesAgainstSnapshot(ctx, root, "base", FileRecord{}); err != nil || n != 0 {
 						b.Fatalf("count=%d error=%v", n, err)
 					}
@@ -38,15 +38,17 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 			})
 			b.Run("Capture", func(b *testing.B) {
 				b.ReportAllocs()
-				for i := 0; i < b.N; i++ {
-					if _, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: fmt.Sprintf("capture-%d", i), RunID: "benchmark", SnapshotKind: "baseline", RootPath: root, CreatedAt: "2026-03-01T12:00:00Z"}); err != nil {
+				captures := 0
+				for b.Loop() {
+					captures++
+					if _, err := store.CaptureSnapshot(ctx, CaptureSnapshotRequest{SnapshotID: fmt.Sprintf("capture-%d", captures), RunID: "benchmark", SnapshotKind: "baseline", RootPath: root, CreatedAt: "2026-03-01T12:00:00Z"}); err != nil {
 						b.Fatal(err)
 					}
 				}
 			})
 			b.Run("Restore", func(b *testing.B) {
 				b.ReportAllocs()
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					if err := store.RestoreSnapshot(ctx, "base", root, FileRecord{}); err != nil {
 						b.Fatal(err)
 					}
@@ -54,7 +56,7 @@ func BenchmarkWorkspaceMetadata(b *testing.B) {
 			})
 			b.Run("Diff", func(b *testing.B) {
 				b.ReportAllocs()
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					visited := 0
 					if err := store.VisitSnapshotDiff(ctx, "", "base", func(SnapshotDiffEntry) error { visited++; return nil }); err != nil || visited != count {
 						b.Fatalf("diff count=%d error=%v", visited, err)
@@ -97,8 +99,7 @@ func BenchmarkSnapshotShapeRestore(b *testing.B) {
 			}
 			capture("result", "base")
 			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for b.Loop() {
 				if err := store.RestoreSnapshot(ctx, "result", root, FileRecord{}); err != nil {
 					b.Fatal(err)
 				}
