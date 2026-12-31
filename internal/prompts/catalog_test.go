@@ -898,9 +898,10 @@ func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
 			"When you can reach the web, look at a few real products of the same kind for patterns, never to copy them.",
 			"Leave out slogans and taglines, eyebrow labels and subtitles that only restate a heading, motivational quotes",
 			"When you can take screenshots, judge how they look from them",
+			"a device repeated on every section, such as the same small label over each heading or one coloured word in each headline, reads as a template",
 		},
-		"ux-reviewer": {"take a screenshot of each page and state you judge, at each width, and say which you took"},
-		"plan-author": {"Write the direction into the plan, and name the showcase that holds it when there is one."},
+		"ux-reviewer": {"take a screenshot of each page and state you judge, at each width, and say which you took", "the same flourish repeated on every section, so the page reads as a template", "covered by decoration"},
+		"plan-author": {"Write the direction into the plan, including what makes the look specific to this subject"},
 	} {
 		for _, phrase := range phrases {
 			if !strings.Contains(guidance(role), phrase) {
