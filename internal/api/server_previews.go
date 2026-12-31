@@ -38,6 +38,10 @@ func (s *Server) handleRestartRunPreview(w http.ResponseWriter, r *http.Request)
 	s.changeRunPreview(w, r, s.previews.Restart)
 }
 
+func (s *Server) handleReinstallRunPreview(w http.ResponseWriter, r *http.Request) {
+	s.changeRunPreview(w, r, s.previews.Reinstall)
+}
+
 func (s *Server) changeRunPreview(w http.ResponseWriter, r *http.Request, change func(context.Context, string) (preview.Status, error)) {
 	runID, ok := s.previewRun(w, r)
 	if !ok {

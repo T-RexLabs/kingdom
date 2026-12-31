@@ -17,6 +17,7 @@ import (
 
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/foldergate"
 	"kingdom/internal/processguardian"
 )
 
@@ -87,6 +88,8 @@ type commandBridge struct {
 	runner    GuardianRunner
 	env       []string
 	sandbox   commandSandboxConfig
+	// gates keep a folder's commands apart from its dependency installs.
+	gates *foldergate.Gates
 
 	mu            sync.Mutex
 	registrations map[providerexecution.RequestIdentity]*commandRegistration
@@ -95,7 +98,7 @@ type commandBridge struct {
 func newCommandBridge(authority *providerrequest.Authority, runner GuardianRunner, env []string, sandbox commandSandboxConfig) *commandBridge {
 	return &commandBridge{
 		authority: authority, runner: runner, env: processguardian.ShellLocaleEnvironment(env),
-		sandbox: sandbox, registrations: map[providerexecution.RequestIdentity]*commandRegistration{},
+		sandbox: sandbox, gates: foldergate.New(), registrations: map[providerexecution.RequestIdentity]*commandRegistration{},
 	}
 }
 
@@ -204,7 +207,14 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	if registration == nil {
 		return commandResult{}, fmt.Errorf("command request is not registered")
 	}
+	// The folder's gate is taken first: a dependency install may hold it
+	// for a while, and no turn waits behind it.
+	releaseFolder, err := b.gates.Share(ctx, registration.workspace)
+	if err != nil {
+		return commandResult{}, err
+	}
 	if err := registration.turns.take(ctx, shellCommands); err != nil {
+		releaseFolder()
 		return commandResult{}, err
 	}
 	// A shell call is activity once it holds its turn: waiting behind a file
@@ -216,6 +226,7 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	defer func() {
 		if !started {
 			registration.turns.leave()
+			releaseFolder()
 		}
 	}()
 	directory, err := resolveCommandDirectory(registration.workspace, in.Cwd)
@@ -253,7 +264,7 @@ func (b *commandBridge) invoke(ctx context.Context, in commandInput) (commandRes
 	registration.calls[key] = call
 	b.mu.Unlock()
 	started = true
-	go b.execute(runCtx, in, timeout, claim, registration, call)
+	go b.execute(runCtx, in, timeout, claim, registration, call, releaseFolder)
 	return awaitCommand(ctx, call)
 }
 
@@ -326,7 +337,9 @@ func awaitCommand(ctx context.Context, call *commandCall) (commandResult, error)
 	}
 }
 
-func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout time.Duration, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall) {
+// execute runs a claimed command. Its turn and its folder's gate are
+// released once it is proven stopped, and kept if it may still run.
+func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout time.Duration, claim providerrequest.CommandClaim, registration *commandRegistration, call *commandCall, releaseFolder func()) {
 	defer close(call.done)
 	defer call.cancel()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -338,6 +351,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout ti
 	defer func() {
 		if result.Quiescent {
 			registration.turns.leave()
+			releaseFolder()
 		} else {
 			registration.turns.abandon()
 		}

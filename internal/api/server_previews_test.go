@@ -31,6 +31,14 @@ func (previewTestSandboxes) ServerSandbox(context.Context, string, string, strin
 	return processguardian.SandboxSpec{}, nil
 }
 
+func (previewTestSandboxes) SetupSandbox(context.Context, string, string, string, string, string) (processguardian.SandboxSpec, func(processguardian.Result), error) {
+	return processguardian.SandboxSpec{}, nil, nil
+}
+
+func (previewTestSandboxes) HoldFolder(context.Context, string) (func(), error) {
+	return func() {}, nil
+}
+
 type previewTestRunner struct{}
 
 func (previewTestRunner) Start(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
@@ -125,5 +133,13 @@ func TestRunPreviewEventsStartWithTheStatus(t *testing.T) {
 	var status gen.RunPreview
 	if event != "status" || json.Unmarshal([]byte(data), &status) != nil || status.State != gen.RunPreviewStateStopped {
 		t.Fatalf("first event %q %q", event, data)
+	}
+}
+
+func TestRunPreviewReinstallNeedsAKingdomYAML(t *testing.T) {
+	handler, runID := newPreviewAPITest(t, t.TempDir())
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/runs/" + runID + "/preview/reinstall", idempotencyKey: t.Name()})
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "kingdom.yaml") {
+		t.Fatalf("reinstall without kingdom.yaml: %d %s", res.Code, res.Body)
 	}
 }

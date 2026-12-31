@@ -354,3 +354,21 @@ func TestServerSandboxIsAnOfflineShellSandbox(t *testing.T) {
 		t.Fatal("a server ran in Git's folder")
 	}
 }
+
+// An install Kingdom runs gets the network it is given, through its own
+// broker, which closing ends.
+func TestKingdomCommandSandboxReachesItsNetworkThroughABroker(t *testing.T) {
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := commandSandboxConfig{runtimeRoot: t.TempDir()}
+	sandbox, err := cfg.kingdomCommandSandbox(context.Background(), policyguard.NetworkScope{AllowedDomains: []string{"registry.npmjs.org"}}, workspace, workspace, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sandbox.spec.ProxyURL == "" || sandbox.broker == nil || sandbox.spec.TrackScratch {
+		t.Fatalf("install sandbox %+v", sandbox.spec)
+	}
+	sandbox.close(processguardian.Result{Quiescent: true})
+}

@@ -12,6 +12,9 @@ preview:
     NODE_ENV: development
   ready: /
   start_timeout: 60
+  setup:
+    command: npm ci
+    inputs: [package-lock.json]
 ```
 
 | Field | Meaning |
@@ -21,6 +24,9 @@ preview:
 | `env` | Variables the command gets. Kingdom sets `PORT` itself, and the sandbox's own variables, such as `HOME` or `PATH`, can't be set. |
 | `ready` | Path Kingdom requests until the server answers. Default: `/`. |
 | `start_timeout` | Seconds the server has to answer, from 1 to 600. Default: 60. |
+| `setup.command` | Shell command that installs the server's dependencies, such as `npm ci`. |
+| `setup.inputs` | Files inside the run's folder, such as lockfiles. Setup runs again when the command or one of these changes. Kingdom creates the folder a lockfile installs into next to it, `node_modules` for npm, pnpm, Yarn and Bun, `.venv` for uv, Poetry, PDM and Pipenv, because Linux and Windows let the install write only folders that exist. |
+| `setup.timeout` | Seconds the install may take, up to 3600. Default: 600. |
 
 The file must match Kingdom's schema exactly: an unknown field, `PORT` in `env`, or a `cwd` outside the run's folder keeps the preview from starting, and the reason is shown.
 
@@ -29,9 +35,13 @@ The file must match Kingdom's schema exactly: an unknown field, `PORT` in `env`,
 The dev server runs in the same sandbox as the crew's shell commands, with these differences:
 
 - It reads the project but writes only in generated folders, such as `node_modules`, `.venv`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo` and `.parcel-cache`, at any depth. Kingdom creates the build caches before it starts, so it never changes your source files.
-- It has no network access. Install dependencies before you start the preview.
+- It has no network access. Its `setup` reaches the package registries the run's builder may reach (with several building steps, only what all of them may reach), and also writes only generated folders.
 - It serves only this computer, at `http://localhost:<port>/`. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
 - On macOS its file watcher polls every 0.3 s, because the sandbox keeps FSEvents out of reach.
+
+## Setup
+
+Before the server starts, Kingdom runs `setup` if it never succeeded for this run's folder, if its command or the contents of its inputs changed since, or when you ask it to reinstall; without a `setup`, reinstalling just restarts the preview. If the crew removes the installed packages themselves, reinstall. It waits for the crew's shell commands running in the folder to finish, and theirs wait for it, so neither sees the other's half-written packages. The preview shows **Installing** meanwhile, with the install's output. A failed install crashes the preview with its output, and the server doesn't start.
 
 ## Its Life
 
