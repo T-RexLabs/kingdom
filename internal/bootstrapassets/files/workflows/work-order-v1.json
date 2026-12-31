@@ -59,6 +59,11 @@
       "node_class": "execution_review"
     },
     {
+      "node_id": "ux_review",
+      "required_role": "ux-reviewer",
+      "node_class": "execution_review"
+    },
+    {
       "node_id": "quality_validation",
       "required_role": "qa-validator",
       "node_class": "validation_gates"
@@ -146,12 +151,27 @@
       "on": "success"
     },
     {
+      "from": "implementation",
+      "to": "ux_review",
+      "on": "success"
+    },
+    {
       "from": "execution_review",
       "to": "quality_validation",
       "on": "success"
     },
     {
       "from": "execution_review",
+      "to": "security_validation",
+      "on": "success"
+    },
+    {
+      "from": "ux_review",
+      "to": "quality_validation",
+      "on": "success"
+    },
+    {
+      "from": "ux_review",
       "to": "security_validation",
       "on": "success"
     },

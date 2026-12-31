@@ -16,7 +16,7 @@ func TestDelegationUsesPersistedNodeAuthority(t *testing.T) {
 		{"implementation", "delegated_execution", "builder"},
 		{"quality_validation", "validation_gates", "qa-validator"},
 		{"security_validation", "validation_gates", "security-validator"},
-		{"resilience_validation", "validation_gates", "resilience-validator"},
+		{"ux_review", "execution_review", "ux-reviewer"},
 		{"custom_build_step", "delegated_execution", "builder"},
 		{"architecture_consultation", "delegated_execution", "builder"},
 	} {
@@ -161,7 +161,7 @@ func TestCanonicalRoleNamesRemainNeutral(t *testing.T) {
 	if err := EnsureCanonicalRoles(context.Background(), db, time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	for roleID, expected := range map[string]string{"reviewer": "Reviewer", "qa-validator": "QA Validator", "security-validator": "Security Validator", "resilience-validator": "Resilience Validator"} {
+	for roleID, expected := range map[string]string{"reviewer": "Reviewer", "qa-validator": "QA Validator", "security-validator": "Security Validator", "ux-reviewer": "UX Reviewer"} {
 		var display string
 		if err := db.QueryRow(`SELECT display_name FROM roles WHERE role_id = ?`, roleID).Scan(&display); err != nil {
 			t.Fatal(err)

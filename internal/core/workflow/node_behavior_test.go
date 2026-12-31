@@ -12,7 +12,6 @@ func TestCanonicalWorkflowNodeNamesPreserveExecutionBehavior(t *testing.T) {
 		"implementation":            NodeClassDelegatedExecution,
 		"quality_validation":        NodeClassValidationGates,
 		"security_validation":       NodeClassValidationGates,
-		"resilience_validation":     NodeClassValidationGates,
 	} {
 		if got := CanonicalNodeClassForNodeID(nodeID); got != want {
 			t.Errorf("%s class = %q, want %q", nodeID, got, want)
@@ -143,5 +142,17 @@ func TestOnlyDelegatedExecutionWorksInTheRunFolder(t *testing.T) {
 		if got := WorksInRunFolder(tc.nodeID, tc.nodeClass); got != tc.want {
 			t.Errorf("WorksInRunFolder(%q, %q) = %t, want %t", tc.nodeID, tc.nodeClass, got, tc.want)
 		}
+	}
+}
+
+// The UX review is a second review: it joins the review class, so it shares
+// the review wave and its rounds, and is not a validation gate.
+func TestUXReviewerReviewsAndDoesNotValidate(t *testing.T) {
+	t.Parallel()
+	if _, err := BehaviorForNodeContract(NodeClassExecutionReview, "ux-reviewer"); err != nil {
+		t.Fatalf("execution_review refuses the UX Reviewer: %v", err)
+	}
+	if _, err := BehaviorForNodeContract(NodeClassValidationGates, "ux-reviewer"); err == nil {
+		t.Fatal("validation_gates accepts the UX Reviewer")
 	}
 }

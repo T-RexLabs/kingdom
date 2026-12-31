@@ -359,13 +359,13 @@ func isOwnerFailureReasonCode(reasonCode string) bool {
 	}
 }
 
-func shouldUseErrorAsResponseFallback(nodeID string, err error, reasonCode string) bool {
+func shouldUseErrorAsResponseFallback(nodeID, nodeClass string, err error, reasonCode string) bool {
 	if err == nil {
 		return false
 	}
 	reasonCode = firstNonEmptyString(strings.TrimSpace(reasonCode), classifyExecutionReasonCode(err))
 	if reasonCode == "provider_incomplete_turn" {
-		return !isExecutionOwnerNode(nodeID)
+		return !isExecutionOwnerNode(nodeID, nodeClass)
 	}
 	return !isOwnerFailureReasonCode(reasonCode)
 }
@@ -385,8 +385,10 @@ func formatFailureContextResponse(nodeID, nodeClass, reasonCode, response string
 	return ""
 }
 
-func isExecutionOwnerNode(nodeID string) bool {
-	switch nodeClassForNodeID(strings.TrimSpace(nodeID)) {
+// isExecutionOwnerNode reports whether the step judges the work: its own empty
+// or cut-off answer must not stand in as findings.
+func isExecutionOwnerNode(nodeID, nodeClass string) bool {
+	switch resolvedNodeClass(strings.TrimSpace(nodeID), strings.TrimSpace(nodeClass)) {
 	case "execution_review", "validation_gates":
 		return true
 	default:

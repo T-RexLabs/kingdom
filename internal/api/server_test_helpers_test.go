@@ -442,7 +442,7 @@ func seedRoles(t *testing.T, db *sql.DB) {
 		"reviewer",
 		"qa-validator",
 		"security-validator",
-		"resilience-validator",
+		"ux-reviewer",
 		"intelligence",
 	}
 	now := time.Now().UTC().Format(time.RFC3339)

@@ -270,6 +270,7 @@
     "node.execution-kickoff": "lucide:play",
     "node.implementation": "lucide:hammer",
     "node.execution-review": "lucide:shield-check",
+    "node.ux-review": "lucide:palette",
     "node.quality-validation": "lucide:scan-eye",
     "node.security-validation": "lucide:moon",
     "node.completion": "lucide:circle-check-big",
@@ -284,9 +285,9 @@
     "role.usability-advisor": "lucide:footprints",
     "role.builder": "lucide:hammer",
     "role.reviewer": "lucide:shield-check",
+    "role.ux-reviewer": "lucide:palette",
     "role.qa-validator": "lucide:scan-eye",
     "role.security-validator": "lucide:moon",
-    "role.resilience-validator": "lucide:zap",
     "role.planning-assistant": "lucide:book-open"
   },
   "identities": {
@@ -330,16 +331,16 @@
       "name": "Sentinel",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
+    "ux-reviewer": {
+      "name": "Muse",
+      "lore": "A voice in the council, guided by evidence and a shared destination."
+    },
     "qa-validator": {
       "name": "Observer",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "security-validator": {
       "name": "Watcher",
-      "lore": "A voice in the council, guided by evidence and a shared destination."
-    },
-    "resilience-validator": {
-      "name": "Trickster",
       "lore": "A voice in the council, guided by evidence and a shared destination."
     },
     "planning-assistant": {

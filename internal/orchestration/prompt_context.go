@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/openitems"
 	"kingdom/internal/core/verdict"
 	"kingdom/internal/core/workflow"
@@ -336,6 +337,7 @@ func (o *orchestrationLoop) runPinnedNodePrompt(ctx context.Context, run runSnap
 	nodeClass := resolvedNodeClass(node.NodeID, node.NodeClass)
 	systemPrompt, err := snapshot.PromptCatalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{
 		RoleID: node.RequiredRole, NodeClass: nodeClass,
+		RunsCommands:       agenttools.RunsCommands(o.providerPolicy.AgentForRole(node.RequiredRole)),
 		CommunicationStyle: roleConfiguration.Voice.Instruction, AgentGuidance: roleConfiguration.GuidanceText,
 	})
 	if err != nil {

@@ -46,11 +46,11 @@ var lockedSpawnMatrix = map[string]map[string]struct{}{
 		"plan-author": {},
 	},
 	"plan-author": {
-		"builder":              {},
-		"reviewer":             {},
-		"qa-validator":         {},
-		"security-validator":   {},
-		"resilience-validator": {},
+		"builder":            {},
+		"reviewer":           {},
+		"ux-reviewer":        {},
+		"qa-validator":       {},
+		"security-validator": {},
 	},
 }
 

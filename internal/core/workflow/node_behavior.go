@@ -90,11 +90,11 @@ var canonicalNodeContracts = map[string]canonicalNodeContract{
 	},
 	NodeClassExecutionReview: {
 		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
-		requiredRoles: roleSet("reviewer"),
+		requiredRoles: roleSet("reviewer", "ux-reviewer"),
 	},
 	NodeClassValidationGates: {
 		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true},
-		requiredRoles: roleSet("qa-validator", "security-validator", "resilience-validator"),
+		requiredRoles: roleSet("qa-validator", "security-validator"),
 	},
 	NodeClassOpenItems: {
 		behavior:      NodeBehavior{AfterApprovedPlan: true, ExecutionOwnership: NodeExecutionOwnershipProviderBacked, ProviderCompletionMode: ProviderCompletionModeServerResponse, ArtifactPersistence: NodeArtifactPersistenceDirect, ProjectArtifacts: true, IncludeInExecutionAnalytics: true, Optional: true},
@@ -115,7 +115,7 @@ func CanonicalNodeClassForNodeID(nodeID string) string {
 		return NodeClassAdvisorConsultation
 	case "implementation":
 		return NodeClassDelegatedExecution
-	case "quality_validation", "security_validation", "resilience_validation":
+	case "quality_validation", "security_validation":
 		return NodeClassValidationGates
 	}
 	for _, classID := range []string{

@@ -127,9 +127,9 @@ vi.mock("@/api/hooks", async () => ({
         { role_id: "plan-author", display_name: "Plan Author", description: "", can_spawn: true, agent_model_selector_visible: true, agent_model_selector_section_id: "plan-author", agent_model_selector_section_label: "Plan Author", agent_model_selector_section_order: 40, agent_model_selector_role_order: 10 },
         { role_id: "builder", display_name: "Builder", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "builder", agent_model_selector_section_label: "Builder", agent_model_selector_section_order: 50, agent_model_selector_role_order: 10 },
         { role_id: "reviewer", display_name: "Reviewer", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "reviewers", agent_model_selector_section_label: "Reviewers", agent_model_selector_section_order: 60, agent_model_selector_role_order: 10 },
+        { role_id: "ux-reviewer", display_name: "UX Reviewer", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "reviewers", agent_model_selector_section_label: "Reviewers", agent_model_selector_section_order: 60, agent_model_selector_role_order: 20 },
         { role_id: "qa-validator", display_name: "Quality Validator", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "validators", agent_model_selector_section_label: "Validators", agent_model_selector_section_order: 70, agent_model_selector_role_order: 10 },
         { role_id: "security-validator", display_name: "Security Validator", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "validators", agent_model_selector_section_label: "Validators", agent_model_selector_section_order: 70, agent_model_selector_role_order: 20 },
-        { role_id: "resilience-validator", display_name: "Resilience Validator", description: "", can_spawn: false, agent_model_selector_visible: true, agent_model_selector_section_id: "validators", agent_model_selector_section_label: "Validators", agent_model_selector_section_order: 70, agent_model_selector_role_order: 30 },
         { role_id: "operator", display_name: "Operator", description: "", can_spawn: false, agent_model_selector_visible: false, agent_model_selector_section_id: "", agent_model_selector_section_label: "", agent_model_selector_section_order: 0, agent_model_selector_role_order: 0 },
       ],
     },
@@ -1229,9 +1229,9 @@ describe("issue work order page", () => {
 			"role-model-plan-author",
 			"role-model-builder",
 			"role-model-reviewer",
+			"role-model-ux-reviewer",
 			"role-model-qa-validator",
 			"role-model-security-validator",
-			"role-model-resilience-validator",
 		]);
 
     const groupHeadings = screen.getAllByRole("heading", { level: 4 }).map((item) => item.textContent?.trim());

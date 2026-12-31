@@ -36,7 +36,7 @@ func TestWorkstationThemePresentation(t *testing.T) {
 			"operator": "Workstation User", "governance": "Managing Director", "coordinator": "Project Manager", "plan-author": "Business Analyst",
 			"architecture-advisor": "Systems Architect", "risk-advisor": "Risk Analyst", "systems-advisor": "Systems Engineer", "usability-advisor": "Usability Specialist",
 			"builder": "Software Engineer", "reviewer": "Code Reviewer", "qa-validator": "Quality Assurance", "security-validator": "Security Analyst",
-			"resilience-validator": "Reliability Engineer", "planning-assistant": "Planning Consultant",
+			"ux-reviewer": "UX Designer", "planning-assistant": "Planning Consultant",
 		} {
 			if p.Manifest.Identities[role].Name != name {
 				t.Fatalf("corporate identity changed for %s", role)
@@ -61,11 +61,11 @@ func TestWorkstationThemePresentation(t *testing.T) {
 
 func TestBuiltinThemeRevisionDigests(t *testing.T) {
 	want := map[string]string{
-		"astral-council": "9c78b1e17e4b9018653ad56337b6761cd1c9d16e370acf4e7e676c5fa8d35c92",
-		"nautilus":       "d7250f6c332c4001fdf7f97aab8daca52921d3774304def80db59195e623d1ae",
-		"obsidian-court": "e8092a1618e100a48d9b04fc247e376d5e422e588cf1242af8fb5a7efe99f569",
-		"software-lab":   "f452c5be883cd4b18ece427f4bc128da6ae803031c521409709ad1ef82a9fc22",
-		"workstation-98": "e86e9df10e9247b773005733124df48ef4801f16404a256682c112a3bd6ad4b9",
+		"astral-council": "ee7b24149ccc9877498fabe2e39fc00638ffda63dd3174c54f1902a25b8b08e6",
+		"nautilus":       "8feee58b14e35fdd91205b4cefaa8047298c20467dd1b66f0bc287c0a7b06c20",
+		"obsidian-court": "714bc772a9344c90167e103452343a3e5888cb680f2e11ff4fff0523cc094626",
+		"software-lab":   "169f5f24335465fd9daf1d5223f56bb1bc605ec8975b342fd90d208d9647a090",
+		"workstation-98": "091108670b0f3af3262175fa4f7bd3f4bf6257325a7f0d94a86a2990bf3f45d9",
 	}
 	for _, p := range resolverForTest(t).Builtins() {
 		if digest := want[p.Manifest.ID]; p.Manifest.Version != builtinVersion || p.ResolvedDigest != digest {

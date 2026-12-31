@@ -117,6 +117,16 @@ var canonicalRoles = []CanonicalRole{
 		AgentModelSelectorRoleOrder:    10,
 	},
 	{
+		RoleID:                         "ux-reviewer",
+		DisplayName:                    "UX Reviewer",
+		Description:                    "Uses the result as the people it is for would, and checks how it looks and feels.",
+		CanSpawn:                       false,
+		AgentModelSelectorSectionID:    "reviewers",
+		AgentModelSelectorSectionLabel: "Reviewers",
+		AgentModelSelectorSectionOrder: 60,
+		AgentModelSelectorRoleOrder:    20,
+	},
+	{
 		RoleID:                         "qa-validator",
 		DisplayName:                    "QA Validator",
 		Description:                    "Checks that the result works and that tests cover what was asked.",
@@ -135,16 +145,6 @@ var canonicalRoles = []CanonicalRole{
 		AgentModelSelectorSectionLabel: "Validators",
 		AgentModelSelectorSectionOrder: 70,
 		AgentModelSelectorRoleOrder:    20,
-	},
-	{
-		RoleID:                         "resilience-validator",
-		DisplayName:                    "Resilience Validator",
-		Description:                    "Checks how the result handles failures and recovery.",
-		CanSpawn:                       false,
-		AgentModelSelectorSectionID:    "validators",
-		AgentModelSelectorSectionLabel: "Validators",
-		AgentModelSelectorSectionOrder: 70,
-		AgentModelSelectorRoleOrder:    30,
 	},
 }
 

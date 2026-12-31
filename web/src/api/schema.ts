@@ -3573,7 +3573,7 @@ export interface components {
          */
         CreateRunRequest: {
             work_order_id: string;
-            /** @description When false, the run's workflow has no review step. Defaults to true. */
+            /** @description When false, the run's workflow has no review steps. Defaults to true. */
             reviews?: boolean;
             /** @description When false, the run's workflow has no validation steps. Defaults to true. */
             validations?: boolean;
@@ -3640,12 +3640,12 @@ export interface components {
              */
             started_at?: string;
             start_state: components["schemas"]["RunStartState"];
-            /** @description Whether the run's workflow has a review step. */
+            /** @description Whether the run's workflow has review steps. */
             reviews?: boolean;
             /** @description Whether the run's workflow has validation steps. */
             validations?: boolean;
             when_rounds_run_out?: components["schemas"]["WhenRoundsRunOut"];
-            /** @description Review rounds before the limit applies. `0` when the run has no review step. */
+            /** @description Review rounds before the limit applies. `0` when the run has no review steps. */
             max_execution_review_cycles?: number;
             /** @description Validation rounds before the limit applies. `0` when the run has no validation steps. */
             max_validation_rework_cycles?: number;
@@ -4527,9 +4527,9 @@ export interface components {
                 "role.usability-advisor"?: components["schemas"]["ThemeIcon"];
                 "role.builder"?: components["schemas"]["ThemeIcon"];
                 "role.reviewer"?: components["schemas"]["ThemeIcon"];
+                "role.ux-reviewer"?: components["schemas"]["ThemeIcon"];
                 "role.qa-validator"?: components["schemas"]["ThemeIcon"];
                 "role.security-validator"?: components["schemas"]["ThemeIcon"];
-                "role.resilience-validator"?: components["schemas"]["ThemeIcon"];
                 "role.planning-assistant"?: components["schemas"]["ThemeIcon"];
                 "node.work-intake"?: components["schemas"]["ThemeIcon"];
                 "node.advisor-consultation"?: components["schemas"]["ThemeIcon"];
@@ -4539,6 +4539,7 @@ export interface components {
                 "node.execution-kickoff"?: components["schemas"]["ThemeIcon"];
                 "node.implementation"?: components["schemas"]["ThemeIcon"];
                 "node.execution-review"?: components["schemas"]["ThemeIcon"];
+                "node.ux-review"?: components["schemas"]["ThemeIcon"];
                 "node.quality-validation"?: components["schemas"]["ThemeIcon"];
                 "node.security-validation"?: components["schemas"]["ThemeIcon"];
                 "node.completion"?: components["schemas"]["ThemeIcon"];
@@ -4554,9 +4555,9 @@ export interface components {
                 "usability-advisor"?: components["schemas"]["ThemeIdentity"];
                 builder?: components["schemas"]["ThemeIdentity"];
                 reviewer?: components["schemas"]["ThemeIdentity"];
+                "ux-reviewer"?: components["schemas"]["ThemeIdentity"];
                 "qa-validator"?: components["schemas"]["ThemeIdentity"];
                 "security-validator"?: components["schemas"]["ThemeIdentity"];
-                "resilience-validator"?: components["schemas"]["ThemeIdentity"];
                 "planning-assistant"?: components["schemas"]["ThemeIdentity"];
             };
             copy?: {

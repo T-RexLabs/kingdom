@@ -762,7 +762,7 @@ func (o *orchestrationLoop) completeExecution(ctx context.Context, result asyncE
 		rawResponseText = currentOutcome.FailureText
 		responseText = currentOutcome.FailureText
 	}
-	if execErr != nil && shouldUseErrorAsResponseFallback(result.node.NodeID, execErr, currentExecutionReasonCode(currentOutcome, execErr)) {
+	if execErr != nil && shouldUseErrorAsResponseFallback(result.node.NodeID, result.node.NodeClass, execErr, currentExecutionReasonCode(currentOutcome, execErr)) {
 		responseText = firstNonEmptyString(responseText, execErr.Error())
 	}
 	if strings.TrimSpace(rawResponseText) == "" {

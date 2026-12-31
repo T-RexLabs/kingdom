@@ -82,9 +82,9 @@ export const ROLE_HIERARCHY_ORDER: Record<string, number> = {
   "usability-advisor": 6,
   builder: 7,
   reviewer: 8,
-  "qa-validator": 9,
-  "security-validator": 10,
-  "resilience-validator": 11,
+  "ux-reviewer": 9,
+  "qa-validator": 10,
+  "security-validator": 11,
 };
 
 // ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ export const ROLE_HIERARCHY_ORDER: Record<string, number> = {
 // ---------------------------------------------------------------------------
 
 /** Words that should be fully uppercased when formatting IDs. */
-export const UPPERCASE_WORDS = new Set(["qa", "api", "ui", "id"]);
+export const UPPERCASE_WORDS = new Set(["qa", "api", "ui", "ux", "id"]);
 
 const EXECUTION_MODE_LABELS = {
   runtime_owned: "Runtime-Handled",

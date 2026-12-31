@@ -121,11 +121,11 @@ func TestShippedNetworkPolicyGrantsRegistries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for role, class := range map[string]string{
-		"builder":              workflow.NodeClassDelegatedExecution,
-		"reviewer":             workflow.NodeClassExecutionReview,
-		"qa-validator":         workflow.NodeClassValidationGates,
-		"security-validator":   workflow.NodeClassValidationGates,
-		"resilience-validator": workflow.NodeClassValidationGates,
+		"builder":            workflow.NodeClassDelegatedExecution,
+		"reviewer":           workflow.NodeClassExecutionReview,
+		"qa-validator":       workflow.NodeClassValidationGates,
+		"security-validator": workflow.NodeClassValidationGates,
+		"ux-reviewer":        workflow.NodeClassExecutionReview,
 	} {
 		scope := guard.NetworkScope(role, class)
 		for _, registry := range []string{

@@ -59,9 +59,13 @@ type NodeContract struct {
 	AdvisorResponse      []string `yaml:"advisor_response" json:"advisor_response"`
 	Workspace            []string `yaml:"workspace" json:"workspace,omitempty"`
 	InspectionWorkspace  []string `yaml:"inspection_workspace" json:"inspection_workspace"`
-	ResponseFormat       []string `yaml:"response_format" json:"response_format"`
-	FinalChecks          []string `yaml:"final_checks" json:"final_checks"`
-	ResumeContinuation   []string `yaml:"resume_continuation" json:"resume_continuation,omitempty"`
+	// InspectionWorkspaceWithCommands replaces InspectionWorkspace for an
+	// agent given a shell, in a class whose agents may or may not have one;
+	// classes whose agents always or never run commands do not define it.
+	InspectionWorkspaceWithCommands []string `yaml:"inspection_workspace_with_commands" json:"inspection_workspace_with_commands,omitempty"`
+	ResponseFormat                  []string `yaml:"response_format" json:"response_format"`
+	FinalChecks                     []string `yaml:"final_checks" json:"final_checks"`
+	ResumeContinuation              []string `yaml:"resume_continuation" json:"resume_continuation,omitempty"`
 }
 
 type PlanningModes struct {
@@ -135,6 +139,9 @@ func LoadDefault(requiredRoleIDs []string) (Catalog, error) {
 		return Catalog{}, err
 	}
 	if err := validateRequiredRules("delegated_execution.workspace", catalog.NodeContracts["delegated_execution"].Workspace); err != nil {
+		return Catalog{}, err
+	}
+	if err := validateRequiredRules("execution_review.inspection_workspace_with_commands", catalog.NodeContracts["execution_review"].InspectionWorkspaceWithCommands); err != nil {
 		return Catalog{}, err
 	}
 	return catalog, nil
@@ -306,8 +313,11 @@ func (c Catalog) RoleIDs() []string {
 }
 
 type ExecutionSystemPromptInput struct {
-	RoleID             string
-	NodeClass          string
+	RoleID    string
+	NodeClass string
+	// RunsCommands is set when the agent is given a shell, so its workspace
+	// text says it may run commands.
+	RunsCommands       bool
 	CommunicationStyle string
 	AgentGuidance      string
 }
@@ -323,7 +333,7 @@ func (c Catalog) ExecutionSystemPrompt(input ExecutionSystemPromptInput) (string
 	if guidance := strings.TrimSpace(input.AgentGuidance); guidance != "" {
 		blocks = append(blocks, promptSection("Agent Guidance", guidance))
 	}
-	blocks = append(blocks, promptSection("Kingdom Contract", c.KingdomRules(input.NodeClass)))
+	blocks = append(blocks, promptSection("Kingdom Contract", c.KingdomRules(input.NodeClass, input.RunsCommands)))
 	return strings.Join(blocks, "\n\n"), nil
 }
 
@@ -376,10 +386,14 @@ func (c Catalog) IsRecognizedPlanSectionHeading(heading string) bool {
 	return false
 }
 
-func (c Catalog) KingdomRules(nodeClass string) string {
+func (c Catalog) KingdomRules(nodeClass string, runsCommands bool) string {
 	class := strings.TrimSpace(nodeClass)
 	shared := c.NodeContracts["shared"]
 	node := c.NodeContracts[class]
+	inspection := node.InspectionWorkspace
+	if runsCommands && len(node.InspectionWorkspaceWithCommands) != 0 {
+		inspection = node.InspectionWorkspaceWithCommands
+	}
 	var responseOnly []string
 	if class == "plan_drafting" || class == "advisor_consultation" || class == "advisory_synthesis" {
 		responseOnly = shared.ResponseOnly
@@ -392,7 +406,7 @@ func (c Catalog) KingdomRules(nodeClass string) string {
 		{"Planning Constraints", node.PlanningConstraints},
 		{"Response-Only Constraints", responseOnly},
 		{"Workspace", node.Workspace},
-		{"Inspection Workspace", node.InspectionWorkspace},
+		{"Inspection Workspace", inspection},
 		{"Advisor Response Requirements", node.AdvisorResponse},
 		{"Response Format Requirements", node.ResponseFormat},
 	}

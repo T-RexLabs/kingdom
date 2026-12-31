@@ -74,17 +74,17 @@ roles:
     node_class_overrides:
       execution_review: *registries
 
+  ux-reviewer:
+    default_allowed_domains: []
+    node_class_overrides:
+      execution_review: *registries
+
   qa-validator:
     default_allowed_domains: []
     node_class_overrides:
       validation_gates: *registries
 
   security-validator:
-    default_allowed_domains: []
-    node_class_overrides:
-      validation_gates: *registries
-
-  resilience-validator:
     default_allowed_domains: []
     node_class_overrides:
       validation_gates: *registries

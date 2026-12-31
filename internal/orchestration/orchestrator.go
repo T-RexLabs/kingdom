@@ -659,7 +659,10 @@ func (o *orchestrationLoop) ensureAgentForRole(ctx context.Context, roleID, occu
 	}
 
 	agentID = deterministicAgentIDForRole(roleID)
-	displayName := roleDisplayNameForRoleID(roleID)
+	var displayName string
+	if err := o.db.QueryRowContext(ctx, `SELECT display_name FROM roles WHERE role_id = ?`, roleID).Scan(&displayName); err != nil {
+		return "", fmt.Errorf("read the name of role %q: %w", roleID, err)
+	}
 	_, err = o.db.ExecContext(ctx,
 		`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at)
 		 VALUES (?, ?, ?, 'idle', NULL, 0, ?, ?)`,
@@ -684,26 +687,6 @@ func deterministicAgentIDForRole(roleID string) string {
 		cleaned = "unknown"
 	}
 	return "agent_" + cleaned
-}
-
-func roleDisplayNameForRoleID(roleID string) string {
-	trimmed := strings.TrimSpace(roleID)
-	parts := strings.Split(trimmed, "-")
-	for idx, part := range parts {
-		if part == "" {
-			continue
-		}
-		switch strings.ToLower(part) {
-		case "qa", "api", "ui", "id":
-			parts[idx] = strings.ToUpper(part)
-			continue
-		}
-		parts[idx] = strings.ToUpper(part[:1]) + part[1:]
-	}
-	if len(parts) == 0 {
-		return "System Agent"
-	}
-	return strings.Join(parts, " ")
 }
 
 func delegationPathForNode(nodeID, roleID string) (string, string) {

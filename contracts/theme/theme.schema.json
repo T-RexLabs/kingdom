@@ -227,13 +227,13 @@
         "role.reviewer": {
           "$ref": "#/definitions/icon"
         },
+        "role.ux-reviewer": {
+          "$ref": "#/definitions/icon"
+        },
         "role.qa-validator": {
           "$ref": "#/definitions/icon"
         },
         "role.security-validator": {
-          "$ref": "#/definitions/icon"
-        },
-        "role.resilience-validator": {
           "$ref": "#/definitions/icon"
         },
         "role.planning-assistant": {
@@ -261,6 +261,9 @@
           "$ref": "#/definitions/icon"
         },
         "node.execution-review": {
+          "$ref": "#/definitions/icon"
+        },
+        "node.ux-review": {
           "$ref": "#/definitions/icon"
         },
         "node.quality-validation": {
@@ -308,13 +311,13 @@
         "reviewer": {
           "$ref": "#/definitions/identity"
         },
+        "ux-reviewer": {
+          "$ref": "#/definitions/identity"
+        },
         "qa-validator": {
           "$ref": "#/definitions/identity"
         },
         "security-validator": {
-          "$ref": "#/definitions/identity"
-        },
-        "resilience-validator": {
           "$ref": "#/definitions/identity"
         },
         "planning-assistant": {
@@ -527,9 +530,9 @@
             "role.usability-advisor": {},
             "role.builder": {},
             "role.reviewer": {},
+            "role.ux-reviewer": {},
             "role.qa-validator": {},
             "role.security-validator": {},
-            "role.resilience-validator": {},
             "role.planning-assistant": {},
             "node.work-intake": {},
             "node.advisor-consultation": {},
@@ -539,6 +542,7 @@
             "node.execution-kickoff": {},
             "node.implementation": {},
             "node.execution-review": {},
+            "node.ux-review": {},
             "node.quality-validation": {},
             "node.security-validation": {},
             "node.completion": {}
@@ -563,9 +567,9 @@
             "role.usability-advisor",
             "role.builder",
             "role.reviewer",
+            "role.ux-reviewer",
             "role.qa-validator",
             "role.security-validator",
-            "role.resilience-validator",
             "role.planning-assistant",
             "node.work-intake",
             "node.advisor-consultation",
@@ -575,6 +579,7 @@
             "node.execution-kickoff",
             "node.implementation",
             "node.execution-review",
+            "node.ux-review",
             "node.quality-validation",
             "node.security-validation",
             "node.completion"
@@ -683,6 +688,16 @@
                 "name"
               ]
             },
+            "ux-reviewer": {
+              "type": "object",
+              "properties": {
+                "name": {},
+                "description": {}
+              },
+              "required": [
+                "name"
+              ]
+            },
             "qa-validator": {
               "type": "object",
               "properties": {
@@ -694,16 +709,6 @@
               ]
             },
             "security-validator": {
-              "type": "object",
-              "properties": {
-                "name": {},
-                "description": {}
-              },
-              "required": [
-                "name"
-              ]
-            },
-            "resilience-validator": {
               "type": "object",
               "properties": {
                 "name": {},
@@ -735,9 +740,9 @@
             "usability-advisor",
             "builder",
             "reviewer",
+            "ux-reviewer",
             "qa-validator",
             "security-validator",
-            "resilience-validator",
             "planning-assistant"
           ]
         },

@@ -420,7 +420,7 @@ func resolveCreateRunLoopSettings(definition workflow.Definition, req gen.Create
 	}
 	settings := workflow.ResolveRunLoopSettings(definition, overrides)
 	if req.MaxExecutionReviewCycles != nil && !settings.HasExecutionReview {
-		return workflow.LoopSettings{}, fmt.Errorf("max_execution_review_cycles needs the run to have a review step")
+		return workflow.LoopSettings{}, fmt.Errorf("max_execution_review_cycles needs the run to have review steps")
 	}
 	if req.MaxValidationReworkCycles != nil && !settings.HasValidationGates {
 		return workflow.LoopSettings{}, fmt.Errorf("max_validation_rework_cycles needs the run to have validation steps")

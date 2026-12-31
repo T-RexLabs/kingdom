@@ -5733,19 +5733,18 @@ func TestClassWaveSettledForAttemptWithThreeValidators(t *testing.T) {
 	now := "2026-03-01T12:00:00Z"
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'QA', 0, '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('security-validator', 'Security Validator', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('resilience-validator', 'Loki Chaos', 0, '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_wave_settle_three', 'Wave settle three work order', 'text', '{}', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_wave_settle_three', 'work-order-v1', '1', '{}', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_wave_settle_three', NULL, 'work_order_wave_settle_three', 'wfdef_wave_settle_three', 'running', 'approved', 1, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_settle_three_qa', 'wfdef_wave_settle_three', 'quality_validation', 'qa-validator', 'validation_gates', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_settle_three_night', 'wfdef_wave_settle_three', 'security_validation', 'security-validator', 'validation_gates', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_settle_three_rune', 'wfdef_wave_settle_three', 'validation_gates_runesage', 'resilience-validator', 'validation_gates', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_settle_three_rune', 'wfdef_wave_settle_three', 'validation_gates_runesage', 'qa-validator', 'validation_gates', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_settle_three_qa', 'qa-validator', 'QA', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_settle_three_night', 'security-validator', 'Night', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_settle_three_rune', 'resilience-validator', 'Loki', 'idle', NULL, 0, '%s', '%s')`, now, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_settle_three_rune', 'qa-validator', 'Second QA', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_settle_three_qa_1', 'run_wave_settle_three', 'quality_validation', 1,1, 'failed', 'qa-validator', 'agent_wave_settle_three_qa', 1, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_settle_three_night_1', 'run_wave_settle_three', 'security_validation', 1,1, 'succeeded', 'security-validator', 'agent_wave_settle_three_night', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_settle_three_rune_1', 'run_wave_settle_three', 'validation_gates_runesage', 1,1, 'running', 'resilience-validator', 'agent_wave_settle_three_rune', 1, '%s', NULL)`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_settle_three_rune_1', 'run_wave_settle_three', 'validation_gates_runesage', 1,1, 'running', 'qa-validator', 'agent_wave_settle_three_rune', 1, '%s', NULL)`, now))
 
 	loop := orchestrationLoop{db: db}
 	settled, err := loop.classWaveSettledForWave(context.Background(), "run_wave_settle_three", "validation_gates", 1)
@@ -6141,26 +6140,25 @@ func TestIsNodeReadyBlocksRetryUntilThreeValidatorFailedWaveSettles(t *testing.T
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('builder', 'Builder', 0, '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('qa-validator', 'QA Validator', 0, '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('security-validator', 'Security Validator', 0, '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO roles (role_id, display_name, can_spawn, created_at) VALUES ('resilience-validator', 'Loki Chaos', 0, '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO work_orders (work_order_id, work_order_title, work_order_text, metadata_json, created_at) VALUES ('work_order_wave_atomic_three', 'Wave atomic three work order', 'text', '{}', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_definitions (workflow_definition_id, workflow_name, workflow_version, definition_json, created_at) VALUES ('wfdef_wave_atomic_three', 'work-order-v1', '1', '{}', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, row_version, created_at, updated_at) VALUES ('run_wave_atomic_three', NULL, 'work_order_wave_atomic_three', 'wfdef_wave_atomic_three', 'running', 'approved', 1, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_atomic_three_exec', 'wfdef_wave_atomic_three', 'implementation', 'builder', 'delegated_execution', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_atomic_three_qa', 'wfdef_wave_atomic_three', 'quality_validation', 'qa-validator', 'validation_gates', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_atomic_three_night', 'wfdef_wave_atomic_three', 'security_validation', 'security-validator', 'validation_gates', '%s')`, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_atomic_three_rune', 'wfdef_wave_atomic_three', 'validation_gates_runesage', 'resilience-validator', 'validation_gates', '%s')`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_nodes (workflow_node_id, workflow_definition_id, node_id, required_role, node_class, created_at) VALUES ('wn_wave_atomic_three_rune', 'wfdef_wave_atomic_three', 'validation_gates_runesage', 'qa-validator', 'validation_gates', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_wave_atomic_three_qa', 'wfdef_wave_atomic_three', 'implementation', 'quality_validation', 'always', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_wave_atomic_three_night', 'wfdef_wave_atomic_three', 'implementation', 'security_validation', 'always', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO workflow_edges (workflow_edge_id, workflow_definition_id, from_node_id, to_node_id, on_condition, created_at) VALUES ('edge_wave_atomic_three_rune', 'wfdef_wave_atomic_three', 'implementation', 'validation_gates_runesage', 'always', '%s')`, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_atomic_three_qa', 'qa-validator', 'QA', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_atomic_three_night', 'security-validator', 'Night', 'idle', NULL, 0, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_atomic_three_rune', 'resilience-validator', 'Loki', 'idle', NULL, 0, '%s', '%s')`, now, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO agents (agent_id, role_id, display_name, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_wave_atomic_three_rune', 'qa-validator', 'Second QA', 'idle', NULL, 0, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_qa_1', 'run_wave_atomic_three', 'quality_validation', 1,1, 'failed', 'qa-validator', 'agent_wave_atomic_three_qa', 1, '%s', '%s')`, now, now))
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_night_1', 'run_wave_atomic_three', 'security_validation', 1,1, 'failed', 'security-validator', 'agent_wave_atomic_three_night', 1, '%s', '%s')`, now, now))
-	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_rune_1', 'run_wave_atomic_three', 'validation_gates_runesage', 1,1, 'running', 'resilience-validator', 'agent_wave_atomic_three_rune', 1, '%s', NULL)`, now))
+	mustExec(t, db, fmt.Sprintf(`INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_rune_1', 'run_wave_atomic_three', 'validation_gates_runesage', 1,1, 'running', 'qa-validator', 'agent_wave_atomic_three_rune', 1, '%s', NULL)`, now))
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_qa_2', 'run_wave_atomic_three', 'quality_validation', 2,2, 'pending', 'qa-validator', 'agent_wave_atomic_three_qa', 1, NULL, NULL)`)
 	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_night_2', 'run_wave_atomic_three', 'security_validation', 2,2, 'pending', 'security-validator', 'agent_wave_atomic_three_night', 1, NULL, NULL)`)
-	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_rune_2', 'run_wave_atomic_three', 'validation_gates_runesage', 2,2, 'pending', 'resilience-validator', 'agent_wave_atomic_three_rune', 1, NULL, NULL)`)
+	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_wave_atomic_three_rune_2', 'run_wave_atomic_three', 'validation_gates_runesage', 2,2, 'pending', 'qa-validator', 'agent_wave_atomic_three_rune', 1, NULL, NULL)`)
 
 	loop := orchestrationLoop{db: db}
 	latest := map[string]nodeAttempt{
@@ -8154,22 +8152,25 @@ func TestLatestExecutionFailureContextsForRunPreservesNonEmptyInvalidVerdictBody
 func TestShouldUseErrorAsResponseFallbackExcludesOwnerFailureClasses(t *testing.T) {
 	t.Parallel()
 
-	if shouldUseErrorAsResponseFallback("quality_validation", &invalidValidationVerdictError{reason: "missing line"}, "") {
+	if shouldUseErrorAsResponseFallback("quality_validation", "", &invalidValidationVerdictError{reason: "missing line"}, "") {
 		t.Fatal("expected invalid validation verdict errors to skip error-text fallback")
 	}
-	if shouldUseErrorAsResponseFallback("execution_review", &invalidExecutionReviewVerdictError{reason: "missing line"}, "") {
+	if shouldUseErrorAsResponseFallback("execution_review", "", &invalidExecutionReviewVerdictError{reason: "missing line"}, "") {
 		t.Fatal("expected invalid review verdict errors to skip error-text fallback")
 	}
-	if shouldUseErrorAsResponseFallback("quality_validation", &providerEmptyOutputError{NodeID: "quality_validation", AttemptID: "run:x:1"}, "") {
+	if shouldUseErrorAsResponseFallback("quality_validation", "", &providerEmptyOutputError{NodeID: "quality_validation", AttemptID: "run:x:1"}, "") {
 		t.Fatal("expected provider empty output errors to skip error-text fallback")
 	}
-	if shouldUseErrorAsResponseFallback("execution_review", errors.New("provider request failed: incomplete"), "provider_incomplete_turn") {
+	if shouldUseErrorAsResponseFallback("execution_review", "", errors.New("provider request failed: incomplete"), "provider_incomplete_turn") {
 		t.Fatal("expected durable provider_incomplete_turn reason code to skip owner error-text fallback")
 	}
-	if !shouldUseErrorAsResponseFallback("implementation", errors.New("provider response is incomplete"), "provider_incomplete_turn") {
+	if shouldUseErrorAsResponseFallback("ux_review", "execution_review", errors.New("provider request failed: incomplete"), "provider_incomplete_turn") {
+		t.Fatal("expected a review step whose ID names no class to skip owner error-text fallback")
+	}
+	if !shouldUseErrorAsResponseFallback("implementation", "", errors.New("provider response is incomplete"), "provider_incomplete_turn") {
 		t.Fatal("expected non-owner incomplete-turn errors to retain error-text fallback")
 	}
-	if !shouldUseErrorAsResponseFallback("implementation", errors.New("dial tcp timeout"), "") {
+	if !shouldUseErrorAsResponseFallback("implementation", "", errors.New("dial tcp timeout"), "") {
 		t.Fatal("expected non-owner failures to allow error-text fallback")
 	}
 }
@@ -10111,7 +10112,7 @@ func seedCanonicalPlanningOutput(t *testing.T, db *sql.DB, planningOutputID, run
 			attemptNumber = parsed
 		}
 	}
-	nodeClass := nodeClassForNodeID(nodeID)
+	nodeClass := resolvedNodeClass(nodeID, "")
 	switch kind {
 	case state.RunPlanningOutputKindAdvisoryGuidance:
 		nodeClass = "advisory_synthesis"
