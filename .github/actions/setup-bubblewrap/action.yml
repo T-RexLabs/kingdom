@@ -1,0 +1,11 @@
+name: Set Up Bubblewrap
+description: >-
+  Installs the Bubblewrap release Kingdom's Linux sandbox requires and lets it
+  create user namespaces on Ubuntu, whose own Bubblewrap is too old.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Bubblewrap
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install.sh"

@@ -21,6 +21,7 @@
 
 ## Pull Request Descriptions
 
+- Title pull requests with Conventional Commits (`type(scope): subject`), such as `fix(api): reject empty query values`. CI checks the title.
 - Before publishing a PR description, check a recent merged PR in this repository for tone and length.
 - Start with what changes and why it matters. Use a few plain sentences or short bullets that a reviewer can understand without reading the chat.
 - Mention verification and any blocking limitations briefly. Leave out test transcripts, file inventories, and routine commands. Add a reproduction command when it helps the reviewer check the change.
