@@ -920,7 +920,7 @@ func TestOnlyThePlannerChatOffersAMockup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const offer = "offer in your context sentences to show the direction as a showcase"
+	const offer = "end your context sentences with one that offers to show the direction as a showcase mockup"
 	for mode, want := range map[string]bool{"reply": true, "formalize": false} {
 		prompt, err := catalog.PlanningSystemPrompt("", "", mode)
 		if err != nil {
