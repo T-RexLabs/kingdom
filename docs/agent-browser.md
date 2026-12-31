@@ -13,7 +13,7 @@ The builder, the reviewer and the validators can look at the pages their work fo
 | `page_press` | Presses one key, such as Enter, Tab or Escape. |
 | `page_resize` | Sets the page's size, such as 390 pixels wide for a phone. A page starts at 1280 by 800. |
 | `page_console` | Reads the page's console errors, failed loads and dialogs since the agent's last page call. |
-| `page_screenshot` | Shows the agent's model an image of the viewport, the whole page, or one element. Offered only when the run's model accepts images. |
+| `page_screenshot` | Shows the agent's model an image of the viewport, the whole page, or one element: the only way it sees how a page looks, which the snapshot does not show. Offered only when the run's model accepts images. |
 
 Every result names the page and its size, lists the console errors since the agent's last page call, and, except for `page_console` and `page_screenshot`, gives the page's accessibility snapshot. In the snapshot each element an agent can act on has a ref, such as `e12`, which the next click or typing names. A page's text is marked as untrusted data, not instructions. Agent Activity shows each call by what it did, such as Opened /settings or Typed ada@example.com.
 
