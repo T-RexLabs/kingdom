@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/core/workflow"
 	"kingdom/internal/securefs"
+	"kingdom/internal/showcase"
 )
 
 // promptDocument is a small composition tree over replayable sources. Only
@@ -477,10 +479,17 @@ func (r promptContextReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-// buildNodeContextDocument frames a step's Run Context. A review or
-// validation step in a later round also gets its own earlier answers and the
+// runContextExtras are the parts of a step's Run Context that only some steps
+// get: the run's showcases for the steps that build and judge the work, and
+// for a review or validation in a later round its own earlier answers and the
 // builder's report on the work it now judges (gateRoundsDocument).
-func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID, nodeID, nodeClass, finalChecks string, workOrder, plan, guidance, earlierRounds, builderReport promptDocument) promptDocument {
+type runContextExtras struct {
+	showcases                    string
+	earlierRounds, builderReport promptDocument
+}
+
+// buildNodeContextDocument frames a step's Run Context.
+func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID, nodeID, nodeClass, finalChecks string, workOrder, plan, guidance promptDocument, extras runContextExtras) promptDocument {
 	classID := resolvedNodeClass(nodeID, nodeClass)
 	workOrder = promptFiltered(workOrder)
 	workOrder.fallback = "No work order text was provided."
@@ -491,6 +500,7 @@ func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID,
 	if classID != workflow.NodeClassDelegatedExecution {
 		blocks = append(blocks, promptSection("Approved Plan", promptAgentOutput(plan)))
 	}
+	blocks = append(blocks, promptSection("Showcases", promptLiteral(extras.showcases)))
 	submittedWork := ""
 	if classID == workflow.NodeClassExecutionReview || classID == workflow.NodeClassValidationGates || classID == workflow.NodeClassOpenItems {
 		submittedWork = o.submittedWorkForRun(ctx, runID)
@@ -502,11 +512,31 @@ func (o *orchestrationLoop) buildNodeContextDocument(ctx context.Context, runID,
 	blocks = append(blocks,
 		promptSection(guidanceTitle, promptFiltered(guidance)),
 		promptSection("Submitted Work", promptLiteral(submittedWork)),
-		promptSection("Earlier Rounds", earlierRounds),
-		promptSection("Builder's Report", builderReport),
+		promptSection("Earlier Rounds", extras.earlierRounds),
+		promptSection("Builder's Report", extras.builderReport),
 	)
 	return promptInstructions(
 		promptSection("Run Context", promptJoin("\n\n", blocks...)),
 		promptLiteral(finalChecks),
 	)
+}
+
+// runShowcasesText lists the run's showcases by the title page_open takes,
+// with the newest version and who made the first, so the crew can open the
+// mockup agreed in planning and the plan's.
+func (o *orchestrationLoop) runShowcasesText(ctx context.Context, runID string) (string, error) {
+	showcases, err := showcase.NewStore(o.db).ForRun(ctx, runID)
+	if err != nil {
+		return "", fmt.Errorf("list the run's showcases: %w", err)
+	}
+	lines := make([]string, 0, len(showcases))
+	for _, item := range showcases {
+		first, newest := item.Versions[0], item.Versions[len(item.Versions)-1]
+		origin := "from planning"
+		if !first.FromPlanning {
+			origin = "by the " + strings.ToLower(humanizePromptIdentifier(first.Role))
+		}
+		lines = append(lines, fmt.Sprintf("- %s: version %d, %s", item.Title, newest.Number, origin))
+	}
+	return strings.Join(lines, "\n"), nil
 }

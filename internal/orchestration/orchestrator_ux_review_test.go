@@ -289,3 +289,26 @@ func TestEarlierAnswersCarryTheirOutcome(t *testing.T) {
 		t.Fatalf("an earlier rework is not shown as rework:\n%s", ux)
 	}
 }
+
+// The builder, the reviews and the validations are told which showcases
+// the run has, so they can open the mockup the user agreed in planning.
+func TestTheCrewIsToldTheRunsShowcases(t *testing.T) {
+	db := testdb.Open(t)
+	seedUXReviewFlowRun(t, db, 2)
+	mustExec(t, db, `INSERT INTO showcases(showcase_id,run_id,title,created_at) VALUES('shc_kept','run_ux_flow','Habit Tracker Mockup','2026-03-01T12:00:00Z')`)
+	mustExec(t, db, `INSERT INTO showcase_versions(showcase_id,version,message_id,call_id,sha256,size_bytes,created_at,html) VALUES('shc_kept',1,'msg','call',?,3,'2026-03-01T12:00:00Z','abc')`, strings.Repeat("a", 64))
+	adapter := runUXReviewFlow(t, db, map[string]scriptedExecutionStep{
+		"run_ux_flow:execution_kickoff:1":  {output: "Kickoff confirmed."},
+		"run_ux_flow:implementation:1":     {output: "Built the app."},
+		"run_ux_flow:execution_review:1":   {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:ux_review:1":          {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:quality_validation:1": {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:completion:1":         {output: "Closed."},
+	}, "succeeded")
+	const listed = "- Habit Tracker Mockup: version 1, from planning"
+	for _, attempt := range []string{"implementation:1", "execution_review:1", "ux_review:1", "quality_validation:1"} {
+		if prompt := requestPrompt(t, adapter, "run_ux_flow:"+attempt); !strings.Contains(prompt, "Showcases:\n"+listed) {
+			t.Fatalf("%s is not told the run's showcases:\n%s", attempt, prompt)
+		}
+	}
+}
