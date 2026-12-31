@@ -73,7 +73,7 @@ func (c *cancelPreparationWALConn) ExecContext(ctx context.Context, query string
 // Cancelling a run holds the write lock from its start: a preparation
 // heartbeat that starts inside it waits, then finds its lease fenced.
 func TestServerCancelQueuedPreparationsSerializesConcurrentHeartbeat(t *testing.T) {
-	dsn := testdb.RuntimeDSN(t)
+	dsn := testdb.DSN(t)
 	otherDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)

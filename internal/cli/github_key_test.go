@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"kingdom/internal/sqlitex"
 	"kingdom/internal/state"
 )
 
@@ -24,7 +25,7 @@ func TestGitHubKeyProvisionRejectsTerminalConnectionsBeforeFilesystemMutation(t 
 				t.Fatal(err)
 			}
 			kingdomHome := filepath.Join(projectRoot, ".kingdom")
-			db, err := openSQLiteDatabase(filepath.Join(kingdomHome, "kingdom.db"), sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+			db, err := sqlitex.Open(filepath.Join(kingdomHome, "kingdom.db"), 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,7 +70,7 @@ func TestGitHubKeyProvisionRejectsUserTokenStrategyBeforeReadingPEM(t *testing.T
 		t.Fatal(err)
 	}
 	kingdomHome := filepath.Join(projectRoot, ".kingdom")
-	db, err := openSQLiteDatabase(filepath.Join(kingdomHome, "kingdom.db"), sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err := sqlitex.Open(filepath.Join(kingdomHome, "kingdom.db"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestGitHubKeyProvisionAndRotationPublishDatabaseSelectedGenerations(t *test
 	}
 	kingdomHome := filepath.Join(projectRoot, ".kingdom")
 	dbPath := filepath.Join(kingdomHome, "kingdom.db")
-	db, err := openSQLiteDatabase(dbPath, sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err := sqlitex.Open(dbPath, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestGitHubKeyProvisionAndRotationPublishDatabaseSelectedGenerations(t *test
 	if err := runtime.handleGitHubKeyProvision([]string{"--connection-id", "rotate-connection", "--from", writeKey("first.pem")}, false); err != nil {
 		t.Fatal(err)
 	}
-	db, err = openSQLiteDatabase(dbPath, sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err = sqlitex.Open(dbPath, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestGitHubKeyProvisionAndRotationPublishDatabaseSelectedGenerations(t *test
 	if err := runtime.handleGitHubKeyProvision([]string{"--connection-id", "rotate-connection", "--from", writeKey("second.pem")}, true); err != nil {
 		t.Fatal(err)
 	}
-	db, err = openSQLiteDatabase(dbPath, sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err = sqlitex.Open(dbPath, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

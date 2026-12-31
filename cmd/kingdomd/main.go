@@ -124,12 +124,7 @@ func run() (exitCode int) {
 		return exitFatalStartup
 	}
 
-	dsn, err := sqlitex.DSN(dbPath)
-	if err != nil {
-		log.Printf("resolve sqlite database path: %v", err)
-		return exitFatalStartup
-	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqlitex.Open(dbPath, sqlitex.ServicePool)
 	if err != nil {
 		log.Printf("open sqlite database: %v", err)
 		return exitFatalStartup

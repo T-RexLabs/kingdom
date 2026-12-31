@@ -56,7 +56,7 @@ func (c *runTerminalizationWALConn) ExecContext(ctx context.Context, query strin
 func TestRunTerminalizationSerializesConcurrentPreparationWriter(t *testing.T) {
 	for _, scenario := range []struct{ terminal, writer string }{{"cancelled", "heartbeat"}, {"failed", "heartbeat"}, {"cancelled", "provider_activated"}, {"cancelled", "default_timestamp"}} {
 		t.Run(scenario.terminal+"/"+scenario.writer, func(t *testing.T) {
-			dsn := testdb.RuntimeDSN(t)
+			dsn := testdb.DSN(t)
 			otherDB, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)

@@ -157,7 +157,7 @@ func TestAgentRegistryReassignRejectsDepthCapOverflow(t *testing.T) {
 
 // A reassignment waits for another writer to release the lock, then commits.
 func TestAgentRegistryReassignWaitsForAnotherWriter(t *testing.T) {
-	db, err := sql.Open("sqlite", testdb.RuntimeDSN(t))
+	db, err := sql.Open("sqlite", testdb.DSN(t))
 	if err != nil {
 		t.Fatalf("open file-backed sqlite: %v", err)
 	}

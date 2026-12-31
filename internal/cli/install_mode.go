@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -72,11 +71,6 @@ const (
 	// the drain, then the OpenCode service's stop.
 	summonStopWaitTimeout = summonGracefulShutdownTimeout + opencode.ServiceStopBudget
 )
-
-type sqlitePoolOptions struct {
-	MaxOpenConns int
-	MaxIdleConns int
-}
 
 var errSummonForcedShutdown = errors.New("summon forced shutdown")
 
@@ -582,7 +576,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return nil
 	}
 
-	db, err := openSQLiteDatabase(cfg.DBPath, sqlitePoolOptions{MaxOpenConns: 4, MaxIdleConns: 4})
+	db, err := sqlitex.Open(cfg.DBPath, sqlitex.ServicePool)
 	if err != nil {
 		return fmt.Errorf("open sqlite database: %w", err)
 	}
@@ -2345,7 +2339,7 @@ func ensureDatabaseSchemaWithContext(ctx context.Context, dbPath string) error {
 		return fmt.Errorf("create database directory: %w", err)
 	}
 
-	db, err := openSQLiteDatabase(dbPath, sqlitePoolOptions{MaxOpenConns: 1, MaxIdleConns: 1})
+	db, err := sqlitex.Open(dbPath, 1)
 	if err != nil {
 		return fmt.Errorf("open sqlite database: %w", err)
 	}
@@ -2356,24 +2350,6 @@ func ensureDatabaseSchemaWithContext(ctx context.Context, dbPath string) error {
 	}
 
 	return nil
-}
-
-func openSQLiteDatabase(dbPath string, pool sqlitePoolOptions) (*sql.DB, error) {
-	dsn, err := sqlitex.DSN(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	if pool.MaxOpenConns > 0 {
-		db.SetMaxOpenConns(pool.MaxOpenConns)
-	}
-	if pool.MaxIdleConns > 0 {
-		db.SetMaxIdleConns(pool.MaxIdleConns)
-	}
-	return db, nil
 }
 
 func acquirePIDFile(path string) (func(), error) {

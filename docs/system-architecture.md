@@ -64,7 +64,7 @@ The runtime applies these rules:
 
 SQLite is the durable record for workflow state and audit history. Files under Kingdom's runtime and workspace directories support project work and recovery. On startup, Kingdom reconciles unfinished work before it resumes dispatch.
 
-Every connection to Kingdom's database uses the settings in `sqlitex.DSN`. Write transactions take the write lock when they begin, so a writer waits up to the busy timeout for another to finish instead of failing; a transaction that only reads passes `ReadOnly: true` and never waits for a writer.
+Kingdom's processes open its database through `sqlitex.Open`, with a bounded pool, and every connection, tests' included, uses the settings in `sqlitex.DSN`. Write transactions take the write lock when they begin, so a writer waits up to the busy timeout for another to finish instead of failing; a transaction that only reads passes `ReadOnly: true` and never waits for a writer.
 
 Canonical request content stays immutable while referenced. Planning sessions own their title, message, draft, and planner-activity content, including its chunks and activity digests; deleting a session removes those owned records. A remaining reference from another resource blocks that deletion, preserving shared content.
 
