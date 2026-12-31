@@ -1,6 +1,7 @@
 import {availableActivityContent} from "@/features/activity/activity-test-helpers";
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { runQueryKeys } from "@/api/hooks-runs";
 import { applyRunStreamEvent } from "./use-run-event-stream";
 import { liveRunActivityQueryKey, type LiveRunActivityBuffer } from "./run-live-activity";
 import { liveTimelineQueryKey } from "./run-live-timeline";
@@ -59,5 +60,29 @@ describe("applyRunStreamEvent activity routing", () => {
     const timeline = qc.getQueryData<TimelineEvent[]>(liveTimelineQueryKey("run-1")) ?? [];
     expect(timeline).toHaveLength(1);
     expect(timeline[0].event_id).toBe("evt-2");
+  });
+
+  it("refetches the run's showcases when a showcase publish completes, and only then", () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    const tool = (id: string, name: string, status: string) =>
+      sseEvent(id, {
+        event_type: "attempt.activity",
+        event_id: id,
+        created_at: "2026-06-14T10:00:00Z",
+        attempt_id: "run-1:node-a:1",
+        kind: "kingdom.tool", sequence: 7, activity_id: `part-${id}`, label: "Published Mockup",
+        tool_call_id: "call-1", tool_name: name, tool_status: status,
+        input: { availability: "not_provided" }, output: { availability: "not_provided" },
+        reasoning: { availability: "not_provided" }, message: { availability: "not_provided" },
+      });
+    const showcaseRefetches = () =>
+      invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(runQueryKeys.showcases("run-1"))).length;
+
+    applyRunStreamEvent(qc, "run-1", tool("evt-running", "showcase_publish", "running"));
+    applyRunStreamEvent(qc, "run-1", tool("evt-read", "read", "completed"));
+    expect(showcaseRefetches()).toBe(0);
+    applyRunStreamEvent(qc, "run-1", tool("evt-done", "showcase_publish", "completed"));
+    expect(showcaseRefetches()).toBe(1);
   });
 });

@@ -65,6 +65,9 @@ export const plannerKeys = {
   /** Exact key for a session's draft/plan. */
   plan: (sessionId: string) => ["planning-sessions", sessionId, "plan"] as const,
 
+  /** Exact key for the showcases a session's planner chat published. */
+  showcases: (sessionId: string) => ["planning-sessions", sessionId, "showcases"] as const,
+
   /** Exact key for an operation detail. */
   operation: (operationId: string) => ["planning-operations", operationId] as const,
 

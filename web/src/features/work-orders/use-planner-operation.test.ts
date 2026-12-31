@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { AcpRun, AcpRunEvent, PlanningSessionDetail } from "@/api/hooks";
 import { plannerKeys } from "./planner-query-keys";
-import { patchPlannerTerminalCaches, reconcileTerminalOperationSnapshot } from "./use-planner-operation";
+import { patchPlannerTerminalCaches, reconcileTerminalOperationSnapshot, refreshPublishedShowcases } from "./use-planner-operation";
 
 function buildSession(overrides: Partial<PlanningSessionDetail> = {}): PlanningSessionDetail {
   return {
@@ -155,5 +155,40 @@ describe("late planner completion ownership", () => {
     reconcileTerminalOperationSnapshot(qc, buildRun());
     patchPlannerTerminalCaches(qc, buildRun(), buildEvent());
     expect(qc.getQueryData(plannerKeys.detail("ps_1"))).toMatchObject({ current_run_id: "new-run", active_leaf_message_id: "new-leaf", conversation_state: "processing" });
+  });
+});
+
+describe("planner showcases", () => {
+  const toolEvent = (name: string, status: string) =>
+    buildEvent({
+      type: "generic",
+      payload: {
+        kind: "kingdom.tool", sequence: 4, activity_id: `part-${name}-${status}`, label: "Published Mockup",
+        tool_call_id: "call-1", tool_name: name, tool_status: status,
+        input: { availability: "not_provided" }, output: { availability: "not_provided" },
+        reasoning: { availability: "not_provided" }, message: { availability: "not_provided" },
+      },
+    });
+
+  it("refetches the session's showcases when a publish completes, and only then", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(plannerKeys.showcases("ps_1"), { showcases: [] });
+    const invalidated = () => qc.getQueryState(plannerKeys.showcases("ps_1"))?.isInvalidated;
+
+    refreshPublishedShowcases(qc, buildRun({ status: "in-progress" }), toolEvent("showcase_publish", "running"));
+    refreshPublishedShowcases(qc, buildRun({ status: "in-progress" }), toolEvent("read", "completed"));
+    expect(invalidated()).toBe(false);
+    refreshPublishedShowcases(qc, buildRun({ status: "in-progress" }), toolEvent("showcase_publish", "completed"));
+    expect(invalidated()).toBe(true);
+  });
+
+  it("refetches the session's showcases when a turn ends, whatever its outcome", () => {
+    for (const type of ["run.completed", "run.failed", "run.cancelled"] as const) {
+      const qc = new QueryClient();
+      qc.setQueryData<PlanningSessionDetail>(plannerKeys.detail("ps_1"), buildSession());
+      qc.setQueryData(plannerKeys.showcases("ps_1"), { showcases: [] });
+      patchPlannerTerminalCaches(qc, buildRun(), buildEvent({ type }));
+      expect(qc.getQueryState(plannerKeys.showcases("ps_1"))?.isInvalidated, type).toBe(true);
+    }
   });
 });

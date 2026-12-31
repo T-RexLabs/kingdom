@@ -7,4 +7,5 @@ export * from "./hooks-agent-tools";
 export * from "./hooks-metrics";
 export * from "./hooks-planning";
 export * from "./hooks-runs";
+export * from "./hooks-showcases";
 export * from "./use-sliced-mutation";

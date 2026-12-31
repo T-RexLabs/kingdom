@@ -37,7 +37,7 @@ import {
 import { RelativeTime } from "@/components/ui/relative-time";
 import { cn } from "@/lib/utils";
 import { useRecoverableMutation } from "@/lib/use-recoverable-mutation";
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { ArrowLeft, Shield, AlertTriangle, XCircle, FileText, FolderOpen, Settings2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { DAGVisualization } from "./dag-visualization";
@@ -72,6 +72,10 @@ import {
   runDisplayStateLabel,
 } from "./run-display-state";
 import { PageContent, PageHeader } from "@/components/page-layout";
+import { PreviewProvider } from "@/features/preview/preview-provider";
+import { PreviewSplit } from "@/features/preview/preview-split";
+import { PreviewToggle } from "@/features/preview/preview-toggle";
+import { RunPlanView } from "./run-plan-view";
 import { TimelinePanel } from "./timeline-panel";
 import type {
   RunDetailTab,
@@ -112,6 +116,14 @@ function runDetailTabs(openItemCount: number): RunDetailTabItem[] {
 }
 export function RunDetailPage() {
   const { runId } = useParams({ from: "/runs/$runId" });
+  return (
+    <PreviewProvider scope={{ kind: "run", runId }}>
+      <RunDetail runId={runId} />
+    </PreviewProvider>
+  );
+}
+
+function RunDetail({ runId }: { runId: string }) {
   const workName = useThemeCopy("workOrder.singular");
   const search = useSearch({ from: "/runs/$runId" });
   const navigate = useNavigate();
@@ -337,6 +349,31 @@ export function RunDetailPage() {
       search: { tab: activeTab },
     });
   }, [activeTab, navigate, runId]);
+  // The plan view opens at its top. Leaving it brings the overview back where
+  // it was and hands focus back to View Plan.
+  const viewPlanButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreViewPlanFocus = useRef(false);
+  const overviewScrollTop = useRef(0);
+  const openPlanView = useCallback(() => {
+    overviewScrollTop.current = scrollViewport?.scrollTop ?? 0;
+    openPanel("plan");
+  }, [openPanel, scrollViewport]);
+  const closePlanView = useCallback(() => {
+    restoreViewPlanFocus.current = true;
+    closePanel();
+  }, [closePanel]);
+  const planViewOpen = panel === "plan";
+  const shownPlanView = useRef(planViewOpen);
+  useLayoutEffect(() => {
+    if (shownPlanView.current === planViewOpen) return;
+    shownPlanView.current = planViewOpen;
+    scrollViewport?.scrollTo?.({ top: planViewOpen ? 0 : overviewScrollTop.current });
+    // Back in the view, or the browser's Back, which leaves focus nowhere.
+    const focusLost = !document.activeElement || document.activeElement === document.body;
+    if (planViewOpen || !(restoreViewPlanFocus.current || focusLost)) return;
+    restoreViewPlanFocus.current = false;
+    viewPlanButtonRef.current?.focus({ preventScroll: true });
+  });
 
   const canCancelRun =
     run?.status === "running" ||
@@ -778,9 +815,9 @@ export function RunDetailPage() {
     if (panel === "plan") focusGovernanceAction();
     else {
       pendingGovernanceFocus.current = true;
-      openPanel("plan");
+      openPlanView();
     }
-  }, [panel, focusGovernanceAction, openPanel]);
+  }, [panel, focusGovernanceAction, openPlanView]);
 
   if (runQuery.isPending) {
     return (
@@ -890,350 +927,368 @@ export function RunDetailPage() {
           <span className="shrink-0">Run ID</span>
           <span className="truncate font-mono">{run.run_id}</span>
         </span>
+        <PreviewToggle className="ml-auto" />
       </PageHeader>
-      <PageContent ref={setScrollViewport} className="py-7">
-        <div className="mx-auto w-full max-w-5xl space-y-5">
-          <header className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 grow basis-72">
-                <PageTitle eyebrow={workName} wash="splash" title={run.work_order_title} />
-                <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <dt className="text-foreground-muted">Started</dt>
-                    <dd>
-                      <time
-                        dateTime={run.started_at}
-                        title={
-                          run.started_at
-                            ? timestampDescription(run.started_at)
-                            : undefined
-                        }
-                      >
-                        {startedLabel}
-                      </time>
-                    </dd>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <dt className="text-foreground-muted">Updated</dt>
-                    <dd>
-                      <RelativeTime iso={run.last_activity_at} />
-                    </dd>
-                  </div>
-                </dl>
+      <PreviewSplit>
+        <PageContent ref={setScrollViewport} className="py-7">
+          {panel === "plan" && (
+            <RunPlanView title={planPanelTitle} runTitle={run.work_order_title} onBack={closePlanView}>
+              <GovernanceFocus
+                pendingRef={pendingGovernanceFocus}
+                onFocus={focusGovernanceAction}
+              />
+              <CurrentPlanPanel
+                run={run}
+                approvalSectionRef={planApprovalTargetRef}
+              />
+              {governanceState.isAwaitingFinalApproval && (
+                <GovernanceActions
+                  run={run}
+                  showNodeActions={false}
+                  finalApprovalCardRef={finalApprovalTargetRef}
+                />
+              )}
+            </RunPlanView>
+          )}
+          {/* Kept while the plan shows, so the overview comes back as it was. */}
+          <div hidden={panel === "plan"} className="mx-auto w-full max-w-5xl space-y-5">
+            <header className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 grow basis-72">
+                  <PageTitle eyebrow={workName} wash="splash" title={run.work_order_title} />
+                  <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <dt className="text-foreground-muted">Started</dt>
+                      <dd>
+                        <time
+                          dateTime={run.started_at}
+                          title={
+                            run.started_at
+                              ? timestampDescription(run.started_at)
+                              : undefined
+                          }
+                        >
+                          {startedLabel}
+                        </time>
+                      </dd>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <dt className="text-foreground-muted">Updated</dt>
+                      <dd>
+                        <RelativeTime iso={run.last_activity_at} />
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <div
+                  data-testid="run-primary-controls"
+                  className="flex items-center gap-2"
+                >
+                  {(!presentedNodes.some((node) =>
+                    isActiveProviderBackedExecution(node.current_execution),
+                  ) ||
+                    run.display_state !== "running") && (
+                    <Badge
+                      data-testid="run-status-pill"
+                      variant="status"
+                      status={runDisplayBadgeStatus(run)}
+                    >
+                      {runDisplayStateLabel(run)}
+                    </Badge>
+                  )}
+                  {canCancelRun && (
+                    <Button
+                      data-testid="run-cancel-pill"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setCancelDialogOpen(true)}
+                      disabled={cancelRun.isPending}
+                    >
+                      <XCircle size={15} />
+                      {cancelRun.isPending ? "Cancelling…" : "Cancel Run"}
+                    </Button>
+                  )}
+                </div>
               </div>
-              <div
-                data-testid="run-primary-controls"
-                className="flex items-center gap-2"
+              <nav
+                aria-label="Run resources"
+                className="flex flex-wrap gap-2"
               >
-                {(!presentedNodes.some((node) =>
-                  isActiveProviderBackedExecution(node.current_execution),
-                ) ||
-                  run.display_state !== "running") && (
-                  <Badge
-                    data-testid="run-status-pill"
-                    variant="status"
-                    status={runDisplayBadgeStatus(run)}
-                  >
-                    {runDisplayStateLabel(run)}
-                  </Badge>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9"
+                  ref={viewPlanButtonRef}
+                  onClick={openPlanView}
+                >
+                  <FileText aria-hidden="true" className="h-3.5 w-3.5" />
+                  View Plan
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9"
+                  onClick={() => openPanel("files")}
+                >
+                  <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                  Run Files
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9"
+                  onClick={() => openPanel("details")}
+                >
+                  <Settings2 aria-hidden="true" className="h-3.5 w-3.5" />
+                  Run Details
+                </Button>
+              </nav>
+              <RunReworkSummary run={run} />
+              <RunLiveStatus
+                runId={runId}
+                nodes={presentedNodes}
+                connected={connected}
+                onSelect={handleViewNodeActivity}
+              />
+            </header>
+            {!connected && !isTerminalRunStatus(run.status) && (
+              <p role="status" className="text-xs text-foreground-muted">
+                Live updates{" "}
+                {runStreamState === "failed"
+                  ? "are unavailable"
+                  : "are reconnecting"}
+                . Showing the latest recorded state.
+              </p>
+            )}
+            {run.display_state === "awaiting_round_decision" && (
+              <RoundDecisionCard run={run} onStopRun={() => setCancelDialogOpen(true)} />
+            )}
+            {governanceState.noticeTitle && (
+              <div
+                data-testid="run-governance-notice"
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4",
+                  accentBannerClass("accent"),
                 )}
-                {canCancelRun && (
+              >
+                <div className="flex items-start gap-3">
+                  <Shield size={18} />
+                  <div>
+                    <p className="text-sm font-medium">
+                      {governanceState.noticeTitle}
+                    </p>
+                    <p className="mt-1 text-xs">
+                      {governanceState.noticeMessage}
+                    </p>
+                  </div>
+                </div>
+                {governanceJumpLabel && (
                   <Button
-                    data-testid="run-cancel-pill"
+                    data-testid="run-governance-jump"
                     size="sm"
-                    variant="ghost"
-                    onClick={() => setCancelDialogOpen(true)}
-                    disabled={cancelRun.isPending}
+                    variant="outline"
+                    onClick={jumpToGovernanceAction}
                   >
-                    <XCircle size={15} />
-                    {cancelRun.isPending ? "Cancelling…" : "Cancel Run"}
+                    {governanceJumpLabel}
                   </Button>
                 )}
               </div>
-            </div>
-            <nav
-              aria-label="Run resources"
-              className="flex flex-wrap gap-2"
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-9"
-                onClick={() => openPanel("plan")}
-              >
-                <FileText aria-hidden="true" className="h-3.5 w-3.5" />
-                View Plan
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-9"
-                onClick={() => openPanel("files")}
-              >
-                <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-                Run Files
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-9"
-                onClick={() => openPanel("details")}
-              >
-                <Settings2 aria-hidden="true" className="h-3.5 w-3.5" />
-                Run Details
-              </Button>
-            </nav>
-            <RunReworkSummary run={run} />
-            <RunLiveStatus
-              runId={runId}
-              nodes={presentedNodes}
-              connected={connected}
-              onSelect={handleViewNodeActivity}
-            />
-          </header>
-          {!connected && !isTerminalRunStatus(run.status) && (
-            <p role="status" className="text-xs text-foreground-muted">
-              Live updates{" "}
-              {runStreamState === "failed"
-                ? "are unavailable"
-                : "are reconnecting"}
-              . Showing the latest recorded state.
-            </p>
-          )}
-          {run.display_state === "awaiting_round_decision" && (
-            <RoundDecisionCard run={run} onStopRun={() => setCancelDialogOpen(true)} />
-          )}
-          {governanceState.noticeTitle && (
-            <div
-              data-testid="run-governance-notice"
-              className={cn(
-                "flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4",
-                accentBannerClass("accent"),
-              )}
-            >
-              <div className="flex items-start gap-3">
-                <Shield size={18} />
-                <div>
-                  <p className="text-sm font-medium">
-                    {governanceState.noticeTitle}
-                  </p>
-                  <p className="mt-1 text-xs">
-                    {governanceState.noticeMessage}
-                  </p>
-                </div>
-              </div>
-              {governanceJumpLabel && (
-                <Button
-                  data-testid="run-governance-jump"
-                  size="sm"
-                  variant="outline"
-                  onClick={jumpToGovernanceAction}
-                >
-                  {governanceJumpLabel}
-                </Button>
-              )}
-            </div>
-          )}
-          {cancelRun.error && (
-            <p role="alert" className="text-sm text-status-failed">
-              Failed to cancel run: {cancelRun.error.message}
-            </p>
-          )}
-          {recovery.nodes.length > 0 && (
-            <GovernanceActions
-              run={run}
-              recovery={recovery}
-              showFinalApproval={false}
-            />
-          )}
-          <section
-            className={cn(
-              "min-w-0",
-              fillsViewport && "flex min-h-[28rem] flex-col",
             )}
-            style={
-              fillsViewport && viewportHeight
-                ? { height: viewportHeight }
-                : undefined
-            }
-          >
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 border-b border-border">
-              <nav
-                data-ui-tabs=""
-                role="tablist"
-                aria-label="Run detail sections"
-                className="flex min-w-0 gap-1 overflow-x-auto"
-                onKeyDown={(event) => {
-                  const index = tabs.findIndex(
-                    (tab) =>
-                      `run-tab-${tab.id}` === (event.target as HTMLElement).id,
-                  );
-                  const next =
-                    event.key === "ArrowRight"
-                      ? (index + 1) % tabs.length
-                      : event.key === "ArrowLeft"
-                        ? (index - 1 + tabs.length) % tabs.length
-                        : event.key === "Home"
-                          ? 0
-                          : event.key === "End"
-                            ? tabs.length - 1
-                            : null;
-                  if (next === null) return;
-                  event.preventDefault();
-                  setActiveTab(tabs[next].id);
-                  document.getElementById(`run-tab-${tabs[next].id}`)?.focus();
-                }}
-              >
-                {tabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    id={`run-tab-${tab.id}`}
-                    data-ui-tab=""
-                    role="tab"
-                    aria-selected={activeTab === tab.id}
-                    aria-controls={`run-tabpanel-${tab.id}`}
-                    tabIndex={
-                      activeTab === tab.id ||
-                      (!tabs.some((primary) => primary.id === activeTab) &&
-                        tab.id === "workflow")
-                        ? 0
-                        : -1
-                    }
-                    onClick={() => setActiveTab(tab.id)}
-                    className={cn(
-                      "flex min-h-12 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-medium",
-                      activeTab === tab.id
-                        ? "border-ornament text-accent"
-                        : "border-transparent text-foreground-muted hover:text-foreground",
-                    )}
-                  >
-                    {tab.label}
-                    {tab.count !== undefined && (
-                      <span className="rounded-full bg-status-attention/15 px-2 py-0.5 text-xs font-semibold text-status-attention">
-                        {tab.count}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </nav>
-            </div>
-            <div
-              id={`run-tabpanel-${activeTab}`}
-              role="tabpanel"
-              aria-label={tabs.find((tab) => tab.id === activeTab)?.label}
+            {cancelRun.error && (
+              <p role="alert" className="text-sm text-status-failed">
+                Failed to cancel run: {cancelRun.error.message}
+              </p>
+            )}
+            {recovery.nodes.length > 0 && (
+              <GovernanceActions
+                run={run}
+                recovery={recovery}
+                showFinalApproval={false}
+              />
+            )}
+            <section
               className={cn(
                 "min-w-0",
-                fillsViewport ? "flex min-h-0 flex-1 flex-col pt-4" : "py-5",
+                fillsViewport && "flex min-h-[28rem] flex-col",
               )}
+              style={
+                fillsViewport && viewportHeight
+                  ? { height: viewportHeight }
+                  : undefined
+              }
             >
-              {activeTab === "workflow" &&
-                (graph ? (
-                  <DAGVisualization
-                    graph={graph}
-                    nodes={presentedNodes}
-                    selectedNodeId={selectedExecutionNodeId}
-                    connected={connected}
-                    onViewActivity={handleViewNodeActivity}
-                    executionsErrorMessage={executionsErrorMessage}
-                    onRetryExecutions={() => void executionsQuery.refetch()}
-                  />
-                ) : graphQuery.isError ? (
-                  <TabError
-                    message={queryErrorMessage(
-                      graphQuery.error,
-                      "The workflow could not be loaded.",
-                    )}
-                    onRetry={() => void graphQuery.refetch()}
-                  />
-                ) : (
-                  <TabLoading />
-                ))}
-              {activeTab === "open_items" &&
-                (run ? <RunOpenItems runId={run.run_id} openItems={run.open_items} /> : <TabLoading />)}
-              {activeTab === "execution" &&
-                (executionsQuery.isPending && !nodes.length ? (
-                  <TabLoading />
-                ) : executionsErrorMessage && !nodes.length ? (
-                  <TabError
-                    message={executionsErrorMessage}
-                    onRetry={() => void executionsQuery.refetch()}
-                  />
-                ) : (
-                  <RunExecutionSurface
-                    run={run}
-                    nodes={presentedNodes}
-                    attempts={nodeAttempts}
-                    selectedNodeId={selectedExecutionNodeId}
-                    selectedAttemptId={selectedExecutionId}
-                    onSelectStep={handleSelectExecutionStep}
-                    onSelectAttempt={handleSelectExecutionAttempt}
-                    onSelectCurrentAttempt={handleSelectCurrentExecutionAttempt}
-                    hasMoreAttempts={nodeAttemptsQuery.hasNextPage === true}
-                    onLoadMoreAttempts={() =>
-                      void nodeAttemptsQuery.fetchNextPage()
-                    }
-                    isLoadingMoreAttempts={nodeAttemptsQuery.isFetchingNextPage}
-                    isHistoryLoading={
-                      nodeAttemptsQuery.isFetching && !nodeAttemptsQuery.data
-                    }
-                    historyErrorMessage={
-                      nodeAttemptsQuery.isError
-                        ? queryErrorMessage(
-                            nodeAttemptsQuery.error,
-                            "Attempt history could not be loaded.",
-                          )
-                        : null
-                    }
-                    onRetryHistory={() => void nodeAttemptsQuery.refetch()}
-                    detail={presentedExecutionDetail}
-                    isDetailLoading={
-                      executionDetailIsFetching &&
-                      !selectedExecutionDetailQuery.data
-                    }
-                    detailErrorMessage={
-                      selectedExecutionDetailQuery.isError
-                        ? queryErrorMessage(
-                            selectedExecutionDetailQuery.error,
-                            "The execution detail could not be loaded.",
-                          )
-                        : null
-                    }
-                    onRetryDetail={() => void executionDetailQuery.refetch()}
-                    onRetryStop={(attemptId) =>
-                      void recoverableStopRetry.mutateAsync(attemptId)
-                    }
-                    isStopRetryPending={
-                      retryExecutionStop.isPending ||
-                      recoverableStopRetry.hasPendingRecovery
-                    }
-                    stopRetryErrorMessage={
-                      retryExecutionStop.error
-                        ? queryErrorMessage(
-                            retryExecutionStop.error,
-                            "Kingdom could not send the stop request. Try again.",
-                          )
-                        : null
-                    }
-                  />
-                ))}
-            </div>
-          </section>
-        </div>
-      </PageContent>
-      {panel && (
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 border-b border-border">
+                <nav
+                  data-ui-tabs=""
+                  role="tablist"
+                  aria-label="Run detail sections"
+                  className="flex min-w-0 gap-1 overflow-x-auto"
+                  onKeyDown={(event) => {
+                    const index = tabs.findIndex(
+                      (tab) =>
+                        `run-tab-${tab.id}` === (event.target as HTMLElement).id,
+                    );
+                    const next =
+                      event.key === "ArrowRight"
+                        ? (index + 1) % tabs.length
+                        : event.key === "ArrowLeft"
+                          ? (index - 1 + tabs.length) % tabs.length
+                          : event.key === "Home"
+                            ? 0
+                            : event.key === "End"
+                              ? tabs.length - 1
+                              : null;
+                    if (next === null) return;
+                    event.preventDefault();
+                    setActiveTab(tabs[next].id);
+                    document.getElementById(`run-tab-${tabs[next].id}`)?.focus();
+                  }}
+                >
+                  {tabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      id={`run-tab-${tab.id}`}
+                      data-ui-tab=""
+                      role="tab"
+                      aria-selected={activeTab === tab.id}
+                      aria-controls={`run-tabpanel-${tab.id}`}
+                      tabIndex={
+                        activeTab === tab.id ||
+                        (!tabs.some((primary) => primary.id === activeTab) &&
+                          tab.id === "workflow")
+                          ? 0
+                          : -1
+                      }
+                      onClick={() => setActiveTab(tab.id)}
+                      className={cn(
+                        "flex min-h-12 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-medium",
+                        activeTab === tab.id
+                          ? "border-ornament text-accent"
+                          : "border-transparent text-foreground-muted hover:text-foreground",
+                      )}
+                    >
+                      {tab.label}
+                      {tab.count !== undefined && (
+                        <span className="rounded-full bg-status-attention/15 px-2 py-0.5 text-xs font-semibold text-status-attention">
+                          {tab.count}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+              <div
+                id={`run-tabpanel-${activeTab}`}
+                role="tabpanel"
+                aria-label={tabs.find((tab) => tab.id === activeTab)?.label}
+                className={cn(
+                  "min-w-0",
+                  fillsViewport ? "flex min-h-0 flex-1 flex-col pt-4" : "py-5",
+                )}
+              >
+                {activeTab === "workflow" &&
+                  (graph ? (
+                    <DAGVisualization
+                      graph={graph}
+                      nodes={presentedNodes}
+                      selectedNodeId={selectedExecutionNodeId}
+                      connected={connected}
+                      onViewActivity={handleViewNodeActivity}
+                      executionsErrorMessage={executionsErrorMessage}
+                      onRetryExecutions={() => void executionsQuery.refetch()}
+                    />
+                  ) : graphQuery.isError ? (
+                    <TabError
+                      message={queryErrorMessage(
+                        graphQuery.error,
+                        "The workflow could not be loaded.",
+                      )}
+                      onRetry={() => void graphQuery.refetch()}
+                    />
+                  ) : (
+                    <TabLoading />
+                  ))}
+                {activeTab === "open_items" &&
+                  (run ? <RunOpenItems runId={run.run_id} openItems={run.open_items} /> : <TabLoading />)}
+                {activeTab === "execution" &&
+                  (executionsQuery.isPending && !nodes.length ? (
+                    <TabLoading />
+                  ) : executionsErrorMessage && !nodes.length ? (
+                    <TabError
+                      message={executionsErrorMessage}
+                      onRetry={() => void executionsQuery.refetch()}
+                    />
+                  ) : (
+                    <RunExecutionSurface
+                      run={run}
+                      nodes={presentedNodes}
+                      attempts={nodeAttempts}
+                      selectedNodeId={selectedExecutionNodeId}
+                      selectedAttemptId={selectedExecutionId}
+                      onSelectStep={handleSelectExecutionStep}
+                      onSelectAttempt={handleSelectExecutionAttempt}
+                      onSelectCurrentAttempt={handleSelectCurrentExecutionAttempt}
+                      hasMoreAttempts={nodeAttemptsQuery.hasNextPage === true}
+                      onLoadMoreAttempts={() =>
+                        void nodeAttemptsQuery.fetchNextPage()
+                      }
+                      isLoadingMoreAttempts={nodeAttemptsQuery.isFetchingNextPage}
+                      isHistoryLoading={
+                        nodeAttemptsQuery.isFetching && !nodeAttemptsQuery.data
+                      }
+                      historyErrorMessage={
+                        nodeAttemptsQuery.isError
+                          ? queryErrorMessage(
+                              nodeAttemptsQuery.error,
+                              "Attempt history could not be loaded.",
+                            )
+                          : null
+                      }
+                      onRetryHistory={() => void nodeAttemptsQuery.refetch()}
+                      detail={presentedExecutionDetail}
+                      isDetailLoading={
+                        executionDetailIsFetching &&
+                        !selectedExecutionDetailQuery.data
+                      }
+                      detailErrorMessage={
+                        selectedExecutionDetailQuery.isError
+                          ? queryErrorMessage(
+                              selectedExecutionDetailQuery.error,
+                              "The execution detail could not be loaded.",
+                            )
+                          : null
+                      }
+                      onRetryDetail={() => void executionDetailQuery.refetch()}
+                      onRetryStop={(attemptId) =>
+                        void recoverableStopRetry.mutateAsync(attemptId)
+                      }
+                      isStopRetryPending={
+                        retryExecutionStop.isPending ||
+                        recoverableStopRetry.hasPendingRecovery
+                      }
+                      stopRetryErrorMessage={
+                        retryExecutionStop.error
+                          ? queryErrorMessage(
+                              retryExecutionStop.error,
+                              "Kingdom could not send the stop request. Try again.",
+                            )
+                          : null
+                      }
+                    />
+                  ))}
+              </div>
+            </section>
+          </div>
+        </PageContent>
+      </PreviewSplit>
+      {(panel === "files" || panel === "details") && (
         <Modal
           open
           onClose={closePanel}
-          title={
-            panel === "files"
-              ? "Run Files"
-              : panel === "plan"
-                ? planPanelTitle
-                : "Run Details"
-          }
+          title={panel === "files" ? "Run Files" : "Run Details"}
           size="xl"
           height="workbench"
         >
@@ -1284,25 +1339,6 @@ export function RunDetailPage() {
                 onRefresh={() => executionDetailQuery.refetch()}
               />
             </>
-          )}
-          {panel === "plan" && (
-            <div className="space-y-5">
-              <GovernanceFocus
-                pendingRef={pendingGovernanceFocus}
-                onFocus={focusGovernanceAction}
-              />
-              <CurrentPlanPanel
-                run={run}
-                approvalSectionRef={planApprovalTargetRef}
-              />
-              {governanceState.isAwaitingFinalApproval && (
-                <GovernanceActions
-                  run={run}
-                  showNodeActions={false}
-                  finalApprovalCardRef={finalApprovalTargetRef}
-                />
-              )}
-            </div>
           )}
           {contextVisible && (
             <WorkOrderPanel run={run} roles={roles?.items ?? []} />
