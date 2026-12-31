@@ -897,7 +897,7 @@ func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
 			"a conflict with the request is an Open Item, not a redesign",
 			"Look at a few real products of the same kind on the web for patterns, never to copy them.",
 			"Leave out slogans and taglines, motivational quotes, fake people, accounts or testimonials, decorative emoji",
-			"Judge how they look from screenshots",
+			"When you can take screenshots, judge how they look from them",
 		},
 		"ux-reviewer": {"take one of each page and state you judge at each width, and say which you took"},
 		"plan-author": {"Write the agreed direction into the plan and name the showcase that holds it."},
