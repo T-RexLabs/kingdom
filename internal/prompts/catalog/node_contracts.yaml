@@ -53,6 +53,7 @@ execution_review:
     - "If the implementation is missing or incomplete, or as written does not meet a requirement, choose VERDICT: REWORK. Weaknesses the work did not introduce are findings to report, not a reason for rework."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading, and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response with actionable guidance; each REWORK costs another full attempt."
+    - "When Earlier Rounds are shown, first judge whether what you asked for there is now done, then what the rework changed. Treat as new rework only what the rework broke or introduced, or a requirement the work still does not meet; report other new observations as findings."
 validation_gates:
   inspection_workspace:
     - "You can read files and run commands in this attempt's private copy of the implementation. Changes you make are discarded and do not repair the implementation."
@@ -65,6 +66,7 @@ validation_gates:
     - "Choose VERDICT: REWORK when the work misses a requirement, including a placeholder where a required detail belongs, or when a check fails or could not be confirmed. Weaknesses the work did not introduce are findings to report, not a reason for rework."
     - "REWORK sends the work back for another attempt, which can change only the project's files; it cannot obtain a person's approval, confirmation, or decision. List those under an `## Open Items` heading, and judge the rest of the work; they are not a reason for rework."
     - "After the verdict line, give concise rationale. With REWORK, list every blocking finding in this response; each REWORK costs another full attempt."
+    - "When Earlier Rounds are shown, first judge whether what you asked for there is now done, then what the rework changed. Treat as new rework only what the rework broke or introduced, or a requirement the work still does not meet; report other new observations as findings."
 open_items:
   inspection_workspace:
     - "You can read this attempt's private copy of the delivered work but cannot change it or run commands."

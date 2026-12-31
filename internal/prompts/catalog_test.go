@@ -856,3 +856,29 @@ func TestThePlannerIsToldItCanLookAtRuns(t *testing.T) {
 		}
 	}
 }
+
+// A review or validation in a later round is told how to use what it asked
+// for before, so rounds converge instead of starting over; no other step is.
+func TestGatesAreToldToCheckTheirEarlierRoundsFirst(t *testing.T) {
+	catalog, err := prompts.LoadDefault(state.CanonicalRoleIDs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rule = "When Earlier Rounds are shown, first judge whether what you asked for there is now done, then what the rework changed. Treat as new rework only what the rework broke or introduced, or a requirement the work still does not meet; report other new observations as findings."
+	for _, tc := range []struct {
+		role, class string
+		told        bool
+	}{
+		{"reviewer", "execution_review", true}, {"ux-reviewer", "execution_review", true},
+		{"qa-validator", "validation_gates", true}, {"security-validator", "validation_gates", true},
+		{"builder", "delegated_execution", false}, {"plan-author", "plan_drafting", false}, {"coordinator", "open_items", false},
+	} {
+		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: tc.role, NodeClass: tc.class})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(prompt, rule); got != map[bool]int{true: 1, false: 0}[tc.told] {
+			t.Errorf("%s is told the earlier-rounds rule %d times, want told=%t", tc.role, got, tc.told)
+		}
+	}
+}

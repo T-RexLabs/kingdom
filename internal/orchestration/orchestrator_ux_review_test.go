@@ -230,3 +230,62 @@ func seedUXReviewFlowRun(t *testing.T, db *sql.DB, reviewRounds int) {
 	}
 	mustExec(t, db, `INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at) VALUES ('run_ux_flow', NULL, 'work_order_ux_flow', 'wfdef_ux_flow', 'pending', 'approved', ?, 2, 1, ?, ?)`, reviewRounds, at, at)
 }
+
+// A review in a later round is shown what it asked for before and what the
+// builder reported, and only its own findings: each review keeps its lens.
+func TestReviewRoundsRememberWhatTheyAskedFor(t *testing.T) {
+	db := testdb.Open(t)
+	seedUXReviewFlowRun(t, db, 2)
+	steps := map[string]scriptedExecutionStep{
+		"run_ux_flow:execution_kickoff:1":  {output: "Kickoff confirmed."},
+		"run_ux_flow:implementation:1":     {output: "Built the app."},
+		"run_ux_flow:execution_review:1":   {output: "VERDICT: REWORK\nThe export the work order asked for is missing."},
+		"run_ux_flow:ux_review:1":          {output: "VERDICT: REWORK\nThe empty list shows no hint of what to do first."},
+		"run_ux_flow:implementation:2":     {output: "Added the export and an empty-list hint."},
+		"run_ux_flow:execution_review:2":   {output: "VERDICT: PASS\nFixed."},
+		"run_ux_flow:ux_review:2":          {output: "VERDICT: PASS\nFixed."},
+		"run_ux_flow:quality_validation:1": {output: "VERDICT: PASS\nChecks are green."},
+		"run_ux_flow:completion:1":         {output: "Closed."},
+	}
+	adapter := runUXReviewFlow(t, db, steps, "succeeded")
+
+	if first := requestPrompt(t, adapter, "run_ux_flow:ux_review:1"); strings.Contains(first, "Earlier Rounds") || strings.Contains(first, "Builder's Report") {
+		t.Fatalf("a first review has no earlier rounds:\n%s", first)
+	}
+	later := requestPrompt(t, adapter, "run_ux_flow:ux_review:2")
+	for _, want := range []string{"Earlier Rounds", "Attempt 1", "The empty list shows no hint of what to do first.", "Builder's Report", "Added the export and an empty-list hint."} {
+		if !strings.Contains(later, want) {
+			t.Fatalf("the second UX review is not shown %q:\n%s", want, later)
+		}
+	}
+	if strings.Contains(later, "The export the work order asked for is missing.") {
+		t.Fatalf("the UX review is shown the other review's findings:\n%s", later)
+	}
+	if validation := requestPrompt(t, adapter, "run_ux_flow:quality_validation:1"); strings.Contains(validation, "Earlier Rounds") {
+		t.Fatalf("a gate with no findings of its own has no earlier rounds:\n%s", validation)
+	}
+}
+
+// Each earlier answer is labelled with the outcome the builder was told: a
+// review that passed reads as passed, one that asked for rework as rework.
+func TestEarlierAnswersCarryTheirOutcome(t *testing.T) {
+	db := testdb.Open(t)
+	seedUXReviewFlowRun(t, db, 2)
+	adapter := runUXReviewFlow(t, db, map[string]scriptedExecutionStep{
+		"run_ux_flow:execution_kickoff:1":  {output: "Kickoff confirmed."},
+		"run_ux_flow:implementation:1":     {output: "Built the app."},
+		"run_ux_flow:execution_review:1":   {output: "VERDICT: PASS\nThe work does what was asked."},
+		"run_ux_flow:ux_review:1":          {output: "VERDICT: REWORK\nThe empty list shows no hint of what to do first."},
+		"run_ux_flow:implementation:2":     {output: "Added an empty-list hint."},
+		"run_ux_flow:execution_review:2":   {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:ux_review:2":          {output: "VERDICT: PASS\nFixed."},
+		"run_ux_flow:quality_validation:1": {output: "VERDICT: PASS\nDone."},
+		"run_ux_flow:completion:1":         {output: "Closed."},
+	}, "succeeded")
+	if review := requestPrompt(t, adapter, "run_ux_flow:execution_review:2"); !strings.Contains(review, "Attempt 1 - Execution Review - Passed\nThe work does what was asked.") {
+		t.Fatalf("an earlier pass is not shown as a pass:\n%s", review)
+	}
+	if ux := requestPrompt(t, adapter, "run_ux_flow:ux_review:2"); !strings.Contains(ux, "Review - Rework Required\nThe empty list shows no hint of what to do first.") {
+		t.Fatalf("an earlier rework is not shown as rework:\n%s", ux)
+	}
+}
