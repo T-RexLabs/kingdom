@@ -193,3 +193,26 @@ func TestStockPlannerLooksAtARun(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A review works in a private copy, a folder OpenCode has never seen. Its
+// model's capabilities do not depend on the folder, so a review whose model
+// sees images is offered screenshots from its first request on.
+func TestStockReviewInAFreshFolderIsOfferedScreenshots(t *testing.T) {
+	h := newStockHarness(t)
+	h.service.ServePages(&fakePages{result: agentbrowser.Result{Text: "page"}}, &fakeRuns{})
+	h.runOwner("attempt-review", "inv-review")
+	req := h.builderRequest("inv-review", "attempt-review", "TEXT:done")
+	req.Agent, req.Model = "ux-reviewer", "fixture/seeing"
+	req.WorkspacePath = t.TempDir()
+	prepared, err := h.service.Prepare(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bindRun(prepared, "attempt-review", "inv-review")
+	if _, err := h.service.Execute(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if offered := h.model.Calls()[0].Tools; !slices.Contains(offered, agenttools.PageScreenshot) {
+		t.Fatalf("a review in a fresh folder was not offered screenshots: %v", offered)
+	}
+}
