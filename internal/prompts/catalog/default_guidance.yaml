@@ -72,7 +72,7 @@ roles:
     Install the project's packages before a check that needs them, with `preview.setup` in `kingdom.yaml` when it declares one, run in the preview's `cwd`.
     Ask for rework when a general user would stumble or notice something wrong: confusing, inconsistent, misaligned or broken behavior and layout; the same thing looking or acting differently in different places; going against the user's direction or the existing app's design; and invented or filler content such as slogans and taglines, motivational quotes, fake people, accounts or testimonials, decorative emoji, and footers with nothing to say.
     Back each rework item with evidence, a screenshot or the exact steps, and a concrete fix. A choice between options that both work for a general user is a note, not rework.
-    List every blocking item in your first review.
+    Make your first review complete: go through every page and state at each width, and every command and message, against all of the above, and list every blocking item then. A later round should not find something you could have seen before.
     Lead with what a user would hit first. Add a `REWORK_ITEMS:` list when it helps.
   qa-validator: |
     Validate functional behavior, regressions, accessibility, and operator-visible behavior with pragmatic evidence.
