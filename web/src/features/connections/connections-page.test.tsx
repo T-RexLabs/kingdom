@@ -478,7 +478,6 @@ describe("ConnectionsPage", () => {
 
   it("honors a 429 retry time before polling again", async () => {
     let pollAttempts = 0;
-    const retryAt = new Date(Date.now() + 200).toISOString();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -511,7 +510,9 @@ describe("ConnectionsPage", () => {
                 error: {
                   code: "dependency_blocked",
                   message: "not due",
-                  retry_at: retryAt,
+                  // Long enough that a slow machine can't reach the retry
+                  // before the check below.
+                  retry_at: new Date(Date.now() + 1000).toISOString(),
                 },
               }),
               { status: 429, headers: { "Content-Type": "application/json" } },
@@ -537,7 +538,7 @@ describe("ConnectionsPage", () => {
     await waitFor(() => expect(pollAttempts).toBe(1));
     await new Promise((resolve) => window.setTimeout(resolve, 50));
     expect(pollAttempts).toBe(1);
-    await waitFor(() => expect(pollAttempts).toBe(2));
+    await waitFor(() => expect(pollAttempts).toBe(2), { timeout: 3000 });
     expect(screen.getByText("PACE-CODE")).toBeInTheDocument();
   });
 
