@@ -15,7 +15,8 @@ var domainWords = regexp.MustCompile(`(?i)\b(code|codes|tests?|testing|caches?|p
 // ProtectedTextFindings reports software terms in protected prompt text and
 // names of roles other than ownRoleID. The human Operator may be named. A
 // role's last word ("advisor", "validator", "reviewer") is checked only when
-// it differs from the owner's, since roles of one kind share it.
+// it differs from the owner's, since roles of one kind share it: so the UX
+// Reviewer's text may say "reviewer" without naming the Reviewer role.
 func ProtectedTextFindings(text string, roleIDs []string, ownRoleID string) []string {
 	var findings []string
 	for _, word := range domainWords.FindAllString(text, -1) {

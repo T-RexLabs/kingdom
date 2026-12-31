@@ -60,7 +60,8 @@ type NodeContract struct {
 	Workspace            []string `yaml:"workspace" json:"workspace,omitempty"`
 	InspectionWorkspace  []string `yaml:"inspection_workspace" json:"inspection_workspace"`
 	// InspectionWorkspaceWithCommands replaces InspectionWorkspace for an
-	// agent given a shell. Revisions pinned before it existed lack it.
+	// agent given a shell, in a class whose agents may or may not have one;
+	// classes whose agents always or never run commands do not define it.
 	InspectionWorkspaceWithCommands []string `yaml:"inspection_workspace_with_commands" json:"inspection_workspace_with_commands,omitempty"`
 	ResponseFormat                  []string `yaml:"response_format" json:"response_format"`
 	FinalChecks                     []string `yaml:"final_checks" json:"final_checks"`

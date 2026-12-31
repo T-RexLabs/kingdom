@@ -88,4 +88,3 @@ roles:
     default_allowed_domains: []
     node_class_overrides:
       validation_gates: *registries
-

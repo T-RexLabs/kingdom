@@ -584,7 +584,7 @@ func TestProtectedTextIsDomainNeutralAndNamesNoOtherRole(t *testing.T) {
 		{"builder", "delegated_execution"}, {"reviewer", "execution_review"},
 		{"qa-validator", "validation_gates"}, {"security-validator", "validation_gates"}, {"ux-reviewer", "execution_review"},
 	} {
-		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: tc.role, NodeClass: tc.class, CommunicationStyle: "Plain."})
+		prompt, err := catalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{RoleID: tc.role, NodeClass: tc.class, RunsCommands: agenttools.RunsCommands(tc.role), CommunicationStyle: "Plain."})
 		if err != nil {
 			t.Fatal(err)
 		}
