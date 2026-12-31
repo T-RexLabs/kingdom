@@ -116,7 +116,7 @@ func (w *views) show(tab *browserruntime.Tab, page PageView) {
 	}
 }
 
-// close ends every viewing, for an agent whose attempt ended.
+// close ends every viewing, for an owner whose attempt or turn ended.
 func (w *views) close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -265,20 +265,25 @@ func (m *Manager) reopenFor(b *runBrowser, t *agentTab) *browserruntime.Tab {
 // ErrNotOpen means the agent has no page open.
 var ErrNotOpen = errors.New("this agent has no page open")
 
-// Watch follows an agent's page for a person. It counts as using the run's
-// browser, so a watched browser never stops for being idle, and a browser
-// that stopped since the agent's last call starts again for the viewer.
-func (m *Manager) Watch(runID, attemptID string) (*Viewer, error) {
+// Watch follows an owner's page in the run's browser for a person. It counts
+// as using the browser, so a watched browser never stops for being idle, and
+// a browser that stopped since the owner's last call starts again for the
+// viewer.
+func (m *Manager) Watch(runID string, owner Owner) (*Viewer, error) {
 	m.mu.Lock()
 	b := m.browsers[runID]
+	if b != nil {
+		b.begin()
+	}
 	m.mu.Unlock()
 	if b == nil {
 		return nil, ErrNotOpen
 	}
 	b.mu.Lock()
-	t := b.tabs[attemptID]
+	t := b.tabs[owner]
 	b.mu.Unlock()
 	if t == nil {
+		m.end(b)
 		return nil, ErrNotOpen
 	}
 	viewer := &Viewer{changes: make(chan struct{}, 1)}
@@ -286,6 +291,7 @@ func (m *Manager) Watch(runID, attemptID string) (*Viewer, error) {
 	w.mu.Lock()
 	if w.closed || w.page.Address == "" {
 		w.mu.Unlock()
+		m.end(b)
 		return nil, ErrNotOpen
 	}
 	if w.viewers == nil {
@@ -303,7 +309,6 @@ func (m *Manager) Watch(runID, attemptID string) (*Viewer, error) {
 		w.wakeLocked()
 	}
 	w.mu.Unlock()
-	b.begin()
 	if supervise {
 		go m.supervise(b, t)
 	}
@@ -323,7 +328,7 @@ func (m *Manager) Watch(runID, attemptID string) (*Viewer, error) {
 }
 
 // Status is a run's browser as people see it: whether the browser can run,
-// and the agents' open pages.
+// and the open pages of agents and the planner.
 type Status struct {
 	Install InstallState
 	// Problem says why the browser could not be installed.
@@ -334,14 +339,14 @@ type Status struct {
 	Pages []AgentPage
 }
 
-// AgentPage is one agent's open page.
+// AgentPage is one owner's open page.
 type AgentPage struct {
-	AttemptID string
-	Page      PageView
+	Owner Owner
+	Page  PageView
 }
 
-// Status is the run's browser as it is now, its agents' pages in no
-// particular order.
+// Status is the run's browser as it is now, its pages in no particular
+// order.
 func (m *Manager) Status(runID string) Status {
 	install, problem := m.cfg.Browsers.State()
 	status := Status{Install: install, Pages: []AgentPage{}}
@@ -359,17 +364,17 @@ func (m *Manager) Status(runID string) Status {
 		return status
 	}
 	b.mu.Lock()
-	tabs := make(map[string]*agentTab, len(b.tabs))
-	for attemptID, t := range b.tabs {
-		tabs[attemptID] = t
+	tabs := make(map[Owner]*agentTab, len(b.tabs))
+	for owner, t := range b.tabs {
+		tabs[owner] = t
 	}
 	b.mu.Unlock()
-	for attemptID, t := range tabs {
+	for owner, t := range tabs {
 		t.views.mu.Lock()
 		page, closed := t.views.page, t.views.closed
 		t.views.mu.Unlock()
 		if page.Address != "" && !closed {
-			status.Pages = append(status.Pages, AgentPage{AttemptID: attemptID, Page: page})
+			status.Pages = append(status.Pages, AgentPage{Owner: owner, Page: page})
 		}
 	}
 	return status

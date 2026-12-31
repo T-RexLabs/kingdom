@@ -42,12 +42,26 @@ type Showcases interface {
 	ForRun(ctx context.Context, runID string) ([]showcase.Showcase, error)
 }
 
-// Runs tells the manager whether runs and attempts are still going.
-type Runs interface {
-	// Ended reports whether the run succeeded, failed or was cancelled.
-	Ended(ctx context.Context, runID string) (bool, error)
-	// AttemptActive reports whether the attempt is still at work.
-	AttemptActive(ctx context.Context, attemptID string) (bool, error)
+// Owner is whose page a tab is: an agent's attempt in a run, or one turn of
+// the planner chat, which may look at any run.
+type Owner struct {
+	Kind OwnerKind
+	ID   string
+}
+
+// OwnerKind says what an Owner's ID names.
+type OwnerKind string
+
+const (
+	OwnerAttempt OwnerKind = "attempt"
+	OwnerPlanner OwnerKind = "planner"
+)
+
+// Owners tell the manager whose pages are still in use.
+type Owners interface {
+	// Active reports whether the attempt or the planner turn is still at
+	// work.
+	Active(ctx context.Context, owner Owner) (bool, error)
 }
 
 // Executables hand out the installed browser, installing it first if needed,
@@ -68,7 +82,7 @@ type Config struct {
 	Browsers    Executables
 	Previews    Previews
 	Showcases   Showcases
-	Runs        Runs
+	Owners      Owners
 	IdleTimeout time.Duration
 	// ShowcaseOrigin is Kingdom's showcase listener, such as
 	// http://localhost:47101.
@@ -77,12 +91,17 @@ type Config struct {
 	NewID          func() string
 }
 
-// Manager runs at most one browser per run.
+// Manager runs at most one browser per run. A browser runs while a page in
+// it is used or watched, whether or not its run goes on: the planner looks at
+// finished runs too.
 type Manager struct {
 	cfg Config
 
 	mu       sync.Mutex
 	browsers map[string]*runBrowser
+	// pages are the runs whose browsers hold each owner's page. An owner has
+	// one page, in one run's browser at a time.
+	pages map[Owner]string
 	// launching are the instances being started, whose folders recovery
 	// must leave alone before they are recorded.
 	launching map[string]bool
@@ -91,8 +110,8 @@ type Manager struct {
 
 // NewManager makes a manager. No browser runs until an agent opens a page.
 func NewManager(cfg Config) (*Manager, error) {
-	if cfg.DB == nil || cfg.Runner == nil || cfg.Browsers == nil || cfg.Previews == nil || cfg.Showcases == nil || cfg.Runs == nil || cfg.Now == nil || cfg.NewID == nil {
-		return nil, errors.New("browser manager needs its database, runner, browsers, previews, showcases, runs, clock and ids")
+	if cfg.DB == nil || cfg.Runner == nil || cfg.Browsers == nil || cfg.Previews == nil || cfg.Showcases == nil || cfg.Owners == nil || cfg.Now == nil || cfg.NewID == nil {
+		return nil, errors.New("browser manager needs its database, runner, browsers, previews, showcases, owners, clock and ids")
 	}
 	if strings.TrimSpace(cfg.StateRoot) == "" || strings.TrimSpace(cfg.GuardianRuntimeRoot) == "" || cfg.IdleTimeout <= 0 {
 		return nil, errors.New("browser manager needs its folders and idle timeout")
@@ -100,11 +119,11 @@ func NewManager(cfg Config) (*Manager, error) {
 	if _, err := hostOf(cfg.ShowcaseOrigin); err != nil {
 		return nil, fmt.Errorf("browser manager needs the showcase listener's origin: %w", err)
 	}
-	return &Manager{cfg: cfg, browsers: map[string]*runBrowser{}, launching: map[string]bool{}}, nil
+	return &Manager{cfg: cfg, browsers: map[string]*runBrowser{}, pages: map[Owner]string{}, launching: map[string]bool{}}, nil
 }
 
 // runBrowser is one run's browser: the one running now, if any, and its
-// agents' tabs, which outlive a restart.
+// owners' tabs, which outlive a restart.
 type runBrowser struct {
 	runID string
 	// ops lets one launch or stop change the browser at a time.
@@ -112,9 +131,9 @@ type runBrowser struct {
 
 	mu      sync.Mutex
 	session *session
-	tabs    map[string]*agentTab
-	// busy counts page calls in progress; the browser never idles under
-	// one.
+	tabs    map[Owner]*agentTab
+	// busy counts page calls and viewers in progress; the browser never
+	// idles or is forgotten under one.
 	busy int
 	idle *idleTimer
 }
@@ -133,17 +152,19 @@ type session struct {
 	ended chan struct{}
 }
 
-func (m *Manager) runBrowser(runID string) (*runBrowser, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// acquireLocked returns the run's browser with a page call marked in
+// progress, so the sweep neither stops nor forgets it until end. The caller
+// holds the manager's lock, which the sweep forgets browsers under.
+func (m *Manager) acquireLocked(runID string) (*runBrowser, error) {
 	if m.closed {
 		return nil, errors.New("Kingdom is shutting down")
 	}
 	b := m.browsers[runID]
 	if b == nil {
-		b = &runBrowser{runID: runID, tabs: map[string]*agentTab{}}
+		b = &runBrowser{runID: runID, tabs: map[Owner]*agentTab{}}
 		m.browsers[runID] = b
 	}
+	b.begin()
 	return b, nil
 }
 
@@ -205,14 +226,6 @@ func (m *Manager) running(ctx context.Context, b *runBrowser) (*session, error) 
 	}
 	b.ops.Lock()
 	defer b.ops.Unlock()
-	// A browser the sweep let go of, as an ended run's is, never starts
-	// again, so none runs where the manager cannot reach it.
-	m.mu.Lock()
-	current := m.browsers[b.runID] == b
-	m.mu.Unlock()
-	if !current {
-		return nil, errors.New("the run ended, so its browser is closed")
-	}
 	b.mu.Lock()
 	s := b.session
 	b.mu.Unlock()

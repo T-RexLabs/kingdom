@@ -238,7 +238,7 @@ func run() (exitCode int) {
 	}
 
 	if pages := runtime.Browsers(); pages != nil {
-		providerService.ServePages(pages)
+		providerService.ServePages(pages, runtime.RunLooks())
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -21,7 +22,7 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := s.browsers.Status(runID)
-	result := gen.RunBrowser{Install: gen.RunBrowserInstall(status.Install), Pages: make([]gen.AgentPage, len(status.Pages))}
+	result := gen.RunBrowser{Install: gen.RunBrowserInstall(status.Install), Pages: make([]gen.AgentPage, 0, len(status.Pages))}
 	if status.Problem != "" {
 		result.Problem = &status.Problem
 	}
@@ -33,13 +34,39 @@ func (s *Server) handleGetRunBrowser(w http.ResponseWriter, r *http.Request) {
 		s.writeInternalError(w, "read the agents' roles failed")
 		return
 	}
-	for i, page := range status.Pages {
-		result.Pages[i] = agentPage(page.AttemptID, roles[page.AttemptID], page.Page)
+	for _, page := range status.Pages {
+		owner := pageOwner{Owner: page.Owner, role: roles[page.Owner.ID]}
+		if page.Owner.Kind == agentbrowser.OwnerPlanner {
+			owner, err = s.findPageOwner(r.Context(), page.Owner)
+			// A planner turn whose session was deleted is gone; its page
+			// closes at the next sweep.
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				s.writeInternalError(w, "read the planner's chat failed")
+				return
+			}
+		}
+		result.Pages = append(result.Pages, agentPage(owner, page.Page))
 	}
 	// A stable order, so the pane's list of browsers does not reshuffle.
-	slices.SortFunc(result.Pages, func(a, b gen.AgentPage) int { return strings.Compare(a.AttemptId, b.AttemptId) })
+	slices.SortFunc(result.Pages, func(a, b gen.AgentPage) int {
+		return cmp.Or(strings.Compare(string(a.OwnerKind), string(b.OwnerKind)), strings.Compare(a.OwnerId, b.OwnerId))
+	})
 	writeJSON(w, http.StatusOK, result)
 }
+
+// pageOwner is whose a page is, as people are told: the agent's role, or the
+// planner and its chat.
+type pageOwner struct {
+	agentbrowser.Owner
+	role            string
+	planningSession string
+}
+
+// planningAssistantRole is the role the planner chat speaks as.
+const planningAssistantRole = "planning-assistant"
 
 // attemptRoles are the roles of the run's attempts' agents, by attempt.
 func (s *Server) attemptRoles(ctx context.Context, runID string) (map[string]string, error) {
@@ -59,15 +86,25 @@ func (s *Server) attemptRoles(ctx context.Context, runID string) (map[string]str
 	return roles, rows.Err()
 }
 
-// attemptRole is the role of the run attempt's agent.
-func (s *Server) attemptRole(ctx context.Context, attemptID string) (string, error) {
-	var role string
-	err := s.db.QueryRowContext(ctx, `SELECT n.required_role FROM attempt_executions a JOIN node_runs n ON n.node_run_id = a.node_run_id WHERE a.attempt_id = ?`, attemptID).Scan(&role)
-	return role, err
+// findPageOwner reads whose the page is: the attempt's agent's role, or the
+// planner turn's chat. sql.ErrNoRows means no such attempt or turn.
+func (s *Server) findPageOwner(ctx context.Context, owner agentbrowser.Owner) (pageOwner, error) {
+	found := pageOwner{Owner: owner}
+	if owner.Kind == agentbrowser.OwnerPlanner {
+		found.role = planningAssistantRole
+		err := s.db.QueryRowContext(ctx, `SELECT planning_session_id FROM planning_operations WHERE operation_id = ?`, owner.ID).Scan(&found.planningSession)
+		return found, err
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT n.required_role FROM attempt_executions a JOIN node_runs n ON n.node_run_id = a.node_run_id WHERE a.attempt_id = ?`, owner.ID).Scan(&found.role)
+	return found, err
 }
 
-func agentPage(attemptID, role string, page agentbrowser.PageView) gen.AgentPage {
-	return gen.AgentPage{AttemptId: attemptID, Role: role, Address: page.Address, Title: page.Title, Width: page.Width, Height: page.Height}
+func agentPage(owner pageOwner, page agentbrowser.PageView) gen.AgentPage {
+	result := gen.AgentPage{OwnerKind: gen.PageOwnerKind(owner.Kind), OwnerId: owner.ID, Role: owner.role, Address: page.Address, Title: page.Title, Width: page.Width, Height: page.Height}
+	if owner.planningSession != "" {
+		result.PlanningSessionId = &owner.planningSession
+	}
+	return result
 }
 
 // agentFrame is the data of a frame event: a JPEG of what the agent's page
@@ -78,25 +115,29 @@ type agentFrame struct {
 	Height int    `json:"height"`
 }
 
-// handleStreamRunAgentView makes the caller a watcher of one agent's page:
-// its page first and on every change, frames of what it shows, and a closed
-// event once the agent's attempt ends.
+// handleStreamRunAgentView makes the caller a watcher of one agent's or the
+// planner's page: its page first and on every change, frames of what it
+// shows, and a closed event once the attempt or the planner's turn ends.
 func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request) {
 	runID, ok := s.browserRun(w, r)
 	if !ok {
 		return
 	}
-	attemptID := strings.TrimSpace(r.PathValue("attempt_id"))
-	role, err := s.attemptRole(r.Context(), attemptID)
+	kind := agentbrowser.OwnerKind(r.PathValue("owner_kind"))
+	if kind != agentbrowser.OwnerAttempt && kind != agentbrowser.OwnerPlanner {
+		s.writeBadRequest(w, "owner_kind must be attempt or planner")
+		return
+	}
+	owner, err := s.findPageOwner(r.Context(), agentbrowser.Owner{Kind: kind, ID: strings.TrimSpace(r.PathValue("owner_id"))})
 	if errors.Is(err, sql.ErrNoRows) {
 		err = agentbrowser.ErrNotOpen
 	}
 	var viewer *agentbrowser.Viewer
 	if err == nil {
-		viewer, err = s.browsers.Watch(runID, attemptID)
+		viewer, err = s.browsers.Watch(runID, owner.Owner)
 	}
 	if errors.Is(err, agentbrowser.ErrNotOpen) {
-		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, err.Error(), "api.run_agent_view", map[string]any{"run_id": runID, "attempt_id": attemptID})
+		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, err.Error(), "api.run_agent_view", map[string]any{"run_id": runID, "owner_kind": string(kind), "owner_id": owner.ID})
 		return
 	}
 	if err != nil {
@@ -117,7 +158,7 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 			}
 		case <-viewer.Changes():
 			frame, page, closed := viewer.Take()
-			if page != nil && !stream.send("page", agentPage(attemptID, role, *page)) {
+			if page != nil && !stream.send("page", agentPage(owner, *page)) {
 				return
 			}
 			if frame != nil && !stream.send("frame", agentFrame{Data: frame.JPEG, Width: frame.Width, Height: frame.Height}) {

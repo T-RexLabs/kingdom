@@ -848,6 +848,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planning-sessions/{id}/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the screenshots the planner took in a planning session of runs' pages. */
+        get: operations["listPlanningSessionCaptures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planning-sessions/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the runs the planner opened a page of in a planning session. */
+        get: operations["listPlanningSessionRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acp/agents": {
         parameters: {
             query?: never;
@@ -1517,7 +1551,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/runs/{id}/browser/pages/{attempt_id}/view": {
+    "/runs/{id}/browser/pages/{owner_kind}/{owner_id}/view": {
         parameters: {
             query?: never;
             header?: never;
@@ -1525,8 +1559,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Watch one agent's page over SSE.
-         * @description Sends a `page` event with the agent's page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt ends.
+         * Watch one agent's or the planner's page over SSE.
+         * @description Sends a `page` event with the page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt or the planner's turn ends.
          *     A watcher keeps the run's browser running; a slow one skips frames.
          */
         get: operations["streamRunAgentView"];
@@ -3383,11 +3417,19 @@ export interface components {
             /** @description The pages the run's agents have open, one per agent. */
             pages: components["schemas"]["AgentPage"][];
         };
+        /**
+         * @description Whose page it is. `attempt` is an agent of the run; `planner` is one turn of a planner chat looking at the run.
+         * @enum {string}
+         */
+        PageOwnerKind: "attempt" | "planner";
         AgentPage: {
-            /** @description The run attempt whose agent has the page open. */
-            attempt_id: string;
-            /** @description The role of that attempt's agent, such as builder. */
+            owner_kind: components["schemas"]["PageOwnerKind"];
+            /** @description The run attempt, or the planner's turn, that has the page open. */
+            owner_id: string;
+            /** @description The role of the agent, such as builder, or planning-assistant for the planner. */
             role: string;
+            /** @description The planner chat whose turn has the page open. Present only for the planner. */
+            planning_session_id?: string;
             /** @description The page, such as http://localhost:51182/about. */
             address: string;
             /** @description The page's title, empty when it has none. */
@@ -3399,13 +3441,17 @@ export interface components {
         CaptureListResponse: {
             captures: components["schemas"]["Capture"][];
         };
-        /** @description A screenshot an agent took of a page its work forms, kept as the lossless image its model was shown a smaller copy of. */
+        /** @description A screenshot an agent or the planner took of a page a run's work forms, kept as the lossless image its model was shown a smaller copy of. */
         Capture: {
             id: string;
-            /** @description The run attempt whose agent took it. */
-            attempt_id: string;
+            /** @description The run whose page it shows. */
+            run_id: string;
+            /** @description The run attempt whose agent took it. Absent when the planner took it. */
+            attempt_id?: string;
+            /** @description The planning session whose planner took it. Absent when an agent of the run took it. */
+            planning_session_id?: string;
             message_id: string;
-            /** @description The page_screenshot call that took it, as the attempt's activity names the call in tool_call_id. */
+            /** @description The page_screenshot call that took it, as the attempt's or the planning session's activity names the call in tool_call_id. */
             call_id: string;
             /** @description The page captured, such as http://localhost:51182/about. */
             address: string;
@@ -3419,6 +3465,16 @@ export interface components {
             url: string;
             /** Format: date-time */
             created_at: string;
+        };
+        PlanningRunViewList: {
+            runs: components["schemas"]["PlanningRunView"][];
+        };
+        /** @description A run the planner opened a page of. */
+        PlanningRunView: {
+            run_id: string;
+            work_order_title: string;
+            /** Format: date-time */
+            last_viewed_at: string;
         };
         ShowcaseListResponse: {
             showcases: components["schemas"]["Showcase"][];
@@ -6640,6 +6696,58 @@ export interface operations {
             default: components["responses"]["ErrorResponse"];
         };
     };
+    listPlanningSessionCaptures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PlanningSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session's screenshots, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    listPlanningSessionRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PlanningSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs, the one looked at last first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanningRunViewList"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
     listAcpAgents: {
         parameters: {
             query?: never;
@@ -7756,7 +7864,8 @@ export interface operations {
             header?: never;
             path: {
                 id: components["parameters"]["RunId"];
-                attempt_id: string;
+                owner_kind: components["schemas"]["PageOwnerKind"];
+                owner_id: string;
             };
             cookie?: never;
         };

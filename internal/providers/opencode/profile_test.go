@@ -30,9 +30,24 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 			if slices.Contains(actions, "showcase") != wantShowcase {
 				t.Fatalf("showcase permitted %t, want %t", slices.Contains(actions, "showcase"), wantShowcase)
 			}
-			wantPage := agent == "builder" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "resilience-validator"
-			if slices.Contains(actions, "page") != wantPage {
-				t.Fatalf("page permitted %t, want %t", slices.Contains(actions, "page"), wantPage)
+			// Agents of a run open their own run's pages; the planner opens any
+			// run's with run_open, after run_list. Both act on the page they
+			// opened with the other page tools.
+			wantOpen := agent == "builder" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "resilience-validator"
+			wantRuns := agent == "planning-assistant"
+			if slices.Contains(actions, "page_open") != wantOpen {
+				t.Fatalf("page_open permitted %t, want %t", slices.Contains(actions, "page_open"), wantOpen)
+			}
+			if slices.Contains(actions, "runs") != wantRuns {
+				t.Fatalf("runs permitted %t, want %t", slices.Contains(actions, "runs"), wantRuns)
+			}
+			if slices.Contains(actions, "page") != (wantOpen || wantRuns) {
+				t.Fatalf("page permitted %t, want %t", slices.Contains(actions, "page"), wantOpen || wantRuns)
+			}
+			for _, action := range []string{"screenshot", "run_screenshot"} {
+				if slices.Contains(actions, action) {
+					t.Fatalf("%s is granted only for a model that accepts images", action)
+				}
 			}
 		})
 	}

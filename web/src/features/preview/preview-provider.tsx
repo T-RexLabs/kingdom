@@ -25,17 +25,15 @@ export function PreviewProvider({ scope, children }: { scope: ShowcaseScope | nu
   // A run whose folder declares a preview has a Live App; a planning session never does.
   const runId = scope?.kind === "run" ? scope.runId : null;
   const live = Boolean(useRunPreview(runId).data?.declared);
-  // Each agent with a page open in the run's browser can be watched.
+  // Each agent, or planner, with a page open in the run's browser can be watched.
   const { theme } = useTheme();
   const pages = useRunBrowser(runId).data?.pages;
   const agents = useMemo<AgentSource[]>(
     () =>
-      (pages ?? []).map((page) => ({
-        kind: "agent",
-        id: agentSourceId(page.attempt_id),
-        attemptId: page.attempt_id,
-        title: `${roleIdentity(theme, page.role).name}'s Browser`,
-      })),
+      (pages ?? []).map((page) => {
+        const owner = { kind: page.owner_kind, id: page.owner_id };
+        return { kind: "agent", id: agentSourceId(owner), owner, title: `${roleIdentity(theme, page.role).name}'s Browser` };
+      }),
     [pages, theme],
   );
   const [splitWidth, setSplitWidth] = useState<number | null>(null);

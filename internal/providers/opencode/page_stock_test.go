@@ -15,6 +15,7 @@ import (
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/runlook"
 )
 
 // A builder's page call goes through Kingdom on the pinned OpenCode: the
@@ -24,7 +25,7 @@ import (
 func TestStockPageCallRunsInTheAttemptsBrowser(t *testing.T) {
 	h := newStockHarness(t)
 	pages := &fakePages{}
-	h.service.ServePages(pages)
+	h.service.ServePages(pages, &fakeRuns{})
 	h.runOwner("attempt-page", "inv-page")
 	req := h.builderRequest("inv-page", "attempt-page", fakeToolScript(fakeToolCall{Name: agenttools.PageOpen, Input: map[string]any{"path": "/"}}))
 	prepared, err := h.service.Prepare(context.Background(), req)
@@ -46,7 +47,7 @@ func TestStockPageCallRunsInTheAttemptsBrowser(t *testing.T) {
 	if results := calls[len(calls)-1].ToolResults; len(results) != 1 || results[0] != "Page: the run's app at /." {
 		t.Fatalf("the model was shown %q", results)
 	}
-	if len(pages.calls) != 1 || pages.calls[0].AttemptID != "attempt-page" || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/"}` {
+	if len(pages.calls) != 1 || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: "attempt-page"}) || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/"}` {
 		t.Fatalf("browser calls %+v", pages.calls)
 	}
 	tools := response.StreamObservation.Request.Terminal.Tools
@@ -74,7 +75,7 @@ func TestStockScreenshotIsShownToAModelThatSeesImages(t *testing.T) {
 	}
 	jpegBytes := encodedImage.Bytes()
 	pages := &fakePages{result: agentbrowser.Result{Text: "Screenshot of the run's app at /.", Image: jpegBytes}}
-	h.service.ServePages(pages)
+	h.service.ServePages(pages, &fakeRuns{})
 	h.runOwner("attempt-shot", "inv-shot")
 	req := h.builderRequest("inv-shot", "attempt-shot", fakeToolScript(fakeToolCall{Name: agenttools.PageScreenshot, Input: map[string]any{}}))
 	req.Model = "fixture/seeing"
@@ -148,5 +149,47 @@ func TestStockScreenshotIsShownToAModelThatSeesImages(t *testing.T) {
 	}
 	if offered := h.model.Calls()[len(h.model.Calls())-1].Tools; slices.Contains(offered, agenttools.PageScreenshot) {
 		t.Fatalf("a text-only model was offered screenshots: %v", offered)
+	}
+}
+
+// The planner, on the pinned OpenCode with a model that sees images, is
+// offered the run tools and every page tool but page_open. It lists the
+// runs, opens a run's page in its own page of that run's browser, which its
+// session remembers, and views a stored screenshot; each call is receipted
+// and matched at settlement.
+func TestStockPlannerLooksAtARun(t *testing.T) {
+	h := newStockHarness(t)
+	pages := &fakePages{}
+	h.service.ServePages(pages, &fakeRuns{})
+	h.runOwner("attempt-look", "inv-look-run")
+	req := h.planningRequest("inv-look", "op-look", fakeTurnScript(
+		[]fakeToolCall{{Name: agenttools.RunList, Input: map[string]any{}}},
+		[]fakeToolCall{{Name: agenttools.RunOpen, Input: map[string]any{"run": "run", "path": "/"}}},
+		[]fakeToolCall{{Name: agenttools.ScreenshotView, Input: map[string]any{"screenshot": "cap_1"}}},
+	))
+	req.Model = "fixture/seeing"
+	_, response, err := h.run("session-look", "op-look", "inv-look", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := providerexecution.ValidateServerResponseSuccess(response.StreamObservation); err != nil {
+		t.Fatal(err)
+	}
+	calls := h.model.Calls()
+	if offered := strings.Join(calls[0].Tools, ","); offered != "glob,grep,page_click,page_console,page_press,page_resize,page_screenshot,page_snapshot,page_type,read,run_list,run_open,screenshot_view,showcase_publish" {
+		t.Fatalf("the planner was offered %s", offered)
+	}
+	if len(pages.calls) != 1 || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "op-look"}) || pages.calls[0].RunID != "run" || pages.calls[0].Tool != agenttools.PageOpen {
+		t.Fatalf("browser calls %+v", pages.calls)
+	}
+	var completed int
+	if err := h.db.QueryRow(`SELECT count(*) FROM provider_tool_grants WHERE outcome='completed'`).Scan(&completed); err != nil || completed != 3 {
+		t.Fatalf("%d completed calls, %v", completed, err)
+	}
+	if views, err := runlook.Views(context.Background(), h.db, "session-look"); err != nil || len(views) != 1 || views[0].RunID != "run" {
+		t.Fatalf("the session's views %+v, %v", views, err)
+	}
+	if err := providerrequest.RequireResourcesClosedTx(context.Background(), h.db, "binding-inv-look"); err != nil {
+		t.Fatal(err)
 	}
 }

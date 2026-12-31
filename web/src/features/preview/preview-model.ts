@@ -1,4 +1,5 @@
 import type { ShowcaseListResponse } from "@/api/hooks";
+import type { PageOwner } from "@/api/hooks-browser";
 import type { ActivityItem } from "@/features/activity/activity-view";
 
 /** The tool agents publish showcases with. */
@@ -35,14 +36,14 @@ export const LIVE_APP_ID = "live";
 export const LIVE_APP_SOURCE: LiveAppSource = { kind: "live", id: LIVE_APP_ID, title: "Live App" };
 
 /**
- * One agent's page in the run's browser, watched live. A page that closed
+ * One agent's or the planner's page in the run's browser, watched live. A page that closed
  * while someone watched it stays as closed until they pick another source.
  */
-export type AgentSource = { kind: "agent"; id: string; title: string; attemptId: string; closed?: boolean };
+export type AgentSource = { kind: "agent"; id: string; title: string; owner: PageOwner; closed?: boolean };
 
-/** The pane's id for an agent's browser. */
-export function agentSourceId(attemptId: string) {
-  return `agent:${attemptId}`;
+/** The pane's id for the browser page of an agent or the planner. */
+export function agentSourceId(owner: PageOwner) {
+  return `agent:${owner.kind}:${owner.id}`;
 }
 
 /** What the pane can show: the run's Live App, an agent's browser, or a showcase. */

@@ -1118,6 +1118,52 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /planning-sessions/{id}/captures:
+    get:
+      tags: [planning]
+      operationId: listPlanningSessionCaptures
+      summary: List the screenshots the planner took in a planning session of runs' pages.
+      parameters:
+        - $ref: "#/components/parameters/PlanningSessionId"
+      responses:
+        "200":
+          description: The session's screenshots, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /planning-sessions/{id}/runs:
+    get:
+      tags: [planning]
+      operationId: listPlanningSessionRuns
+      summary: List the runs the planner opened a page of in a planning session.
+      parameters:
+        - $ref: "#/components/parameters/PlanningSessionId"
+      responses:
+        "200":
+          description: The runs, the one looked at last first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningRunViewList"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /acp/agents:
     get:
       tags: [acp]
@@ -2113,17 +2159,22 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
-  /runs/{id}/browser/pages/{attempt_id}/view:
+  /runs/{id}/browser/pages/{owner_kind}/{owner_id}/view:
     get:
       tags: [runs]
       operationId: streamRunAgentView
-      summary: Watch one agent's page over SSE.
+      summary: Watch one agent's or the planner's page over SSE.
       description: |
-        Sends a `page` event with the agent's page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt ends.
+        Sends a `page` event with the page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt or the planner's turn ends.
         A watcher keeps the run's browser running; a slow one skips frames.
       parameters:
         - $ref: "#/components/parameters/RunId"
-        - name: attempt_id
+        - name: owner_kind
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PageOwnerKind"
+        - name: owner_id
           in: path
           required: true
           schema:
@@ -5705,19 +5756,30 @@ components:
           items:
             $ref: "#/components/schemas/AgentPage"
 
+    PageOwnerKind:
+      type: string
+      enum: [attempt, planner]
+      description: Whose page it is. `attempt` is an agent of the run; `planner` is one turn of a planner chat looking at the run.
+
     AgentPage:
       type: object
       additionalProperties: false
-      required: [attempt_id, role, address, title, width, height]
+      required: [owner_kind, owner_id, role, address, title, width, height]
       properties:
-        attempt_id:
+        owner_kind:
+          $ref: "#/components/schemas/PageOwnerKind"
+        owner_id:
           type: string
           minLength: 1
-          description: The run attempt whose agent has the page open.
+          description: The run attempt, or the planner's turn, that has the page open.
         role:
           type: string
           minLength: 1
-          description: The role of that attempt's agent, such as builder.
+          description: The role of the agent, such as builder, or planning-assistant for the planner.
+        planning_session_id:
+          type: string
+          minLength: 1
+          description: The planner chat whose turn has the page open. Present only for the planner.
         address:
           type: string
           minLength: 1
@@ -5746,23 +5808,31 @@ components:
     Capture:
       type: object
       additionalProperties: false
-      description: A screenshot an agent took of a page its work forms, kept as the lossless image its model was shown a smaller copy of.
-      required: [id, attempt_id, message_id, call_id, address, title, width, height, sha256, size_bytes, url, created_at]
+      description: A screenshot an agent or the planner took of a page a run's work forms, kept as the lossless image its model was shown a smaller copy of.
+      required: [id, run_id, message_id, call_id, address, title, width, height, sha256, size_bytes, url, created_at]
       properties:
         id:
           type: string
           minLength: 1
+        run_id:
+          type: string
+          minLength: 1
+          description: The run whose page it shows.
         attempt_id:
           type: string
           minLength: 1
-          description: The run attempt whose agent took it.
+          description: The run attempt whose agent took it. Absent when the planner took it.
+        planning_session_id:
+          type: string
+          minLength: 1
+          description: The planning session whose planner took it. Absent when an agent of the run took it.
         message_id:
           type: string
           minLength: 1
         call_id:
           type: string
           minLength: 1
-          description: The page_screenshot call that took it, as the attempt's activity names the call in tool_call_id.
+          description: The page_screenshot call that took it, as the attempt's or the planning session's activity names the call in tool_call_id.
         address:
           type: string
           minLength: 1
@@ -5787,6 +5857,32 @@ components:
           minLength: 1
           description: The API path of the PNG, relative to the API's base.
         created_at:
+          type: string
+          format: date-time
+
+    PlanningRunViewList:
+      type: object
+      additionalProperties: false
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningRunView"
+
+    PlanningRunView:
+      type: object
+      additionalProperties: false
+      description: A run the planner opened a page of.
+      required: [run_id, work_order_title, last_viewed_at]
+      properties:
+        run_id:
+          type: string
+          minLength: 1
+        work_order_title:
+          type: string
+          minLength: 1
+        last_viewed_at:
           type: string
           format: date-time
 

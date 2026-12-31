@@ -15,10 +15,12 @@ const (
 	defaultHeight = 800
 )
 
-// agentTab is one agent's page: an attempt's tab in its run's browser, which
-// never shares cookies or storage with another agent's. It keeps its address
-// and size across browser restarts, so a restarted browser reopens it.
+// agentTab is one owner's page: an attempt's or a planner turn's tab in a
+// run's browser, which never shares cookies or storage with another's. It
+// keeps its address and size across browser restarts, so a restarted browser
+// reopens it.
 type agentTab struct {
+	owner Owner
 	// mu lets one of the agent's page calls use the tab at a time.
 	mu sync.Mutex
 	// tab is the open tab in session, the browser it was opened in; a tab
@@ -31,36 +33,40 @@ type agentTab struct {
 	views views
 }
 
-func (b *runBrowser) agentTab(attemptID string) *agentTab {
+func (b *runBrowser) agentTab(owner Owner) *agentTab {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	t := b.tabs[attemptID]
+	t := b.tabs[owner]
 	if t == nil {
-		t = &agentTab{width: defaultWidth, height: defaultHeight}
-		b.tabs[attemptID] = t
+		t = &agentTab{owner: owner, width: defaultWidth, height: defaultHeight}
+		b.tabs[owner] = t
 	}
 	return t
 }
 
-// lockTab returns the attempt's tab, locked. A tab the sweep let go of while
-// the call waited for it is never used, so no tab stays open outside the
-// browser's map.
-func (b *runBrowser) lockTab(attemptID string) *agentTab {
-	for {
-		t := b.agentTab(attemptID)
-		t.mu.Lock()
-		b.mu.Lock()
-		current := b.tabs[attemptID] == t
-		b.mu.Unlock()
-		if current {
-			return t
-		}
-		t.mu.Unlock()
+// release removes the owner's tab from the browser and closes it.
+func (b *runBrowser) release(owner Owner) {
+	b.mu.Lock()
+	t := b.tabs[owner]
+	delete(b.tabs, owner)
+	b.mu.Unlock()
+	if t != nil {
+		t.close()
 	}
 }
 
-// errNoPage is a page call before the agent opened a page.
-var errNoPage = errors.New("no page is open: open one with page_open first")
+// errNoPage is a page call before the agent or the planner opened a page.
+var errNoPage = errors.New("no page is open")
+
+// noPage says how the owner opens a page: an agent with page_open, the
+// planner with run_open.
+func noPage(owner Owner) error {
+	open := "page_open"
+	if owner.Kind == OwnerPlanner {
+		open = "run_open"
+	}
+	return fmt.Errorf("%w: open one with %s first", errNoPage, open)
+}
 
 // open returns the agent's tab in s, opening a new one if the agent has none
 // there, sized as the agent last sized it. The caller holds t.mu.
@@ -88,7 +94,7 @@ func (t *agentTab) current(ctx context.Context, s *session) (tab *browserruntime
 		return t.tab, false, nil
 	}
 	if t.address == "" {
-		return nil, false, errNoPage
+		return nil, false, noPage(t.owner)
 	}
 	tab, err = t.open(ctx, s)
 	if err != nil {

@@ -82,6 +82,15 @@ type PageTools interface {
 	Act(ctx context.Context, call agentbrowser.Call) (agentbrowser.Result, error)
 }
 
+// RunLooks give the planner its look at the project's runs.
+type RunLooks interface {
+	List(ctx context.Context) (string, error)
+	Screenshot(ctx context.Context, captureID string) (string, []byte, error)
+	Exists(ctx context.Context, runID string) error
+	// RecordView notes in tx that the planning session opened the run.
+	RecordView(ctx context.Context, tx *sql.Tx, sessionID, runID string, now time.Time) error
+}
+
 type commandCancellation struct {
 	Identity providerexecution.RequestIdentity `json:"identity"`
 }
@@ -98,9 +107,10 @@ type gateway struct {
 	heartbeat time.Duration
 
 	mu sync.Mutex
-	// pages run page calls once Kingdom's runtime, which owns the browsers,
-	// is up; until then a page call fails.
+	// pages run page calls, and runs the planner's run tools, once Kingdom's
+	// runtime, which owns the browsers, is up; until then such a call fails.
 	pages PageTools
+	runs  RunLooks
 }
 
 func newGateway(authority *providerrequest.Authority, commands *commandBridge) (*gateway, error) {
@@ -120,6 +130,7 @@ func newGateway(authority *providerrequest.Authority, commands *commandBridge) (
 	mux.HandleFunc("/v1/command/cancel", g.handle(g.cancel))
 	mux.HandleFunc("/v1/showcase/publish", g.handle(g.publishShowcase))
 	mux.HandleFunc("/v1/page/invoke", g.handle(g.invokePage))
+	mux.HandleFunc("/v1/run/invoke", g.handle(g.invokeRun))
 	g.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = g.server.Serve(listener) }()
 	return g, nil
@@ -258,15 +269,30 @@ func (g *gateway) publishShowcase(ctx context.Context, raw json.RawMessage) (any
 	return map[string]string{"text": fmt.Sprintf("Published %q as version %d.", version.Title, version.Number)}, nil
 }
 
-func (g *gateway) servePages(pages PageTools) {
+func (g *gateway) servePages(pages PageTools, runs RunLooks) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.pages = pages
+	g.pages, g.runs = pages, runs
 }
 
-// invokePage runs one page call in the browser of its run, in the tab of its
-// attempt. Its grant is durable before the browser acts, and its receipt
-// records how the call ended, even when the call's request ends meanwhile.
+// browsers returns the page tools and the planner's look at runs, once
+// Kingdom's runtime serves them.
+func (g *gateway) browsers() (PageTools, RunLooks, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.pages == nil || g.runs == nil {
+		return nil, nil, errors.New("page tools are not available")
+	}
+	return g.pages, g.runs, nil
+}
+
+// keep writes what an admitted call made in the transaction of its receipt.
+type keep func(context.Context, *sql.Tx, time.Time) error
+
+// invokePage runs one page call in the browser of its run, in the page of
+// its attempt or planner turn. Its grant is durable before the browser acts,
+// and its receipt records how the call ended, even when the call's request
+// ends meanwhile.
 func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, error) {
 	var in pageInvocation
 	if err := decodeStrict(raw, &in); err != nil {
@@ -275,59 +301,186 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 	if !agenttools.IsPage(in.Tool) {
 		return nil, fmt.Errorf("%q is not a page tool", in.Tool)
 	}
-	g.mu.Lock()
-	pages := g.pages
-	g.mu.Unlock()
-	if pages == nil {
-		return nil, errors.New("page tools are not available")
-	}
-	grant, owner, err := g.authority.AdmitKingdomTool(ctx, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input})
+	pages, _, err := g.browsers()
 	if err != nil {
 		return nil, err
 	}
-	if !grant.Execute {
-		if in.Tool == agenttools.PageScreenshot {
-			return nil, errors.New("this screenshot was already taken; call page_screenshot again to take another")
-		}
-		return nil, errors.New("this page call already ran; call page_snapshot to see the page")
+	grant, owner, err := g.admitOnce(ctx, in)
+	if err != nil {
+		return nil, err
 	}
-	result, failure := agentbrowser.Result{}, errors.New("page tools work only in a run")
-	if owner.Kind == providerrequest.OwnerRun {
-		result, failure = pages.Act(ctx, agentbrowser.Call{RunID: owner.RunID, AttemptID: owner.AttemptID, Tool: in.Tool, Input: in.Input})
+	call := browserCall(owner, in.Tool, in.Input)
+	result, failure := agentbrowser.Result{}, error(nil)
+	if owner.Kind == providerrequest.OwnerPlanning && in.Tool == agenttools.PageOpen {
+		failure = errors.New("open a run's page with run_open")
+	} else {
+		result, failure = pages.Act(ctx, call)
 	}
-	outcome, started := "completed", true
-	if failure != nil {
-		outcome = "failed"
-	}
-	receipt := providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: outcome, Started: &started}
-	// A screenshot is kept with the receipt, so it exists exactly when its
-	// call completed.
-	var keep func(context.Context, *sql.Tx, time.Time) error
-	var keepErr error
+	var keepShot keep
 	if capture := result.Capture; failure == nil && capture != nil {
-		keep = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-			_, keepErr = captures.Record(ctx, tx, captures.Shot{
-				GrantID: grant.ID, RunID: owner.RunID, AttemptID: owner.AttemptID, MessageID: in.MessageID, CallID: in.CallID,
+		// A screenshot is kept with the receipt, so it exists exactly when
+		// its call completed.
+		keepShot = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+			_, err := captures.Record(ctx, tx, captures.Shot{
+				GrantID: grant.ID, RunID: capture.RunID, Taker: taker(owner), MessageID: in.MessageID, CallID: in.CallID,
 				Address: capture.Address, Title: capture.Title, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
 			}, now)
+			if err != nil {
+				return fmt.Errorf("keep the screenshot: %w", err)
+			}
+			return nil
+		}
+	}
+	if err := g.settle(ctx, in.Identity, grant, failure, keepShot); err != nil {
+		return nil, err
+	}
+	return toolResult(result.Text, result.Image), nil
+}
+
+// invokeRun runs one of the planner's run tools: listing the project's runs,
+// opening one's page, or viewing a run's screenshot.
+func (g *gateway) invokeRun(ctx context.Context, raw json.RawMessage) (any, error) {
+	var in pageInvocation
+	if err := decodeStrict(raw, &in); err != nil {
+		return nil, err
+	}
+	if !agenttools.IsRun(in.Tool) {
+		return nil, fmt.Errorf("%q is not a run tool", in.Tool)
+	}
+	pages, runs, err := g.browsers()
+	if err != nil {
+		return nil, err
+	}
+	grant, owner, err := g.admitOnce(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	var text string
+	var image []byte
+	var keepView keep
+	failure := error(nil)
+	switch {
+	case owner.Kind != providerrequest.OwnerPlanning:
+		failure = errors.New("only the planner looks at other runs")
+	case in.Tool == agenttools.RunList:
+		text, failure = runs.List(ctx)
+	case in.Tool == agenttools.ScreenshotView:
+		var input struct {
+			Screenshot string `json:"screenshot"`
+		}
+		if failure = decodeStrict(in.Input, &input); failure == nil {
+			text, image, failure = runs.Screenshot(ctx, strings.TrimSpace(input.Screenshot))
+		}
+	case in.Tool == agenttools.RunOpen:
+		var runID string
+		var open json.RawMessage
+		if runID, open, failure = splitRun(in.Input); failure == nil {
+			failure = runs.Exists(ctx, runID)
+		}
+		if failure == nil {
+			call := browserCall(owner, agenttools.PageOpen, open)
+			call.RunID = runID
+			var result agentbrowser.Result
+			result, failure = pages.Act(ctx, call)
+			text = result.Text
+			// The planning session keeps the runs it looked at, so it can
+			// show their Live Apps.
+			keepView = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+				return runs.RecordView(ctx, tx, owner.PlanningSessionID, runID, now)
+			}
+		}
+	}
+	if err := g.settle(ctx, in.Identity, grant, failure, keepView); err != nil {
+		return nil, err
+	}
+	return toolResult(text, image), nil
+}
+
+// admitOnce admits a call Kingdom runs outside the database. A call admitted
+// before is not run again: its effect, such as a click, already happened.
+func (g *gateway) admitOnce(ctx context.Context, in pageInvocation) (providerrequest.Grant, providerrequest.OwnerRecord, error) {
+	grant, owner, err := g.authority.AdmitKingdomTool(ctx, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input})
+	if err != nil {
+		return grant, owner, err
+	}
+	if !grant.Execute {
+		switch in.Tool {
+		case agenttools.PageScreenshot:
+			err = errors.New("this screenshot was already taken; call page_screenshot again to take another")
+		case agenttools.RunList, agenttools.ScreenshotView:
+			err = fmt.Errorf("this call already ran; call %s again", in.Tool)
+		default:
+			err = errors.New("this page call already ran; call page_snapshot to see the page")
+		}
+	}
+	return grant, owner, err
+}
+
+// settle records how an admitted call ended, with what it made, and returns
+// the call's failure. What it made that cannot be kept fails the call.
+func (g *gateway) settle(ctx context.Context, identity providerexecution.RequestIdentity, grant providerrequest.Grant, failure error, made keep) error {
+	outcome, started := "completed", true
+	if failure != nil {
+		outcome, made = "failed", nil
+	}
+	receipt := providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: outcome, Started: &started}
+	var keepErr error
+	var record func(context.Context, *sql.Tx, time.Time) error
+	if made != nil {
+		record = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+			keepErr = made(ctx, tx, now)
 			return keepErr
 		}
 	}
 	finishCtx := context.WithoutCancel(ctx)
-	if err := g.authority.FinishTool(finishCtx, in.Identity, receipt, keep); err != nil {
+	if err := g.authority.FinishTool(finishCtx, identity, receipt, record); err != nil {
 		if keepErr == nil {
-			return nil, errors.Join(failure, err)
+			return errors.Join(failure, err)
 		}
-		// The screenshot could not be kept, so the call failed.
 		receipt.Outcome = "failed"
-		return nil, errors.Join(fmt.Errorf("keep the screenshot: %w", keepErr), g.authority.FinishTool(finishCtx, in.Identity, receipt, nil))
+		return errors.Join(keepErr, g.authority.FinishTool(finishCtx, identity, receipt, nil))
 	}
-	if failure != nil {
-		return nil, failure
+	return failure
+}
+
+// browserCall is the browser call a page tool call makes: an attempt acts in
+// its own run, the planner's turn on the run it opened.
+func browserCall(owner providerrequest.OwnerRecord, tool string, input json.RawMessage) agentbrowser.Call {
+	if owner.Kind == providerrequest.OwnerPlanning {
+		return agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: owner.PlanningOperationID}, Tool: tool, Input: input}
 	}
-	response := map[string]string{"text": result.Text}
-	if len(result.Image) > 0 {
-		response["image"] = base64.StdEncoding.EncodeToString(result.Image)
+	return agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: owner.AttemptID}, RunID: owner.RunID, Tool: tool, Input: input}
+}
+
+// taker is who took a screenshot, by the request's owner.
+func taker(owner providerrequest.OwnerRecord) captures.Taker {
+	if owner.Kind == providerrequest.OwnerPlanning {
+		return captures.Taker{PlanningSessionID: owner.PlanningSessionID, PlanningOperationID: owner.PlanningOperationID}
 	}
-	return response, nil
+	return captures.Taker{AttemptID: owner.AttemptID}
+}
+
+// splitRun takes run_open's run out of its input; the rest is page_open's.
+func splitRun(input json.RawMessage) (string, json.RawMessage, error) {
+	fields := map[string]json.RawMessage{}
+	if len(input) > 0 {
+		if err := json.Unmarshal(input, &fields); err != nil {
+			return "", nil, fmt.Errorf("the input is not valid: %w", err)
+		}
+	}
+	var runID string
+	if err := json.Unmarshal(fields["run"], &runID); err != nil || strings.TrimSpace(runID) == "" {
+		return "", nil, errors.New("give run: the ID of a run, from run_list")
+	}
+	delete(fields, "run")
+	rest, err := json.Marshal(fields)
+	return strings.TrimSpace(runID), rest, err
+}
+
+func toolResult(text string, image []byte) map[string]string {
+	response := map[string]string{"text": text}
+	if len(image) > 0 {
+		response["image"] = base64.StdEncoding.EncodeToString(image)
+	}
+	return response
 }
