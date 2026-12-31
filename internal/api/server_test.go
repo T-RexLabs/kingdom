@@ -314,7 +314,7 @@ func TestServerAllMVPEndpointsSmoke(t *testing.T) {
 		t.Fatalf("rerun endpoint expected 202, got %d", rerunRes.Code)
 	}
 
-	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'awaiting_human_confirmation', autonomous_approvals = 0 WHERE run_id = ?`, runID)
+	mustExecSQL(t, db, `UPDATE workflow_runs SET run_status = 'awaiting_human_confirmation', plan_state = 'approved', autonomous_approvals = 0 WHERE run_id = ?`, runID)
 	finalRes := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/runs/" + runID + "/final-approval", idempotencyKey: "idem-final", body: map[string]any{"action": "confirm", "reason": "smoke approval"}})
 	if finalRes.Code != http.StatusCreated {
 		t.Fatalf("final approval endpoint expected 201, got %d", finalRes.Code)

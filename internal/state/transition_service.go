@@ -434,6 +434,18 @@ func enrichAutomaticRetryStartPayloadTx(ctx context.Context, tx *sql.Tx, req *Tr
 }
 
 func (s *TransitionService) enforceTransitionInvariants(ctx context.Context, tx *sql.Tx, req TransitionRequest, opts transitionApplyOptions) error {
+	// A run reaches its final gate, or succeeds, only once its plan is
+	// approved. Failing or cancelling a run doesn't need an approved plan.
+	if req.Entity == EntityTypeRun && (req.ToState == "awaiting_human_confirmation" || req.ToState == "succeeded") {
+		approved, err := s.runPlanApproved(ctx, tx, req.RunID)
+		if err != nil {
+			return err
+		}
+		if !approved {
+			return &IllegalTransitionError{EntityType: req.Entity, FromState: req.FromState, ToState: req.ToState}
+		}
+		return nil
+	}
 	if req.Entity == EntityTypeNode {
 		if bypassesNodeTransitionRunStatusGate(req) {
 			return nil

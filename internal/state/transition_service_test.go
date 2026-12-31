@@ -114,6 +114,7 @@ func TestTransitionServiceAppliesRunTransitionAtomically(t *testing.T) {
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
 
 	svc := NewTransitionService(db, loadStateTestSchemas(t))
 	req := baseTransitionRequest(EntityTypeRun, "running", "succeeded")
@@ -871,6 +872,7 @@ func TestTransitionServiceAllowsAwaitingHumanConfirmationRunTransitions(t *testi
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
 
 	svc := NewTransitionService(db, nil)
 	awaitingReq := baseTransitionRequest(EntityTypeRun, "running", "awaiting_human_confirmation")
@@ -954,7 +956,6 @@ func TestTransitionServiceClearsPlanPendingApprovalKeyWhenRunTerminalizes(t *tes
 	}{
 		{name: "cancelled", toState: "cancelled"},
 		{name: "failed", toState: "failed"},
-		{name: "succeeded", toState: "succeeded"},
 	}
 
 	for _, tt := range tests {
@@ -2859,4 +2860,45 @@ func queryEventPayload(t *testing.T, db *sql.DB, eventID string) map[string]any 
 		t.Fatalf("decode event payload: %v", err)
 	}
 	return payload
+}
+
+func TestRunClosesOnlyAfterItsPlanIsApproved(t *testing.T) {
+	t.Parallel()
+	now := "2026-03-01T12:40:00Z"
+	closing := func(toState string, seq int) TransitionRequest {
+		return TransitionRequest{
+			TransitionID: fmt.Sprintf("tr_close_run_1_%d", seq), EventID: fmt.Sprintf("evt_close_run_1_%d", seq),
+			RunID: "run_1", Entity: EntityTypeRun, FromState: "running", ToState: toState,
+			ActorID: "runtime_orchestrator", RoleID: "governance", AuthoritySource: "runtime.orchestrator",
+			ReasonCode: "governance_decision", ReasonText: "all nodes done", CorrelationID: "corr_close_run_1", CausationID: "caus_close_run_1",
+			OccurredAt: now, AttemptID: "run:run_1:status", SchemaVersion: "v1", EventType: "run.state_changed", EventSeq: seq,
+			PayloadJSON: fmt.Sprintf(`{"run_id":"run_1","status":%q,"decision":"confirm_or_rework_required"}`, toState),
+		}
+	}
+	for _, toState := range []string{"awaiting_human_confirmation", "succeeded"} {
+		t.Run(toState, func(t *testing.T) {
+			t.Parallel()
+			db := testdb.Open(t)
+			seedMinimumGraph(t, db)
+			mustExec(t, db, `UPDATE node_runs SET node_status = 'succeeded', finished_at = '`+now+`' WHERE node_run_id = 'nr_1'`)
+			mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'in_plan_review' WHERE run_id = 'run_1'`)
+			svc := NewTransitionService(db, nil)
+
+			var illegal *IllegalTransitionError
+			if err := svc.Apply(context.Background(), closing(toState, 1)); !errors.As(err, &illegal) {
+				t.Fatalf("closing a run whose plan is in review: err=%v, want an illegal transition", err)
+			}
+			if got := queryRunStatus(t, db, "run_1"); got != "running" {
+				t.Fatalf("run status %q after a refused close, want running", got)
+			}
+
+			mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
+			if err := svc.Apply(context.Background(), closing(toState, 2)); err != nil {
+				t.Fatalf("closing a run whose plan is approved: %v", err)
+			}
+			if got := queryRunStatus(t, db, "run_1"); got != toState {
+				t.Fatalf("run status %q, want %q", got, toState)
+			}
+		})
+	}
 }

@@ -54,6 +54,7 @@ func TestAuditChainOrdersMixedRFC3339TimestampPrecisionByInstant(t *testing.T) {
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
 
 	transition := NewTransitionService(db, nil)
 	first := baseTransitionRequest(EntityTypeRun, "running", "awaiting_human_confirmation")

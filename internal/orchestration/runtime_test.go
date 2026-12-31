@@ -10794,6 +10794,45 @@ func TestRuntimePausesAtAwaitingHumanConfirmationWhenAutonomousApprovalsDisabled
 	}
 }
 
+// The last plan node can finish after a pass has advanced the plan projection
+// but before it finalizes the run. Finalization then sees every node done while
+// the run's plan is still in review, and must leave the run for the next pass
+// to bring the plan to its approval gate.
+func TestRunFinalizationWaitsForThePlanGate(t *testing.T) {
+	t.Parallel()
+	db := testdb.Open(t)
+	seedSimpleDispatchRun(t, db)
+	setRunAutonomousApprovalsForTest(t, db, "run_dispatch", false)
+	now := "2026-03-01T12:00:00Z"
+	mustExec(t, db, `UPDATE workflow_runs SET run_status = 'running', plan_state = 'in_plan_review' WHERE run_id = 'run_dispatch'`)
+	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_plan_author', 'plan-author', 'idle', NULL, 0, '`+now+`', '`+now+`')`)
+	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_intake', 'run_dispatch', 'work_intake', 1, 1, 'succeeded', 'governance', 'agent_governance', 1, '`+now+`', '`+now+`')`)
+	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_plan', 'run_dispatch', 'plan_drafting', 1, 2, 'succeeded', 'plan-author', 'agent_plan_author', 1, '`+now+`', '`+now+`')`)
+
+	rt, err := newMemoryRuntime(t, Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), GovernanceMode: "autonomous", AutonomousApprovals: boolPtr(false)})
+	if err != nil {
+		t.Fatalf("new runtime: %v", err)
+	}
+	staleSnapshot := runSnapshot{RunID: "run_dispatch", RunStatus: "running", PlanState: "in_plan_review", AutonomousApprovals: false}
+	nodes, edges, err := rt.orchestrator.loadWorkflowGraph(context.Background(), staleSnapshot)
+	if err != nil {
+		t.Fatalf("load workflow graph: %v", err)
+	}
+	if err := rt.orchestrator.finalizeRunState(context.Background(), staleSnapshot, nodes, edges); err != nil {
+		t.Fatalf("finalize run: %v", err)
+	}
+	if status, planState := queryRunState(t, db, "run_dispatch"); status != "running" || planState != "in_plan_review" {
+		t.Fatalf("finalization closed a run whose plan was in review: run_status=%s plan_state=%s", status, planState)
+	}
+
+	if err := rt.orchestrator.Tick(context.Background()); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if status, planState := queryRunState(t, db, "run_dispatch"); status != "running" || planState != "awaiting_plan_decision" {
+		t.Fatalf("after the next pass: run_status=%s plan_state=%s, want running at awaiting_plan_decision", status, planState)
+	}
+}
+
 func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(t *testing.T) {
 	db := testdb.Open(t)
 	seedSimpleDispatchRun(t, db)

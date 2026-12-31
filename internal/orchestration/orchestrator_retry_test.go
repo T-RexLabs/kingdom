@@ -263,6 +263,7 @@ func TestAutomaticRetryKeepsRunRunningUntilSuccessfulRetryFinalizes(t *testing.T
 	t.Parallel()
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
 	const sourceAttemptID = "run_1:work_intake:1"
 	now := time.Date(2026, 3, 19, 18, 30, 0, 0, time.UTC)
 	dueAt := now.Add(time.Minute)
@@ -279,7 +280,7 @@ func TestAutomaticRetryKeepsRunRunningUntilSuccessfulRetryFinalizes(t *testing.T
 
 	loop := &orchestrationLoop{db: db, transition: transition, now: func() time.Time { return now }}
 	nodes := []nodeDefinition{{NodeID: "work_intake", RequiredRole: "governance", NodeClass: "work_intake"}}
-	if err := loop.finalizeRunState(context.Background(), runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "draft", AutonomousApprovals: true}, nodes, nil); err != nil {
+	if err := loop.finalizeRunState(context.Background(), runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "approved", AutonomousApprovals: true}, nodes, nil); err != nil {
 		t.Fatalf("finalize before retry due: %v", err)
 	}
 	if status := queryRunStatus(t, db, "run_1"); status != "running" {
@@ -297,7 +298,7 @@ func TestAutomaticRetryKeepsRunRunningUntilSuccessfulRetryFinalizes(t *testing.T
 		t.Fatalf("complete retry target: %v", err)
 	}
 	loop.now = func() time.Time { return dueAt.Add(time.Second) }
-	if err := loop.finalizeRunState(context.Background(), runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "draft", AutonomousApprovals: true}, nodes, nil); err != nil {
+	if err := loop.finalizeRunState(context.Background(), runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "approved", AutonomousApprovals: true}, nodes, nil); err != nil {
 		t.Fatalf("finalize successful retry: %v", err)
 	}
 	if status := queryRunStatus(t, db, "run_1"); status != "succeeded" {
@@ -406,7 +407,7 @@ func TestStaleDispatchedRetryFailureChainTerminalizesRun(t *testing.T) {
 
 	loop := &orchestrationLoop{db: db, transition: transition, now: func() time.Time { return reconciledAt.Add(2 * time.Second) }}
 	nodes := []nodeDefinition{{NodeID: "work_intake", RequiredRole: "governance", NodeClass: "work_intake"}}
-	if err := loop.finalizeRunState(ctx, runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "draft", AutonomousApprovals: true}, nodes, nil); err != nil {
+	if err := loop.finalizeRunState(ctx, runSnapshot{RunID: "run_1", RunStatus: "running", PlanState: "approved", AutonomousApprovals: true}, nodes, nil); err != nil {
 		t.Fatalf("finalize terminal retry chain: %v", err)
 	}
 	if status := queryRunStatus(t, db, "run_1"); status != "failed" {
