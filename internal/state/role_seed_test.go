@@ -85,7 +85,7 @@ func TestEnsureCanonicalRolesSeedsAndUpdates(t *testing.T) {
 func TestEnsureCanonicalRolesWaitsForAnotherWriter(t *testing.T) {
 	t.Parallel()
 
-	dsn := testdb.RuntimeDSN(t)
+	dsn := testdb.DSN(t)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)

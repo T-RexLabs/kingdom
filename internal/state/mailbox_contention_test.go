@@ -59,7 +59,7 @@ func (c *mailboxWALConn) ExecContext(ctx context.Context, query string, args []d
 func TestMailboxSendSerializesConcurrentWriter(t *testing.T) {
 	for _, scenario := range []string{"generated_id", "same_message", "replacement_read_marker"} {
 		t.Run(scenario, func(t *testing.T) {
-			dsn := testdb.RuntimeDSN(t)
+			dsn := testdb.DSN(t)
 			otherDB, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)

@@ -40,7 +40,7 @@ func (r *gatedPromptSource) Read(p []byte) (int, error) {
 func TestPersistExecutionPromptSerializesConcurrentWriters(t *testing.T) {
 	for _, scenario := range []string{"parallel_prompt", "lease_replaced"} {
 		t.Run(scenario, func(t *testing.T) {
-			db, err := sql.Open("sqlite", testdb.RuntimeDSN(t))
+			db, err := sql.Open("sqlite", testdb.DSN(t))
 			if err != nil {
 				t.Fatal(err)
 			}

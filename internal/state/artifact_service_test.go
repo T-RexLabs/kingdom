@@ -23,7 +23,7 @@ func getArtifactContentForTest(service *ArtifactService, id string) (ArtifactRec
 func checksumHex(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
 
 func TestArtifactInventoryUsesOnePublicationSnapshot(t *testing.T) {
-	db, err := sql.Open("sqlite", testdb.DSN(t)+"&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", testdb.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
