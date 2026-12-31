@@ -154,7 +154,7 @@ func processGuardianCommitOutcomeFixture(t *testing.T, db *sql.DB) (*executionst
 	if err := providerrequest.IssueDispatchTx(ctx, tx, binding.ID, binding.Identity, binding.Lease, now); err != nil {
 		t.Fatalf("issue dispatch: %v", err)
 	}
-	if _, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.NativeCall{BindingID: binding.ID, Identity: binding.Identity, MessageID: "message", CallID: "call", Tool: "shell", Input: []byte(`{"command":"true"}`)}, now); err != nil {
+	if _, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.ToolCall{BindingID: binding.ID, Identity: binding.Identity, MessageID: "message", CallID: "call", Tool: "shell", Input: []byte(`{"command":"true"}`)}, now); err != nil {
 		t.Fatalf("claim command: %v", err)
 	}
 	if err := tx.Commit(); err != nil {

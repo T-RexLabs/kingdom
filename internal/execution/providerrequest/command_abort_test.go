@@ -16,7 +16,7 @@ func claimedCommand(t *testing.T) (*sql.DB, Binding, CommandClaim) {
 	db, b, now := fixture(t, OwnerRun)
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
-	call := native(b)
+	call := writeCall(b)
 	call.Tool, call.CallID, call.Input = "shell", "command-call", []byte(`{"command":"true"}`)
 	var claim CommandClaim
 	if err := transaction(t, db, func(tx *sql.Tx) (err error) {
@@ -47,7 +47,7 @@ func TestAbortedLaunchClosesTheCommandClaimWithoutAGuardian(t *testing.T) {
 	if err := RequireResourcesClosedTx(ctx, db, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	replay := native(b)
+	replay := writeCall(b)
 	replay.Tool, replay.CallID, replay.Input = "shell", "command-call", []byte(`{"command":"true"}`)
 	var again CommandClaim
 	if err := transaction(t, db, func(tx *sql.Tx) (err error) {
@@ -111,8 +111,8 @@ func TestAbandonAcceptsAdmissionsThatAreAlreadyClosedByTheirReceipts(t *testing.
 		t.Fatal(err)
 	}
 	started := true
-	receipt := NativeReceipt{GrantID: grantID, Digest: digest, Outcome: "completed", Started: &started}
-	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishNativeTx(ctx, tx, receipt, now) }); err != nil {
+	receipt := ToolReceipt{GrantID: grantID, Digest: digest, Outcome: "completed", Started: &started}
+	if err := transaction(t, db, func(tx *sql.Tx) error { return FinishToolTx(ctx, tx, receipt, now) }); err != nil {
 		t.Fatal(err)
 	}
 	if err := transaction(t, db, func(tx *sql.Tx) error { return AbandonTx(ctx, tx, b.ID, b.Lease, now) }); err != nil {
@@ -158,9 +158,9 @@ func TestUnreceiptedReadToolsOweNothingButWritesDo(t *testing.T) {
 			db, b, now := fixture(t, OwnerRun)
 			bind(t, db, b, now)
 			dispatch(t, db, b, now)
-			call := native(b)
+			call := writeCall(b)
 			call.Tool = tool
-			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(context.Background(), tx, call, now); return err }); err != nil {
+			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(context.Background(), tx, call, now); return err }); err != nil {
 				t.Fatal(err)
 			}
 			closeAdmission(t, db, b, now)

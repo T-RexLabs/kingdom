@@ -65,7 +65,7 @@ func pluginTools() string {
 	return string(raw)
 }
 
-// recoverReceipts delivers native receipts that the plugin persisted but could
+// recoverReceipts delivers tool receipts that the plugin persisted but could
 // not deliver, then removes them. Delivery is idempotent, so a receipt the
 // plugin delivers concurrently is harmless. A non-nil only limits recovery to
 // one request, so a receipt that cannot be delivered never blocks another.
@@ -90,16 +90,16 @@ func recoverReceipts(ctx context.Context, outbox string, authority *providerrequ
 			}
 			continue
 		}
-		var receipt nativeReceipt
+		var receipt toolReceipt
 		if err := decodeStrict(raw, &receipt); err != nil {
-			failures = append(failures, fmt.Errorf("native receipt %s: %w", entry.Name(), err))
+			failures = append(failures, fmt.Errorf("tool receipt %s: %w", entry.Name(), err))
 			continue
 		}
 		if only != nil && receipt.Identity != *only {
 			continue
 		}
-		if err := authority.FinishNative(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
-			failures = append(failures, fmt.Errorf("native receipt %s: %w", entry.Name(), err))
+		if err := authority.FinishTool(ctx, receipt.Identity, receipt.providerReceipt()); err != nil {
+			failures = append(failures, fmt.Errorf("tool receipt %s: %w", entry.Name(), err))
 			continue
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -3,7 +3,7 @@ package providerrequest
 import "context"
 
 // RequireResourcesClosedTx is intentionally independent of terminal response
-// validity. Native receipts and command ownership remain debts on cancellation.
+// validity. Tool receipts and command ownership remain debts on cancellation.
 // Only a tool that can change the workspace leaves an unknown effect behind. A
 // grant for any other tool owes nothing without its receipt; every other grant
 // is owed until its receipt arrives or its server is proven stopped. A stopped server's
@@ -23,7 +23,7 @@ func RequireResourcesClosedTx(ctx context.Context, q Reader, id string) error {
 		return err
 	}
 	if pending != 0 {
-		return openResources(OpenNativeReceipts, "native receipts are pending")
+		return openResources(OpenToolReceipts, "tool receipts are pending")
 	}
 	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM provider_command_calls WHERE binding_id=? AND completed_at IS NULL AND aborted_at IS NULL`, id).Scan(&pending); err != nil {
 		return err

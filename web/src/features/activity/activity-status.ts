@@ -8,6 +8,7 @@ const toolStatus: Record<string, (count: number) => string> = {
   glob: () => "Finding files…",
   shell: (count) => (count > 1 ? `Running ${count} commands…` : "Running a command…"),
   patch: () => "Applying changes…",
+  showcase_publish: () => "Publishing a showcase…",
   todowrite: () => "Updating the task list…",
   todoread: () => "Reviewing the task list…",
 };

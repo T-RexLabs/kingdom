@@ -20,7 +20,7 @@ func TestStoppedServerClosesItsUnreceiptedWritesButNotAnotherServers(t *testing.
 			db, b, now := fixture(t, OwnerRun)
 			bind(t, db, b, now)
 			dispatch(t, db, b, now)
-			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitNativeTx(context.Background(), tx, native(b), now); return err }); err != nil {
+			if err := transaction(t, db, func(tx *sql.Tx) error { _, err := AdmitToolTx(context.Background(), tx, writeCall(b), now); return err }); err != nil {
 				t.Fatal(err)
 			}
 			closeAdmission(t, db, b, now)
@@ -85,7 +85,7 @@ func TestAbortsOnlyUnstartedCommandClaimsOfStoppedServers(t *testing.T) {
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	ctx := context.Background()
-	call := native(b)
+	call := writeCall(b)
 	call.Tool, call.CallID, call.Input = "shell", "never-started", []byte(`{"command":"true"}`)
 	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := ClaimCommandTx(ctx, tx, call, now); return err }); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestLeavesACommandWhoseGuardianWasAcknowledgedToTheGuardianRecovery(t *test
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
 	ctx := context.Background()
-	call := native(b)
+	call := writeCall(b)
 	call.Tool, call.CallID, call.Input = "shell", "started", []byte(`{"command":"true"}`)
 	if err := transaction(t, db, func(tx *sql.Tx) error { _, err := ClaimCommandTx(ctx, tx, call, now); return err }); err != nil {
 		t.Fatal(err)

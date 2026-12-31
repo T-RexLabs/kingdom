@@ -85,13 +85,13 @@ func settleProviderFailureAfterTools(t *testing.T, reasonCode string, tools ...s
 		var projected []providerexecution.RequestTool
 		for _, tool := range tools {
 			input := json.RawMessage(`{"path":"notes.txt"}`)
-			call := providerrequest.NativeCall{Identity: binding.Identity, MessageID: "msg_fixture_tools", CallID: "call_" + tool, Tool: tool, Input: input}
-			grant, err := requests.authority.AdmitNative(ctx, call)
+			call := providerrequest.ToolCall{Identity: binding.Identity, MessageID: "msg_fixture_tools", CallID: "call_" + tool, Tool: tool, Input: input}
+			grant, err := requests.authority.AdmitTool(ctx, call)
 			if err != nil {
 				return opencode.ExecuteResponse{}, err
 			}
 			started := true
-			if err := requests.authority.FinishNative(ctx, binding.Identity, providerrequest.NativeReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}); err != nil {
+			if err := requests.authority.FinishTool(ctx, binding.Identity, providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: "completed", Started: &started}); err != nil {
 				return opencode.ExecuteResponse{}, err
 			}
 			digests, err := providerexecution.ToolInputDigests(input)

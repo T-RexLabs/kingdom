@@ -72,7 +72,7 @@ func claimBoundCommands(t testing.TB, s *Store, invocationID string, upTo int64)
 		}
 	}
 	for ordinal := int64(1); ordinal <= upTo; ordinal++ {
-		claim, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.NativeCall{
+		claim, err := providerrequest.ClaimCommandTx(ctx, tx, providerrequest.ToolCall{
 			BindingID: binding.ID, Identity: binding.Identity, MessageID: "message", CallID: fmt.Sprintf("call-%d", ordinal),
 			Tool: "shell", Input: []byte(`{"command":"true"}`),
 		}, now)
