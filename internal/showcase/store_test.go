@@ -234,3 +234,65 @@ func TestDeletingAPlanningSessionRemovesItsShowcases(t *testing.T) {
 		t.Fatalf("%d showcase rows left, want none", n)
 	}
 }
+
+// A work order keeps the newest version of each of its planning session's
+// showcases, even once the session is gone; each run starts with them, and
+// the crew's next publish of a kept title is that showcase's next version.
+func TestAWorkOrderKeepsItsPlanningShowcasesForItsRuns(t *testing.T) {
+	f := newFixture(t)
+	planner := f.planningRequest("session")
+	for i, call := range []providerrequest.ToolCall{
+		publishCall(planner, "call-1", "Mockup", "<p>first</p>"),
+		publishCall(planner, "call-2", "Mockup", "<p>agreed</p>"),
+		publishCall(planner, "call-3", "Flow", "<p>flow</p>"),
+	} {
+		if _, err := f.publish(call); err != nil {
+			t.Fatalf("publish %d: %v", i, err)
+		}
+	}
+	builder := f.runRequest("run-1", "attempt-1")
+	stamp := fixtureNow.Format(time.RFC3339Nano)
+	tx, err := f.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := KeepForWorkOrderTx(context.Background(), tx, "session", "work", stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`DELETE FROM planning_sessions WHERE planning_session_id='session'`)
+
+	tx, err = f.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StartRunTx(context.Background(), tx, "work", "run-1", stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	showcases, err := f.store.ForRun(context.Background(), "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(showcases) != 2 || showcases[0].Title != "Mockup" || showcases[1].Title != "Flow" {
+		t.Fatalf("run showcases = %+v, want Mockup and Flow", showcases)
+	}
+	kept := showcases[0].Versions
+	if len(kept) != 1 || kept[0].Number != 1 || !kept[0].FromPlanning || kept[0].Role != "" || kept[0].CallID != "call-2" {
+		t.Fatalf("kept version = %+v, want version 1 of the agreed mockup, from planning", kept)
+	}
+	if html, ok, err := f.store.Content(context.Background(), kept[0].ShowcaseID, kept[0].SHA256); err != nil || !ok || html != "<p>agreed</p>" {
+		t.Fatalf("kept content = %q %t %v", html, ok, err)
+	}
+	next, err := f.publish(publishCall(builder, "call-4", "Mockup", "<p>built</p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ShowcaseID != kept[0].ShowcaseID || next.Number != 2 || next.FromPlanning {
+		t.Fatalf("the crew's publish = %+v, want version 2 of the kept showcase", next)
+	}
+}

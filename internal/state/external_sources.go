@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kingdom/internal/showcase"
 	"sort"
 	"strings"
 	"time"
@@ -1773,6 +1774,13 @@ func (s *ExternalStore) CreateWorkOrder(ctx context.Context, req CreateWorkOrder
 				return errors.Join(ErrWorkOrderProvenanceConflict, err)
 			}
 			return err
+		}
+	}
+	// The work order keeps the mockups the user agreed in planning, so its
+	// runs build toward them even once the session is gone.
+	if req.PlanningLineage != nil {
+		if err := showcase.KeepForWorkOrderTx(ctx, tx, strings.TrimSpace(req.PlanningLineage.PlanningSessionID), req.WorkOrderID, req.CreatedAt); err != nil {
+			return fmt.Errorf("keep the planning session's showcases: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

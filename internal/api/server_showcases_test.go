@@ -119,3 +119,35 @@ func TestPlanningSessionShowcasesHaveNoRunProvenance(t *testing.T) {
 		t.Fatalf("unknown session = %d", code)
 	}
 }
+
+// A run starts with a copy of each showcase its work order kept from
+// planning, marked as such and named by no step.
+func TestARunStartsWithItsWorkOrdersPlanningShowcases(t *testing.T) {
+	handler, db := newAPIServerForTest(t)
+	seedRunViaAPI(t, handler)
+	created := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/work-orders", body: map[string]any{"work_order_title": "Planned", "work_order_text": "Build it."}, idempotencyKey: "idem-kept-work-order"})
+	var workOrder gen.CreateWorkOrderResult
+	if err := json.Unmarshal(created.Body.Bytes(), &workOrder); err != nil || created.Code != http.StatusCreated {
+		t.Fatalf("work order = %d %s", created.Code, created.Body.String())
+	}
+	digest := strings.Repeat("f", 64)
+	execShowcaseSeed(t, db,
+		`INSERT INTO showcases(showcase_id,work_order_id,title,created_at) VALUES('shc_kept','`+workOrder.WorkOrderId+`','Mockup','`+showcaseTestStamp+`')`,
+		`INSERT INTO showcase_versions(showcase_id,version,message_id,call_id,sha256,size_bytes,created_at,html) VALUES('shc_kept',1,'msg_plan','call_plan','`+digest+`',3,'`+showcaseTestStamp+`','abc')`,
+	)
+	started := performJSONRequest(t, handler, requestSpec{method: http.MethodPost, path: "/api/v1/runs", body: map[string]any{"work_order_id": workOrder.WorkOrderId, "publish_mode": "direct", "model_selection": defaultTestRunModelSelectionBody()}, idempotencyKey: "idem-kept-run"})
+	var run struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.Unmarshal(started.Body.Bytes(), &run); err != nil || started.Code != http.StatusCreated {
+		t.Fatalf("run = %d %s", started.Code, started.Body.String())
+	}
+	code, list, body := listShowcases(t, handler, "/api/v1/runs/"+run.RunID+"/showcases")
+	if code != http.StatusOK || len(list.Showcases) != 1 || list.Showcases[0].Title != "Mockup" || list.Showcases[0].Id == "shc_kept" {
+		t.Fatalf("run showcases = %d %s", code, body)
+	}
+	kept := list.Showcases[0].Versions
+	if len(kept) != 1 || kept[0].Version != 1 || kept[0].Sha256 != digest || kept[0].FromPlanning == nil || !*kept[0].FromPlanning || kept[0].Role != nil || kept[0].CallId != "call_plan" {
+		t.Fatalf("kept version = %s", body)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"kingdom/internal/workspace"
 
 	"gopkg.in/yaml.v3"
+	"kingdom/internal/showcase"
 )
 
 func (s *Server) handleCreateWorkOrder(w http.ResponseWriter, r *http.Request) {
@@ -303,6 +304,10 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := state.CaptureRunAgentConfigurationSnapshotTx(r.Context(), tx, runID, now); err != nil {
 		s.writeInternalError(w, "capture run agent configuration failed")
+		return
+	}
+	if err := showcase.StartRunTx(r.Context(), tx, req.WorkOrderId, runID, now); err != nil {
+		s.writeInternalError(w, "start the run with its work order's showcases failed")
 		return
 	}
 
