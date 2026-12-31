@@ -277,6 +277,7 @@
     "node.execution-kickoff": "lucide:play",
     "node.implementation": "lucide:wrench",
     "node.execution-review": "lucide:shield-check",
+    "node.ux-review": "lucide:waves",
     "node.quality-validation": "lucide:binoculars",
     "node.security-validation": "lucide:radar",
     "node.completion": "lucide:circle-check-big",
@@ -291,9 +292,9 @@
     "role.usability-advisor": "lucide:sailboat",
     "role.builder": "lucide:wrench",
     "role.reviewer": "lucide:shield-check",
+    "role.ux-reviewer": "lucide:waves",
     "role.qa-validator": "lucide:binoculars",
     "role.security-validator": "lucide:radar",
-    "role.resilience-validator": "lucide:waves",
     "role.planning-assistant": "lucide:notebook-pen"
   },
   "identities": {
@@ -347,6 +348,11 @@
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-reviewer"
     },
+    "ux-reviewer": {
+      "name": "Stormchaser",
+      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
+      "portrait": "asset:portrait-ux-reviewer"
+    },
     "qa-validator": {
       "name": "Surveyor",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
@@ -356,11 +362,6 @@
       "name": "Watchkeeper",
       "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
       "portrait": "asset:portrait-security-validator"
-    },
-    "resilience-validator": {
-      "name": "Stormchaser",
-      "lore": "A member of the crew, keeping the voyage purposeful and the handoff clear.",
-      "portrait": "asset:portrait-resilience-validator"
     },
     "planning-assistant": {
       "name": "Logkeeper",
@@ -443,6 +444,11 @@
       "mediaType": "image/avif",
       "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },
+    "portrait-ux-reviewer": {
+      "path": "assets/nautilus/portraits/ux-reviewer.avif",
+      "mediaType": "image/avif",
+      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
+    },
     "portrait-qa-validator": {
       "path": "assets/nautilus/portraits/qa-validator.avif",
       "mediaType": "image/avif",
@@ -450,11 +456,6 @@
     },
     "portrait-security-validator": {
       "path": "assets/nautilus/portraits/security-validator.avif",
-      "mediaType": "image/avif",
-      "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
-    },
-    "portrait-resilience-validator": {
-      "path": "assets/nautilus/portraits/resilience-validator.avif",
       "mediaType": "image/avif",
       "license": "CC BY-NC-ND 4.0, T-Rex Labs. See LICENSE-ARTWORK.md."
     },

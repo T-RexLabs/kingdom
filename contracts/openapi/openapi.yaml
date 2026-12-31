@@ -8140,13 +8140,13 @@ components:
               "role.reviewer": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
+              "role.ux-reviewer": {
+                "$ref": "#/components/schemas/ThemeIcon"
+              },
               "role.qa-validator": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
               "role.security-validator": {
-                "$ref": "#/components/schemas/ThemeIcon"
-              },
-              "role.resilience-validator": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
               "role.planning-assistant": {
@@ -8174,6 +8174,9 @@ components:
                 "$ref": "#/components/schemas/ThemeIcon"
               },
               "node.execution-review": {
+                "$ref": "#/components/schemas/ThemeIcon"
+              },
+              "node.ux-review": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
               "node.quality-validation": {
@@ -8221,13 +8224,13 @@ components:
               "reviewer": {
                 "$ref": "#/components/schemas/ThemeIdentity"
               },
+              "ux-reviewer": {
+                "$ref": "#/components/schemas/ThemeIdentity"
+              },
               "qa-validator": {
                 "$ref": "#/components/schemas/ThemeIdentity"
               },
               "security-validator": {
-                "$ref": "#/components/schemas/ThemeIdentity"
-              },
-              "resilience-validator": {
                 "$ref": "#/components/schemas/ThemeIdentity"
               },
               "planning-assistant": {

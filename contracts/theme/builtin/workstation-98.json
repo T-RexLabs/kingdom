@@ -273,6 +273,7 @@
     "node.execution-kickoff": "asset:network",
     "node.implementation": "asset:code",
     "node.execution-review": "asset:review",
+    "node.ux-review": "asset:ux-palette",
     "node.quality-validation": "asset:checklist",
     "node.security-validation": "asset:lock",
     "node.completion": "asset:approve",
@@ -286,9 +287,9 @@
     "role.usability-advisor": "asset:pointer",
     "role.builder": "asset:code",
     "role.reviewer": "asset:review",
+    "role.ux-reviewer": "asset:ux-palette",
     "role.qa-validator": "asset:checklist",
     "role.security-validator": "asset:lock",
-    "role.resilience-validator": "asset:pulse",
     "role.planning-assistant": "asset:conversation"
   },
   "identities": {
@@ -332,16 +333,16 @@
       "name": "Code Reviewer",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
+    "ux-reviewer": {
+      "name": "UX Designer",
+      "lore": "A member of the workstation team, keeping projects organized and work dependable."
+    },
     "qa-validator": {
       "name": "Quality Assurance",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "security-validator": {
       "name": "Security Analyst",
-      "lore": "A member of the workstation team, keeping projects organized and work dependable."
-    },
-    "resilience-validator": {
-      "name": "Reliability Engineer",
       "lore": "A member of the workstation team, keeping projects organized and work dependable."
     },
     "planning-assistant": {
@@ -401,6 +402,11 @@
       "mediaType": "image/svg+xml",
       "license": "Original Kingdom artwork."
     },
+    "ux-palette": {
+      "path": "assets/workstation-98/ux-palette.svg",
+      "mediaType": "image/svg+xml",
+      "license": "Original Kingdom artwork."
+    },
     "briefcase": {
       "path": "assets/workstation-98/briefcase.svg",
       "mediaType": "image/svg+xml",
@@ -443,11 +449,6 @@
     },
     "lock": {
       "path": "assets/workstation-98/lock.svg",
-      "mediaType": "image/svg+xml",
-      "license": "Original Kingdom artwork."
-    },
-    "pulse": {
-      "path": "assets/workstation-98/pulse.svg",
       "mediaType": "image/svg+xml",
       "license": "Original Kingdom artwork."
     },
