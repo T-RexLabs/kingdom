@@ -896,7 +896,7 @@ func TestUIGuidanceSetsTheDirectionAndLooksWithScreenshots(t *testing.T) {
 			"Take direction in this order: what the user asked for in the work order, the existing app's design",
 			"a conflict with the request is an Open Item, not a redesign",
 			"Look at a few real products of the same kind on the web for patterns, never to copy them.",
-			"Leave out slogans and taglines, motivational quotes, fake people, accounts or testimonials, decorative emoji",
+			"Leave out slogans and taglines, eyebrow labels and subtitles that only restate a heading, motivational quotes",
 			"When you can take screenshots, judge how they look from them",
 		},
 		"ux-reviewer": {"take one of each page and state you judge at each width, and say which you took"},
