@@ -29,14 +29,18 @@ type Version struct {
 	// SourceRunID names the planning turn that published a planning session's
 	// version, as its reply names it; a run's versions have none.
 	SourceRunID string
-	// MessageID and CallID are the tool call that published the version.
+	// MessageID and CallID are the tool call that published the version, or
+	// its source's for a version kept from planning.
 	MessageID string
 	CallID    string
 	CreatedAt string
+	// FromPlanning is set on a copy the run's work order kept from the
+	// planning session it came from: no step of this run published it.
+	FromPlanning bool
 }
 
-// Showcase is one titled page of a run or planning session, oldest version
-// first.
+// Showcase is one titled page of a run, planning session or work order,
+// oldest version first.
 type Showcase struct {
 	ID        string
 	Title     string
@@ -110,18 +114,19 @@ func insertVersion(ctx context.Context, tx *sql.Tx, run providerrequest.ToolRun,
 }
 
 const (
-	versionColumns = `v.showcase_id,s.title,v.version,v.sha256,v.size_bytes,COALESCE(v.role_id,''),COALESCE(v.attempt_id,''),COALESCE(po.acp_run_id,''),v.message_id,v.call_id,v.created_at`
-	// A planning version's turn is the operation whose request made the call.
+	versionColumns = `v.showcase_id,s.title,v.version,v.sha256,v.size_bytes,COALESCE(v.role_id,''),COALESCE(v.attempt_id,''),COALESCE(po.acp_run_id,''),v.message_id,v.call_id,v.created_at,v.grant_id IS NULL`
+	// A planning version's turn is the operation whose request made the call;
+	// a kept copy has no call of its own.
 	versionsJoined = ` FROM showcase_versions v JOIN showcases s ON s.showcase_id=v.showcase_id
-JOIN provider_tool_grants g ON g.grant_id=v.grant_id
-JOIN provider_requests pr ON pr.binding_id=g.binding_id
+LEFT JOIN provider_tool_grants g ON g.grant_id=v.grant_id
+LEFT JOIN provider_requests pr ON pr.binding_id=g.binding_id
 LEFT JOIN planning_provider_invocations ppi ON ppi.planning_provider_invocation_id=pr.planning_invocation_id
 LEFT JOIN planning_operations po ON po.operation_id=ppi.planning_operation_id`
 )
 
 func scanVersion(scan func(...any) error) (Version, error) {
 	var v Version
-	err := scan(&v.ShowcaseID, &v.Title, &v.Number, &v.SHA256, &v.SizeBytes, &v.Role, &v.AttemptID, &v.SourceRunID, &v.MessageID, &v.CallID, &v.CreatedAt)
+	err := scan(&v.ShowcaseID, &v.Title, &v.Number, &v.SHA256, &v.SizeBytes, &v.Role, &v.AttemptID, &v.SourceRunID, &v.MessageID, &v.CallID, &v.CreatedAt, &v.FromPlanning)
 	return v, err
 }
 
@@ -159,6 +164,60 @@ func (s *Store) list(ctx context.Context, owner, ownerID string) ([]Showcase, er
 		last.Versions = append(last.Versions, version)
 	}
 	return showcases, rows.Err()
+}
+
+// KeepForWorkOrderTx keeps, for a work order issued from a planning session,
+// a copy of the newest version of each of the session's showcases, in the
+// transaction that creates the work order, so they outlive the session.
+func KeepForWorkOrderTx(ctx context.Context, tx *sql.Tx, sessionID, workOrderID, now string) error {
+	return copyNewestTx(ctx, tx, "planning_session_id", sessionID, "work_order_id", workOrderID, now)
+}
+
+// StartRunTx gives a new run a copy of each showcase its work order kept, as
+// the run's own version 1, in the transaction that creates the run.
+func StartRunTx(ctx context.Context, tx *sql.Tx, workOrderID, runID, now string) error {
+	return copyNewestTx(ctx, tx, "work_order_id", workOrderID, "run_id", runID, now)
+}
+
+// copyNewestTx copies the newest version of each showcase one owner holds to
+// another owner as version 1, keeping when it was published. The owner
+// columns are constants, never input. Each copy holds its own page: pages are
+// at most MaxHTMLBytes, and a work order has few runs.
+func copyNewestTx(ctx context.Context, tx *sql.Tx, fromOwner, fromID, toOwner, toID, now string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT s.title,v.message_id,v.call_id,v.sha256,v.size_bytes,v.created_at,v.html FROM showcases s JOIN showcase_versions v ON v.showcase_id=s.showcase_id
+WHERE s.`+fromOwner+`=? AND v.version=(SELECT MAX(version) FROM showcase_versions WHERE showcase_id=s.showcase_id) ORDER BY s.rowid`, fromID)
+	if err != nil {
+		return err
+	}
+	type kept struct {
+		title, messageID, callID, sha256, created, html string
+		size                                            int
+	}
+	var copies []kept
+	for rows.Next() {
+		var k kept
+		if err := rows.Scan(&k.title, &k.messageID, &k.callID, &k.sha256, &k.size, &k.created, &k.html); err != nil {
+			rows.Close()
+			return err
+		}
+		copies = append(copies, k)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, k := range copies {
+		id, err := newShowcaseID()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO showcases(showcase_id,`+toOwner+`,title,created_at) VALUES(?,?,?,?)`, id, toID, k.title, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO showcase_versions(showcase_id,version,grant_id,message_id,call_id,sha256,size_bytes,created_at,html) VALUES(?,1,NULL,?,?,?,?,?,?)`, id, k.messageID, k.callID, k.sha256, k.size, k.created, k.html); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Content returns the page of the showcase version with the digest, or false

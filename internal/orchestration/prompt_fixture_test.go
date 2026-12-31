@@ -58,7 +58,7 @@ func (o *orchestrationLoop) buildNodePrompt(ctx context.Context, runID, nodeID, 
 	finalChecks := catalog.FinalChecksSection(classID)
 	contextDoc := o.buildNodeContextDocument(
 		ctx, runID, nodeID, nodeClass, finalChecks,
-		promptLiteral(workOrderText), promptLiteral(approvedPlan), promptLiteral(delegatorInstruction), promptDocument{}, promptDocument{},
+		promptLiteral(workOrderText), promptLiteral(approvedPlan), promptLiteral(delegatorInstruction), runContextExtras{},
 	)
 	return joinInstructionBlocks(systemPrompt, promptFixtureText(ctx, contextDoc)) + "\n"
 }

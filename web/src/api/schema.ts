@@ -3508,12 +3508,14 @@ export interface components {
              * @description The planning turn that published this version, as the planning message it produced names it in source_run_id. Absent for a run.
              */
             source_run_id?: string;
-            /** @description The agent message whose tool call published this version. */
+            /** @description The agent message whose tool call published this version, or its source's for a version kept from planning. */
             message_id: string;
-            /** @description The tool call that published this version, as its activity names it. */
+            /** @description The tool call that published this version, as its activity names it, or its source's for a version kept from planning. */
             call_id: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Set on a run's copy of a showcase from the planning session its Work Order came from. No step of the run published it. */
+            from_planning?: boolean;
         };
         PlanningContextFileEntry: {
             path: string;

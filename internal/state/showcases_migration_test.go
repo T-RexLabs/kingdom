@@ -68,3 +68,52 @@ func TestShowcasesMigrationOwnsVersionsByTheirToolCall(t *testing.T) {
 		t.Fatalf("%d showcase rows left after their session was deleted (%v)", left, err)
 	}
 }
+
+// A work order keeps the showcases of the planning session it came from as
+// copies no tool call of its own published: they have no grant, name no
+// step, and stay when the session goes.
+func TestShowcasesMigrationKeepsCopiesForAWorkOrder(t *testing.T) {
+	db := testdb.Empty(t)
+	ctx := context.Background()
+	if err := dbmigrations.ApplyAll(ctx, db, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	const now = "2026-12-31T12:00:00Z"
+	seedPlanningBinding(t, db, now)
+	digest := strings.Repeat("d", 64)
+	copyOf := func(showcase, role string) string {
+		roleValue := "NULL"
+		if role != "" {
+			roleValue = "'" + role + "'"
+		}
+		return `INSERT INTO showcase_versions(showcase_id,version,grant_id,role_id,message_id,call_id,sha256,size_bytes,created_at,html) VALUES('` + showcase + `',1,NULL,` + roleValue + `,'message','call','` + digest + `',3,'` + now + `','abc')`
+	}
+	for _, statement := range []string{
+		`INSERT INTO work_orders(work_order_id,work_order_title,work_order_text,metadata_json,created_at) VALUES('wo','Work','text','{}','` + now + `')`,
+		`INSERT INTO showcases(showcase_id,work_order_id,title,created_at) VALUES('shc_kept','wo','Mockup','` + now + `')`,
+		copyOf("shc_kept", ""),
+		`INSERT INTO showcases(showcase_id,work_order_id,title,created_at) VALUES('shc_role','wo','Role','` + now + `')`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("%v\n%s", err, statement)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO showcases(showcase_id,work_order_id,planning_session_id,title,created_at) VALUES('shc_two','wo','session','Two','` + now + `')`,
+		`INSERT INTO showcases(showcase_id,work_order_id,title,created_at) VALUES('shc_same','wo','Mockup','` + now + `')`,
+	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Fatalf("accepted: %s", statement)
+		}
+	}
+	if _, err := db.Exec(copyOf("shc_role", "builder")); err == nil {
+		t.Fatal("accepted a copy that names a step")
+	}
+	if _, err := db.Exec(`DELETE FROM planning_sessions WHERE planning_session_id = 'session'`); err != nil {
+		t.Fatal(err)
+	}
+	var kept int
+	if err := db.QueryRow(`SELECT count(*) FROM showcase_versions WHERE showcase_id = 'shc_kept'`).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("the work order's copy is gone with the session: %d (%v)", kept, err)
+	}
+}

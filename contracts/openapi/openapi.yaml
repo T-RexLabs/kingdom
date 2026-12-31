@@ -5955,14 +5955,17 @@ components:
         message_id:
           type: string
           minLength: 1
-          description: The agent message whose tool call published this version.
+          description: The agent message whose tool call published this version, or its source's for a version kept from planning.
         call_id:
           type: string
           minLength: 1
-          description: The tool call that published this version, as its activity names it.
+          description: The tool call that published this version, as its activity names it, or its source's for a version kept from planning.
         created_at:
           type: string
           format: date-time
+        from_planning:
+          type: boolean
+          description: Set on a run's copy of a showcase from the planning session its Work Order came from. No step of the run published it.
 
     PlanningContextFileEntry:
       type: object

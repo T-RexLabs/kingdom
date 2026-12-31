@@ -34,7 +34,8 @@ export function ShowcaseView({
         <span className="flex min-w-0 flex-1 items-center gap-2 px-1 text-xs text-foreground-muted">
           <RoleAvatar role={version.role} size={20} />
           <span className="truncate">
-            {identity.name} · <RelativeTime iso={version.createdAt} />
+            {identity.name} · {version.fromPlanning && "From Planning · "}
+            <RelativeTime iso={version.createdAt} />
           </span>
         </span>
         {showcase.versions.length > 1 && (

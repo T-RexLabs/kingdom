@@ -8,7 +8,7 @@ Kingdom gives a request a clear path through the crew and keeps the decisions, a
 
 Use the Planning workspace to work through a task, add project context, and shape a plan. When it is ready, issue a Work Order from that plan. You can also keep a planning session open without starting a run.
 
-Ask the planner to show you something, such as a mockup, and it publishes a showcase: a page that opens in the **Preview** pane beside the conversation, with a card under the reply that published it. Asking for a change publishes a new version, which the pane follows unless you picked an older one.
+Ask the planner to show you something, such as a mockup, and it publishes a showcase: a page that opens in the **Preview** pane beside the conversation, with a card under the reply that published it. Asking for a change publishes a new version, which the pane follows unless you picked an older one. A Work Order you issue from the session keeps the newest version of each of its showcases, and every run of it starts with them, so the crew builds toward the mockup you agreed on even if you delete the session. The crew is told which showcases the run has, and its next publish of one adds a version.
 
 ### Create a Work Order
 

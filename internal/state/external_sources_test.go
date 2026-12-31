@@ -2122,3 +2122,29 @@ func TestReauthorizationReprovesTheSetRatherThanAdoptingOne(t *testing.T) {
 		t.Fatalf("changing a pinned account on reconnect error=%v, want conflict", err)
 	}
 }
+
+// A work order issued from a planning session keeps the session's showcases
+// in the transaction that creates it; one issued without lineage keeps none.
+func TestCreateWorkOrderKeepsItsPlanningShowcases(t *testing.T) {
+	fixture := newWorkOrderLineageFixture(t)
+	digest := strings.Repeat("e", 64)
+	mustExecArgs(t, fixture.db, `INSERT INTO showcases(showcase_id,planning_session_id,title,created_at) VALUES('shc-plan','session-a','Mockup',?)`, fixture.at)
+	mustExecArgs(t, fixture.db, `INSERT INTO showcase_versions(showcase_id,version,message_id,call_id,sha256,size_bytes,created_at,html) VALUES('shc-plan',1,'message','call',?,3,?,'abc')`, digest, fixture.at)
+	link := 0
+	newLink := func() string { link++; return fmt.Sprintf("kept-link-%d", link) }
+	if err := fixture.store.CreateWorkOrder(context.Background(), CreateWorkOrderRequest{WorkOrderID: "work-order-kept", Title: "Planned", Text: "Draft", CreatedAt: fixture.at, PlanningLineage: &WorkOrderPlanningLineage{PlanningSessionID: "session-a", PlanningDraftID: "draft-a"}, NewLinkID: newLink}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.CreateWorkOrder(context.Background(), CreateWorkOrderRequest{WorkOrderID: "work-order-plain", Title: "Plain", Text: "Text", CreatedAt: fixture.at, NewLinkID: newLink}); err != nil {
+		t.Fatal(err)
+	}
+	for workOrder, want := range map[string]int{"work-order-kept": 1, "work-order-plain": 0} {
+		var kept int
+		if err := fixture.db.QueryRow(`SELECT count(*) FROM showcases s JOIN showcase_versions v ON v.showcase_id=s.showcase_id WHERE s.work_order_id=? AND s.title='Mockup' AND v.sha256=?`, workOrder, digest).Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if kept != want {
+			t.Fatalf("%s keeps %d showcases, want %d", workOrder, kept, want)
+		}
+	}
+}

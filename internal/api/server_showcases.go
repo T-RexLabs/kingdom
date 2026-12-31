@@ -82,6 +82,9 @@ func (s *Server) showcaseList(showcases []showcase.Showcase) gen.ShowcaseListRes
 				CallId:      version.CallID,
 				CreatedAt:   mustParseRFC3339(version.CreatedAt),
 			}
+			if version.FromPlanning {
+				presented.Versions[j].FromPlanning = &version.FromPlanning
+			}
 		}
 		list.Showcases[i] = presented
 	}

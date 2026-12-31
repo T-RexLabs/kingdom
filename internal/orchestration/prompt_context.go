@@ -460,13 +460,19 @@ func (o *orchestrationLoop) prepareDispatchPrompt(ctx context.Context, run runSn
 	if err != nil {
 		return nil, "", dispatchPromptConfiguration{}, err
 	}
-	var earlierRounds, builderReport promptDocument
-	if class := resolvedNodeClass(node.NodeID, node.NodeClass); class == workflow.NodeClassExecutionReview || class == workflow.NodeClassValidationGates {
-		if earlierRounds, builderReport, err = o.gateRoundsDocument(ctx, run.RunID, node.NodeID, a); err != nil {
+	var extras runContextExtras
+	switch resolvedNodeClass(node.NodeID, node.NodeClass) {
+	case workflow.NodeClassExecutionReview, workflow.NodeClassValidationGates:
+		if extras.earlierRounds, extras.builderReport, err = o.gateRoundsDocument(ctx, run.RunID, node.NodeID, a); err != nil {
+			return nil, "", dispatchPromptConfiguration{}, err
+		}
+		fallthrough
+	case workflow.NodeClassDelegatedExecution:
+		if extras.showcases, err = o.runShowcasesText(ctx, run.RunID); err != nil {
 			return nil, "", dispatchPromptConfiguration{}, err
 		}
 	}
-	doc := o.buildNodeContextDocument(ctx, run.RunID, node.NodeID, node.NodeClass, finalChecks, promptSource(workOrder), approved, guidance, earlierRounds, builderReport)
+	doc := o.buildNodeContextDocument(ctx, run.RunID, node.NodeID, node.NodeClass, finalChecks, promptSource(workOrder), approved, guidance, extras)
 	file, err := preparePromptDocument(ctx, doc)
 	if err != nil {
 		return nil, "", dispatchPromptConfiguration{}, err
