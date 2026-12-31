@@ -12,10 +12,16 @@ const WIDTH_CHOICES: { id: FrameWidth; label: string; icon: ReactNode }[] = [
   { id: "mobile", label: "Mobile", icon: <Smartphone aria-hidden="true" className="h-3.5 w-3.5" /> },
 ];
 
-/** Desktop, Tablet or Mobile: the width a page renders at. */
+/** Below this width (30rem) the pane offers no width choice. */
+const NARROW_PANE = 480;
+
+/**
+ * Desktop, Tablet or Mobile: the width a page renders at. A pane too narrow
+ * for the choice to matter leaves it out; the page then fills the pane.
+ */
 export function FrameWidthToggle({ value, onChange }: { value: FrameWidth; onChange(next: FrameWidth): void }) {
   return (
-    <div role="group" aria-label="Page Width" className="flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-background p-0.5">
+    <div role="group" aria-label="Page Width" className="hidden shrink-0 items-center gap-0.5 rounded-md border border-border bg-background p-0.5 @[30rem]:flex">
       {WIDTH_CHOICES.map((choice) => (
         <Button
           key={choice.id}
@@ -59,7 +65,8 @@ export function PreviewFrame({ url, title }: { url: string; title: string }) {
  */
 export function FramedViewport({ width, children }: { width: FrameWidth; children: ReactNode }) {
   const [measure, area] = useElementSize<HTMLDivElement>();
-  const target = FRAME_WIDTHS[width];
+  // As narrow as the pane that hides the width choice, the page fills it.
+  const target = area.width && area.width < NARROW_PANE ? null : FRAME_WIDTHS[width];
   const scale = target && area.width ? Math.min(1, area.width / target) : 1;
   // Before the first measurement the frame simply fills the area.
   const frameWidth = target ?? (area.width || "100%");

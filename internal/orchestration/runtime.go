@@ -70,7 +70,10 @@ type Config struct {
 	GuardianRuntimeRoot string
 	// PreviewSandboxes give a run's preview the sandbox an agent's shell has
 	// in the run's folder. Without them, runs have no previews.
-	PreviewSandboxes  preview.Sandboxes
+	PreviewSandboxes preview.Sandboxes
+	// UIOrigin is where Kingdom serves its UI, such as
+	// http://127.0.0.1:47100: the page that frames run previews.
+	UIOrigin          string
 	YoloOutputRoot    string
 	WorktreeRetention time.Duration
 }
@@ -255,7 +258,7 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 	orchestrator := newOrchestrationLoop(cfg.DB, cfg.Provider, sessionManager, fsStore, outputValidator, schemaSet, streamInactivityTimeout, cancelGraceTimeout, cancelForceTimeout, cfg.YoloOutputRoot, roleCommPolicy, providerCfg, retryPlanEngine, cfg.GovernanceMode, autonomousApprovals, cfg.PublishMode, cfg.WorktreeRetention, closeMode)
 	orchestrator.guardianRuntimeRoot = strings.TrimSpace(cfg.GuardianRuntimeRoot)
 	if cfg.PreviewSandboxes != nil {
-		if orchestrator.previews, err = newPreviewManager(cfg.DB, cfg.WorkspaceRoot, cfg.PreviewSandboxes, orchestrator); err != nil {
+		if orchestrator.previews, err = newPreviewManager(cfg.DB, cfg.WorkspaceRoot, cfg.PreviewSandboxes, cfg.UIOrigin, orchestrator); err != nil {
 			return nil, err
 		}
 	}

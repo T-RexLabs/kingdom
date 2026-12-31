@@ -1,6 +1,14 @@
 import { useCallback, useState } from "react";
 import { readStored, writeStored } from "@/lib/stored";
-import { latestVersion, shownVersion, type FrameWidth, type ShowcaseSource, type ShowcaseVersionView } from "./preview-model";
+import {
+  latestVersion,
+  previewSources,
+  shownVersion,
+  type FrameWidth,
+  type PreviewSource,
+  type ShowcaseSource,
+  type ShowcaseVersionView,
+} from "./preview-model";
 
 /**
  * Where the pane is: closed, beside the content, or across all of it.
@@ -70,14 +78,18 @@ export type PreviewState = {
   layout: PaneLayout;
   /** Whether the pane sits beside the content; otherwise it is a full-screen sheet. */
   docks: boolean;
-  selected: ShowcaseSource | undefined;
+  /** The Live App, when the run has one, then the showcases. */
+  sources: PreviewSource[];
+  selected: PreviewSource | undefined;
+  /** The version shown, when a showcase is. */
   version: ShowcaseVersionView | undefined;
   frameWidth: FrameWidth;
   fraction: number;
   /** Showcases with a version published during this visit that the pane hasn't shown yet. */
   unseen: ReadonlySet<string>;
   setOpen(open: boolean): void;
-  select(showcaseId: string): void;
+  /** Shows a source: the Live App's id or a showcase's. */
+  select(sourceId: string): void;
   /** Opens the pane on one showcase, at a version if given: what an inline card does. */
   show(showcaseId: string, version?: number): void;
   pickVersion(version: number): void;
@@ -89,12 +101,15 @@ export type PreviewState = {
 
 export function usePreviewState({
   scopeKey,
+  live,
   showcases,
   loaded,
   splitWidth,
 }: {
   /** What the showcases belong to, such as `run:<id>`. */
   scopeKey: string;
+  /** Whether the scope has a Live App: a run whose folder declares a preview. */
+  live: boolean;
   showcases: ShowcaseSource[];
   /** Whether the list has loaded, so what it holds now counts as already seen. */
   loaded: boolean;
@@ -115,13 +130,17 @@ export function usePreviewState({
   // cover the page, so it stays closed rather than flash open in the wrong place.
   const docks = splitWidth !== null && splitWidth >= MIN_CONTENT_WIDTH + MIN_PANE_WIDTH;
   const choice = choices[scopeKey] ?? readOpenChoice(scopeKey);
+  const sources = previewSources(live, showcases);
   const open =
-    splitWidth !== null && showcases.length > 0 && (docks ? choice !== "closed" : sheetScope === scopeKey);
+    splitWidth !== null && sources.length > 0 && (docks ? choice !== "closed" : sheetScope === scopeKey);
   const layout: PaneLayout = !open ? "closed" : docks && expandedScope === scopeKey ? "expanded" : "docked";
 
+  // Until something is picked, the Live App, or else the newest showcase.
   const selectedId = selectedIds[scopeKey];
-  const selected = showcases.find((showcase) => showcase.id === selectedId) ?? showcases[showcases.length - 1];
-  const version = selected && shownVersion(selected, pickedVersions[versionKey(scopeKey, selected.id)]);
+  const selected =
+    sources.find((source) => source.id === selectedId) ?? (live ? sources[0] : sources[sources.length - 1]);
+  const version =
+    selected?.kind === "showcase" ? shownVersion(selected, pickedVersions[versionKey(scopeKey, selected.id)]) : undefined;
 
   // Adjusting state while rendering, guarded so each runs once per change:
   // - What the list holds when it first loads was there before this visit.
@@ -134,7 +153,7 @@ export function usePreviewState({
   if (open && selected && selectedId !== selected.id) {
     setSelectedIds((previous) => ({ ...previous, [scopeKey]: selected.id }));
   }
-  if (open && selected && scopeSeen && (scopeSeen[selected.id] ?? 0) < latestVersion(selected).version) {
+  if (open && selected?.kind === "showcase" && scopeSeen && (scopeSeen[selected.id] ?? 0) < latestVersion(selected).version) {
     setSeen((previous) => ({
       ...previous,
       [scopeKey]: { ...previous[scopeKey], [selected.id]: latestVersion(selected).version },
@@ -164,7 +183,7 @@ export function usePreviewState({
   );
 
   const select = useCallback(
-    (showcaseId: string) => setSelectedIds((previous) => ({ ...previous, [scopeKey]: showcaseId })),
+    (sourceId: string) => setSelectedIds((previous) => ({ ...previous, [scopeKey]: sourceId })),
     [scopeKey],
   );
 
@@ -184,7 +203,7 @@ export function usePreviewState({
 
   const pickVersion = useCallback(
     (version: number) => {
-      if (selected) pick(selected, version);
+      if (selected?.kind === "showcase") pick(selected, version);
     },
     [pick, selected],
   );
@@ -218,6 +237,7 @@ export function usePreviewState({
   return {
     layout,
     docks,
+    sources,
     selected,
     version,
     // A phone sheet has no width switch: the page simply fills it.

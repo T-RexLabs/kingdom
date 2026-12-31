@@ -5,6 +5,8 @@ import type { PreviewState } from "./preview-state";
 export type PreviewContextValue = PreviewState & {
   /** DOM id of the pane, for the controls that open it. */
   paneId: string;
+  /** The run whose Live App the pane can show, or null on a planning page. */
+  runId: string | null;
   showcases: ShowcaseSource[];
   /** The split reports the width it shares, which decides whether the pane can dock. */
   reportSplitWidth(width: number): void;

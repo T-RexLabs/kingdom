@@ -18,7 +18,7 @@ const KEYBOARD_STEP = 0.02;
  */
 export function PreviewSplit({ className, children }: { className?: string; children: ReactNode }) {
   const preview = usePreview();
-  const { layout, docks, fraction, showcases, reportSplitWidth } = preview;
+  const { layout, docks, fraction, sources, reportSplitWidth } = preview;
   const [measure, size] = useElementSize<HTMLDivElement>();
   const [resizing, setResizing] = useState(false);
   useEffect(() => {
@@ -38,7 +38,7 @@ export function PreviewSplit({ className, children }: { className?: string; chil
   return (
     <div ref={measure} className={cn("relative flex min-h-0 min-w-0 flex-1", className)}>
       <div hidden={expanded} className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      {showcases.length > 0 && (
+      {sources.length > 0 && (
         <>
           {layout === "docked" && docks && (
             <ResizeHandle fraction={fraction} splitWidth={size.width} onResize={preview.setFraction} onResizingChange={setResizing} />

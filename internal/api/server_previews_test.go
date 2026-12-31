@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +53,7 @@ func newPreviewAPITest(t *testing.T, folder string) (http.Handler, string) {
 	previews, err := preview.NewManager(preview.Config{
 		DB: db, Runner: previewTestRunner{}, Sandboxes: previewTestSandboxes{}, Runs: previewTestRuns{folder: folder},
 		StateRoot: t.TempDir(), LogRoot: t.TempDir(), GuardianRuntimeRoot: t.TempDir(),
-		IdleTimeout: time.Hour, Now: time.Now, NewID: func() string { return "preview_test" },
+		IdleTimeout: time.Hour, UIOrigin: "http://127.0.0.1:47100", Now: time.Now, NewID: func() string { return "preview_test" },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +66,7 @@ func TestRunPreviewEndpointsAnswerForKnownRuns(t *testing.T) {
 	handler, runID := newPreviewAPITest(t, t.TempDir())
 	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/preview"})
 	var status gen.RunPreview
-	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &status) != nil || status.State != gen.RunPreviewStateStopped || status.Output == nil {
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &status) != nil || status.State != gen.RunPreviewStateStopped || status.Output == nil || status.Declared {
 		t.Fatalf("status: %d %s", res.Code, res.Body)
 	}
 	// A run folder without kingdom.yaml has nothing to preview, and the
@@ -80,6 +82,20 @@ func TestRunPreviewEndpointsAnswerForKnownRuns(t *testing.T) {
 	res = performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/run-unknown/preview"})
 	if res.Code != http.StatusNotFound {
 		t.Fatalf("unknown run: %d %s", res.Code, res.Body)
+	}
+}
+
+// A run declares a preview once the crew writes kingdom.yaml in its folder.
+func TestRunPreviewSaysWhetherTheRunDeclaresOne(t *testing.T) {
+	folder := t.TempDir()
+	handler, runID := newPreviewAPITest(t, folder)
+	if err := os.WriteFile(filepath.Join(folder, preview.DeclarationFile), []byte("preview:\n  command: npm run dev\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/" + runID + "/preview"})
+	var status gen.RunPreview
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &status) != nil || !status.Declared {
+		t.Fatalf("status: %d %s", res.Code, res.Body)
 	}
 }
 

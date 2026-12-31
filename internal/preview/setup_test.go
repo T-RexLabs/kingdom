@@ -83,7 +83,7 @@ func TestFailedSetupKeepsTheServerFromStarting(t *testing.T) {
 		t.Fatal(err)
 	}
 	crashed := f.waitFor(t, StateCrashed)
-	if crashed.Reason != "the install exited with status 2" || !slices.Contains(crashed.Output, "no registry") || crashed.URL != "" {
+	if crashed.Reason != "the install exited with status 2" || !slices.Contains(crashed.Output, "no registry") {
 		t.Fatalf("crash %+v", crashed)
 	}
 	if f.openRecords(t) != 0 {

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -37,7 +39,10 @@ const (
 // Status is what a run's preview shows.
 type Status struct {
 	State State
-	// URL is where the server answers, set while it runs.
+	// URL is the preview's front on localhost, set from its first start
+	// until it lets go of its port. It stays the same across restarts,
+	// reinstalls and an active run's pauses, and a page opened there wakes
+	// a paused server.
 	URL string
 	// Reason says why the server stopped or crashed.
 	Reason string
@@ -101,10 +106,14 @@ type Config struct {
 	LogRoot string
 	// GuardianRuntimeRoot is where Runner's guardians publish stop evidence.
 	GuardianRuntimeRoot string
-	// IdleTimeout is how long a preview runs with no viewer before it pauses.
+	// IdleTimeout is how long a preview runs with no viewer and no request
+	// before it pauses.
 	IdleTimeout time.Duration
-	Now         func() time.Time
-	NewID       func() string
+	// UIOrigin is Kingdom's UI, such as http://127.0.0.1:47100: the only
+	// page the preview's bridge reports to.
+	UIOrigin string
+	Now      func() time.Time
+	NewID    func() string
 }
 
 // Manager runs at most one preview server per run.
@@ -127,7 +136,21 @@ func NewManager(cfg Config) (*Manager, error) {
 	if strings.TrimSpace(cfg.StateRoot) == "" || strings.TrimSpace(cfg.LogRoot) == "" || strings.TrimSpace(cfg.GuardianRuntimeRoot) == "" || cfg.IdleTimeout <= 0 {
 		return nil, fmt.Errorf("preview manager needs its folders and idle timeout")
 	}
+	if !loopbackOrigin(cfg.UIOrigin) {
+		return nil, fmt.Errorf("preview manager needs Kingdom's UI origin on a loopback address, not %q", cfg.UIOrigin)
+	}
 	return &Manager{cfg: cfg, previews: map[string]*preview{}, launching: map[string]bool{}}, nil
+}
+
+// loopbackOrigin reports whether origin is exactly an http origin on a
+// loopback IP address, as Kingdom's UI is served.
+func loopbackOrigin(origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "http" || parsed.Port() == "" || origin != "http://"+parsed.Host {
+		return false
+	}
+	ip := net.ParseIP(parsed.Hostname())
+	return ip != nil && ip.IsLoopback()
 }
 
 // preview is one run's preview: its port, kept across restarts and pauses,
@@ -142,15 +165,22 @@ type preview struct {
 	reason  string
 	port    int
 	socket  *os.File
+	front   *front
 	server  *server
 	install *install
 	out     *output
 	viewers map[chan Event]struct{}
 	idle    *idleTimer
+	// changed closes at each new status, for requests waiting on the front.
+	changed chan struct{}
 	// stopAtRunEnd is set for a server started while its run was active.
 	stopAtRunEnd bool
 	// closed is set once Kingdom stops, so no viewer subscribes after.
 	closed bool
+}
+
+func newPreview(runID string) *preview {
+	return &preview{runID: runID, state: StateStopped, viewers: map[chan Event]struct{}{}, changed: make(chan struct{})}
 }
 
 func (m *Manager) preview(runID string) (*preview, error) {
@@ -161,7 +191,7 @@ func (m *Manager) preview(runID string) (*preview, error) {
 	}
 	p := m.previews[runID]
 	if p == nil {
-		p = &preview{runID: runID, state: StateStopped, viewers: map[chan Event]struct{}{}}
+		p = newPreview(runID)
 		m.previews[runID] = p
 	}
 	return p, nil
@@ -203,16 +233,14 @@ func (m *Manager) Status(runID string) Status {
 
 func (p *preview) statusLocked() Status {
 	status := Status{State: p.state, Reason: p.reason, Output: []string{}}
-	if p.server != nil {
-		status.URL = previewURL(p.port)
+	if p.front != nil {
+		status.URL = p.front.origin + "/"
 	}
 	if p.out != nil {
 		status.Output = p.out.lines()
 	}
 	return status
 }
-
-func previewURL(port int) string { return fmt.Sprintf("http://localhost:%d/", port) }
 
 // Start starts the run's preview unless it runs, and returns once its server
 // is released; readiness follows as events. The run's kingdom.yaml is read
@@ -354,5 +382,8 @@ func (p *preview) releasePortLocked() {
 	if p.socket != nil {
 		_ = p.socket.Close()
 	}
-	p.socket, p.port = nil, 0
+	if p.front != nil {
+		p.front.close()
+	}
+	p.socket, p.port, p.front = nil, 0, nil
 }

@@ -49,6 +49,10 @@ func (p *preview) line(text string) { p.publish(Event{Line: text}) }
 func (p *preview) publish(event Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if event.Status != nil {
+		close(p.changed)
+		p.changed = make(chan struct{})
+	}
 	for viewer := range p.viewers {
 		select {
 		case viewer <- event:
@@ -79,6 +83,17 @@ func (p *preview) armIdleLocked(m *Manager) {
 	idle := &idleTimer{}
 	idle.timer = time.AfterFunc(m.cfg.IdleTimeout, func() { m.pause(p, idle) })
 	p.idle = idle
+}
+
+// touch counts a request to the preview's front as someone viewing it: the
+// idle timeout starts again.
+func (p *preview) touch(m *Manager) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.idle != nil {
+		p.stopIdleLocked()
+		p.armIdleLocked(m)
+	}
 }
 
 // idleTimer is one arming of a preview's idle timer; its callback knows it

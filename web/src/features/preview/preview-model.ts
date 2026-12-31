@@ -29,7 +29,25 @@ export type ShowcaseSource = {
 /** Where cards for a showcase belong: the run attempt, the planner turn or the role that published it. */
 export type ShowcaseAnchor = { attemptId: string } | { sourceRunId: string } | { role: string };
 
+/** The run's own app, served live by its dev server. */
+export type LiveAppSource = { kind: "live"; id: typeof LIVE_APP_ID; title: string };
+export const LIVE_APP_ID = "live";
+export const LIVE_APP_SOURCE: LiveAppSource = { kind: "live", id: LIVE_APP_ID, title: "Live App" };
+
+/** What the pane can show: the run's Live App, or a showcase. */
+export type PreviewSource = LiveAppSource | ({ kind: "showcase" } & ShowcaseSource);
+
+/** The pane's sources: the Live App first when the run has one, then the showcases. */
+export function previewSources(live: boolean, showcases: ShowcaseSource[]): PreviewSource[] {
+  return [...(live ? [LIVE_APP_SOURCE] : []), ...showcases.map((showcase) => ({ kind: "showcase" as const, ...showcase }))];
+}
+
 export type FrameWidth = "desktop" | "tablet" | "mobile";
+
+/** Whether a run's dev server runs or is being started, so it can be restarted or stopped. */
+export function previewRuns(state: "stopped" | "installing" | "starting" | "ready" | "crashed" | "paused") {
+  return state === "ready" || state === "starting" || state === "installing";
+}
 
 /** The CSS width each frame width renders at; Desktop fills the pane. */
 export const FRAME_WIDTHS: Record<FrameWidth, number | null> = {
@@ -72,6 +90,11 @@ export function versionPublishedAt(source: ShowcaseSource, anchor: ShowcaseAncho
         : version.role === anchor.role,
   );
   return published[published.length - 1];
+}
+
+/** Whether an activity item is a finished tool call, which may have written the run's kingdom.yaml. */
+export function mayDeclarePreview(item: ActivityItem): boolean {
+  return item.kind === "tool" && item.toolStatus === "completed";
 }
 
 /** Whether an activity item is a showcase publish that succeeded, so a new version exists. */

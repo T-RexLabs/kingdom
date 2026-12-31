@@ -34,8 +34,8 @@ export interface PopoverFloatingOptions {
 	nodeId?: string;
 	open: boolean;
 	onOpenChange(open: boolean): void;
-	/** "listbox" for an option list, "dialog" for a panel of controls. */
-	role: "listbox" | "dialog";
+	/** "listbox" for an option list, "menu" for a list of actions, "dialog" for a panel of controls. */
+	role: "listbox" | "menu" | "dialog";
 	/** Lower bound on the panel width; defaults to 160px. */
 	minWidth?: number;
 	/** Anchoring direction; defaults to bottom-start. */
