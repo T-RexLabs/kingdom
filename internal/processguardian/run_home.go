@@ -92,7 +92,7 @@ func createRunHome(runtimeRoot, homes, hold, runID string, prepare func(string) 
 		err = securefs.ProtectCurrentUserOnlyPath(path)
 	}
 	if err == nil {
-		err = createHomeFolders(path)
+		err = CreateHomeFolders(path)
 	}
 	if err == nil && prepare != nil {
 		err = prepare(path)
@@ -107,10 +107,10 @@ func createRunHome(runtimeRoot, homes, hold, runID string, prepare func(string) 
 	return path, nil
 }
 
-// createHomeFolders creates the folders a new home provides, before any
+// CreateHomeFolders creates the folders a new home provides, before any
 // command can replace one with a link. Commands are never given a host path
 // to create later.
-func createHomeFolders(home string) error {
+func CreateHomeFolders(home string) error {
 	folders := []string{filepath.Join("AppData", "Roaming"), filepath.Join("AppData", "Local")}
 	if runtime.GOOS != "windows" {
 		folders = folders[:0]

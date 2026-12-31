@@ -33,6 +33,7 @@ import (
 	"kingdom/internal/external"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/planning"
+	"kingdom/internal/preview"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/showcase"
 	"kingdom/internal/state"
@@ -82,6 +83,9 @@ type ServerConfig struct {
 	GitHubDeviceOAuthClient *githubexternal.DeviceOAuthClient
 	GitHubSharedAppSlug     string
 	GitHubSharedAppClientID string
+	// Previews runs the runs' live previews; without it the preview
+	// endpoints answer that previews are unavailable.
+	Previews *preview.Manager
 	// OperatorCredential is the local bearer credential read from a protected
 	// file by the process entrypoint. It is never persisted by the API.
 	OperatorCredential []byte
@@ -99,6 +103,7 @@ type Server struct {
 	providerModelCatalog       ProviderModelCatalog
 	projectRoot                string
 	defaultPublishMode         string
+	previews                   *preview.Manager
 	// agentTools is read once: Kingdom discovers its PATH at start.
 	agentTools      opencode.AgentTools
 	lifecycleCtx    context.Context
@@ -358,6 +363,7 @@ func NewHandler(cfg ServerConfig) (*Server, error) {
 
 	s := &Server{
 		themes:                     cfg.ThemeStore,
+		previews:                   cfg.Previews,
 		db:                         cfg.DB,
 		now:                        now,
 		idGenerator:                idGenerator,
@@ -618,6 +624,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /runs/{id}/showcases", s.handleListRunShowcases)
 	mux.HandleFunc("GET /runs/{id}/artifacts/archive", s.handleGetRunArtifactsArchive)
 	mux.HandleFunc("GET /runs/{id}/graph", s.handleGetRunGraph)
+	mux.HandleFunc("GET /runs/{id}/preview", s.handleGetRunPreview)
+	mux.HandleFunc("POST /runs/{id}/preview/start", s.handleStartRunPreview)
+	mux.HandleFunc("POST /runs/{id}/preview/stop", s.handleStopRunPreview)
+	mux.HandleFunc("POST /runs/{id}/preview/restart", s.handleRestartRunPreview)
+	mux.HandleFunc("GET /runs/{id}/preview/events", s.handleStreamRunPreviewEvents)
 	mux.HandleFunc("GET /runs/{id}/executions/{attemptId}/activity", s.handleGetActivity)
 	mux.HandleFunc("GET /runs/{id}/executions/{attemptId}/activity/{eventId}/content/{field}", s.handleGetActivityContent)
 	mux.HandleFunc("GET /runs/{id}/executions/{attemptId}/tasks", s.handleGetRunExecutionTasks)

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	gen "kingdom/internal/apigen"
@@ -19,6 +20,7 @@ import (
 	"kingdom/internal/core/schemas"
 	"kingdom/internal/core/workflow"
 	executionstore "kingdom/internal/execution/store"
+	"kingdom/internal/preview"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
 	"kingdom/internal/runtimefs"
@@ -105,6 +107,11 @@ type orchestrationLoop struct {
 	// runHomeReleaseWork counts those removals.
 	runHomeReleases    sync.Map
 	runHomeReleaseWork sync.WaitGroup
+	// previews runs the runs' live previews. previewSweep is set while a
+	// sweep stops the previews of ended runs, which previewSweepWork counts.
+	previews         *preview.Manager
+	previewSweep     atomic.Bool
+	previewSweepWork sync.WaitGroup
 	// serverAbsent replaces the real process-identity check in tests.
 	serverAbsent func(pid, treeID int, childToken, treeToken string) bool
 	// stopOrphanedCommand replaces processguardian.StopOrphanedCommand in tests.
@@ -446,6 +453,7 @@ func (o *orchestrationLoop) Tick(ctx context.Context) error {
 		return err
 	}
 	o.releaseEndedRunHomes(ctx)
+	o.stopEndedRunPreviews(ctx)
 
 	runs, err := o.loadActiveRuns(ctx)
 	if err != nil {
