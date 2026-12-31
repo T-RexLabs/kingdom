@@ -936,16 +936,7 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListProviderModels(w http.ResponseWriter, r *http.Request) {
-	refresh := false
-	rawRefresh := strings.TrimSpace(r.URL.Query().Get("refresh"))
-	if rawRefresh != "" {
-		parsed, err := strconv.ParseBool(rawRefresh)
-		if err != nil {
-			s.writeBadRequest(w, "refresh must be a boolean")
-			return
-		}
-		refresh = parsed
-	}
+	refresh := r.URL.Query().Get("refresh") == "true"
 
 	snapshot, err := s.providerModelCatalog.Snapshot(r.Context(), refresh)
 	if err != nil {

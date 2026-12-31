@@ -99,11 +99,7 @@ func (s *Server) handleListRunMailboxMessages(w http.ResponseWriter, r *http.Req
 	threadID := strings.TrimSpace(r.URL.Query().Get("thread_id"))
 	toAgentID := strings.TrimSpace(r.URL.Query().Get("to_agent_id"))
 	communicationType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("communication_type")))
-	unreadOnly, err := parseOptionalBool(r.URL.Query().Get("unread_only"))
-	if err != nil {
-		s.writeBadRequest(w, err.Error())
-		return
-	}
+	unreadOnly := r.URL.Query().Get("unread_only") == "true"
 
 	scopeJSON, _ := json.Marshal([]any{runID, threadID, toAgentID, communicationType, unreadOnly})
 	scope := string(scopeJSON)
@@ -700,18 +696,6 @@ func parseMailboxLimit(raw string) (int, error) {
 	parsed, err := strconv.Atoi(trimmed)
 	if err != nil || parsed <= 0 || parsed > maxMailboxLimit {
 		return 0, fmt.Errorf("limit must be an integer between 1 and %d", maxMailboxLimit)
-	}
-	return parsed, nil
-}
-
-func parseOptionalBool(raw string) (bool, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return false, nil
-	}
-	parsed, err := strconv.ParseBool(trimmed)
-	if err != nil {
-		return false, fmt.Errorf("unread_only must be a boolean")
 	}
 	return parsed, nil
 }

@@ -16,7 +16,7 @@ import (
 )
 
 func (s *Server) handleStreamRunCollectionEvents(w http.ResponseWriter, r *http.Request) {
-	follow := parseBoolQuery(r.URL.Query().Get("follow"))
+	follow := r.URL.Query().Get("follow") == "true"
 	pollInterval := parsePollInterval(r.URL.Query().Get("poll_ms"))
 
 	startCollectionSeq := int64(0)
@@ -78,7 +78,7 @@ func (s *Server) handleStreamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	follow := parseBoolQuery(r.URL.Query().Get("follow"))
+	follow := r.URL.Query().Get("follow") == "true"
 	pollInterval := parsePollInterval(r.URL.Query().Get("poll_ms"))
 
 	startRunEventSeq := 0
@@ -313,11 +313,6 @@ func enrichCollectionStreamPayload(payloadJSON string, eventID, eventType, creat
 		return trimmed
 	}
 	return string(encoded)
-}
-
-func parseBoolQuery(raw string) bool {
-	value := strings.ToLower(strings.TrimSpace(raw))
-	return value == "1" || value == "true" || value == "yes"
 }
 
 func parsePollInterval(raw string) time.Duration {
