@@ -32,19 +32,19 @@ func TestPlannerActivityPayloadRetainsToolMetadata(t *testing.T) {
 	operation := state.PlanningOperation{OperationID: "op_1", PlanningSessionID: "ps_1", Type: state.PlanningOperationTypeReply}
 	payload := plannerActivityPayload(operation, "activity_2", ProviderActivity{
 		Kind:       "tool",
-		ToolName:   "webfetch",
+		ToolName:   "glob",
 		ToolStatus: "completed",
-		ToolTitle:  "https://example.com (text/html)",
-		Input:      providerexecution.ActivityText(`{"url":"https://example.com"}`),
+		ToolTitle:  "**/*.md in docs",
+		Input:      providerexecution.ActivityText(`{"pattern":"**/*.md","path":"docs"}`),
 	})
 
-	if payload["tool_title"] != "https://example.com (text/html)" {
+	if payload["tool_title"] != "**/*.md in docs" {
 		t.Fatalf("expected tool title to be retained, got %#v", payload["tool_title"])
 	}
-	if payload["input"].(providerexecution.ActivityContent).PreviewText() != `{"url":"https://example.com"}` {
+	if payload["input"].(providerexecution.ActivityContent).PreviewText() != `{"pattern":"**/*.md","path":"docs"}` {
 		t.Fatalf("expected tool input to be retained, got %#v", payload["tool_input"])
 	}
-	if payload["label"] != "Fetched https://example.com" {
+	if payload["label"] != "Listed **/*.md in docs" {
 		t.Fatalf("expected tool label to be normalized, got %#v", payload["label"])
 	}
 }

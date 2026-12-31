@@ -4,16 +4,12 @@ import type { ActivityItem } from "./activity-view";
 const fileVerbs: Record<string, string> = { read: "Reading", write: "Writing", edit: "Editing" };
 
 const toolStatus: Record<string, (count: number) => string> = {
-  webfetch: (count) => (count > 1 ? `Reading ${count} web pages…` : "Reading a web page…"),
-  websearch: () => "Searching the web…",
   grep: () => "Searching the code…",
   glob: () => "Finding files…",
-  bash: (count) => (count > 1 ? `Running ${count} commands…` : "Running a command…"),
   shell: (count) => (count > 1 ? `Running ${count} commands…` : "Running a command…"),
-  apply_patch: () => "Applying changes…",
+  patch: () => "Applying changes…",
   todowrite: () => "Updating the task list…",
   todoread: () => "Reviewing the task list…",
-  task: () => "Delegating a task…",
 };
 
 /** One line describing what a live turn is doing now, from its newest work. */
