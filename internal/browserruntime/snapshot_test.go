@@ -2,9 +2,11 @@ package browserruntime
 
 import (
 	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -65,7 +67,7 @@ var refPattern = regexp.MustCompile(`\[ref=e\d+\]`)
 
 func TestSnapshotFollowsPlaywrightsShape(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(snapshotPage))
+	site := site(t, htmlHandler(snapshotPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -105,7 +107,7 @@ func snapshotOf(t *testing.T, tab *Tab) string {
 
 func TestClickByRef(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(snapshotPage))
+	site := site(t, htmlHandler(snapshotPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -128,7 +130,7 @@ document.getElementById("out").textContent = "Hello " + document.getElementById(
 // would, and submit presses Enter.
 func TestTypeReplacesTheFieldAndSubmits(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(formPage))
+	site := site(t, htmlHandler(formPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -151,7 +153,7 @@ func TestTypeReplacesTheFieldAndSubmits(t *testing.T) {
 
 func TestPressAndResize(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(formPage))
+	site := site(t, htmlHandler(formPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -189,7 +191,7 @@ func TestPressAndResize(t *testing.T) {
 // snapshot named it.
 func TestStaleRefs(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(formPage))
+	site := site(t, htmlHandler(formPage))
 	tab := newTab(t, launch(t, launcher, site))
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
@@ -217,5 +219,35 @@ func TestStaleRefs(t *testing.T) {
 	}
 	if err := tab.Type(t.Context(), field, "x", false); !errors.Is(err, ErrStaleRef) {
 		t.Fatalf("a ref from before a navigation: %v", err)
+	}
+}
+
+// A click that starts a navigation settles once the next page has loaded,
+// and the tab then reports that page.
+func TestSettleWaitsForTheNavigationAClickStarts(t *testing.T) {
+	launcher := testLauncher(t)
+	pages := http.NewServeMux()
+	pages.Handle("/", htmlHandler(`<!doctype html><title>First</title><a href="/next">Next</a>`))
+	pages.HandleFunc("/next", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(500 * time.Millisecond)
+		htmlHandler(`<!doctype html><title>Second</title><h1>Next page</h1>`).ServeHTTP(w, r)
+	})
+	site := site(t, pages)
+	tab := newTab(t, launch(t, launcher, site))
+	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Click(t.Context(), refOf(t, snapshotOf(t, tab), `link "Next"`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	page, err := tab.Page(t.Context())
+	if err != nil || page.Address != site.url("/next") || page.Title != "Second" {
+		t.Fatalf("page %+v, %v", page, err)
+	}
+	if snapshot := snapshotOf(t, tab); !strings.Contains(snapshot, `heading "Next page"`) {
+		t.Fatalf("the snapshot is not of the next page:\n%s", snapshot)
 	}
 }

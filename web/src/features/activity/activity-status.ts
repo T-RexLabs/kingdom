@@ -3,12 +3,23 @@ import type { ActivityItem } from "./activity-view";
 
 const fileVerbs: Record<string, string> = { read: "Reading", write: "Writing", edit: "Editing" };
 
+function lookingAtThePage() {
+  return "Looking at the page…";
+}
+
 const toolStatus: Record<string, (count: number) => string> = {
   grep: () => "Searching the code…",
   glob: () => "Finding files…",
   shell: (count) => (count > 1 ? `Running ${count} commands…` : "Running a command…"),
   patch: () => "Applying changes…",
   showcase_publish: () => "Publishing a showcase…",
+  page_open: lookingAtThePage,
+  page_snapshot: lookingAtThePage,
+  page_click: lookingAtThePage,
+  page_type: lookingAtThePage,
+  page_press: lookingAtThePage,
+  page_resize: lookingAtThePage,
+  page_console: lookingAtThePage,
   todowrite: () => "Updating the task list…",
   todoread: () => "Reviewing the task list…",
 };

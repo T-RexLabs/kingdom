@@ -18,7 +18,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"kingdom/internal/agentbrowser"
 	"kingdom/internal/api"
+	"kingdom/internal/browserinstall"
 	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
@@ -186,29 +188,8 @@ func run() (exitCode int) {
 			}
 		}
 	}()
-	runtime, err := kingdom.NewRuntime(kingdom.Config{
-		DB:                  db,
-		Paths:               bootstrapPaths,
-		PolicyGuard:         shellPolicy,
-		ProviderEngine:      providerEngine,
-		GovernanceMode:      governanceMode,
-		AutonomousApprovals: &autonomousApprovals,
-		WorkspaceRoot:       filepath.Join(filepath.Dir(dbPath), "runtime"),
-		GuardianRuntimeRoot: providerServiceRoot,
-		PreviewSandboxes:    providerService,
-		UIOrigin:            "http://" + listen,
-		Provider:            providerService,
-	})
-	if err != nil {
-		log.Printf("bootstrap runtime: %v", err)
-		return exitFatalStartup
-	}
-
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
-
 	// Showcases are served from their own loopback listener, apart from the UI
-	// and its cookies.
+	// and its cookies. Agents' browsers open them too, so it starts first.
 	showcaseContent, err := showcase.Serve(showcase.NewStore(db))
 	if err != nil {
 		log.Printf("start the showcase listener: %v", err)
@@ -223,6 +204,46 @@ func run() (exitCode int) {
 		defer cancel()
 		_ = showcaseContent.Close(closeCtx)
 	}()
+	// The browser agents look at pages with is shared by every project on
+	// this computer, and released after the runtime has stopped every
+	// browser.
+	var browsers agentbrowser.Executables
+	browserRoot, err := browserinstall.DefaultRoot()
+	if err != nil {
+		log.Printf("agents have no browser: %v", err)
+	} else {
+		installation := agentbrowser.NewInstallation(browserRoot)
+		defer installation.Close()
+		installation.Start()
+		browsers = installation
+	}
+	runtime, err := kingdom.NewRuntime(kingdom.Config{
+		DB:                  db,
+		Paths:               bootstrapPaths,
+		PolicyGuard:         shellPolicy,
+		ProviderEngine:      providerEngine,
+		GovernanceMode:      governanceMode,
+		AutonomousApprovals: &autonomousApprovals,
+		WorkspaceRoot:       filepath.Join(filepath.Dir(dbPath), "runtime"),
+		GuardianRuntimeRoot: providerServiceRoot,
+		PreviewSandboxes:    providerService,
+		UIOrigin:            "http://" + listen,
+		Browsers:            browsers,
+		ShowcaseOrigin:      showcaseContent.Origin(),
+		Provider:            providerService,
+	})
+	if err != nil {
+		log.Printf("bootstrap runtime: %v", err)
+		return exitFatalStartup
+	}
+
+	if pages := runtime.Browsers(); pages != nil {
+		providerService.ServePages(pages)
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
 	apiServer, err := api.NewHandler(api.ServerConfig{
 		DB:                         db,
 		ThemeStore:                 themeStore,

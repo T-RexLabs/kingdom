@@ -54,7 +54,7 @@ func (t *Tab) watch() {
 			}
 			switch message.Type {
 			case chromedp.ConsoleError:
-				t.console.add(ConsoleError, message.Text)
+				t.console.add(ConsoleError, describe(message))
 			case chromedp.ConsoleException:
 				t.console.add(ConsoleException, message.Text)
 			}
@@ -102,4 +102,14 @@ func (c *consoleLog) take() ([]ConsoleEntry, int) {
 	entries, dropped := c.entries, c.dropped
 	c.entries, c.dropped = nil, 0
 	return entries, dropped
+}
+
+// describe is a console error's text, with the address of a load that
+// failed: the browser's own text names only the error, such as
+// net::ERR_TUNNEL_CONNECTION_FAILED.
+func describe(message chromedp.ConsoleMessage) string {
+	if message.Source != "network" || message.URL == "" || strings.Contains(message.Text, message.URL) {
+		return message.Text
+	}
+	return message.Text + " (" + message.URL + ")"
 }

@@ -16,6 +16,10 @@ describe("quiet tool summaries", () => {
     ["grep", "TODO in internal", "Search TODO in internal"],
     ["patch", "web/app.ts and 2 more", "Apply Changes web/app.ts and 2 more"],
     ["showcase_publish", "Signup Mockup", "Publish Signup Mockup"],
+    ["page_open", "/settings?tab=2", "Open /settings?tab=2"],
+    ["page_type", "ada@example.com", "Type ada@example.com"],
+    ["page_press", "Escape", "Press Escape"],
+    ["page_resize", "390×844", "Resize Page to 390×844"],
   ])("names the work and the target Kingdom read in %s activity, never the failure", (toolName, toolTitle, summary) => {
     expect(activityToolSummary(tool({ toolName, toolStatus: "error", label: `${toolName} failed for ${toolTitle}`, toolTitle }))).toBe(summary);
     expect(activityToolSummary(tool({ toolName }))).not.toContain("failed");
@@ -30,6 +34,11 @@ describe("quiet tool summaries", () => {
     expect(activityToolSummary(tool({ toolName: "shell", toolTitle: "go test ./..." }))).toBe("go test ./...");
     expect(activityToolSummary(tool({ toolName: "shell", toolTitle: "python3 - <<'PY'…" }))).toBe("Run Command");
     expect(activityToolSummary(tool({ toolName: "shell" }))).toBe("Run Command");
+  });
+  it("names page calls without a target by their action alone", () => {
+    expect(activityToolSummary(tool({ toolName: "page_click" }))).toBe("Click on Page");
+    expect(activityToolSummary(tool({ toolName: "page_snapshot" }))).toBe("Read Page");
+    expect(activityToolSummary(tool({ toolName: "page_console" }))).toBe("Read Console");
   });
   it("keeps calls without a target honest without inventing a filename", () => {
     expect(activityToolSummary(tool({ toolName: "read" }))).toBe("Read");

@@ -49,7 +49,7 @@ func waitConsole(t *testing.T, tab *Tab, texts ...string) ([]ConsoleEntry, int) 
 func TestConsoleErrorsAndDialogs(t *testing.T) {
 	launcher := testLauncher(t)
 	page := htmlHandler(consolePage)
-	site := grantedSite(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	site := site(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/missing" {
 			http.NotFound(w, r)
 			return
@@ -64,6 +64,11 @@ func TestConsoleErrorsAndDialogs(t *testing.T) {
 	text := consoleText(entries)
 	if !strings.Contains(text, "error: boom: widget failed") || !regexp.MustCompile(`(?m)^exception: .*late failure`).MatchString(text) {
 		t.Fatalf("missing the console error or the exception in:\n%s", text)
+	}
+	// A failed load names what failed to load: the browser's own text names
+	// only the error.
+	if !strings.Contains(text, site.url("/missing")) {
+		t.Fatalf("the failed load does not name its address in:\n%s", text)
 	}
 	if strings.Contains(text, "fine") || strings.Contains(text, "careful") {
 		t.Fatalf("logs and warnings are not errors:\n%s", text)
@@ -88,7 +93,7 @@ func TestConsoleErrorsAndDialogs(t *testing.T) {
 
 func TestConsoleKeepsABoundedTail(t *testing.T) {
 	launcher := testLauncher(t)
-	site := grantedSite(t, htmlHandler(`<!doctype html><title>Flood</title><script>
+	site := site(t, htmlHandler(`<!doctype html><title>Flood</title><script>
 for (let i = 0; i < 300; i++) console.error("error " + i + " " + "x".repeat(5000));
 console.error("last");</script>`))
 	tab := newTab(t, launch(t, launcher, site))

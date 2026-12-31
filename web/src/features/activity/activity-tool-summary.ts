@@ -9,9 +9,19 @@ const actions: Record<string, string> = {
   grep: "Search",
   shell: "Run Command",
   showcase_publish: "Publish",
+  page_open: "Open",
+  page_snapshot: "Read Page",
+  page_click: "Click on Page",
+  page_type: "Type",
+  page_press: "Press",
+  page_resize: "Resize Page to",
+  page_console: "Read Console",
   todowrite: "Update Tasks",
   todoread: "Read Tasks",
 };
+
+/** Tools whose summary names the target Kingdom read, after the action. */
+const targeted = new Set(["glob", "grep", "patch", "showcase_publish", "page_open", "page_type", "page_press", "page_resize"]);
 
 export type ActivityToolBadge = { label: string; tone: "active" | "muted" | "failed" };
 
@@ -47,7 +57,7 @@ export function activityToolSummary(item: ActivityItem): string {
     return counts ? `${action} · ${counts.completed} of ${counts.total}` : action;
   }
   // The status badge reports a failure, so the summary names only the work.
-  if (["glob", "grep", "patch", "showcase_publish"].includes(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
+  if (targeted.has(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
   if (!["read", "write", "edit"].includes(name)) return action;
   const fileName = activityToolFileName(item);
   return fileName ? `${action} ${fileName}` : action;

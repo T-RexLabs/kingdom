@@ -1,0 +1,400 @@
+// Package agentbrowser gives a run's agents a browser to look at the pages
+// their work forms: the run's live app and its showcases. Each run gets at
+// most one browser, started at its agents' first page call and stopped when
+// no one used it for a while or the run ends; each agent works in a tab of
+// its own. The browser runs inside the process guardian's OS sandbox and
+// reaches only its run's preview and Kingdom's showcases, through a proxy of
+// its own.
+package agentbrowser
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"kingdom/internal/browserruntime"
+	"kingdom/internal/preview"
+	"kingdom/internal/processguardian"
+	"kingdom/internal/showcase"
+)
+
+// Previews start and report runs' live apps.
+type Previews interface {
+	// Serve returns once the run's preview answers, starting it if needed.
+	Serve(ctx context.Context, runID string) (preview.Status, error)
+	// Origin is the address of the run's preview front, or empty while it
+	// has none. The proxy asks for it at every request.
+	Origin(runID string) string
+}
+
+// Showcases lists the pages a run's agents published.
+type Showcases interface {
+	ForRun(ctx context.Context, runID string) ([]showcase.Showcase, error)
+}
+
+// Runs tells the manager whether runs and attempts are still going.
+type Runs interface {
+	// Ended reports whether the run succeeded, failed or was cancelled.
+	Ended(ctx context.Context, runID string) (bool, error)
+	// AttemptActive reports whether the attempt is still at work.
+	AttemptActive(ctx context.Context, attemptID string) (bool, error)
+}
+
+// Executables hand out the installed browser, installing it first if needed.
+type Executables interface {
+	Executable(ctx context.Context) (string, error)
+}
+
+// Config is what a Manager needs.
+type Config struct {
+	DB *sql.DB
+	// Runner starts browsers under the process guardian.
+	Runner              *processguardian.Runner
+	GuardianRuntimeRoot string
+	// StateRoot holds each browser's profile, home and scratch.
+	StateRoot   string
+	Browsers    Executables
+	Previews    Previews
+	Showcases   Showcases
+	Runs        Runs
+	IdleTimeout time.Duration
+	// ShowcaseOrigin is Kingdom's showcase listener, such as
+	// http://localhost:47101.
+	ShowcaseOrigin string
+	Now            func() time.Time
+	NewID          func() string
+}
+
+// Manager runs at most one browser per run.
+type Manager struct {
+	cfg Config
+
+	mu       sync.Mutex
+	browsers map[string]*runBrowser
+	// launching are the instances being started, whose folders recovery
+	// must leave alone before they are recorded.
+	launching map[string]bool
+	closed    bool
+}
+
+// NewManager makes a manager. No browser runs until an agent opens a page.
+func NewManager(cfg Config) (*Manager, error) {
+	if cfg.DB == nil || cfg.Runner == nil || cfg.Browsers == nil || cfg.Previews == nil || cfg.Showcases == nil || cfg.Runs == nil || cfg.Now == nil || cfg.NewID == nil {
+		return nil, errors.New("browser manager needs its database, runner, browsers, previews, showcases, runs, clock and ids")
+	}
+	if strings.TrimSpace(cfg.StateRoot) == "" || strings.TrimSpace(cfg.GuardianRuntimeRoot) == "" || cfg.IdleTimeout <= 0 {
+		return nil, errors.New("browser manager needs its folders and idle timeout")
+	}
+	if _, err := hostOf(cfg.ShowcaseOrigin); err != nil {
+		return nil, fmt.Errorf("browser manager needs the showcase listener's origin: %w", err)
+	}
+	return &Manager{cfg: cfg, browsers: map[string]*runBrowser{}, launching: map[string]bool{}}, nil
+}
+
+// runBrowser is one run's browser: the one running now, if any, and its
+// agents' tabs, which outlive a restart.
+type runBrowser struct {
+	runID string
+	// ops lets one launch or stop change the browser at a time.
+	ops sync.Mutex
+
+	mu      sync.Mutex
+	session *session
+	tabs    map[string]*agentTab
+	// busy counts page calls in progress; the browser never idles under
+	// one.
+	busy int
+	idle *idleTimer
+}
+
+// idleTimer is one arming of a browser's idle stop; a stop that fires for an
+// arming since replaced does nothing.
+type idleTimer struct{ timer *time.Timer }
+
+// session is one launch of a run's browser.
+type session struct {
+	browser *browserruntime.Browser
+	egress  *egress
+	record  instance
+	// ended closes once the browser is proven stopped and its record and
+	// folder are dealt with.
+	ended chan struct{}
+}
+
+func (m *Manager) runBrowser(runID string) (*runBrowser, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errors.New("Kingdom is shutting down")
+	}
+	b := m.browsers[runID]
+	if b == nil {
+		b = &runBrowser{runID: runID, tabs: map[string]*agentTab{}}
+		m.browsers[runID] = b
+	}
+	return b, nil
+}
+
+// begin marks a page call in progress, so the browser does not idle under it.
+func (b *runBrowser) begin() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.busy++
+	if b.idle != nil {
+		b.idle.timer.Stop()
+		b.idle = nil
+	}
+}
+
+// end marks a page call done, and arms the idle stop once none is left.
+func (m *Manager) end(b *runBrowser) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.busy--
+	m.armIdleLocked(b)
+}
+
+func (m *Manager) armIdleLocked(b *runBrowser) {
+	if b.busy > 0 || b.session == nil || b.idle != nil {
+		return
+	}
+	idle := &idleTimer{}
+	idle.timer = time.AfterFunc(m.cfg.IdleTimeout, func() { m.stopIdle(b, idle) })
+	b.idle = idle
+}
+
+// stopIdle stops a browser that no page call used for the idle timeout. Its
+// tabs keep their addresses, so the next call reopens them.
+func (m *Manager) stopIdle(b *runBrowser, timer *idleTimer) {
+	b.ops.Lock()
+	defer b.ops.Unlock()
+	b.mu.Lock()
+	idle := b.idle == timer && b.busy == 0
+	s := b.session
+	b.mu.Unlock()
+	if !idle || s == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := m.stopSession(ctx, s); err != nil {
+		slog.Warn("stopping an idle browser deferred", "run_id", b.runID, "error", err)
+	}
+}
+
+// running returns the run's browser, launching it if none runs. The caller
+// holds a page call in progress.
+func (m *Manager) running(ctx context.Context, b *runBrowser) (*session, error) {
+	// Waiting for the install needs no browser state, so it holds no lock:
+	// stopping Kingdom, the sweep and the idle stop never wait behind it.
+	executable, err := m.executable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b.ops.Lock()
+	defer b.ops.Unlock()
+	// A browser the sweep let go of, as an ended run's is, never starts
+	// again, so none runs where the manager cannot reach it.
+	m.mu.Lock()
+	current := m.browsers[b.runID] == b
+	m.mu.Unlock()
+	if !current {
+		return nil, errors.New("the run ended, so its browser is closed")
+	}
+	b.mu.Lock()
+	s := b.session
+	b.mu.Unlock()
+	if s != nil {
+		return s, nil
+	}
+	s, err = m.launch(ctx, b, executable)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.session = s
+	b.mu.Unlock()
+	go m.watch(b, s)
+	return s, nil
+}
+
+// launchTimeout bounds a launch, which goes on if the page call that asked
+// for it ends: an abandoned launch would leave its record to recovery.
+const launchTimeout = time.Minute
+
+// executable is the installed browser, waited for within ctx.
+func (m *Manager) executable(ctx context.Context) (string, error) {
+	executable, err := m.cfg.Browsers.Executable(ctx)
+	if err != nil && ctx.Err() != nil {
+		// The first install downloads the browser, which can outlast a
+		// call on a slow network; the install goes on without the call.
+		return "", errors.New("the browser is still being installed; call the page tool again in a minute")
+	}
+	return executable, err
+}
+
+func (m *Manager) launch(ctx context.Context, b *runBrowser, executable string) (*session, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
+	defer cancel()
+	id := m.cfg.NewID()
+	if !m.beginLaunch(id) {
+		return nil, errors.New("Kingdom is shutting down")
+	}
+	defer m.endLaunch(id)
+	out, err := openEgress(ctx, m.destinations(b.runID))
+	if err != nil {
+		return nil, err
+	}
+	record := instance{id: id, runID: b.runID, stateDir: filepath.Join(m.cfg.StateRoot, id)}
+	launcher := browserruntime.Launcher{Runner: m.cfg.Runner, Executable: executable}
+	browser, err := launcher.Launch(ctx, browserruntime.Options{
+		Dir:   record.stateDir,
+		Proxy: out.grant(),
+		Persist: func(ctx context.Context, ownership processguardian.Ownership) error {
+			ownership.QuiescenceCapability = ""
+			encoded, err := json.Marshal(ownership)
+			if err != nil {
+				return err
+			}
+			record.guardID, record.ownershipJSON = ownership.GuardID, string(encoded)
+			return registerInstance(ctx, m.cfg.DB, record, m.cfg.Now())
+		},
+	})
+	if err != nil {
+		out.close()
+		// A recorded browser's folder goes with its record, once recovery
+		// proves it stopped.
+		if record.guardID == "" {
+			_ = os.RemoveAll(record.stateDir)
+		}
+		return nil, fmt.Errorf("start the browser: %w", err)
+	}
+	return &session{browser: browser, egress: out, record: record, ended: make(chan struct{})}, nil
+}
+
+// watch waits for the browser's end, however it comes: a stop Kingdom asked
+// for or a crash. It closes the record with the guardian's proof and lets go
+// of the proxy and the folder; the next page call starts a new browser.
+func (m *Manager) watch(b *runBrowser, s *session) {
+	<-s.browser.Done()
+	b.mu.Lock()
+	if b.session == s {
+		b.session = nil
+	}
+	if b.idle != nil {
+		b.idle.timer.Stop()
+		b.idle = nil
+	}
+	b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := s.browser.Stop(ctx)
+	s.egress.close()
+	if err == nil && result.Quiescent && result.EvidenceJSON != "" {
+		if err := closeInstance(ctx, m.cfg.DB, s.record.id, closedByGuardian, m.cfg.Now()); err != nil {
+			slog.Warn("browser closure deferred to recovery", "instance_id", s.record.id, "error", err)
+		} else {
+			m.removeClosed(s.record, result.EvidenceJSON)
+		}
+	}
+	close(s.ended)
+}
+
+// stopSession stops a browser and waits until watch has dealt with its end.
+func (m *Manager) stopSession(ctx context.Context, s *session) error {
+	if _, err := s.browser.Stop(ctx); err != nil {
+		return fmt.Errorf("stop the browser: %w", err)
+	}
+	select {
+	case <-s.ended:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// destinations are what the run's pages may reach: its preview's front, once
+// it has one, and the showcase listener.
+func (m *Manager) destinations(runID string) destinations {
+	showcases, _ := hostOf(m.cfg.ShowcaseOrigin)
+	return func() map[string]bool {
+		allowed := map[string]bool{showcases: true}
+		if front, err := hostOf(m.cfg.Previews.Origin(runID)); err == nil {
+			allowed[front] = true
+		}
+		return allowed
+	}
+}
+
+// hostOf returns the "localhost:port" host of a Kingdom origin on localhost.
+func hostOf(origin string) (string, error) {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "http" || parsed.Hostname() != "localhost" || parsed.Port() == "" {
+		return "", fmt.Errorf("%q is not an http address on localhost", origin)
+	}
+	return strings.ToLower(parsed.Host), nil
+}
+
+func (m *Manager) beginLaunch(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return false
+	}
+	m.launching[id] = true
+	return true
+}
+
+func (m *Manager) endLaunch(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.launching, id)
+}
+
+// removeClosed removes a closed browser's evidence, as the guardian wrote it,
+// and its folder.
+func (m *Manager) removeClosed(record instance, evidence string) {
+	if evidence != "" {
+		if err := processguardian.RemoveQuiescenceEvidence(m.cfg.GuardianRuntimeRoot, record.guardID, evidence); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("browser stop evidence cleanup deferred", "instance_id", record.id, "error", err)
+		}
+	}
+	if err := os.RemoveAll(record.stateDir); err != nil {
+		slog.Warn("browser folder cleanup deferred", "instance_id", record.id, "error", err)
+	}
+}
+
+// Close stops every browser. Browsers that do not stop within ctx are left
+// to their guardians, which stop them once Kingdom is gone, and to recovery
+// at the next start.
+func (m *Manager) Close(ctx context.Context) error {
+	m.mu.Lock()
+	m.closed = true
+	browsers := make([]*runBrowser, 0, len(m.browsers))
+	for _, b := range m.browsers {
+		browsers = append(browsers, b)
+	}
+	m.mu.Unlock()
+	var stopErr error
+	for _, b := range browsers {
+		b.ops.Lock()
+		b.mu.Lock()
+		s := b.session
+		b.mu.Unlock()
+		if s != nil {
+			stopErr = errors.Join(stopErr, m.stopSession(ctx, s))
+		}
+		b.ops.Unlock()
+	}
+	return stopErr
+}

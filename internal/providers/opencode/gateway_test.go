@@ -3,6 +3,7 @@ package opencode
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/agentbrowser"
+	"kingdom/internal/core/agenttools"
 	"kingdom/internal/execution/providerrequest"
 )
 
@@ -314,5 +317,72 @@ func TestGatewayGrantsOnlyOpenCodeToolsForOpenCodeToRun(t *testing.T) {
 		if status, result := g.post(t, "/v1/tool/admit", g.token, call); status != http.StatusConflict {
 			t.Fatalf("showcase_publish with paths %v was granted for OpenCode to run: %d %v", paths, status, result)
 		}
+	}
+}
+
+type fakePages struct {
+	calls []agentbrowser.Call
+	err   error
+}
+
+func (p *fakePages) Act(_ context.Context, call agentbrowser.Call) (string, error) {
+	p.calls = append(p.calls, call)
+	if p.err != nil {
+		return "", p.err
+	}
+	return "Page: the run's app at /.", nil
+}
+
+func pageCallBody(bound *boundRun, callID, tool string) map[string]any {
+	return map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": callID, "tool": tool, "input": map[string]any{}}
+}
+
+func grantOutcome(t *testing.T, bound *boundRun, callID string) string {
+	t.Helper()
+	var outcome sql.NullString
+	if err := bound.db.QueryRow(`SELECT outcome FROM provider_tool_grants WHERE call_id=?`, callID).Scan(&outcome); err != nil {
+		t.Fatal(err)
+	}
+	return outcome.String
+}
+
+// A page call is granted before the browser acts, in the attempt's own tab,
+// and receipted with how it ended. A replay is never run again, and only page
+// tools go this way.
+func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	if status, refused := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-0", agenttools.PageOpen)); status != http.StatusConflict || refused["error"] != "page tools are not available" {
+		t.Fatalf("page call without a browser: %d %v", status, refused)
+	}
+	pages := &fakePages{}
+	g.servePages(pages)
+	status, result := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-1", agenttools.PageOpen))
+	if status != http.StatusOK || result["text"] != "Page: the run's app at /." {
+		t.Fatalf("page call %d %v", status, result)
+	}
+	if len(pages.calls) != 1 || pages.calls[0].RunID != "run" || pages.calls[0].AttemptID != bound.attempt || pages.calls[0].Tool != agenttools.PageOpen {
+		t.Fatalf("calls %+v", pages.calls)
+	}
+	if outcome := grantOutcome(t, bound, "call-1"); outcome != "completed" {
+		t.Fatalf("receipt %q", outcome)
+	}
+	if status, replay := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-1", agenttools.PageOpen)); status != http.StatusConflict || len(pages.calls) != 1 {
+		t.Fatalf("replay %d %v, %d calls", status, replay, len(pages.calls))
+	}
+	pages.err = errors.New("no page is open: open one with page_open first")
+	if status, failed := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-2", agenttools.PageSnapshot)); status != http.StatusConflict || failed["error"] != pages.err.Error() {
+		t.Fatalf("failed call %d %v", status, failed)
+	}
+	if outcome := grantOutcome(t, bound, "call-2"); outcome != "failed" {
+		t.Fatalf("failed call's receipt %q", outcome)
+	}
+	for _, tool := range []string{agenttools.ShowcasePublish, agenttools.Shell, "write"} {
+		if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-"+tool, tool)); status != http.StatusConflict {
+			t.Fatalf("%s through the page route: %d", tool, status)
+		}
+	}
+	if len(pages.calls) != 2 {
+		t.Fatalf("%d calls reached the browser", len(pages.calls))
 	}
 }

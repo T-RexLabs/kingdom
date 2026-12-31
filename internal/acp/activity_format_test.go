@@ -116,3 +116,33 @@ func TestToolActivityLabelNamesAShowcaseByItsTitle(t *testing.T) {
 		t.Fatalf("running label %q", label)
 	}
 }
+
+// A page call is named by what it did on the page: its path, the text typed
+// or the key pressed, never a snapshot's ref, which means nothing to people.
+func TestToolActivityLabelsNamePageCalls(t *testing.T) {
+	for _, test := range []struct {
+		tool, input, running, completed string
+	}{
+		{"page_open", `{"path":"/settings?tab=2"}`, "Opening /settings?tab=2", "Opened /settings?tab=2"},
+		{"page_open", `{}`, "Opening /", "Opened /"},
+		{"page_open", `{"showcase":"Signup mockup"}`, "Opening the showcase Signup mockup", "Opened the showcase Signup mockup"},
+		{"page_snapshot", `{}`, "Reading the page", "Read the page"},
+		{"page_click", `{"ref":"e12"}`, "Clicking on the page", "Clicked on the page"},
+		{"page_type", `{"ref":"e4","text":"ada@example.com","submit":true}`, "Typing ada@example.com", "Typed ada@example.com"},
+		{"page_press", `{"key":"Escape"}`, "Pressing Escape", "Pressed Escape"},
+		{"page_resize", `{"width":390,"height":844}`, "Resizing the page to 390×844", "Resized the page to 390×844"},
+		{"page_console", `{}`, "Reading the page's console", "Read the page's console"},
+	} {
+		// A call whose input has not arrived yet reads whole too.
+		if label := ToolActivityLabel(test.tool, "pending", "", ""); strings.HasSuffix(label, " to") || !strings.Contains(label, " ") {
+			t.Fatalf("%s pending: %q", test.tool, label)
+		}
+		target := ToolTarget(test.tool, test.input)
+		if label := ToolActivityLabel(test.tool, "running", target, test.input); label != test.running {
+			t.Fatalf("%s %s running: %q, want %q", test.tool, test.input, label, test.running)
+		}
+		if label := ToolActivityLabel(test.tool, "completed", target, test.input); label != test.completed {
+			t.Fatalf("%s %s completed: %q, want %q", test.tool, test.input, label, test.completed)
+		}
+	}
+}

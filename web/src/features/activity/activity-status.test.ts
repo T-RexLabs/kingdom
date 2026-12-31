@@ -23,6 +23,7 @@ describe("activityStatusLine", () => {
     ["code search", [tool("grep")], "Searching the code…"],
     ["commands", [tool("shell"), tool("shell"), tool("shell")], "Running 3 commands…"],
     ["a showcase", [tool("showcase_publish")], "Publishing a showcase…"],
+    ["a page", [tool("page_open"), tool("page_click")], "Looking at the page…"],
     ["an unknown tool", [tool("lsp")], "Using lsp…"],
   ])("%s", (_, items, expected) => {
     expect(activityStatusLine(items)).toBe(expected);
