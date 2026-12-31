@@ -3,7 +3,10 @@ package orchestration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -533,7 +536,34 @@ func (r *Runtime) drainMaintenance(ctx context.Context) error {
 			return nil
 		}
 		if err := sleepWithContext(ctx, nil, r.completionProjectionInterval()); err != nil {
-			return err
+			return fmt.Errorf("drain maintenance: %w; still waiting for %s", err, o.maintenanceWaitSummary(filesCaughtUp, len(handoffs), outboxPending, cancelEnd.CancelOutboxID))
 		}
 	}
+}
+
+// maintenanceWaitSummary says what a maintenance drain is still waiting for,
+// so a stop that times out names the durable work it could not finish.
+func (o *orchestrationLoop) maintenanceWaitSummary(filesCaughtUp bool, pendingHandoffs int, outboxPending bool, pendingCancel string) string {
+	var waiting []string
+	if !filesCaughtUp {
+		waiting = append(waiting, "terminal handoff files")
+	}
+	if pendingHandoffs > 0 {
+		waiting = append(waiting, "pending terminal handoffs")
+	}
+	if outboxPending {
+		waiting = append(waiting, "the execution outbox")
+	}
+	if pendingCancel != "" {
+		waiting = append(waiting, "cancellation "+pendingCancel)
+	}
+	o.execMu.Lock()
+	defer o.execMu.Unlock()
+	for _, key := range slices.Sorted(maps.Keys(o.maintenance.active)) {
+		waiting = append(waiting, "active "+o.maintenance.active[key]+" work "+key)
+	}
+	if len(waiting) == 0 {
+		return "nothing it can name"
+	}
+	return strings.Join(waiting, ", ")
 }
