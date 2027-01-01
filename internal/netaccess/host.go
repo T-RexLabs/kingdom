@@ -174,3 +174,9 @@ func (h Host) Local() bool {
 	}
 	return false
 }
+
+// Matches reports whether the entry allows host on port. An entry names one
+// host, not its subdomains, and every port unless it names one.
+func (h Host) Matches(host string, port int) bool {
+	return requestName(host) == h.Name && (h.Port == 0 || h.Port == port)
+}
