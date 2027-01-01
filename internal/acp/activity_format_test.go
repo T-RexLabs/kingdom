@@ -42,7 +42,7 @@ func TestToolActivityLabelUsesFriendlyVerbsAndTargets(t *testing.T) {
 		{"read", "error", "src/main.go", "read failed for src/main.go"},
 		{"read", "completed", "", "Completed read"},
 	} {
-		if got := ToolActivityLabel(tc.tool, tc.status, tc.target, ""); got != tc.want {
+		if got := ToolActivityLabel(tc.tool, tc.status, tc.target); got != tc.want {
 			t.Errorf("ToolActivityLabel(%s, %s, %q) = %q, want %q", tc.tool, tc.status, tc.target, got, tc.want)
 		}
 	}
@@ -88,31 +88,14 @@ func TestNormalizeProgressActivityLabelRewritesProviderStepStarted(t *testing.T)
 	}
 }
 
-func TestToolActivityLabelTodowriteShowsChecklistProgress(t *testing.T) {
-	input := `{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"in_progress"},{"content":"c","status":"pending"},{"content":"d","status":"completed"}]}`
-	got := ToolActivityLabel("todowrite", "completed", "", input)
-	if got != "Updated tasks · 2 of 4" {
-		t.Fatalf("ToolActivityLabel(todowrite) = %q, want %q", got, "Updated tasks · 2 of 4")
-	}
-}
-
-func TestToolActivityLabelTodowriteFallsBackWithoutTodos(t *testing.T) {
-	if got := ToolActivityLabel("todowrite", "completed", "", ""); got != "Updated tasks" {
-		t.Fatalf("empty todowrite label = %q, want %q", got, "Updated tasks")
-	}
-	if got := ToolActivityLabel("todowrite", "completed", "", "not json"); got != "Updated tasks" {
-		t.Fatalf("malformed todowrite label = %q, want %q", got, "Updated tasks")
-	}
-}
-
 func TestToolActivityLabelNamesAShowcaseByItsTitle(t *testing.T) {
 	// The page comes first and is larger than a preview keeps.
 	input := mustJSON(t, map[string]string{"html": strings.Repeat("<p>Hi</p>", 1000), "title": "Signup mockup"})
 	target := ToolTarget("showcase_publish", input)
-	if label := ToolActivityLabel("showcase_publish", "completed", target, ""); label != "Published Signup mockup" {
+	if label := ToolActivityLabel("showcase_publish", "completed", target); label != "Published Signup mockup" {
 		t.Fatalf("completed label %q", label)
 	}
-	if label := ToolActivityLabel("showcase_publish", "running", target, ""); label != "Publishing Signup mockup" {
+	if label := ToolActivityLabel("showcase_publish", "running", target); label != "Publishing Signup mockup" {
 		t.Fatalf("running label %q", label)
 	}
 }
@@ -142,14 +125,14 @@ func TestToolActivityLabelsNamePageCalls(t *testing.T) {
 		{"screenshot_view", `{"screenshot":"cap_1"}`, "Viewing a screenshot", "Viewed a screenshot"},
 	} {
 		// A call whose input has not arrived yet reads whole too.
-		if label := ToolActivityLabel(test.tool, "pending", "", ""); strings.HasSuffix(label, " to") || !strings.Contains(label, " ") {
+		if label := ToolActivityLabel(test.tool, "pending", ""); strings.HasSuffix(label, " to") || !strings.Contains(label, " ") {
 			t.Fatalf("%s pending: %q", test.tool, label)
 		}
 		target := ToolTarget(test.tool, test.input)
-		if label := ToolActivityLabel(test.tool, "running", target, test.input); label != test.running {
+		if label := ToolActivityLabel(test.tool, "running", target); label != test.running {
 			t.Fatalf("%s %s running: %q, want %q", test.tool, test.input, label, test.running)
 		}
-		if label := ToolActivityLabel(test.tool, "completed", target, test.input); label != test.completed {
+		if label := ToolActivityLabel(test.tool, "completed", target); label != test.completed {
 			t.Fatalf("%s %s completed: %q, want %q", test.tool, test.input, label, test.completed)
 		}
 	}

@@ -193,33 +193,6 @@ describe("full provider content", () => {
     ).toBeVisible();
   });
 
-  it.each(["todowrite", "todoread"])("summarizes the %s task snapshot in one row and keeps the exact list in its details", async (toolName) => {
-    const content = availableActivityContent(JSON.stringify({ todos: [
-      { content: "Inspect the existing route", status: "completed" },
-      { content: "Implement the change", status: "in_progress" },
-      { content: "Wait for review", status: "awaiting_review" },
-    ] }));
-    render(
-      <VirtuosoMockContext.Provider value={{ viewportHeight: 400, itemHeight: 100 }}>
-        <ActivityHistory hasEnded={false} scopeKey="tasks" items={[{
-          id: "t", eventId: "e", sequence: 1, kind: "tool", toolName,
-          label: "Tool Call", [toolName === "todowrite" ? "inputContent" : "outputContent"]: content,
-        }]} gaps={[]} isLoadingMore={false} loadError={null} loadMore={vi.fn()} />
-      </VirtuosoMockContext.Provider>,
-      { wrapper: wrapper() },
-    );
-    const action = toolName === "todowrite" ? "Update Tasks" : "Read Tasks";
-    await waitFor(() => expect(screen.getByText(`${action} · 1 of 3`)).toBeVisible());
-    // The pinned task list owns the full snapshot; the feed stays one line per update.
-    expect(screen.queryByText("Inspect the existing route")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByText(`${action} · 1 of 3`));
-    await userEvent.click(screen.getByText(toolName === "todowrite" ? "Input" : "Output"));
-    await waitFor(() => expect(screen.getByText("Inspect the existing route")).toBeVisible());
-    expect(screen.getByText("1 of 3 Completed")).toBeVisible();
-    expect(screen.getByText("In Progress")).toBeVisible();
-    expect(screen.getByText("awaiting_review")).toBeVisible();
-  });
-
   it("shows running tools quietly, and a tool cut off by the end of its attempt as Interrupted", async () => {
     const activity = (status?: string, hasEnded = false) => (
       <VirtuosoMockContext.Provider

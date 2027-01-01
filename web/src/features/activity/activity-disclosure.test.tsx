@@ -6,8 +6,6 @@ import { VirtuosoMockContext } from "react-virtuoso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@/api/client";
 import { ActivityDisclosure } from "./activity-disclosure";
-import { ActivityChecklist } from "./activity-checklist";
-import { ActivityContentReader } from "./activity-history";
 import { availableActivityContent } from "./activity-test-helpers";
 import { mockActivityScrollGeometry } from "./activity-virtual-test-helpers";
 
@@ -329,76 +327,5 @@ describe("shared activity disclosure", () => {
     expect(screen.getByTestId("virtuoso-scroller")).toBe(scroller);
     expect(scroller.scrollTop).toBe(20 * 52);
     expect(screen.getByText("Event 21")).toBeVisible();
-  });
-
-  it("does not promote a partial JSON preview to a complete checklist", async () => {
-    const text = JSON.stringify({
-      todos: [{ content: "Inspect the exact input", status: "pending" }],
-    });
-    const content = { ...availableActivityContent(`${text}\n`), preview: text };
-    fetchMock.mockResolvedValueOnce({
-      text,
-      offset: 0,
-      byte_length: content.byte_length,
-      sha256: content.sha256,
-      next_cursor: "tail",
-    });
-    render(
-      <ActivityContentReader label="Input" content={content} checklist />,
-      { wrapper: Wrapper },
-    );
-    expect(
-      screen.queryByRole("group", { name: "Reported checklist" }),
-    ).not.toBeInTheDocument();
-    await userEvent.click(screen.getByText("Input"));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(
-      screen.queryByRole("group", { name: "Reported checklist" }),
-    ).not.toBeInTheDocument();
-    fetchMock.mockResolvedValueOnce({
-      text: "\n",
-      offset: new TextEncoder().encode(text).length,
-      byte_length: content.byte_length,
-      sha256: content.sha256,
-    });
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Load More Content" }),
-    );
-    expect(await screen.findByText("Inspect the exact input")).toBeVisible();
-    expect(document.querySelector("pre")?.textContent).toBe(`${text}\n`);
-    expect(fetchMock.mock.calls[1][1]?.params?.cursor).toBe("tail");
-  });
-
-  it("bounds large reported checklists and leaves malformed or unavailable data unprojected", async () => {
-    const tasks = Array.from({ length: 10_000 }, (_, index) => ({
-      content: `Task ${index}`,
-      status: "pending",
-    }));
-    const view = render(
-      <ActivityChecklist
-        content={availableActivityContent(JSON.stringify({ todos: tasks }))}
-      />,
-      { wrapper: Wrapper },
-    );
-    await waitFor(() =>
-      expect(screen.getAllByRole("listitem").length).toBeGreaterThan(0),
-    );
-    expect(screen.getAllByRole("listitem").length).toBeLessThan(30);
-    view.rerender(
-      <ActivityChecklist
-        content={availableActivityContent(
-          '{"todos":[{"content":"No reported status"}]}',
-        )}
-      />,
-    );
-    expect(
-      screen.queryByRole("group", { name: "Reported checklist" }),
-    ).not.toBeInTheDocument();
-    view.rerender(
-      <ActivityChecklist content={{ availability: "unavailable" }} />,
-    );
-    expect(
-      screen.queryByRole("group", { name: "Reported checklist" }),
-    ).not.toBeInTheDocument();
   });
 });

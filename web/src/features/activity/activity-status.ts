@@ -24,8 +24,6 @@ const toolStatus: Record<string, (count: number) => string> = {
   run_list: () => "Looking at the runs…",
   run_open: lookingAtThePage,
   screenshot_view: () => "Looking at a screenshot…",
-  todowrite: () => "Updating the task list…",
-  todoread: () => "Reviewing the task list…",
 };
 
 /** One line describing what a live turn is doing now, from its newest work. */

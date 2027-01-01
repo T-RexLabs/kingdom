@@ -85,11 +85,11 @@ func TestServerGetAgentToolsListsPathFoldersInOrder(t *testing.T) {
 		t.Errorf("extra folders %v, home %v", payload.ExtraFolders, payload.Home)
 	}
 	if len(payload.Toolchains) != 2 || payload.Toolchains[0].Name != "Rust (rustup)" || payload.Toolchains[0].Path != rustup ||
-		payload.Toolchains[0].Status != gen.AgentToolchainStatusAvailable || payload.Toolchains[0].Detail == nil || *payload.Toolchains[0].Detail != "stable-aarch64-apple-darwin" {
+		payload.Toolchains[0].Status != gen.AgentToolchainStatus("available") || payload.Toolchains[0].Detail == nil || *payload.Toolchains[0].Detail != "stable-aarch64-apple-darwin" {
 		t.Errorf("toolchains = %+v, want rustup's default toolchain", payload.Toolchains)
 	}
 	if python := payload.Toolchains[len(payload.Toolchains)-1]; python.Name != "Python (pyenv)" || python.Path != pyenv ||
-		python.Status != gen.AgentToolchainStatusAvailable || python.Detail == nil || *python.Detail != "3.12.8" ||
+		python.Status != gen.AgentToolchainStatus("available") || python.Detail == nil || *python.Detail != "3.12.8" ||
 		python.Note == nil || *python.Note != "Only installed versions are used." {
 		t.Errorf("toolchains = %+v, want pyenv's installed versions", payload.Toolchains)
 	}

@@ -7,7 +7,6 @@ import type {
 import { RunExecutionPicker } from "./run-execution-picker";
 import { RunExecutionActivity } from "./run-execution-activity";
 import { RunNotRerunNotice } from "./run-not-rerun-notice";
-import { RunAttemptTasks } from "./run-attempt-tasks";
 import { RoleIdentity } from "@/theme";
 import {
   RunInstructions,
@@ -323,18 +322,10 @@ export function RunExecutionSurface({
         className="flex min-h-0 flex-1 flex-col"
       >
         {node?.execution_ownership === "provider_backed" && (
-          <div className="space-y-1 pt-1">
-            <div className="text-sm font-medium">
-              <RoleIdentity
-                role={node.required_role}
-                showResponsibility={false}
-              />
-            </div>
-            <RunAttemptTasks
-              key={selectedID}
-              runId={run.run_id}
-              attemptId={selectedID ?? null}
-              status={execution?.status}
+          <div className="pt-1 text-sm font-medium">
+            <RoleIdentity
+              role={node.required_role}
+              showResponsibility={false}
             />
           </div>
         )}

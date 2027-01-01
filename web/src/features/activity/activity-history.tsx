@@ -7,7 +7,6 @@ import type { ActivityGap } from "@/api/activity-history";
 import { MarkdownBlock } from "@/components/ui/markdown-block";
 import { activityToolBadge, activityToolSummary, type ActivityToolBadge } from "./activity-tool-summary";
 import { useActivityCapture } from "./activity-capture-model";
-import { ActivityChecklist } from "./activity-checklist";
 import type { ActivityContent, ActivityItem } from "./activity-view";
 import { CaptureThumbnail } from "./capture-thumbnail";
 import {
@@ -226,7 +225,6 @@ function ActivityHistoryRow({
   expanded: Expansion;
   setExpanded: (field: keyof Expansion, open: boolean) => void;
 }) {
-  const checklistTool = item.kind === "tool" ? item.toolName?.toLowerCase() : undefined;
   const badge = item.kind === "tool" ? activityToolBadge(item.toolStatus, hasEnded) : undefined;
   const shot = useActivityCapture(item);
   if (item.kind === "thinking") {
@@ -273,14 +271,12 @@ function ActivityHistoryRow({
                   open={expanded.input ?? false}
                   onOpenChange={(open) => setExpanded("input", open)}
                   content={item.inputContent ?? { availability: "not_provided" }}
-                  checklist={checklistTool === "todowrite"}
                 />
                 <ActivityContentReader
                   label="Output"
                   open={expanded.output ?? false}
                   onOpenChange={(open) => setExpanded("output", open)}
                   content={item.outputContent ?? { availability: "not_provided" }}
-                  checklist={checklistTool === "todoread"}
                 />
               </>
             ) : null}
@@ -305,9 +301,7 @@ export function ActivityContentReader({
   open: controlledOpen,
   onOpenChange,
   presentation = "disclosure",
-  checklist = false,
 }: {
-  checklist?: boolean;
   presentation?: "disclosure" | "message" | "reasoning";
   label: string;
   content: ActivityContent;
@@ -365,7 +359,6 @@ export function ActivityContentReader({
         </p>
       ) : (
         <>
-          {checklist && <ActivityChecklist content={{ ...content, preview: text }} />}
           {presentation !== "disclosure" ? (
             <div>
               <MarkdownBlock

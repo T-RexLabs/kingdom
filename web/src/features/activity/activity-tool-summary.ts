@@ -20,8 +20,6 @@ const actions: Record<string, string> = {
   run_list: "List Runs",
   run_open: "Open Run Page",
   screenshot_view: "View Screenshot",
-  todowrite: "Update Tasks",
-  todoread: "Read Tasks",
 };
 
 const screenshotSummaries: Record<string, string> = {
@@ -61,10 +59,6 @@ export function activityToolSummary(item: ActivityItem): string {
   // A short command names itself. Kingdom cuts a long or multiline one with an
   // ellipsis, and a cut command stays in the details.
   if (name === "shell" && item.toolTitle && !item.toolTitle.endsWith("…")) return item.toolTitle;
-  if (name === "todowrite" || name === "todoread") {
-    const counts = reportedTaskCounts(name === "todowrite" ? item.inputContent?.preview : item.outputContent?.preview);
-    return counts ? `${action} · ${counts.completed} of ${counts.total}` : action;
-  }
   // Kingdom names what a screenshot covers in a fixed phrase.
   if (name === "page_screenshot") return screenshotSummaries[item.toolTitle ?? ""] ?? action;
   // The status badge reports a failure, so the summary names only the work.
@@ -77,17 +71,4 @@ export function activityToolSummary(item: ActivityItem): string {
 /** The base name of the file a read, write or edit call names. */
 export function activityToolFileName(item: ActivityItem): string | undefined {
   return item.toolTitle?.split(/[\\/]/).filter(Boolean).at(-1);
-}
-
-/** Completed and total counts from a complete task list preview, when it parses. */
-function reportedTaskCounts(preview: string | undefined): { completed: number; total: number } | undefined {
-  try {
-    const value: unknown = JSON.parse(preview ?? "");
-    const tasks = Array.isArray(value) ? value : (value as { todos?: unknown } | null)?.todos;
-    if (!Array.isArray(tasks) || tasks.length === 0) return undefined;
-    const completed = tasks.filter((task) => (task as { status?: unknown } | null)?.status === "completed").length;
-    return { completed, total: tasks.length };
-  } catch {
-    return undefined;
-  }
 }

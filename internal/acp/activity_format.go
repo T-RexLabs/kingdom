@@ -1,7 +1,6 @@
 package acp
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -37,15 +36,9 @@ func NormalizeProgressActivityLabel(label string) (string, bool) {
 }
 
 // ToolActivityLabel names a tool call by what it does to its target. The
-// target is ToolTarget's, read from the call's full input; the task list's
-// progress comes from the input itself.
-func ToolActivityLabel(toolName string, status string, target string, toolInput string) string {
+// target is ToolTarget's, read from the call's full input.
+func ToolActivityLabel(toolName string, status string, target string) string {
 	toolName = strings.TrimSpace(toolName)
-	// todowrite carries the agent's full checklist; surface progress instead of
-	// dumping the JSON blob. The structured list is rendered separately in the UI.
-	if toolName == "todowrite" {
-		return todoChecklistLabel(toolInput)
-	}
 	target = strings.TrimSpace(target)
 	status = strings.TrimSpace(status)
 	if label, ok := pageActivityLabel(toolName, status, target); ok {
@@ -68,36 +61,6 @@ func ToolActivityLabel(toolName string, status string, target string, toolInput 
 		}
 		return activeToolActivityLabel(toolName, target)
 	}
-}
-
-func todoChecklistLabel(toolInput string) string {
-	done, total := todoChecklistCounts(toolInput)
-	if total == 0 {
-		return "Updated tasks"
-	}
-	return fmt.Sprintf("Updated tasks · %d of %d", done, total)
-}
-
-func todoChecklistCounts(toolInput string) (int, int) {
-	trimmed := strings.TrimSpace(toolInput)
-	if trimmed == "" {
-		return 0, 0
-	}
-	var payload struct {
-		Todos []struct {
-			Status string `json:"status"`
-		} `json:"todos"`
-	}
-	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
-		return 0, 0
-	}
-	done := 0
-	for _, todo := range payload.Todos {
-		if strings.TrimSpace(todo.Status) == "completed" {
-			done++
-		}
-	}
-	return done, len(payload.Todos)
 }
 
 // pageActivityLabel names a page call by what it did on the page. A

@@ -68,7 +68,7 @@ func ActivityPayload(base map[string]any, activityID string, in ActivityInput) m
 		payload["label"] = "Tool Call"
 		if toolName != "" {
 			payload["tool_name"] = toolName
-			if label := ToolActivityLabel(toolName, in.ToolStatus, in.ToolTitle, in.Input.PreviewText()); label != "" {
+			if label := ToolActivityLabel(toolName, in.ToolStatus, in.ToolTitle); label != "" {
 				payload["label"] = label
 			}
 		}
