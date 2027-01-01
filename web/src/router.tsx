@@ -140,9 +140,17 @@ const toolsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/tools/tools-page"), "ToolsPage"),
 });
 
+// The Network page offers a way back to the work order that opened it. Only
+// the work order form's own path is accepted, so the link stays in the app.
+function validateNetworkSearch(search: Record<string, unknown>): { return?: string } {
+  const back = search.return;
+  return typeof back === "string" && back.startsWith("/work-orders/new") ? { return: back } : {};
+}
+
 const networkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/network",
+  validateSearch: validateNetworkSearch,
   component: lazyRouteComponent(() => import("@/features/network/network-page"), "NetworkPage"),
 });
 
