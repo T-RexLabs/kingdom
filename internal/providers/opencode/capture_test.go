@@ -52,6 +52,7 @@ func startTestCapture(t *testing.T) (*capture, chan string, func()) {
 }
 
 func TestCaptureRetainsOnlyTrackedSessionsDurableEventsFromTheirOrigin(t *testing.T) {
+	t.Parallel()
 	c, events, _ := startTestCapture(t)
 	if err := c.track("ses_a"); err != nil {
 		t.Fatal(err)
@@ -100,6 +101,7 @@ func TestCaptureRetainsOnlyTrackedSessionsDurableEventsFromTheirOrigin(t *testin
 }
 
 func TestCaptureBreaksPermanentlyWhenOrderIsViolated(t *testing.T) {
+	t.Parallel()
 	c, events, _ := startTestCapture(t)
 	if err := c.track("ses_a"); err != nil {
 		t.Fatal(err)
@@ -122,6 +124,7 @@ func TestCaptureBreaksPermanentlyWhenOrderIsViolated(t *testing.T) {
 }
 
 func TestCaptureBreaksWhenTheServerEndsTheStream(t *testing.T) {
+	t.Parallel()
 	c, _, endStream := startTestCapture(t)
 	if err := c.track("ses_a"); err != nil {
 		t.Fatal(err)
@@ -142,6 +145,7 @@ func TestCaptureBreaksWhenTheServerEndsTheStream(t *testing.T) {
 }
 
 func TestCaptureReportsSilenceSinceItsFeedBegan(t *testing.T) {
+	t.Parallel()
 	c, events, _ := startTestCapture(t)
 	if err := c.track("ses_a"); err != nil {
 		t.Fatal(err)

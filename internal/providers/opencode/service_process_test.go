@@ -17,6 +17,7 @@ import (
 // configuration, and project directories. It discovers local models without
 // invoking a provider or reading the developer's OpenCode accounts.
 func TestServiceStockOpenCodeDiscovery(t *testing.T) {
+	t.Parallel()
 	binary := stockBinary(t)
 	root := realTempDir(t)
 	for _, directory := range []string{"home", "config", "data", "cache", "state", "tmp", "project-a", "project-b", "runtime"} {

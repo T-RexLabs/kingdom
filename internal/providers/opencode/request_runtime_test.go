@@ -13,6 +13,7 @@ import (
 // The plugin learns which tools exist only from Kingdom's tool registry, so it
 // keeps and wraps exactly the tools Kingdom admits.
 func TestPluginEnvironmentNamesEveryRegisteredTool(t *testing.T) {
+	t.Parallel()
 	runtime, err := newRequestRuntime(providerrequest.NewAuthority(nil, nil), nil, nil, t.TempDir(), commandSandboxConfig{})
 	if err != nil {
 		t.Fatal(err)

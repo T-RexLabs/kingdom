@@ -17,6 +17,7 @@ import (
 )
 
 func TestRejectedRequestRetainsUnverifiedDiagnostics(t *testing.T) {
+	t.Parallel()
 	h := newOwnerFixture(t, t.TempDir())
 	var fixture struct {
 		Identity  providerexecution.RequestIdentity `json:"identity"`

@@ -60,6 +60,7 @@ func (h *stockHarness) serverTemporary() string {
 }
 
 func TestStockRequestCommandsShareTheirScratchAndThePromptNamesIt(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	first := `echo kept > "$TMPDIR/kept" && mkdir -p "$HOME/.cache/kd" && echo cached > "$HOME/.cache/kd/entry" && printf 'TMPDIR=%s\n' "$TMPDIR"`
 	second := `cat "$TMPDIR/kept" "$HOME/.cache/kd/entry"`
@@ -115,6 +116,7 @@ func TestStockRequestScratchIsPrivateToItsRequest(t *testing.T) {
 }
 
 func TestStockDiscardedRequestReleasesItsScratch(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	_, scratch := h.prepareShellRequest("attempt-discard", "inv-discard", "TEXT:unused")
 	if err := h.service.Discard(context.Background(), "inv-discard"); err != nil {
@@ -124,6 +126,7 @@ func TestStockDiscardedRequestReleasesItsScratch(t *testing.T) {
 }
 
 func TestStockPlanningPromptHasNoTemporaryDirectory(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	if _, _, err := h.run("session-plan-temp", "op-plan-temp", "inv-plan-temp", h.planningRequest("inv-plan-temp", "op-plan-temp", "TEXT:planned")); err != nil {
 		t.Fatal(err)
@@ -138,6 +141,7 @@ func TestStockPlanningPromptHasNoTemporaryDirectory(t *testing.T) {
 }
 
 func TestStockParallelCommandsShareTheirRequestScratch(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	both := []fakeToolCall{scriptedShell(`echo first > "$TMPDIR/first"`), scriptedShell(`echo second > "$TMPDIR/second"`)}
 	req, scratch := h.prepareShellRequest("attempt-parallel", "inv-parallel", fakeTurnScript(both, []fakeToolCall{scriptedShell(`cat "$TMPDIR/first" "$TMPDIR/second"`)}))
@@ -153,6 +157,7 @@ func TestStockParallelCommandsShareTheirRequestScratch(t *testing.T) {
 }
 
 func TestStockServiceStartReleasesTheScratchOfEndedRequests(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	_, scratch := h.prepareShellRequest("attempt-crashed", "inv-crashed", "TEXT:unused")
 	// A request never outlives its process: the next service start releases
@@ -162,6 +167,7 @@ func TestStockServiceStartReleasesTheScratchOfEndedRequests(t *testing.T) {
 }
 
 func TestStockRequestsOfOneRunShareTheirHome(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	execute := func(run, attempt, command string) string {
 		t.Helper()

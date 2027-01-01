@@ -35,6 +35,7 @@ func testV2Client(t *testing.T, route func(*http.Request) (int, string)) *Client
 }
 
 func TestV2ClientRejectsNonOwnedEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, address := range []string{
 		"https://127.0.0.1:1234", "http://example.com:1234", "http://127.0.0.1", "http://127.0.0.1:1234/path",
 		"http://user:secret@127.0.0.1:1234", "http://127.0.0.1:1234?query=secret", "http://127.0.0.1:1234#fragment",
@@ -49,6 +50,7 @@ func TestV2ClientRejectsNonOwnedEndpoints(t *testing.T) {
 }
 
 func TestV2ClientHealthRequiresV2Identity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		body string
 		ok   bool
@@ -72,6 +74,7 @@ func TestV2ClientHealthRequiresV2Identity(t *testing.T) {
 }
 
 func TestV2ClientFormatterUsesLastDefinedDocument(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		body string
 		ok   bool
@@ -97,6 +100,7 @@ func TestV2ClientFormatterUsesLastDefinedDocument(t *testing.T) {
 }
 
 func TestV2ClientModelsPreserveConfiguredIDsAndVariants(t *testing.T) {
+	t.Parallel()
 	var requests []string
 	c := testV2Client(t, func(r *http.Request) (int, string) {
 		requests = append(requests, r.URL.Path)
@@ -129,6 +133,7 @@ func TestV2ClientModelsPreserveConfiguredIDsAndVariants(t *testing.T) {
 }
 
 func TestV2ClientModelsRejectIncompleteProtocol(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		`{}`, `[]`, `{"location":{"directory":"/wrong"},"data":[]}`,
 		`{"location":{"directory":"/tmp"},"data":null}`,
@@ -155,6 +160,7 @@ func TestV2ClientModelsRejectIncompleteProtocol(t *testing.T) {
 }
 
 func TestV2ClientErrorsHideProviderResponseBodies(t *testing.T) {
+	t.Parallel()
 	c := testV2Client(t, func(*http.Request) (int, string) { return 503, `{"secret":"sensitive-provider-token"}` })
 	err := c.Health(context.Background())
 	var service *ServiceError
@@ -167,6 +173,7 @@ func TestV2ClientErrorsHideProviderResponseBodies(t *testing.T) {
 }
 
 func TestV2ClientCancellationAndEmptyCatalog(t *testing.T) {
+	t.Parallel()
 	c := testV2Client(t, func(r *http.Request) (int, string) {
 		if r.URL.Path == "/api/config" {
 			return 200, `[{"type":"document","info":{"formatter":false}}]`
@@ -195,6 +202,7 @@ func TestV2ClientCancellationAndEmptyCatalog(t *testing.T) {
 // A model the location does not list has unknown capabilities, which is an
 // error the caller reports, never a silent "no images".
 func TestV2ClientAcceptsImagesRefusesAnUnlistedModel(t *testing.T) {
+	t.Parallel()
 	c := testV2Client(t, func(r *http.Request) (int, string) {
 		return 200, `{"location":{"directory":"/tmp/project"},"data":[{"id":"seeing","providerID":"fixture","capabilities":{"input":["text","image"]}}]}`
 	})

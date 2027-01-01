@@ -23,6 +23,7 @@ import (
 // the model is shown the page, and the call is receipted and matched at
 // settlement.
 func TestStockPageCallRunsInTheAttemptsBrowser(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	pages := &fakePages{}
 	h.service.ServePages(pages, &fakeRuns{})
@@ -68,6 +69,7 @@ func TestStockPageCallRunsInTheAttemptsBrowser(t *testing.T) {
 // one. The stored evidence holds the image as many times as OpenCode's
 // events and messages carry it.
 func TestStockScreenshotIsShownToAModelThatSeesImages(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	var encodedImage bytes.Buffer
 	if err := jpeg.Encode(&encodedImage, image.NewRGBA(image.Rect(0, 0, 64, 40)), nil); err != nil {
@@ -158,6 +160,7 @@ func TestStockScreenshotIsShownToAModelThatSeesImages(t *testing.T) {
 // session remembers, and views a stored screenshot; each call is receipted
 // and matched at settlement.
 func TestStockPlannerLooksAtARun(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	pages := &fakePages{}
 	h.service.ServePages(pages, &fakeRuns{})
@@ -198,6 +201,7 @@ func TestStockPlannerLooksAtARun(t *testing.T) {
 // model's capabilities do not depend on the folder, so a review whose model
 // sees images is offered screenshots from its first request on.
 func TestStockReviewInAFreshFolderIsOfferedScreenshots(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.ServePages(&fakePages{result: agentbrowser.Result{Text: "page"}}, &fakeRuns{})
 	h.runOwner("attempt-review", "inv-review")

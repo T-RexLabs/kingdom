@@ -106,6 +106,7 @@ func gitInit(t *testing.T, directory string) {
 // A copy lives below the real project, so OpenCode alone would treat the whole
 // project as the agent's.
 func TestStockFileToolsCannotReachTheRealProject(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	project := realTempDir(t)
 	gitInit(t, project)
@@ -146,6 +147,7 @@ func TestStockFileToolsCannotReachTheRealProject(t *testing.T) {
 // The next step gets the links that a builder made, so they must not lead out of
 // its folder either.
 func TestStockToolsDoNotFollowLinksMadeByTheSandboxedShell(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	workspace, restored, outside := realTempDir(t), realTempDir(t), realTempDir(t)
@@ -212,6 +214,7 @@ func TestStockToolsDoNotFollowLinksMadeByTheSandboxedShell(t *testing.T) {
 // Ripgrep follows a linked ignore file, and the files missing from a result
 // then tell what the linked file contains.
 func TestStockSearchDoesNotReadLinkedIgnoreFilesFromOutside(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	workspace, outside := realTempDir(t), realTempDir(t)
 	gitInit(t, workspace)
@@ -243,6 +246,7 @@ func TestStockSearchDoesNotReadLinkedIgnoreFilesFromOutside(t *testing.T) {
 // OpenCode adds every AGENTS.md between a file it reads and the workspace root
 // to the conversation, and follows links to find them.
 func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	workspace, outside := realTempDir(t), realTempDir(t)
 	gitInit(t, workspace)
@@ -277,6 +281,7 @@ func TestStockReadDoesNotLoadLinkedInstructionsFromOutside(t *testing.T) {
 // OpenCode takes the whole checkout as its project. It must still load only the
 // instructions inside the workspace, never those of the folders above it.
 func TestStockScopedCheckoutProjectLoadsOnlyItsOwnInstructions(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	checkout := realTempDir(t)
 	writeFile(t, "NEEDLE-CHECKOUT-ROOT\n", checkout, "AGENTS.md")
@@ -308,6 +313,7 @@ func TestStockScopedCheckoutProjectLoadsOnlyItsOwnInstructions(t *testing.T) {
 // refuses calls that would follow it, so agents get a folder without it. What a
 // snapshot keeps must therefore never be something the file tools refuse.
 func TestStockToolsWorkInAProjectWithLinkedInstructions(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner("attempt-project", "inv-project")
@@ -364,6 +370,7 @@ func TestStockToolsWorkInAProjectWithLinkedInstructions(t *testing.T) {
 
 // Kingdom keeps its own snapshots. OpenCode's would copy every new workspace.
 func TestStockRequestMakesNoOpenCodeSnapshot(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	workspace := realTempDir(t)
 	gitInit(t, workspace)
@@ -378,6 +385,7 @@ func TestStockRequestMakesNoOpenCodeSnapshot(t *testing.T) {
 // A file tool may wait for as long as a command runs, here longer than the
 // plugin gives its other calls.
 func TestStockFileToolWaitsForALongCommand(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	writeFile(t, "content\n", h.workspace, "file.txt")
 	h.runOwner("attempt-wait", "inv-wait")
@@ -420,6 +428,7 @@ func TestStockFileToolWaitsForALongCommand(t *testing.T) {
 }
 
 func TestStockReceiptIsDeliveredWhenItCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	writeFile(t, "content\n", h.workspace, "file.txt")
 	if err := os.Chmod(h.service.requests.outboxDir, 0o500); err != nil {
@@ -434,6 +443,7 @@ func TestStockReceiptIsDeliveredWhenItCannotBeSaved(t *testing.T) {
 }
 
 func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	workspace, outside := realTempDir(t), realTempDir(t)
 	gitInit(t, workspace)
@@ -499,6 +509,7 @@ func TestStockPatchStaysInsideTheWorkspace(t *testing.T) {
 // paths also print to more than OpenCode's 50 KiB of tool output, which OpenCode
 // reports as truncated although the search found every match.
 func TestStockPlannerSearchFindsTheProjectBehindKingdomState(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	project := realTempDir(t)
 	state := filepath.Join(project, ".kingdom", "runtime", strings.Repeat("state/", 40))
@@ -528,6 +539,7 @@ func TestStockPlannerSearchFindsTheProjectBehindKingdomState(t *testing.T) {
 // that all agents share. Kingdom's 20,000 matches lie beyond the widest search
 // of 10,000 results, whatever limit the search started from.
 func TestStockPlannerSearchSaysWhenKingdomStateHidesTheRest(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	project := realTempDir(t)
 	writeFile(t, strings.Repeat("NEEDLE-LOG\n", 20_000), project, ".kingdom", "log.yaml")
@@ -552,6 +564,7 @@ func TestStockPlannerSearchSaysWhenKingdomStateHidesTheRest(t *testing.T) {
 // Kingdom prints a filtered search itself, so it keeps the text within
 // OpenCode's tool output size as OpenCode's own search does.
 func TestStockPlannerSearchKeepsFilteredResultsWithinTheOutputSize(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	project := realTempDir(t)
 	writeFile(t, "NEEDLE-COPY\n", project, ".kingdom", "copy.yaml")
@@ -567,6 +580,7 @@ func TestStockPlannerSearchKeepsFilteredResultsWithinTheOutputSize(t *testing.T)
 }
 
 func TestStockPlannerSearchesLeaveOutKingdomState(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	for _, repository := range []bool{true, false} {
 		t.Run(fmt.Sprintf("repository=%t", repository), func(t *testing.T) {

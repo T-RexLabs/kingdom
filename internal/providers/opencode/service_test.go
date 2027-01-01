@@ -132,6 +132,7 @@ func testAuthority(t *testing.T) *providerrequest.Authority {
 }
 
 func TestServiceStartsLazilyAndCollapsesConcurrentClients(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	var starts atomic.Int32
 	var handle *serviceTestHandle
@@ -200,6 +201,7 @@ func TestServiceStartsLazilyAndCollapsesConcurrentClients(t *testing.T) {
 }
 
 func TestServiceCallerCancellationDoesNotCancelSharedStartup(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	started, release := make(chan struct{}), make(chan struct{})
 	service.runner = serviceRunnerFunc(func(ctx context.Context, _ processguardian.Command, _ processguardian.PersistOwnership) (processguardian.Handle, error) {
@@ -226,6 +228,7 @@ func TestServiceCallerCancellationDoesNotCancelSharedStartup(t *testing.T) {
 }
 
 func TestServiceCloseDuringStartupPreventsResurrection(t *testing.T) {
+	t.Parallel()
 	service, _ := serviceFixture(t, nil)
 	started := make(chan struct{})
 	var starts atomic.Int32
@@ -253,6 +256,7 @@ func TestServiceCloseDuringStartupPreventsResurrection(t *testing.T) {
 }
 
 func TestServiceFailedStartCanRetryAfterQuiescence(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	var starts atomic.Int32
 	service.runner = serviceRunnerFunc(func(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
@@ -273,6 +277,7 @@ func TestServiceFailedStartCanRetryAfterQuiescence(t *testing.T) {
 }
 
 func TestServiceRejectsUnhealthyAndConflictingConfiguration(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"health", "formatter"} {
 		t.Run(mode, func(t *testing.T) {
 			service, endpoint := serviceFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -304,6 +309,7 @@ func TestServiceRejectsUnhealthyAndConflictingConfiguration(t *testing.T) {
 }
 
 func TestServiceStartupTimeoutStopsGuardedProcess(t *testing.T) {
+	t.Parallel()
 	service, _ := serviceFixture(t, nil)
 	service.startLimit = 20 * time.Millisecond
 	var handle *serviceTestHandle
@@ -322,6 +328,7 @@ func TestServiceStartupTimeoutStopsGuardedProcess(t *testing.T) {
 }
 
 func TestServiceEnvironmentKeepsOnlyTheUsersProviderSettings(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	userConfig := filepath.Join(root, "xdg-config", "opencode")
 	explicit := filepath.Join(root, "elsewhere", "explicit.json")
@@ -425,6 +432,7 @@ func TestServiceEnvironmentKeepsOnlyTheUsersProviderSettings(t *testing.T) {
 }
 
 func TestServiceEnvironmentReadsTheUsersConfigDirectoryOverride(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	override := filepath.Join(root, "my-opencode")
 	writeTestFile(t, filepath.Join(override, "opencode.json"), `{"provider":{"local":{"options":{"baseURL":"override"}}}}`)
@@ -447,6 +455,7 @@ func TestServiceEnvironmentReadsTheUsersConfigDirectoryOverride(t *testing.T) {
 }
 
 func TestServiceEnvironmentSkipsConfigurationItCannotRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "xdg-config", "opencode", "opencode.json"), `{"provider": {env:BROKEN}}`)
 	for _, inline := range []string{"null", "[]", "{bad", "{} trailing"} {
@@ -465,6 +474,7 @@ func TestServiceEnvironmentSkipsConfigurationItCannotRead(t *testing.T) {
 }
 
 func TestServiceEndpointRejectsUnexpectedAddresses(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{`{"url":"http://127.0.0.1:49152"}`, "startup noise"} {
 		_, ok := serviceEndpoint(line)
 		if ok != strings.Contains(line, "49152") {
@@ -479,6 +489,7 @@ func TestServiceEndpointRejectsUnexpectedAddresses(t *testing.T) {
 }
 
 func TestServiceUsesActualGuardianLease(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	path := filepath.Join(t.TempDir(), "opencode")
 	script := "#!/bin/sh\nprintf '%s\\n' '" + endpoint + "'\ncat >/dev/null\n"
@@ -498,6 +509,7 @@ func TestServiceUsesActualGuardianLease(t *testing.T) {
 }
 
 func TestServiceUnprovenLaunchBlocksReplacementAndReportsShutdownFailure(t *testing.T) {
+	t.Parallel()
 	service, err := NewService(ServiceConfig{RunHomesRoot: testRunHomesRoot(t), WorkDir: t.TempDir(), RuntimeRoot: t.TempDir(), Env: []string{}, Requests: testAuthority(t), Sessions: noSessions{}})
 	if err != nil {
 		t.Fatal(err)
@@ -522,6 +534,7 @@ func TestServiceUnprovenLaunchBlocksReplacementAndReportsShutdownFailure(t *test
 }
 
 func TestServiceEnvironmentOverridesBothPasswordAliasesWithoutArguments(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	service.env = append(service.env, "OPENCODE_PASSWORD=old-password", "OPENCODE_SERVER_PASSWORD=old-server-password")
 	service.runner = serviceRunnerFunc(func(_ context.Context, command processguardian.Command, _ processguardian.PersistOwnership) (processguardian.Handle, error) {
@@ -545,6 +558,7 @@ func TestServiceEnvironmentOverridesBothPasswordAliasesWithoutArguments(t *testi
 }
 
 func TestServiceCanonicalizesWorkingDirectorySymlinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	actual := filepath.Join(root, "actual")
 	if err := os.Mkdir(actual, 0o700); err != nil {
@@ -569,6 +583,7 @@ func TestServiceCanonicalizesWorkingDirectorySymlinks(t *testing.T) {
 }
 
 func TestServiceModelsRechecksChangedFormattingConfiguration(t *testing.T) {
+	t.Parallel()
 	var conflicting atomic.Bool
 	service, endpoint := serviceFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -606,6 +621,7 @@ func TestServiceModelsRechecksChangedFormattingConfiguration(t *testing.T) {
 }
 
 func TestServiceEnvironmentAcceptsOpenCodeJSONC(t *testing.T) {
+	t.Parallel()
 	inline := `{
 		// OpenCode accepts comments in inline configuration.
 		"providers": {
@@ -667,6 +683,7 @@ func (h lateProofHandle) Wait(ctx context.Context) (processguardian.Result, erro
 }
 
 func TestServiceCloseWaitsForTheGuardiansProof(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	const delay = 300 * time.Millisecond
 	service.runner = serviceRunnerFunc(func(context.Context, processguardian.Command, processguardian.PersistOwnership) (processguardian.Handle, error) {
@@ -685,6 +702,7 @@ func TestServiceCloseWaitsForTheGuardiansProof(t *testing.T) {
 }
 
 func TestServiceCloseGivesUpOnAStuckGuardianAtItsBudget(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	service.stopBudget = 100 * time.Millisecond
 	release := make(chan struct{})
@@ -716,6 +734,7 @@ func (h serverBoundHandle) Cancel(ctx context.Context) error {
 }
 
 func TestServiceCloseStopsTheServerWhileItsGatewayCallIsOpen(t *testing.T) {
+	t.Parallel()
 	service, endpoint := serviceFixture(t, nil)
 	service.stopBudget = 2 * time.Second
 	body, send := io.Pipe()
@@ -759,6 +778,7 @@ func TestServiceCloseStopsTheServerWhileItsGatewayCallIsOpen(t *testing.T) {
 // every source's rules, and lets later ones win. Kingdom's one inline
 // configuration must hold the same rules in the same order.
 func TestServiceEnvironmentKeepsProviderRulesOfEverySourceInOrder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	userConfig := filepath.Join(root, "xdg-config", "opencode")
 	explicit := filepath.Join(root, "explicit.json")
@@ -797,6 +817,7 @@ func TestServiceEnvironmentKeepsProviderRulesOfEverySourceInOrder(t *testing.T) 
 // OpenCode replaces {env:} before it reads a {file:} path, and resolves the
 // path as Node's path.resolve does against the folder of its file.
 func TestServiceEnvironmentResolvesFileReferencesLikeOpenCode(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	userConfig := filepath.Join(root, "xdg-config", "opencode")
 	secrets := filepath.Join(root, "R&D secrets")
@@ -854,6 +875,7 @@ func testRunHomesRoot(t *testing.T) string {
 // The service keeps its project's run homes in one folder and, at start,
 // removes the homes of projects whose state is gone.
 func TestServiceKeepsItsRunHomesAndRemovesRemovedProjects(t *testing.T) {
+	t.Parallel()
 	homes := testRunHomesRoot(t)
 	removed := t.TempDir()
 	orphan, err := processguardian.ProjectRunHomes(removed, homes)

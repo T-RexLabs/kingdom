@@ -14,6 +14,7 @@ import (
 // grant records whether the tool can change the workspace, and its receipt
 // closes. A tool added to the registry without a case here fails the test.
 func TestStockEveryRegisteredOpenCodeToolRunsThroughItsGrant(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	workspace := realTempDir(t)
 	writeFile(t, "alpha NEEDLE\n", workspace, "notes.txt")
@@ -74,6 +75,7 @@ func TestStockEveryRegisteredOpenCodeToolRunsThroughItsGrant(t *testing.T) {
 // Git metadata can be read, but no tool that can change the workspace may
 // change it. The refusal comes before admission, so no grant is recorded.
 func TestStockToolsThatChangeTheWorkspaceCannotChangeGitMetadata(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	workspace := realTempDir(t)
 	gitInit(t, workspace)

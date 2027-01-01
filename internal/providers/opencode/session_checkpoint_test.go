@@ -16,6 +16,7 @@ import (
 )
 
 func TestSessionCheckpointRequiresClosedOwnershipBeforeProviderCalls(t *testing.T) {
+	t.Parallel()
 	for _, pending := range []string{"admission", "tool receipt", "command claim"} {
 		t.Run(pending, func(t *testing.T) {
 			h := newBoundRun(t)
@@ -47,6 +48,7 @@ func TestSessionCheckpointRequiresClosedOwnershipBeforeProviderCalls(t *testing.
 }
 
 func TestSessionCheckpointRejectsUnexpectedContext(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, workspace, profile, inbox, messages, want string
 		changed                                         bool
@@ -124,6 +126,7 @@ func TestSessionCheckpointRejectsUnexpectedContext(t *testing.T) {
 }
 
 func TestProjectedCheckpointDigestNormalizesKeysAndPreservesLargeNumbers(t *testing.T) {
+	t.Parallel()
 	identity := providerexecution.RequestIdentity{Location: "/workspace", SessionID: "session", RequestID: "request"}
 	projected := `[{"type":"assistant","id":"latest","metadata":{"n":9007199254740993}},{"id":"request","type":"user","text":"original"}]`
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -146,6 +149,7 @@ func TestProjectedCheckpointDigestNormalizesKeysAndPreservesLargeNumbers(t *test
 }
 
 func TestStockSessionCheckpointSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

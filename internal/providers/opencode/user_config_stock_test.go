@@ -12,6 +12,7 @@ import (
 // The user's own OpenCode setup belongs to their own sessions. Kingdom's server
 // must not start their MCP servers or plugins, or add their instructions.
 func TestStockServerLeavesOutTheUsersOwnOpenCodeSetup(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	h := newStockHarnessWith(t, func(h *stockHarness, account stockHome) {
 		writeTestFile(t, filepath.Join(account.config, "opencode.json"), `{
@@ -52,6 +53,7 @@ export default { id: "personal", setup(ctx) { fs.appendFileSync(`+"`"+filepath.J
 // Kingdom serves every model the user's OpenCode can, including a provider
 // the user defined themselves, with a key read from a file beside the config.
 func TestStockUsersOwnProviderServesThroughKingdom(t *testing.T) {
+	t.Parallel()
 	h := newStockHarnessWith(t, func(h *stockHarness, account stockHome) {
 		writeTestFile(t, filepath.Join(account.config, "secrets", "key"), "disposable")
 		writeTestFile(t, filepath.Join(account.config, "opencode.jsonc"), `{
@@ -71,6 +73,7 @@ func TestStockUsersOwnProviderServesThroughKingdom(t *testing.T) {
 // OpenCode loads the AGENTS.md beside a file an agent reads, which Kingdom
 // checks, and never a CLAUDE.md, which Kingdom does not.
 func TestStockReadLoadsAgentsInstructionsAndNeverClaudeFiles(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	writeTestFile(t, outside, "OUTSIDE THE PROJECT\n")
@@ -96,6 +99,7 @@ func TestStockReadLoadsAgentsInstructionsAndNeverClaudeFiles(t *testing.T) {
 
 // A provider the user turned off in their OpenCode is off in Kingdom too.
 func TestStockUsersProviderRulesApplyInKingdom(t *testing.T) {
+	t.Parallel()
 	offered := func(h *stockHarness) bool {
 		models, err := h.service.Models(context.Background())
 		if err != nil {

@@ -21,6 +21,7 @@ import (
 )
 
 func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *testing.T) {
+	t.Parallel()
 	unavailable := errors.New("native shell sandbox unavailable")
 	service := &Service{
 		requests: &requestRuntime{authority: providerrequest.NewAuthority(nil, nil)},
@@ -45,6 +46,7 @@ func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *test
 }
 
 func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ platform, cause, want string }{
 		{"darwin", "process tracking was not verified: private_path", "find and stop every process"},
 		{"darwin", "process tracking was not verified: processes kept exiting: private_path", "too busy"},
@@ -60,6 +62,7 @@ func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *te
 }
 
 func TestSandboxPreflightDoesNotApplyToPlanning(t *testing.T) {
+	t.Parallel()
 	service := &Service{
 		closed: true,
 		probeShell: func(context.Context, bool) error {
@@ -77,6 +80,7 @@ func TestSandboxPreflightDoesNotApplyToPlanning(t *testing.T) {
 }
 
 func TestSandboxPreflightUsesApprovedDestinationsForCanonicalNode(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		class    string
@@ -178,6 +182,7 @@ func TestShellSandboxProtectsNestedRuntimePathsAndUsesTheRequestScratch(t *testi
 // A networked command's broker port stays reserved until the command is proven
 // stopped, and is released then.
 func TestShellSandboxReleasesBrokerPortWhenCommandStops(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		t.Skip("the broker port is reserved only where the shell reaches it over TCP")
 	}
@@ -218,6 +223,7 @@ func TestShellSandboxReleasesBrokerPortWhenCommandStops(t *testing.T) {
 }
 
 func TestShellRequestMustBelongToARun(t *testing.T) {
+	t.Parallel()
 	req := ExecuteRequest{AttemptID: "attempt", InvocationID: "invocation", WorkspacePath: t.TempDir(), System: "system", Agent: "qa-validator"}
 	if err := requirePrepareRequest(req); err == nil || !strings.Contains(err.Error(), "run") {
 		t.Fatalf("a shell request without a run was accepted: %v", err)
@@ -232,6 +238,7 @@ func TestShellRequestMustBelongToARun(t *testing.T) {
 // which name the credential without holding it; an offline command, or one
 // whose agent jar is gone, gets neither.
 func TestShellSandboxPointsJVMsAtTheCommandProxy(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -326,6 +333,7 @@ func TestShellSandboxPointsJVMsAtTheCommandProxy(t *testing.T) {
 // A server Kingdom runs in a workspace gets an agent shell's sandbox there,
 // without network access and with its own scratch and home.
 func TestServerSandboxIsAnOfflineShellSandbox(t *testing.T) {
+	t.Parallel()
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +366,7 @@ func TestServerSandboxIsAnOfflineShellSandbox(t *testing.T) {
 // An install Kingdom runs gets the network it is given, through its own
 // broker, which closing ends.
 func TestKingdomCommandSandboxReachesItsNetworkThroughABroker(t *testing.T) {
+	t.Parallel()
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

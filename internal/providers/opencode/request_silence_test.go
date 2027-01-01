@@ -25,6 +25,7 @@ func silenceFixture(t *testing.T) (*execution, *commandBridge, providerexecution
 }
 
 func TestRequestSilenceCountsShellCalls(t *testing.T) {
+	t.Parallel()
 	t.Run("quiet without commands", func(t *testing.T) {
 		run, _, _ := silenceFixture(t)
 		if !run.silent() {

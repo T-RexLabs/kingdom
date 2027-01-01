@@ -12,6 +12,7 @@ import (
 // so a tool list it misreads can never leave a stock tool running without a
 // grant.
 func TestPluginStartsOnlyWithAToolListItCanHonour(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")

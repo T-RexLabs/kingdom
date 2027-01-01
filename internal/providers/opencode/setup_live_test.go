@@ -23,6 +23,7 @@ import (
 //
 //	KINGDOM_TEST_LIVE_SETUP=1 go test ./internal/providers/opencode -run LiveSetup
 func TestLiveSetupInstallsThroughTheBuildersNetwork(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KINGDOM_TEST_LIVE_SETUP") != "1" {
 		t.Skip("set KINGDOM_TEST_LIVE_SETUP=1 to install from the public registries")
 	}
