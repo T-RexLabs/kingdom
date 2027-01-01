@@ -406,6 +406,43 @@ func (h terminalHandoffHarness) persistHandoffJob(t *testing.T, invocation execu
 	return job
 }
 
+// A provider can accept a request and finish it before Kingdom commits the
+// launch it observed. The launch travels with the terminal handoff, so
+// settling the handoff records the start before the node finishes.
+func TestSettlementRecordsTheLaunchItsObservationDidNotCommit(t *testing.T) {
+	t.Parallel()
+	h := newTerminalHandoffHarness(t)
+	invocation := h.addInvocation(t, 1)
+	mustExec(t, h.db, `UPDATE node_runs SET node_status = 'starting', started_at = NULL WHERE node_run_id = ?`, invocation.NodeRunID)
+	mustExec(t, h.db, `UPDATE attempt_executions SET state = 'starting', started_at = NULL WHERE attempt_id = ?`, invocation.AttemptID)
+	job := h.baseHandoffJob(invocation, 1)
+	job.launchObservedAt = "2026-03-01T12:00:01Z"
+	h.configureSuccessfulHandoff(t, &job, "Builder complete.")
+	ctx := context.Background()
+	if err := h.loop.markProviderTerminalHandoffPending(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.persistProviderTerminalHandoff(ctx, &job); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.loop.convergeProviderTerminalHandoff(ctx, mustProviderTerminalHandoff(t, h.store, job.terminalHandoffID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.loop.drainExecutionOutbox(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status, startedAt string
+	if err := h.db.QueryRow(`SELECT node_status, COALESCE(started_at, '') FROM node_runs WHERE node_run_id = ?`, invocation.NodeRunID).Scan(&status, &startedAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "succeeded" || startedAt != job.launchObservedAt {
+		t.Fatalf("node is %s, started at %q; want succeeded, started at %q", status, startedAt, job.launchObservedAt)
+	}
+	if count := countTestRows(t, h.db, `SELECT COUNT(1) FROM attempt_event_log WHERE attempt_id = ? AND event_type = 'attempt.started'`, invocation.AttemptID); count != 1 {
+		t.Fatalf("attempt.started events = %d, want 1", count)
+	}
+}
+
 func TestTimeoutOwnedSettlementMarksHandoffPendingBeforeFallbackPublication(t *testing.T) {
 	t.Parallel()
 	h := newTerminalHandoffHarness(t)

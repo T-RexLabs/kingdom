@@ -32,6 +32,7 @@ type executionOutboxPayload struct {
 	ProviderSessionID         string                                `json:"provider_session_id,omitempty"`
 	ProviderInvocationID      string                                `json:"provider_invocation_id,omitempty"`
 	ProviderInvocationAt      string                                `json:"provider_invocation_at,omitempty"`
+	LaunchObservedAt          string                                `json:"launch_observed_at,omitempty"`
 	ExpectedLeaseOwner        string                                `json:"expected_lease_owner,omitempty"`
 	ExpectedLeaseVersion      int64                                 `json:"expected_lease_version,omitempty"`
 	ProviderDiagnosticsJSON   string                                `json:"provider_diagnostics_json,omitempty"`
@@ -129,6 +130,7 @@ func executionOutboxPayloadForResult(result asyncExecutionResult) executionOutbo
 		ProviderSessionID:         strings.TrimSpace(result.providerSessionID),
 		ProviderInvocationID:      strings.TrimSpace(result.providerInvocationID),
 		ProviderInvocationAt:      strings.TrimSpace(result.providerInvocationAt),
+		LaunchObservedAt:          strings.TrimSpace(result.launchObservedAt),
 		ExpectedLeaseOwner:        strings.TrimSpace(result.expectedLeaseOwner),
 		ExpectedLeaseVersion:      result.expectedLeaseVersion,
 		ProviderDiagnosticsJSON:   strings.TrimSpace(result.providerDiagnosticsJSON),
@@ -223,7 +225,7 @@ func (o *orchestrationLoop) commitExecutionCompletion(ctx context.Context, job a
 	if o == nil || o.executionStore == nil {
 		return fmt.Errorf("execution store is not configured")
 	}
-	if job.launchObserved {
+	if job.launchObservedAt != "" {
 		if err := o.persistObservedExecutionLaunch(ctx, job); err != nil {
 			return err
 		}
@@ -307,12 +309,21 @@ func (o *orchestrationLoop) commitExecutionCompletion(ctx context.Context, job a
 	return nil
 }
 
-func (o *orchestrationLoop) persistObservedExecutionLaunch(ctx context.Context, job asyncExecutionResult) error {
-	payloadRaw, err := marshalAsyncExecutionAttemptEventPayload(job, "orchestration_progress", map[string]any{
+// executionLaunchPayload is the attempt.started payload, whichever of the
+// launch observation and the completion records it.
+func executionLaunchPayload(job asyncExecutionResult) (string, error) {
+	return marshalAsyncExecutionAttemptEventPayload(job, "orchestration_progress", map[string]any{
 		"execution_mode":           string(job.attempt.ExecutionMode),
 		"resolved_model":           strings.TrimSpace(job.model),
 		"resolved_thinking_effort": strings.TrimSpace(job.variant),
 	})
+}
+
+// persistObservedExecutionLaunch records the launch before the terminal
+// state. The launch observation runs asynchronously and can lose the race to
+// a provider that finishes first, so the durable handoff carries the launch.
+func (o *orchestrationLoop) persistObservedExecutionLaunch(ctx context.Context, job asyncExecutionResult) error {
+	payloadRaw, err := executionLaunchPayload(job)
 	if err != nil {
 		return fmt.Errorf("marshal execution launch payload for attempt %q: %w", job.attemptID, err)
 	}
@@ -391,6 +402,7 @@ func decodeExecutionPayloadJSON(raw, source string) (asyncExecutionResult, error
 		providerSessionID:         payload.ProviderSessionID,
 		providerInvocationID:      payload.ProviderInvocationID,
 		providerInvocationAt:      payload.ProviderInvocationAt,
+		launchObservedAt:          payload.LaunchObservedAt,
 		expectedLeaseOwner:        payload.ExpectedLeaseOwner,
 		expectedLeaseVersion:      payload.ExpectedLeaseVersion,
 		providerDiagnosticsJSON:   payload.ProviderDiagnosticsJSON,
@@ -1100,9 +1112,10 @@ func (o *orchestrationLoop) persistReferencedResponseSnapshot(ctx context.Contex
 	return o.persistDiscoveredArtifacts(ctx, result.run, result.node, result.attempt, result.attemptID, "", now, result.outputText, []executionArtifact{artifact}, nil, open, true)
 }
 
-// A provider process can finish after launch ownership is durable but before
-// the asynchronous running observation commits. Its canonical settlement is
-// sufficient terminal evidence for this narrow starting -> terminal path.
+// A provider can fail before it accepts the request, so no launch was observed
+// and the node is still starting. Its canonical settlement is the terminal
+// evidence. An observed launch is recorded before the terminal state, so a
+// node only succeeds from running.
 func isTerminalProjectionSourceNodeStatus(status string) bool {
 	switch strings.TrimSpace(status) {
 	case "starting", "running":
