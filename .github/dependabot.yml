@@ -1,8 +1,10 @@
 version: 2
 
-# One grouped pull request per ecosystem each week. Versions must be a week old
-# before Dependabot proposes them. Security updates don't wait, and arrive as
-# one grouped pull request per ecosystem too.
+# Each week, one grouped pull request per ecosystem for minor and patch
+# versions, and one pull request per major version, since each major can need
+# its own migration. Versions must be a week old before Dependabot proposes
+# them. Security updates don't wait, and arrive as one grouped pull request per
+# ecosystem.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -13,6 +15,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
       actions-security:
         applies-to: security-updates
         patterns: ["*"]
@@ -29,6 +32,7 @@ updates:
     groups:
       go:
         patterns: ["*"]
+        update-types: [minor, patch]
       go-security:
         applies-to: security-updates
         patterns: ["*"]
@@ -45,6 +49,7 @@ updates:
     groups:
       web:
         patterns: ["*"]
+        update-types: [minor, patch]
       web-security:
         applies-to: security-updates
         patterns: ["*"]

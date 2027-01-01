@@ -47,7 +47,7 @@ Pull requests get these checks. The CI workflow also runs on each push to `main`
 | Dependency Review | Fails a pull request that adds a dependency with a known vulnerability. |
 | Conventional Commits | The PR title follows [Conventional Commits](https://www.conventionalcommits.org/), such as `fix(api): reject empty query values`. |
 
-Dependabot proposes one grouped version update a week each for actions, Go modules and web packages. Security updates don't wait, and also arrive as one grouped pull request per ecosystem.
+Each week, Dependabot proposes one grouped pull request each for minor and patch updates to actions, Go modules and web packages, and a separate pull request for each major version. Security updates don't wait, and arrive as one grouped pull request per ecosystem.
 
 ## Check an installed runtime
 
