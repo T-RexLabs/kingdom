@@ -1,0 +1,10 @@
+rules:
+  # Actions are pinned to version tags, which Dependabot keeps current.
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
+  # actionlint 1.7.12 rejects the uses: $/... form, so the local action keeps
+  # ./ until it doesn't. The job checks out the running commit either way.
+  self-repository:
+    disable: true

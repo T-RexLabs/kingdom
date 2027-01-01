@@ -255,7 +255,9 @@ public class Probe { public static void main(String[] a) throws Exception {
 	if result, err := handle.Wait(ctx); err != nil || result.ExitCode != 0 {
 		t.Fatalf("result %+v, error %v, output %s", result, err, output)
 	}
-	if !strings.Contains(string(output), "403") || strings.Contains(string(output), "407") {
+	// Match the proxy's status line: the output also carries temporary paths,
+	// whose random digits can contain any status code.
+	if !strings.Contains(string(output), "HTTP/1.1 403") || strings.Contains(string(output), "HTTP/1.1 407") {
 		t.Fatalf("the JVM did not reach the broker with its credential:\n%s", output)
 	}
 }

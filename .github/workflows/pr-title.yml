@@ -1,0 +1,28 @@
+name: PR Title
+
+# Separate from CI so that editing a title doesn't rerun the other checks.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Conventional Commits
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Check Conventional Commits Format
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: [^ ](.*[^. ])?$'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error title=PR title::Use Conventional Commits, such as \"fix(api): reject empty query values\": a type (build, chore, ci, docs, feat, fix, perf, refactor, revert, style or test), an optional scope, then a subject without a trailing period."
+            exit 1
+          fi

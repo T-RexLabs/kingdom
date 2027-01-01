@@ -23,13 +23,29 @@ On Linux, stop any running Kingdom instance with its installed version before re
 
 | Command | What it checks |
 | --- | --- |
-| `make verify` | Go and web checks, race checks, vet, Go formatting (`make fmt-check`), coverage, and generated contracts. The Go checks include the stock OpenCode tests, which run Kingdom's plugin in a real OpenCode server. |
+| `make verify` | Go and web checks, race checks, vet for macOS, Linux and Windows, Go formatting (`make fmt-check`), tidy `go.mod` (`make tidy-check`), coverage, generated contracts, and the scripts' checks. The Go checks include the stock OpenCode tests, which run Kingdom's plugin in a real OpenCode server. |
 | `make test-web` | Web app unit tests. |
 | `make lint-web` | Web app lint rules. |
 | `make contracts-check` | Generated API types and theme contracts. |
 | `make test-sandbox` | Shell sandbox tests for this operating system. On Linux and Windows, it fails if native isolation is unavailable. The [Windows sandbox guide](windows-sandbox.md) covers signed package and live broker checks. |
+| `make vulncheck` | Known vulnerabilities in Go modules and the standard library that Kingdom's code reaches. Its result changes when new advisories are published, so it is not part of `make verify`. |
+| `make lint-ci` | GitHub workflows (actionlint and zizmor) and shell scripts (ShellCheck). Needs ShellCheck and pipx. |
 
 `make verify` and `make test-sandbox` download the OpenCode release that `make tool-versions` names into `.tmp/opencode/`, once per version, and check its SHA-256 before using it. The first run needs network access. On a platform without a pinned release, the stock tests skip. These commands can take time and may use local dependencies. Choose a check that matches the change, or run `make verify` before sharing a larger change.
+
+## Checks on GitHub
+
+Pull requests get these checks. The CI workflow also runs on each push to `main` and weekly, and its Verify and Lint checks run the same make targets you run locally:
+
+| Check | What runs |
+| --- | --- |
+| Verify (ubuntu-latest) | `make verify`, `make vulncheck` and `make test-sandbox`, with Bubblewrap built from its release. |
+| Verify (macos-latest) | `make verify`, `make vulncheck` and `make test-sandbox`. |
+| Lint Workflows and Scripts | `make lint-ci`. |
+| Dependency Review | Fails a pull request that adds a dependency with a known vulnerability. |
+| Conventional Commits | The PR title follows [Conventional Commits](https://www.conventionalcommits.org/), such as `fix(api): reject empty query values`. |
+
+Dependabot proposes one grouped version update a week each for actions, Go modules and web packages, and a separate pull request for each security update.
 
 ## Check an installed runtime
 

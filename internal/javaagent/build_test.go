@@ -102,7 +102,7 @@ public class Probe { public static void main(String[] a) throws Exception {
 	if err != nil {
 		t.Fatalf("probe failed: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), "403") {
+	if !strings.Contains(string(output), "HTTP/1.1 403") {
 		t.Errorf("the tunnel never got past the challenge:\n%s", output)
 	}
 	if !strings.Contains(string(output), "other host: null") {

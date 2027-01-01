@@ -315,11 +315,17 @@ multiprocessing.get_context("fork").Pool(2).map(abs, [1, 2])'`},
 }
 
 func TestSeatbeltRunsNPMScripts(t *testing.T) {
-	node, err := exec.LookPath("node")
+	// Some Node installs, such as the runtime pnpm downloads, have no npm, so
+	// the toolchain is the one npm belongs to.
+	npm, err := exec.LookPath("npm")
 	if err != nil {
-		t.Skip("Node.js is not installed")
+		t.Skip("npm is not installed")
 	}
-	toolchain, err := filepath.EvalSymlinks(filepath.Dir(filepath.Dir(node)))
+	bin := filepath.Dir(npm)
+	if _, err := os.Stat(filepath.Join(bin, "node")); err != nil {
+		t.Skipf("npm in %s has no node beside it", bin)
+	}
+	toolchain, err := filepath.EvalSymlinks(filepath.Dir(bin))
 	if err != nil {
 		t.Fatal(err)
 	}

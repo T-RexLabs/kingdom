@@ -15,6 +15,11 @@ endif
 # Go, Node and pnpm versions live where their tools read them: the go line in
 # go.mod, and devEngines.runtime and packageManager in web/package.json.
 OAPI_CODEGEN_VERSION ?= v2.4.1
+GOVULNCHECK_VERSION ?= v1.11.0
+ACTIONLINT_VERSION ?= v1.7.12
+ZIZMOR_VERSION ?= 1.33.1
+# go vet checks the build for every operating system Kingdom supports.
+VET_GOOS := darwin linux windows
 # The OpenCode release the stock tests run against: each platform's archive and
 # its SHA-256, as GitHub publishes them for the release's assets in
 # github.com/anomalyco/opencode. The version and checksums change together.
@@ -53,7 +58,7 @@ KD_GO_SOURCES := $(shell find cmd internal web contracts policies -type f -name 
 EMBEDDED_ASSETS := $(shell find internal/bootstrapassets/files -type f) $(wildcard contracts/schemas/*.json policies/*.yaml)
 DB_MIGRATIONS := $(shell find internal/dbmigrations -maxdepth 1 -type f -name '*.sql')
 
-.PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet fmt-check coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
+.PHONY: help install build dev-web test test-web lint-web test-race test-integration test-e2e test-github-smoke test-opencode-security-smoke test-sandbox vet fmt-check tidy-check vulncheck lint-ci coverage-core scripts-check verify contracts-generate contracts-check openapi-lint tool-versions
 
 ##@ Setup and Build
 help: ## Show supported make targets
@@ -105,8 +110,22 @@ test-sandbox: $(OPENCODE_BINARY) ## Run the sandbox tests, the pinned browser's 
 	@$(STOCK_OPENCODE_NOTICE)
 	$(STOCK_OPENCODE_ENV) KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 KINGDOM_TEST_BROWSER_CACHE=$(abspath .tmp/browser) $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode ./internal/browserinstall ./internal/browserruntime ./internal/agentbrowser
 
-vet: $(WEB_DIST_INDEX) ## Run `go vet ./...`
-	$(GO) vet ./...
+vet: $(WEB_DIST_INDEX) ## Run `go vet ./...` for each supported operating system
+	@for goos in $(VET_GOOS); do \
+		echo "GOOS=$$goos $(GO) vet ./..."; \
+		GOOS=$$goos $(GO) vet ./... || exit 1; \
+	done
+
+tidy-check: ## Check that go.mod and go.sum are tidy
+	$(GO) mod tidy -diff
+
+vulncheck: $(WEB_DIST_INDEX) ## Report known vulnerabilities that Kingdom's code reaches
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+
+lint-ci: ## Lint the GitHub workflows and shell scripts (needs ShellCheck and pipx)
+	$(GO) run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
+	shellcheck scripts/*.sh .github/actions/*/*.sh
+	pipx run zizmor==$(ZIZMOR_VERSION) .
 
 fmt-check: ## Check that every Go file is gofmt-formatted
 	@unformatted="$$($(GOFMT) -l $$(git ls-files '*.go'))" || exit 1; \
@@ -125,7 +144,7 @@ scripts-check: ## Run lightweight script verification checks
 	bash -n scripts/*.sh
 	python3 -m unittest discover -s scripts/tests -p "test_*.py"
 
-verify: test test-web lint-web test-race vet fmt-check coverage-core contracts-check ## Run the main verification sweep
+verify: test test-web lint-web test-race vet fmt-check tidy-check coverage-core contracts-check scripts-check ## Run the main verification sweep
 
 ##@ Contracts
 contracts-check: $(WEB_NODE_MODULES_STAMP) ## Verify generated contracts are up to date
@@ -143,11 +162,11 @@ openapi-lint: $(WEB_NODE_MODULES_STAMP) ## Lint the OpenAPI spec with Redocly
 
 ##@ Utilities
 tool-versions: $(WEB_NODE_MODULES_STAMP) ## Print the tool versions Kingdom builds with
-	@printf "Go: %s\nNode: %s\npnpm: %s\noapi-codegen: %s\nOpenCode: %s\n" \
+	@printf "Go: %s\nNode: %s\npnpm: %s\noapi-codegen: %s\ngovulncheck: %s\nactionlint: %s\nzizmor: %s\nOpenCode: %s\n" \
 		"$$($(GO) env GOVERSION | sed 's/^go//')" \
 		"$$($(WEB_NODE) --version | sed 's/^v//')" \
 		"$$($(WEB_PNPM) --version)" \
-		"$(OAPI_CODEGEN_VERSION)" "$(OPENCODE_VERSION)"
+		"$(OAPI_CODEGEN_VERSION)" "$(GOVULNCHECK_VERSION)" "$(ACTIONLINT_VERSION)" "$(ZIZMOR_VERSION)" "$(OPENCODE_VERSION)"
 
 # Internal targets
 contracts-generate: $(OPENAPI_GENERATED) $(WEB_OPENAPI_GENERATED) $(WEB_THEME_VALIDATOR)
