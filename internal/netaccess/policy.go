@@ -57,6 +57,9 @@ type Policy struct {
 type Decision struct {
 	Allowed bool
 	Reason  string
+	// Entry is the Allowed Hosts entry that would allow a refused host, or
+	// empty when no entry can, such as under Off or at Kingdom's own port.
+	Entry string
 	// Listed is a host on the Allowed Hosts, which alone may resolve to a
 	// private network. PortListed is one whose entry names its port, which
 	// alone may resolve to this machine: an entry without a port would open
@@ -80,13 +83,13 @@ func (p Policy) Decide(host string, port int) Decision {
 	}
 	switch {
 	case host == "localhost":
-		return Decision{Reason: "it's on this machine: add it to Allowed Hosts with its port"}
+		return Decision{Reason: "it's on this machine: add it to Allowed Hosts with its port", Entry: net.JoinHostPort(host, strconv.Itoa(port))}
 	case p.Level == Full:
 		return Decision{Allowed: true}
 	case slices.Contains(Registries, host):
 		return Decision{Allowed: true}
 	}
-	return Decision{Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited"}
+	return Decision{Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Entry: host}
 }
 
 // LoopbackPorts are the ports of the allowed apps on this machine, which a
@@ -122,11 +125,13 @@ func requestName(host string) string {
 	return host
 }
 
-// Refusal is traffic Kingdom refused, said in words people and agents read.
+// Refusal is traffic Kingdom refused, said in words people and agents read,
+// with the Allowed Hosts entry that would allow it, if any can.
 type Refusal struct {
 	Host   string
 	Port   int
 	Reason string
+	Entry  string
 }
 
 func (r *Refusal) Error() string {

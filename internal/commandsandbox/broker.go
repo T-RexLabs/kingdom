@@ -60,6 +60,7 @@ type Broker struct {
 	socketDir  string
 	policy     netaccess.Policy
 	dialer     netaccess.Dialer
+	visits     netaccess.Recorder
 	credential []byte
 
 	mu          sync.Mutex
@@ -128,6 +129,9 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	}()
 	return b, nil
 }
+
+// Visits are the hosts the command asked for and what became of each.
+func (b *Broker) Visits() []netaccess.Visit { return b.visits.Visits() }
 
 // DuplicateReservation gives the guardian caller-owned descriptors that keep
 // this broker's port reserved even after the broker stops accepting requests:
@@ -205,6 +209,7 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	defer cancel()
 	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
 	if err != nil {
+		b.visits.Record(host, port, err)
 		refuse(w, err)
 		return
 	}
@@ -239,6 +244,7 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 		}
 	}
 	upstream, err := b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+	b.visits.Record(host, port, err)
 	if err != nil || !b.track(upstream) {
 		return
 	}
@@ -273,6 +279,7 @@ func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
 	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
 	cancel()
 	if err != nil {
+		b.visits.Record(host, port, err)
 		refuse(w, err)
 		return
 	}
@@ -286,7 +293,9 @@ func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
 		Rewrite: func(*httputil.ProxyRequest) {},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+				connection, err := b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+				b.visits.Record(host, port, err)
+				return connection, err
 			},
 			DisableKeepAlives: true,
 		},

@@ -119,7 +119,7 @@ func TestBrokerForwardsPlainHTTP(t *testing.T) {
 		fmt.Fprintf(w, "plain %s %s", r.Host, r.URL.Path)
 	}))
 	defer upstream.Close()
-	_, proxy := startTestBroker(t, t.Context(), Options{
+	broker, proxy := startTestBroker(t, t.Context(), Options{
 		Policy: limitedTo(t, approvedHost),
 		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: upstreamDial(t, upstream.Listener.Addr().String(), "1.1.1.1:80")},
 	})
@@ -141,6 +141,11 @@ func TestBrokerForwardsPlainHTTP(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "Kingdom refused unapproved.example:80") {
 		t.Fatalf("a redirect to a refused host = %d %q", res.StatusCode, body)
+	}
+	visits := broker.Visits()
+	if len(visits) != 2 || visits[0].Host != approvedHost || visits[0].Outcome != netaccess.Reached || visits[0].Requests != 2 ||
+		visits[1].Host != "unapproved.example" || visits[1].Outcome != netaccess.Refused || visits[1].Entry != "unapproved.example" {
+		t.Fatalf("visits = %+v", visits)
 	}
 }
 
