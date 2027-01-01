@@ -118,13 +118,26 @@ func appendSandboxVariables(environment, variables []string) ([]string, error) {
 	return environment, nil
 }
 
+// noProxy keeps clients' loopback traffic off the proxy: an allowed app on
+// this machine is reached directly, and the proxy refuses loopback anyway.
+const noProxy = "localhost,127.0.0.1,::1"
+
+// proxyEnvironment points a command's clients at its proxy, in both the
+// upper- and lower-case names different tools read, for http:// and https://.
+func proxyEnvironment(proxyURL string) []string {
+	return []string{
+		"HTTP_PROXY=" + proxyURL, "HTTPS_PROXY=" + proxyURL, "http_proxy=" + proxyURL, "https_proxy=" + proxyURL,
+		"NO_PROXY=" + noProxy, "no_proxy=" + noProxy,
+	}
+}
+
 // sandboxVariableNames are the variables some sandbox sets for every command,
 // by their upper-case names: search path, folders, proxy and the Windows
 // system variables.
 var sandboxVariableNames = map[string]bool{
 	"PATH": true, "PWD": true, "GOFLAGS": true, "TMPDIR": true, "TMP": true, "TEMP": true, "HOME": true,
 	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true, "XDG_RUNTIME_DIR": true,
-	"HTTP_PROXY": true, "HTTPS_PROXY": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true,
 	"SYSTEMROOT": true, "WINDIR": true, "SYSTEMDRIVE": true, "COMSPEC": true, "PATHEXT": true,
 	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "GIT_TERMINAL_PROMPT": true,
 }

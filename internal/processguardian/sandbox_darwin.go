@@ -186,6 +186,16 @@ func seatbeltArguments(executable, commandName string, spec SandboxSpec, helperA
 			fmt.Fprintf(&profile, "(allow network-outbound (remote tcp4 \"localhost:%d\"))\n", port)
 		}
 	}
+	if len(spec.HostPorts) > 0 {
+		// An allowed app may listen on ::1 alone, as a dev server that
+		// resolves localhost to IPv6 does, so its port is granted on both
+		// loopback addresses. The app owns the port; Kingdom holds nothing.
+		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET) (socket-type SOCK_STREAM)))\n")
+		profile.WriteString("(allow system-socket (require-all (socket-domain AF_INET6) (socket-type SOCK_STREAM)))\n")
+		for _, port := range spec.HostPorts {
+			fmt.Fprintf(&profile, "(allow network-outbound (remote tcp \"localhost:%d\"))\n", port)
+		}
+	}
 	if spec.Chromium {
 		// The browser registers this service and its helpers look it up. The
 		// gate execs sandbox-exec, the helper and the browser in turn, so the
@@ -271,7 +281,7 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		if probeErr != nil {
 			return fmt.Errorf("loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
 		}
-		env = append(env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy)
+		env = append(env, proxyEnvironment(proxy)...)
 	}
 	if env, err = appendSandboxVariables(env, spec.Command.Sandbox.Variables); err != nil {
 		return err

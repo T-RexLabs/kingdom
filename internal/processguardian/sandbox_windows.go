@@ -437,7 +437,12 @@ func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoo
 	}
 	env = append(env, ShellLocaleEnvironment(inherited)...)
 	if proxyURL != "" {
-		env = append(env, "HTTPS_PROXY="+proxyURL, "HTTP_PROXY="+proxyURL)
+		// Windows names are case-insensitive, so the upper-case names are all.
+		for _, entry := range proxyEnvironment(proxyURL) {
+			if name, _, _ := strings.Cut(entry, "="); name == strings.ToUpper(name) {
+				env = append(env, entry)
+			}
+		}
 	}
 	return env
 }
