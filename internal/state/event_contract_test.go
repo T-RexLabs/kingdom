@@ -15,6 +15,7 @@ func TestTransitionServiceRejectsEventEnvelopeThatViolatesSchema(t *testing.T) {
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
 
 	svc := NewTransitionService(db, loadStateTestSchemas(t))
 	req := baseTransitionRequest(EntityTypeRun, "running", "succeeded")

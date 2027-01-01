@@ -16,6 +16,7 @@ func TestTransitionServiceMirrorsEventIntoMailbox(t *testing.T) {
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
+	mustExec(t, db, `UPDATE workflow_runs SET plan_state = 'approved' WHERE run_id = 'run_1'`)
 	policy := loadRoleCommunicationPolicyForStateTest(t)
 
 	svc := NewTransitionService(db, nil).WithRoleCommunicationPolicy(policy)

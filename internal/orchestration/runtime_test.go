@@ -277,7 +277,7 @@ func newMemoryRuntime(t *testing.T, cfg Config) (*Runtime, error) {
 		defer cancel()
 		if err := rt.GracefulClose(cleanupCtx); err != nil {
 			_ = rt.ForceClose()
-			t.Errorf("cleanup close runtime: %v", err)
+			t.Errorf("cleanup close runtime: %v\n\ngoroutines:\n%s", err, testutil.GoroutineStacks())
 			return
 		}
 		if err := rt.orchestrator.waitForAsyncDrain(cleanupCtx); err != nil {
@@ -10794,6 +10794,45 @@ func TestRuntimePausesAtAwaitingHumanConfirmationWhenAutonomousApprovalsDisabled
 	}
 }
 
+// The last plan node can finish after a pass has advanced the plan projection
+// but before it finalizes the run. Finalization then sees every node done while
+// the run's plan is still in review, and must leave the run for the next pass
+// to bring the plan to its approval gate.
+func TestRunFinalizationWaitsForThePlanGate(t *testing.T) {
+	t.Parallel()
+	db := testdb.Open(t)
+	seedSimpleDispatchRun(t, db)
+	setRunAutonomousApprovalsForTest(t, db, "run_dispatch", false)
+	now := "2026-03-01T12:00:00Z"
+	mustExec(t, db, `UPDATE workflow_runs SET run_status = 'running', plan_state = 'in_plan_review' WHERE run_id = 'run_dispatch'`)
+	mustExec(t, db, `INSERT INTO agents (agent_id, role_id, status, parent_agent_id, spawn_depth, created_at, updated_at) VALUES ('agent_plan_author', 'plan-author', 'idle', NULL, 0, '`+now+`', '`+now+`')`)
+	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_intake', 'run_dispatch', 'work_intake', 1, 1, 'succeeded', 'governance', 'agent_governance', 1, '`+now+`', '`+now+`')`)
+	mustExec(t, db, `INSERT INTO node_runs (node_run_id, run_id, node_id, attempt, wave, node_status, required_role, agent_id, row_version, started_at, finished_at) VALUES ('nr_plan', 'run_dispatch', 'plan_drafting', 1, 2, 'succeeded', 'plan-author', 'agent_plan_author', 1, '`+now+`', '`+now+`')`)
+
+	rt, err := newMemoryRuntime(t, Config{DB: db, Paths: DefaultBootstrapPaths(repoRoot(t)), GovernanceMode: "autonomous", AutonomousApprovals: boolPtr(false)})
+	if err != nil {
+		t.Fatalf("new runtime: %v", err)
+	}
+	staleSnapshot := runSnapshot{RunID: "run_dispatch", RunStatus: "running", PlanState: "in_plan_review", AutonomousApprovals: false}
+	nodes, edges, err := rt.orchestrator.loadWorkflowGraph(context.Background(), staleSnapshot)
+	if err != nil {
+		t.Fatalf("load workflow graph: %v", err)
+	}
+	if err := rt.orchestrator.finalizeRunState(context.Background(), staleSnapshot, nodes, edges); err != nil {
+		t.Fatalf("finalize run: %v", err)
+	}
+	if status, planState := queryRunState(t, db, "run_dispatch"); status != "running" || planState != "in_plan_review" {
+		t.Fatalf("finalization closed a run whose plan was in review: run_status=%s plan_state=%s", status, planState)
+	}
+
+	if err := rt.orchestrator.Tick(context.Background()); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if status, planState := queryRunState(t, db, "run_dispatch"); status != "running" || planState != "awaiting_plan_decision" {
+		t.Fatalf("after the next pass: run_status=%s plan_state=%s, want running at awaiting_plan_decision", status, planState)
+	}
+}
+
 func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(t *testing.T) {
 	db := testdb.Open(t)
 	seedSimpleDispatchRun(t, db)
@@ -10825,17 +10864,12 @@ func TestRuntimeAutonomousApprovalsFalsePausesAtPlanAndFinalGatesOnFullWorkflow(
 	}()
 
 	// These periodic dispatch assertions must tolerate cross-package test load.
-	planProgressDiagnostics := ""
-	awaitRunState(t, db, "run_dispatch", 25*time.Millisecond, func(_ string, planState string) error {
+	awaitRunState(t, db, "run_dispatch", 25*time.Millisecond, func(status string, planState string) error {
 		if planState != "awaiting_plan_decision" {
-			if planProgressDiagnostics == "" {
-				var nodeStatus, attemptState, failureCode string
-				var activeInvocation sql.NullString
-				nodeErr := db.QueryRow(`SELECT node_status FROM node_runs WHERE run_id = 'run_dispatch' AND node_id = 'plan_drafting' ORDER BY attempt DESC LIMIT 1`).Scan(&nodeStatus)
-				attemptErr := db.QueryRow(`SELECT state, failure_code, active_provider_invocation_id FROM attempt_executions WHERE attempt_id = 'run_dispatch:plan_drafting:1'`).Scan(&attemptState, &failureCode, &activeInvocation)
-				planProgressDiagnostics = fmt.Sprintf("plan_node=%s node_err=%v attempt_state=%s failure_code=%s active_invocation=%s attempt_err=%v", nodeStatus, nodeErr, attemptState, failureCode, activeInvocation.String, attemptErr)
-			}
-			return fmt.Errorf("plan_state=%s %s", planState, planProgressDiagnostics)
+			return fmt.Errorf("run_status=%s plan_state=%s nodes=[%s] attempts=[%s] agents=[%s]", status, planState,
+				joinedTestRows(db, `SELECT node_id || ':' || attempt || ':' || node_status || ':' || COALESCE(agent_id, '') FROM node_runs WHERE run_id = 'run_dispatch' ORDER BY node_run_id`),
+				joinedTestRows(db, `SELECT attempt_id || ':' || state || ':' || COALESCE(failure_code, '') FROM attempt_executions WHERE run_id = 'run_dispatch' ORDER BY attempt_id`),
+				joinedTestRows(db, `SELECT agent_id || ':' || role_id || ':' || status FROM agents ORDER BY agent_id`))
 		}
 		return nil
 	})
@@ -11781,6 +11815,28 @@ func awaitRunState(t *testing.T, db *sql.DB, runID string, interval time.Duratio
 		status, planState := queryRunState(t, db, runID)
 		return condition(status, planState)
 	})
+}
+
+// joinedTestRows returns a one-column query's rows joined by commas, for a
+// wait's failure message.
+func joinedTestRows(db *sql.DB, query string) string {
+	rows, err := db.Query(query)
+	if err != nil {
+		return "query failed: " + err.Error()
+	}
+	defer rows.Close()
+	var values []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return "scan failed: " + err.Error()
+		}
+		values = append(values, value)
+	}
+	if err := rows.Err(); err != nil {
+		return "rows failed: " + err.Error()
+	}
+	return strings.Join(values, ", ")
 }
 
 func queryLatestEventPayload(t *testing.T, db *sql.DB, attemptID, eventType string) map[string]any {

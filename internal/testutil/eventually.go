@@ -29,7 +29,7 @@ func Eventually(t testing.TB, interval time.Duration, condition func() error) {
 			if lastErr == nil {
 				lastErr = fmt.Errorf("condition never succeeded")
 			}
-			t.Fatalf("condition not met within %s: %v", HangTimeout, lastErr)
+			t.Fatalf("condition not met within %s: %v\n\ngoroutines:\n%s", HangTimeout, lastErr, GoroutineStacks())
 		}
 
 		time.Sleep(interval)

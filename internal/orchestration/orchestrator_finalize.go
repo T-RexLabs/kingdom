@@ -100,6 +100,12 @@ func (o *orchestrationLoop) finalizeRunState(ctx context.Context, run runSnapsho
 	if summary.HasInFlight {
 		return nil
 	}
+	// The last plan node can finish after this pass advanced the plan, so a
+	// run whose nodes are all done may still be in plan review. The next pass
+	// brings the plan to its approval gate; only then may the run close.
+	if run.PlanState != "approved" {
+		return nil
+	}
 
 	_ = o.closeRunSessionLeases(ctx, run.RunID, now)
 
