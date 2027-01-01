@@ -47,5 +47,5 @@ func ListenLoopbackTCP(ctx context.Context) (net.Listener, error) {
 			return nil, err
 		}
 	}
-	return nil, fmt.Errorf("no authorized HTTPS broker port is available in %d–%d", windowsBrokerFirstPort, windowsBrokerLastPort)
+	return nil, fmt.Errorf("no authorized proxy port is available in %d–%d", windowsBrokerFirstPort, windowsBrokerLastPort)
 }

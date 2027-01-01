@@ -44,7 +44,7 @@ func TestParseHostRefusesWhatItCannotEnforce(t *testing.T) {
 		"user@example.com", "0.0.0.0:80", "[::]:80", "169.254.169.254", "metadata.google.internal",
 		"169.254.169.254.", "0.0.0.0.", "127.1", "2130706433", "0x7f000001", "10.0.0.0x1",
 		"fd00::1%en0", "[fd00::1%en0]:80", "fd00:ec2::254", "100.100.100.200", "224.0.0.1",
-		"255.255.255.255", "example.com:+80",
+		"255.255.255.255", "example.com:+80", "localhost:80", "127.0.0.1:443",
 	} {
 		if host, err := ParseHost(entry); err == nil {
 			t.Errorf("ParseHost(%q) = %q, want an error", entry, host.String())

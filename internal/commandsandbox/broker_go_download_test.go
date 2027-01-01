@@ -19,7 +19,7 @@ import (
 
 func TestLiveBrokerColdGoModuleDownload(t *testing.T) {
 	if os.Getenv("KINGDOM_TEST_LIVE_GO_DOWNLOAD") != "1" {
-		t.Skip("set KINGDOM_TEST_LIVE_GO_DOWNLOAD=1 to download the project modules through the HTTPS broker")
+		t.Skip("set KINGDOM_TEST_LIVE_GO_DOWNLOAD=1 to download the project modules through the command proxy")
 	}
 	repository := filepath.Join("..", "..")
 	// Limited reaches the package registries and nothing else.
@@ -48,7 +48,7 @@ func liveGoModuleDownload(t *testing.T, repository string, options Options) (goM
 	addresses, lookupErr := net.DefaultResolver.LookupNetIP(probe, "ip", moduleProxy+".")
 	finishProbe()
 	if lookupErr != nil || len(addresses) == 0 {
-		t.Skipf("the live HTTPS broker needs direct host DNS for %s", moduleProxy)
+		t.Skipf("the live command proxy needs direct host DNS for %s", moduleProxy)
 	}
 	root := t.TempDir()
 	for _, name := range []string{"go.mod", "go.sum"} {

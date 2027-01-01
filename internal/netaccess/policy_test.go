@@ -123,11 +123,14 @@ func TestResolveChecksEveryAddress(t *testing.T) {
 		"mapped.example":   {"::ffff:192.168.1.4"},
 		"metadata.example": {"169.254.169.254"},
 		"imds6.example":    {"fd00:ec2::254"},
+		"nat64.example":    {"64:ff9b::5db8:d822"},
+		"nat64-private":    {"64:ff9b::a00:5"},
 		"tailnet.example":  {"100.101.102.103"},
 		"self.example":     {"192.168.1.50"},
 		"dev.test":         {"127.0.0.1"},
+		"portless.example": {"127.0.0.1"},
 	}, "192.168.1.50")
-	policy := Policy{Level: Full, Allowed: hosts(t, "wiki.internal", "tailnet.example", "dev.test:5173", "imds6.example"), KingdomPorts: []int{47991}}
+	policy := Policy{Level: Full, Allowed: hosts(t, "wiki.internal", "tailnet.example", "dev.test:5173", "imds6.example", "portless.example"), KingdomPorts: []int{47991}}
 	for _, tc := range []struct {
 		host   string
 		port   int
@@ -139,9 +142,12 @@ func TestResolveChecksEveryAddress(t *testing.T) {
 		{"mapped.example", 443, "private address"},
 		{"metadata.example", 80, "link-local"},
 		{"imds6.example", 80, "metadata"},
+		{"nat64.example", 443, ""},
+		{"nat64-private", 443, "private address"},
 		{"tailnet.example", 443, ""},
 		{"self.example", 80, "this machine"},
 		{"dev.test", 5173, ""},
+		{"portless.example", 22, "this machine"},
 		{"localhost", 47991, "Kingdom"},
 		{"127.0.0.1", 22, "this machine"},
 		{"10.0.0.9", 80, "private address"},
@@ -154,6 +160,14 @@ func TestResolveChecksEveryAddress(t *testing.T) {
 		case tc.reason != "" && (err == nil || !strings.Contains(err.Error(), tc.reason)):
 			t.Errorf("Resolve(%s:%d) = %v, want a refusal naming %q", tc.host, tc.port, err, tc.reason)
 		}
+	}
+}
+
+func TestLocalhostIsTriedOnBothLoopbackAddresses(t *testing.T) {
+	policy := Policy{Level: Limited, Allowed: hosts(t, "localhost:3000")}
+	_, addresses, err := fakeDialer(nil).Resolve(context.Background(), policy, "localhost", 3000)
+	if err != nil || len(addresses) != 2 || addresses[0].String() != "127.0.0.1" || addresses[1].String() != "::1" {
+		t.Fatalf("addresses = %v, %v", addresses, err)
 	}
 }
 

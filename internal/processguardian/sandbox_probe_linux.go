@@ -73,7 +73,7 @@ func probeSandboxProxy(ctx context.Context, executable string) error {
 func checkLinuxSandboxProxy(unrelated string) error {
 	proxy, err := url.Parse(os.Getenv("HTTPS_PROXY"))
 	if err != nil || proxy.User == nil {
-		return fmt.Errorf("probe HTTPS proxy URL is missing or invalid")
+		return fmt.Errorf("probe proxy URL is missing or invalid")
 	}
 	password, _ := proxy.User.Password()
 	secret := "Basic " + base64.StdEncoding.EncodeToString([]byte(proxy.User.Username()+":"+password))

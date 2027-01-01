@@ -51,9 +51,9 @@ func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *te
 	for _, tc := range []struct{ platform, cause, want string }{
 		{"darwin", "process tracking was not verified: private_path", "find and stop every process"},
 		{"darwin", "process tracking was not verified: processes kept exiting: private_path", "too busy"},
-		{"darwin", "verify Seatbelt command broker: broker connection: private_path", "could not reach the local HTTPS broker"},
+		{"darwin", "verify Seatbelt command broker: broker connection: private_path", "could not reach the shell's network proxy"},
 		{"linux", "bwrap: setting up uid map: Permission denied: private_path", "permits unprivileged user namespaces"},
-		{"windows", "Windows ProcessContainer could not reach the packaged Kingdom HTTPS broker. Check the installed package and run InstallSandboxFirewall.ps1: private_path", "Run InstallSandboxFirewall.ps1"},
+		{"windows", "Windows ProcessContainer could not reach the packaged Kingdom network proxy. Check the installed package and run InstallSandboxFirewall.ps1: private_path", "Run InstallSandboxFirewall.ps1"},
 	} {
 		message := sandboxPreflightMessage(tc.platform, true, errors.New(tc.cause))
 		if !strings.Contains(message, tc.want) || strings.Contains(message, "private_path") {

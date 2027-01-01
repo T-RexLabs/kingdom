@@ -109,6 +109,10 @@ func loopbackHost(port int) (Host, error) {
 	if port == 0 {
 		return Host{}, errors.New("add the port your local app listens on, such as localhost:3000")
 	}
+	// A command's sandbox can't relay a privileged port on Linux.
+	if port < 1024 {
+		return Host{}, errors.New("a local app must listen on port 1024 or higher for agents to reach it")
+	}
 	return Host{Name: "localhost", Port: port}, nil
 }
 

@@ -189,7 +189,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		}
 		payload.Relays = append(payload.Relays, port)
 		payload.targets = append(payload.targets, linuxRelayTarget{network: "unix", address: spec.ProxySocket})
-		payload.Env = append(payload.Env, proxyEnvironment(spec.ProxyURL)...)
+		payload.Env = append(payload.Env, proxyEnvironment(spec.ProxyURL, true)...)
 	}
 	if payload.Env, err = appendSandboxVariables(payload.Env, spec.Variables); err != nil {
 		return nil, linuxSandboxPayload{}, nil, err

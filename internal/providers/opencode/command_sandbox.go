@@ -330,7 +330,7 @@ func (cfg commandSandboxConfig) kingdomCommandSandbox(ctx context.Context, netwo
 func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
 	endpoint, err := url.Parse(s.spec.ProxyURL)
 	if err != nil || endpoint.User == nil {
-		return errors.New("read the shell HTTPS broker endpoint")
+		return errors.New("read the shell proxy endpoint")
 	}
 	password, _ := endpoint.User.Password()
 	settings, err := os.CreateTemp(scratch, "maven-proxy-*.xml")

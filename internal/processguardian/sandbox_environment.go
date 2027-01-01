@@ -118,17 +118,20 @@ func appendSandboxVariables(environment, variables []string) ([]string, error) {
 	return environment, nil
 }
 
-// noProxy keeps clients' loopback traffic off the proxy: an allowed app on
-// this machine is reached directly, and the proxy refuses loopback anyway.
+// noProxy keeps clients' loopback traffic off the proxy where the sandbox
+// reaches allowed apps on this machine directly.
 const noProxy = "localhost,127.0.0.1,::1"
 
 // proxyEnvironment points a command's clients at its proxy, in both the
 // upper- and lower-case names different tools read, for http:// and https://.
-func proxyEnvironment(proxyURL string) []string {
-	return []string{
-		"HTTP_PROXY=" + proxyURL, "HTTPS_PROXY=" + proxyURL, "http_proxy=" + proxyURL, "https_proxy=" + proxyURL,
-		"NO_PROXY=" + noProxy, "no_proxy=" + noProxy,
+// Without direct loopback, as on Windows, allowed apps on this machine are
+// reached through the proxy too.
+func proxyEnvironment(proxyURL string, directLoopback bool) []string {
+	env := []string{"HTTP_PROXY=" + proxyURL, "HTTPS_PROXY=" + proxyURL, "http_proxy=" + proxyURL, "https_proxy=" + proxyURL}
+	if directLoopback {
+		env = append(env, "NO_PROXY="+noProxy, "no_proxy="+noProxy)
 	}
+	return env
 }
 
 // sandboxVariableNames are the variables some sandbox sets for every command,

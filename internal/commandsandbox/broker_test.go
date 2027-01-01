@@ -235,17 +235,18 @@ func TestBrokerRefusesThisMachineUnlessListed(t *testing.T) {
 	}
 }
 
+// A registry under Limited is reached only by TLS that names it.
 func TestBrokerDeniesADifferentTLSName(t *testing.T) {
 	var dials atomic.Int32
 	_, proxy := startTestBroker(t, t.Context(), Options{
-		Policy: limitedTo(t, approvedHost),
+		Policy: netaccess.Policy{Level: netaccess.Limited},
 		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) {
 			dials.Add(1)
 			return nil, errors.New("unexpected dial")
 		}},
 	})
-	for _, payload := range [][]byte{clientHello("other.example"), clientHelloWithECH(approvedHost)} {
-		connection := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), 200)
+	for _, payload := range [][]byte{clientHello("other.example"), clientHelloWithECH("registry.npmjs.org")} {
+		connection := openTestProxy(t, "tcp", proxy.Host, "CONNECT", "registry.npmjs.org:443", proxy.User.String(), 200)
 		if _, err := connection.Write(payload); err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +282,7 @@ func TestBrokerTunnelsOtherProtocols(t *testing.T) {
 	}
 }
 
-func TestBrokerAcceptsTLSWithoutServerNameForAnAddress(t *testing.T) {
+func TestBrokerTunnelsTLSToAnAddressUnderFull(t *testing.T) {
 	upstream, remote := net.Pipe()
 	defer remote.Close()
 	_, proxy := startTestBroker(t, t.Context(), Options{
@@ -472,4 +473,56 @@ func makeClientHello(hostname string, extraExtensions []byte) []byte {
 func tlsRecord(payload []byte) []byte {
 	record := binary.BigEndian.AppendUint16([]byte{22, 3, 1}, uint16(len(payload)))
 	return append(record, payload...)
+}
+
+// Under Limited, a tunnel to a host that isn't listed must be TLS naming that
+// host: a plain request through a registry's shared front end could name any
+// site it serves.
+func TestBrokerRefusesAPlainTunnelToAnUnlistedHostUnderLimited(t *testing.T) {
+	upstream, remote := net.Pipe()
+	defer remote.Close()
+	var dials atomic.Int32
+	_, proxy := startTestBroker(t, t.Context(), Options{
+		Policy: netaccess.Policy{Level: netaccess.Limited},
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) {
+			dials.Add(1)
+			return upstream, nil
+		}},
+	})
+	client := openTestProxy(t, "tcp", proxy.Host, "CONNECT", "registry.npmjs.org:80", proxy.User.String(), 200)
+	defer client.Close()
+	if _, err := client.Write([]byte("GET / HTTP/1.1\r\nHost: refused.example\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	if read, err := client.Read(make([]byte, 1)); read != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("a plain tunnel to a registry read %d %v, want EOF", read, err)
+	}
+	if dials.Load() != 0 {
+		t.Fatal("a plain tunnel to an unlisted host reached upstream")
+	}
+}
+
+// A listed host and Full tunnel at once, so a protocol whose server speaks
+// first, such as MySQL or SMTP, works.
+func TestBrokerTunnelsAtOnceWhenTheServerSpeaksFirst(t *testing.T) {
+	for name, policy := range map[string]netaccess.Policy{"listed": limitedTo(t, approvedHost), "full": {Level: netaccess.Full}} {
+		t.Run(name, func(t *testing.T) {
+			upstream, remote := net.Pipe()
+			defer remote.Close()
+			_, proxy := startTestBroker(t, t.Context(), Options{
+				Policy: policy,
+				dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) { return upstream, nil }},
+			})
+			client := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":3306", proxy.User.String(), 200)
+			defer client.Close()
+			go func() { _, _ = remote.Write([]byte("greeting")) }()
+			if err := client.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			greeting := make([]byte, len("greeting"))
+			if _, err := io.ReadFull(client, greeting); err != nil || string(greeting) != "greeting" {
+				t.Fatalf("the server's greeting never arrived: %q %v", greeting, err)
+			}
+		})
+	}
 }

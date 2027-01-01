@@ -6,11 +6,11 @@ import java.net.PasswordAuthentication;
 import java.net.URI;
 
 /**
- * Points a sandboxed JVM at the command's proxy, for https and plain http. JVMs
- * ignore HTTPS_PROXY
- * and take proxy credentials only from an Authenticator, so Kingdom loads this
- * agent through JAVA_TOOL_OPTIONS, which names only the agent: the JVM prints
- * that variable, so the credential stays in HTTPS_PROXY.
+ * Points a sandboxed JVM at the command's proxy, for https and plain http.
+ * JVMs ignore HTTPS_PROXY and take proxy credentials only from an
+ * Authenticator, so Kingdom loads this agent through JAVA_TOOL_OPTIONS, which
+ * names only the agent: the JVM prints that variable, so the credential stays
+ * in HTTPS_PROXY.
  *
  * <p>Modelled on Anthropic sandbox-runtime's proxy agent (Apache-2.0). Compiled
  * with --release 8 so every JVM a command starts can load it.

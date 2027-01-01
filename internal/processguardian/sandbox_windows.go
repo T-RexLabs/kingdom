@@ -216,7 +216,7 @@ func runWindowsSandboxProbe(useProxy bool) error {
 func startWindowsSandboxProxyProbe() (string, func(), error) {
 	listener, err := listenWindowsSandboxProbe()
 	if err != nil {
-		return "", nil, fmt.Errorf("listen for Windows sandbox HTTPS proxy probe: %w", err)
+		return "", nil, fmt.Errorf("listen for Windows sandbox proxy probe: %w", err)
 	}
 	server := &http.Server{
 		ReadHeaderTimeout: 3 * time.Second,
@@ -438,7 +438,7 @@ func windowsSandboxEnvironment(inherited, folders []string, proxyURL, windowsRoo
 	env = append(env, ShellLocaleEnvironment(inherited)...)
 	if proxyURL != "" {
 		// Windows names are case-insensitive, so the upper-case names are all.
-		for _, entry := range proxyEnvironment(proxyURL) {
+		for _, entry := range proxyEnvironment(proxyURL, false) {
 			if name, _, _ := strings.Cut(entry, "="); name == strings.ToUpper(name) {
 				env = append(env, entry)
 			}
@@ -528,7 +528,7 @@ func verifyWindowsSandboxProxy(command Command, endpoint string, securityEnviron
 	}
 	response, err := io.ReadAll(io.LimitReader(stdout, 32))
 	if err != nil || string(response) != "407" {
-		return errors.New("Windows ProcessContainer could not reach the packaged Kingdom HTTPS broker. Check the installed package and run InstallSandboxFirewall.ps1")
+		return errors.New("Windows ProcessContainer could not reach the packaged Kingdom network proxy. Check the installed package and run InstallSandboxFirewall.ps1")
 	}
 	return nil
 }

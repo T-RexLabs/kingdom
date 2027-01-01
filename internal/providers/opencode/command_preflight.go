@@ -22,7 +22,7 @@ func sandboxPreflightMessage(platform string, proxy bool, err error) string {
 		case strings.Contains(diagnostic, "uid map"), strings.Contains(diagnostic, "No permissions to create a new namespace"), strings.Contains(diagnostic, "unprivileged user namespaces"):
 			return "Bubblewrap could not create the user namespace for the shell sandbox. Use a Linux host that permits unprivileged user namespaces."
 		case proxy && strings.Contains(diagnostic, "namespace relay"):
-			return "Bubblewrap could not verify the connection to the approved HTTPS broker. Check that this host permits the sandbox network namespace and its local relay."
+			return "Bubblewrap could not verify the connection to the shell's network proxy. Check that this host permits the sandbox network namespace and its local relay."
 		default:
 			return "Bubblewrap could not verify the shell sandbox. Check that Bubblewrap 0.12 or newer is installed and that the host permits unprivileged user namespaces."
 		}
@@ -31,7 +31,7 @@ func sandboxPreflightMessage(platform string, proxy bool, err error) string {
 		case strings.Contains(diagnostic, "host endpoint denial was not verified"):
 			return "Seatbelt could not verify that the shell sandbox blocks other host network endpoints. Use a macOS host that supports the required network restrictions."
 		case strings.Contains(diagnostic, "broker connection"):
-			return "The Seatbelt shell sandbox could not reach the local HTTPS broker. Check local network restrictions on this macOS host and retry."
+			return "The Seatbelt shell sandbox could not reach the shell's network proxy. Check local network restrictions on this macOS host and retry."
 		case strings.Contains(diagnostic, "processes kept exiting"), strings.Contains(diagnostic, "did not stop"):
 			return "This Mac was too busy to verify the shell sandbox. Retry the step when it has less to do."
 		case strings.Contains(diagnostic, "process tracking was not verified"):
@@ -46,9 +46,9 @@ func sandboxPreflightMessage(platform string, proxy bool, err error) string {
 	case "windows":
 		switch {
 		case strings.Contains(diagnostic, "requires launching Kingdom from its installed Windows package"), strings.Contains(diagnostic, "requires the Kingdom.CLI package identity"):
-			return "The Windows shell sandbox cannot use the approved HTTPS broker from an unpackaged process. Launch Kingdom from its installed Windows package and retry."
+			return "The Windows shell sandbox cannot use the shell's network proxy from an unpackaged process. Launch Kingdom from its installed Windows package and retry."
 		case proxy && strings.Contains(diagnostic, "InstallSandboxFirewall.ps1"):
-			return "The Windows shell sandbox could not reach the approved HTTPS broker. Run InstallSandboxFirewall.ps1 for the installed Kingdom package and retry."
+			return "The Windows shell sandbox could not reach the shell's network proxy. Run InstallSandboxFirewall.ps1 for the installed Kingdom package and retry."
 		case proxy:
 			return "Windows ProcessContainer could not verify approved HTTPS access. Use a serviced Windows 11 host with PSEC 1.1 and launch Kingdom from its installed package after running InstallSandboxFirewall.ps1."
 		default:

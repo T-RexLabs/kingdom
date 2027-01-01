@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -81,7 +80,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
-		return nil, fmt.Errorf("generate HTTPS proxy credential: %w", err)
+		return nil, fmt.Errorf("generate proxy credential: %w", err)
 	}
 	password := hex.EncodeToString(secret)
 
@@ -92,7 +91,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	if opts.SocketDir != "" {
 		socketDir, err = os.MkdirTemp(opts.SocketDir, "sp-")
 		if err != nil {
-			return nil, fmt.Errorf("create HTTPS proxy socket directory: %w", err)
+			return nil, fmt.Errorf("create proxy socket directory: %w", err)
 		}
 		socketPath = filepath.Join(socketDir, "proxy.sock")
 		listener, err = net.Listen("unix", socketPath)
@@ -103,7 +102,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 		if socketDir != "" {
 			_ = os.RemoveAll(socketDir)
 		}
-		return nil, fmt.Errorf("listen for sandbox HTTPS proxy: %w", err)
+		return nil, fmt.Errorf("listen for sandbox proxy: %w", err)
 	}
 	proxyAddress := listener.Addr().String()
 	if socketPath != "" {
@@ -136,7 +135,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 func (b *Broker) DuplicateReservation() (listener, portHold *os.File, err error) {
 	tcp, ok := b.listener.(*net.TCPListener)
 	if !ok {
-		return nil, nil, fmt.Errorf("sandbox HTTPS proxy does not listen on TCP")
+		return nil, nil, fmt.Errorf("sandbox proxy does not listen on TCP")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -145,13 +144,13 @@ func (b *Broker) DuplicateReservation() (listener, portHold *os.File, err error)
 	}
 	listener, err = duplicateTCPListener(tcp)
 	if err != nil {
-		return nil, nil, fmt.Errorf("reserve sandbox HTTPS proxy address: %w", err)
+		return nil, nil, fmt.Errorf("reserve sandbox proxy address: %w", err)
 	}
 	if b.portHold != nil {
 		portHold, err = duplicatePortHold(b.portHold)
 		if err != nil {
 			_ = listener.Close()
-			return nil, nil, fmt.Errorf("reserve sandbox HTTPS proxy port: %w", err)
+			return nil, nil, fmt.Errorf("reserve sandbox proxy port: %w", err)
 		}
 	}
 	return listener, portHold, nil
@@ -191,9 +190,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	b.forward(w, request)
 }
 
-// tunnelRequest opens a CONNECT tunnel to any port of an allowed host. A
-// tunnel that starts a TLS handshake must name the same host, so a shared
-// address can't reach a host the policy refused.
+// tunnelRequest opens a CONNECT tunnel to any port of an allowed host.
 func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	if request.ContentLength != 0 || len(request.TransferEncoding) != 0 {
 		http.Error(w, "a CONNECT request has no body", http.StatusBadRequest)
@@ -231,11 +228,13 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil || buffered.Flush() != nil {
 		return
 	}
+	// Under Limited, a host that isn't listed, such as a registry, is reached
+	// only by TLS that names it: a plain request through its shared front end
+	// could name any site that front end serves. A listed host, and every host
+	// under Full, tunnels at once, so a server that speaks first works.
 	var first []byte
-	if start, err := buffered.Reader.Peek(1); err != nil {
-		return
-	} else if start[0] == tlsHandshakeRecord {
-		if first, err = readApprovedClientHello(buffered.Reader, serverNameFor(host)); err != nil {
+	if b.policy.Level == netaccess.Limited && !decision.Listed {
+		if first, err = readApprovedClientHello(buffered.Reader, strings.TrimSuffix(strings.ToLower(host), ".")); err != nil {
 			return
 		}
 	}
@@ -247,8 +246,10 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	if err := upstream.SetWriteDeadline(deadline); err != nil {
 		return
 	}
-	if _, err := upstream.Write(first); err != nil {
-		return
+	if len(first) > 0 {
+		if _, err := upstream.Write(first); err != nil {
+			return
+		}
 	}
 	if client.SetDeadline(time.Time{}) != nil || upstream.SetWriteDeadline(time.Time{}) != nil {
 		return
@@ -319,15 +320,6 @@ func splitHostPort(value string, defaultPort int) (string, int, error) {
 	return host, port, nil
 }
 
-// serverNameFor is the TLS server name a client sends for host: the name
-// itself, or none for an IP address (RFC 6066).
-func serverNameFor(host string) string {
-	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		return ""
-	}
-	return strings.TrimSuffix(strings.ToLower(host), ".")
-}
-
 func (b *Broker) authorized(values []string) bool {
 	if len(values) != 1 {
 		return false
@@ -357,8 +349,6 @@ func (b *Broker) untrack(connection net.Conn) {
 	defer b.mu.Unlock()
 	delete(b.connections, connection)
 }
-
-const tlsHandshakeRecord = 22
 
 // readApprovedClientHello validates the first TLS handshake before forwarding
 // anything to the approved peer. It preserves the exact TLS records for replay.

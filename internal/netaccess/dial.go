@@ -35,7 +35,8 @@ func (d Dialer) Resolve(ctx context.Context, policy Policy, host string, port in
 	if addr, err := netip.ParseAddr(requestName(host)); err == nil {
 		addresses = []netip.Addr{addr}
 	} else if name := requestName(host); name == "localhost" {
-		addresses = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+		// An app may listen on either loopback address.
+		addresses = []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.IPv6Loopback()}
 	} else {
 		if addresses, err = d.lookup(ctx, name); err != nil || len(addresses) == 0 {
 			return decision, nil, fmt.Errorf("%s could not be found: %w", host, ErrUnreachable)
@@ -93,7 +94,7 @@ func checkAddress(policy Policy, decision Decision, address netip.Addr, port int
 		if slices.Contains(policy.KingdomPorts, port) {
 			return "it's Kingdom's own port"
 		}
-		if !decision.Listed {
+		if !decision.PortListed {
 			return "it resolves to this machine: add it to Allowed Hosts with its port"
 		}
 	case !publicAddress(address) && !decision.Listed:
@@ -156,9 +157,18 @@ var reservedAddresses = []netip.Prefix{
 	netip.MustParsePrefix("3fff::/20"),
 }
 
-var publicIPv6 = netip.MustParsePrefix("2000::/3")
+var (
+	publicIPv6 = netip.MustParsePrefix("2000::/3")
+	// nat64 is the well-known NAT64 prefix, behind which a DNS64 network
+	// gives an IPv4-only host an IPv6 address holding its IPv4 one.
+	nat64 = netip.MustParsePrefix("64:ff9b::/96")
+)
 
 func publicAddress(address netip.Addr) bool {
+	if nat64.Contains(address) {
+		embedded := address.As16()
+		return publicAddress(netip.AddrFrom4([4]byte(embedded[12:])))
+	}
 	if !address.IsGlobalUnicast() || address.IsPrivate() || (address.Is6() && !publicIPv6.Contains(address)) {
 		return false
 	}

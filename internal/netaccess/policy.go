@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Level is a run's or planner chat's Internet Access.
+// Level is a run's Internet Access.
 type Level string
 
 const (
@@ -57,9 +57,11 @@ type Policy struct {
 type Decision struct {
 	Allowed bool
 	Reason  string
-	// Listed is a host on the Allowed Hosts, which alone may resolve to this
-	// machine or a private network.
-	Listed bool
+	// Listed is a host on the Allowed Hosts, which alone may resolve to a
+	// private network. PortListed is one whose entry names its port, which
+	// alone may resolve to this machine: an entry without a port would open
+	// every local port.
+	Listed, PortListed bool
 }
 
 // Decide checks a requested host and port against the level and the list.
@@ -73,7 +75,7 @@ func (p Policy) Decide(host string, port int) Decision {
 	}
 	for _, entry := range p.Allowed {
 		if entry.Matches(host, port) {
-			return Decision{Allowed: true, Listed: true}
+			return Decision{Allowed: true, Listed: true, PortListed: entry.Port != 0}
 		}
 	}
 	switch {

@@ -279,9 +279,9 @@ func execSandboxedUnixGate(spec wireSpec, execStatus *os.File) error {
 		probeErr := probeSeatbeltLaunchNetwork(ctx, argv, env, address)
 		cancel()
 		if probeErr != nil {
-			return fmt.Errorf("loopback HTTPS broker is unavailable on this macOS host: %w", probeErr)
+			return fmt.Errorf("loopback network proxy is unavailable on this macOS host: %w", probeErr)
 		}
-		env = append(env, proxyEnvironment(proxy)...)
+		env = append(env, proxyEnvironment(proxy, true)...)
 	}
 	if env, err = appendSandboxVariables(env, spec.Command.Sandbox.Variables); err != nil {
 		return err
