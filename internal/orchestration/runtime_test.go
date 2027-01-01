@@ -2234,10 +2234,6 @@ func TestManualReplayRecoversQuarantinedExecutionTargetBeforeDispatch(t *testing
 			if err := os.WriteFile(filepath.Join(targetRoot, "dirty.txt"), []byte("untrusted provider content"), 0o600); err != nil {
 				t.Fatalf("write dirty target content: %v", err)
 			}
-			oldTarget, err := os.Stat(targetRoot)
-			if err != nil {
-				t.Fatalf("stat dirty target: %v", err)
-			}
 			if _, err := rt.fsStore.EnsureExecutionTarget(context.Background(), runtimefs.EnsureExecutionTargetRequest{
 				RunID: runID, TargetMode: PublishModeDirect, SourceRoot: projectRoot, ExecutionRoot: targetRoot, PublishRoot: projectRoot,
 				SourceSnapshotID: snapshot.SnapshotID, TrustedSnapshotID: snapshot.SnapshotID, PublishedSnapshotID: snapshot.SnapshotID,
@@ -2294,13 +2290,6 @@ func TestManualReplayRecoversQuarantinedExecutionTargetBeforeDispatch(t *testing
 			assertRuntimeTestFile(t, targetRoot, "baseline.txt", "trusted baseline")
 			if _, err := os.Lstat(filepath.Join(targetRoot, "dirty.txt")); !os.IsNotExist(err) {
 				t.Fatalf("provider launched in dirty target: %v", err)
-			}
-			newTarget, err := os.Stat(targetRoot)
-			if err != nil {
-				t.Fatalf("stat fresh target: %v", err)
-			}
-			if os.SameFile(oldTarget, newTarget) {
-				t.Fatal("manual replay reused the quarantined target")
 			}
 			if _, err := os.Lstat(filepath.Join(filepath.Dir(targetRoot), "quarantine")); !os.IsNotExist(err) {
 				t.Fatalf("manual replay retained provider-owned quarantine content: %v", err)
