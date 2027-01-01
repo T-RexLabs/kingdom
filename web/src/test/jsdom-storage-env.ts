@@ -1,4 +1,4 @@
-import { builtinEnvironments, type Environment } from "vitest/environments";
+import { builtinEnvironments, type Environment } from "vitest/runtime";
 
 /**
  * jsdom, with `localStorage` and `sessionStorage` intact.
@@ -17,7 +17,7 @@ import { builtinEnvironments, type Environment } from "vitest/environments";
  */
 const jsdomWithStorage = {
   name: "jsdom-storage",
-  transformMode: "web",
+  viteEnvironment: "client",
   async setup(global, options) {
     delete (global as Record<string, unknown>).localStorage;
     delete (global as Record<string, unknown>).sessionStorage;
