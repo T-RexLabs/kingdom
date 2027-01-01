@@ -7,6 +7,8 @@ import type { ActivityGap } from "@/api/activity-history";
 import { MarkdownBlock } from "@/components/ui/markdown-block";
 import { activityToolBadge, activityToolSummary, type ActivityToolBadge } from "./activity-tool-summary";
 import { useActivityCapture } from "./activity-capture-model";
+import { blockedHostsLabel, useActivityNetwork } from "./activity-network-model";
+import { ActivityNetworkList } from "./activity-network";
 import type { ActivityContent, ActivityItem } from "./activity-view";
 import { CaptureThumbnail } from "./capture-thumbnail";
 import {
@@ -227,6 +229,8 @@ function ActivityHistoryRow({
 }) {
   const badge = item.kind === "tool" ? activityToolBadge(item.toolStatus, hasEnded) : undefined;
   const shot = useActivityCapture(item);
+  const network = useActivityNetwork(item);
+  const blocked = blockedHostsLabel(network);
   if (item.kind === "thinking") {
     return <div data-activity-event={item.eventId} className="py-2">
       <ActivityContentReader label="Provider Reasoning" presentation="reasoning" content={item.reasoningContent ?? { availability: "not_provided" }} open={expanded.row ?? false} onOpenChange={(open) => setExpanded("row", open)} />
@@ -254,6 +258,7 @@ function ActivityHistoryRow({
               {badge.label}
             </span>
           )}
+          {blocked && <span className="ml-2 text-xs text-status-failed">{blocked}</span>}
         </summary>
         {expanded.row && (
           <div className="space-y-3 py-3 pl-4">
@@ -278,6 +283,7 @@ function ActivityHistoryRow({
                   onOpenChange={(open) => setExpanded("output", open)}
                   content={item.outputContent ?? { availability: "not_provided" }}
                 />
+                {network.length > 0 && <ActivityNetworkList hosts={network} />}
               </>
             ) : null}
             {item.kind === "progress" && item.detail ? (

@@ -85,4 +85,29 @@ describe("applyRunStreamEvent activity routing", () => {
     applyRunStreamEvent(qc, "run-1", tool("evt-done", "showcase_publish", "completed"));
     expect(showcaseRefetches()).toBe(1);
   });
+
+  it("refetches the run's network hosts when a command finishes, and only then", () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    const tool = (id: string, name: string, status: string) =>
+      sseEvent(id, {
+        event_type: "attempt.activity",
+        event_id: id,
+        created_at: "2026-06-14T10:00:00Z",
+        attempt_id: "run-1:node-a:1",
+        kind: "kingdom.tool", sequence: 7, activity_id: `part-${id}`, label: "npm install",
+        tool_call_id: "call-1", tool_name: name, tool_status: status,
+        input: { availability: "not_provided" }, output: { availability: "not_provided" },
+        reasoning: { availability: "not_provided" }, message: { availability: "not_provided" },
+      });
+    const networkRefetches = () =>
+      invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(runQueryKeys.network("run-1"))).length;
+
+    applyRunStreamEvent(qc, "run-1", tool("evt-running", "shell", "running"));
+    applyRunStreamEvent(qc, "run-1", tool("evt-read", "read", "completed"));
+    expect(networkRefetches()).toBe(0);
+    applyRunStreamEvent(qc, "run-1", tool("evt-done", "shell", "completed"));
+    applyRunStreamEvent(qc, "run-1", tool("evt-failed", "shell", "failed"));
+    expect(networkRefetches()).toBe(2);
+  });
 });

@@ -13,6 +13,7 @@ import { appendLiveTimelineEvent } from "./run-live-timeline";
 import { appendLiveRunActivity } from "./run-live-activity";
 import { parseActivityEvent } from "@/features/activity/activity-view";
 import { isPageCallFinished, isScreenshotTaken } from "@/features/activity/activity-capture-model";
+import { isCommandFinished } from "@/features/activity/activity-network-model";
 import { isShowcasePublished, mayDeclarePreview } from "@/features/preview/preview-model";
 import { liveExecutionLabel, patchLiveExecutionProjection } from "./run-live-execution-projection";
 import {
@@ -321,6 +322,11 @@ function routeLiveRunActivity(
 	// A screenshot is kept with its receipt, before the tool reports it done.
 	if (isScreenshotTaken(item)) {
 		invalidateRunQuerySurfaces(queryClient, runId, ["captures"]);
+	}
+	// A command's hosts are kept with its completion, before the tool reports
+	// it done.
+	if (isCommandFinished(item)) {
+		invalidateRunQuerySurfaces(queryClient, runId, ["network"]);
 	}
 	// A finished page call has opened or moved its agent's page.
 	if (isPageCallFinished(item)) {
