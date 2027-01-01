@@ -32,6 +32,7 @@ func awaitFile(t *testing.T, path string) {
 }
 
 func TestFileToolChecksItsPathAfterARunningCommandHasEnded(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	writeFile(t, "own", bound.workspace, "target", "a.txt")
@@ -57,6 +58,7 @@ func TestFileToolChecksItsPathAfterARunningCommandHasEnded(t *testing.T) {
 }
 
 func TestCommandWaitsForAdmittedFileTools(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	g := &gateway{authority: bound.authority, commands: bridge}
@@ -101,6 +103,7 @@ func TestCommandWaitsForAdmittedFileTools(t *testing.T) {
 }
 
 func TestWaitingForATurnEndsWithItsCaller(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	grant, err := bridge.admitFileTool(context.Background(), fileCall(bound, "call-1"), []string{"."})
@@ -124,6 +127,7 @@ func TestWaitingForATurnEndsWithItsCaller(t *testing.T) {
 }
 
 func TestFileToolsStayClosedAfterACommandThatMayStillRun(t *testing.T) {
+	t.Parallel()
 	var turns workspaceTurns
 	for range 2 {
 		if err := turns.take(context.Background(), shellCommands); err != nil {
@@ -156,6 +160,7 @@ func (unprovedGuardian) Start(context.Context, processguardian.Command, processg
 }
 
 func TestCommandWithoutProofOfItsStopClosesFileTools(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	bridge.runner = unprovedGuardian{}
@@ -170,6 +175,7 @@ func TestCommandWithoutProofOfItsStopClosesFileTools(t *testing.T) {
 }
 
 func TestRefusedCommandGivesUpItsTurn(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	call := shellCall(bound, "call-shell", "true")
@@ -185,6 +191,7 @@ func TestRefusedCommandGivesUpItsTurn(t *testing.T) {
 }
 
 func TestFileToolGivesUpItsTurnWhenItsReceiptCannotBeRecorded(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	g := &gateway{authority: bound.authority, commands: bridge}
@@ -204,6 +211,7 @@ func TestFileToolGivesUpItsTurnWhenItsReceiptCannotBeRecorded(t *testing.T) {
 }
 
 func TestCommandDoesNotStartAfterItsRequestEndedWhileWaiting(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	registration := bridge.registration(bound.identity)
@@ -228,6 +236,7 @@ func TestCommandDoesNotStartAfterItsRequestEndedWhileWaiting(t *testing.T) {
 }
 
 func TestGatewayRefusesAFileToolOutsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	for name, paths := range map[string]any{"outside": []string{"a.txt", "../b.txt"}, "unreported": nil} {

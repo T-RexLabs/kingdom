@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -61,6 +62,7 @@ func TestArtifactInventoryUsesOnePublicationSnapshot(t *testing.T) {
 }
 
 func TestArtifactContentBaselinePreservesChunkedBytes(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
 	body := bytes.Repeat([]byte("m"), (2<<20)+7)

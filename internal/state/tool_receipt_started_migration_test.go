@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
 // A receipt says whether its tool started. The rename keeps every receipt, and
 // the table's checks and immutable receipts follow the new name.
 func TestToolReceiptStartedMigrationKeepsEveryReceipt(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)

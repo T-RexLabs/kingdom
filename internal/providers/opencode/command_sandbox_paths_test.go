@@ -13,6 +13,7 @@ import (
 )
 
 func TestShellSandboxTrustOverlapUsesFilesystemIdentity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	workspace := filepath.Join(root, "Workspace")
 	if err := os.Mkdir(workspace, 0o700); err != nil {
@@ -34,6 +35,7 @@ func TestShellSandboxTrustOverlapUsesFilesystemIdentity(t *testing.T) {
 }
 
 func TestOpenCodeRejectsToolchainContainingProtectedPaths(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		env  func(toolchain string) string
@@ -66,6 +68,7 @@ func TestOpenCodeRejectsToolchainContainingProtectedPaths(t *testing.T) {
 }
 
 func TestOpenCodeGlobalPathsUseEffectiveChildHomeAndXDGDirectories(t *testing.T) {
+	t.Parallel()
 	workDir := t.TempDir()
 	home := t.TempDir()
 	childHome := "HOME"
@@ -95,6 +98,7 @@ func TestOpenCodeGlobalPathsUseEffectiveChildHomeAndXDGDirectories(t *testing.T)
 }
 
 func TestOpenCodeGlobalPathsUseWindowsDriveDirectories(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("requires Windows path semantics")
 	}
@@ -111,6 +115,7 @@ func TestOpenCodeGlobalPathsUseWindowsDriveDirectories(t *testing.T) {
 }
 
 func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows shells use only the configured toolchain folders")
 	}
@@ -170,6 +175,7 @@ func TestOpenCodeShellsSearchTheToolsOnKingdomsPath(t *testing.T) {
 }
 
 func TestOpenCodeShellAccessLeavesOutOverlappingAndRemovedPathFolders(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +215,7 @@ func TestOpenCodeShellAccessLeavesOutOverlappingAndRemovedPathFolders(t *testing
 }
 
 func TestOpenCodeRejectsProtectedPathOverRunHomes(t *testing.T) {
+	t.Parallel()
 	homes := testRunHomesRoot(t)
 	root := t.TempDir()
 	_, err := NewService(ServiceConfig{RunHomesRoot: homes,
@@ -224,6 +231,7 @@ func TestOpenCodeRejectsProtectedPathOverRunHomes(t *testing.T) {
 }
 
 func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -281,6 +289,7 @@ func TestOpenCodeShellAccessGrantsToolchainsAndSeedsRunHomes(t *testing.T) {
 // is left out with its shims, so a command finds the next match on PATH
 // instead of a shim it can't run.
 func TestOpenCodeShellAccessDropsShimsWithTheirManager(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

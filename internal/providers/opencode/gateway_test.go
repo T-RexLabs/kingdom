@@ -64,6 +64,7 @@ func admission(bound *boundRun, callID string) map[string]any {
 }
 
 func TestGatewayRequiresTheServiceCredential(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	for name, token := range map[string]string{"missing": "", "wrong": "not-the-token"} {
@@ -86,6 +87,7 @@ func TestGatewayRequiresTheServiceCredential(t *testing.T) {
 }
 
 func TestGatewayAdmitsOnceAndReportsReceipts(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	status, grant := g.post(t, "/v1/tool/admit", g.token, admission(bound, "call-1"))
@@ -108,6 +110,7 @@ func TestGatewayAdmitsOnceAndReportsReceipts(t *testing.T) {
 }
 
 func TestGatewayRefusesWorkOutsideTheBoundRequest(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	foreign := admission(bound, "call-1")
@@ -131,6 +134,7 @@ func TestGatewayRefusesWorkOutsideTheBoundRequest(t *testing.T) {
 }
 
 func TestRecoverReceiptsDeliversPersistedReceiptsOnce(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	ctx := context.Background()
 	grant, err := bound.authority.AdmitTool(ctx, providerrequest.ToolCall{Identity: bound.identity, MessageID: "msg_assistant", CallID: "call-1", Tool: "write", Input: json.RawMessage(`{"path":"a.txt"}`)})
@@ -165,6 +169,7 @@ func TestRecoverReceiptsDeliversPersistedReceiptsOnce(t *testing.T) {
 }
 
 func TestRecoverReceiptsKeepsReceiptsItCannotDeliver(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	outbox := t.TempDir()
 	started := true
@@ -185,6 +190,7 @@ func TestRecoverReceiptsKeepsReceiptsItCannotDeliver(t *testing.T) {
 }
 
 func TestPluginIsInstalledAsALocalPackageAndIsTheOnlyPlugin(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runtimeRoot := filepath.Join(root, "runtime")
 	directory := filepath.Join(runtimeRoot, "plugin")
@@ -216,6 +222,7 @@ func TestPluginIsInstalledAsALocalPackageAndIsTheOnlyPlugin(t *testing.T) {
 }
 
 func TestRecoverReceiptsForOneRequestIgnoresAnotherRequestsReceipts(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	outbox := t.TempDir()
 	started := true
@@ -233,6 +240,7 @@ func TestRecoverReceiptsForOneRequestIgnoresAnotherRequestsReceipts(t *testing.T
 // A call that outlasts the heartbeat keeps its connection busy with newlines,
 // and its body is still one JSON value, a refusal included.
 func TestGatewayHeartbeatKeepsALongCallAlive(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	g.heartbeat = 20 * time.Millisecond
@@ -281,6 +289,7 @@ func showcasePublish(bound *boundRun, callID, title string) map[string]any {
 // A showcase is published in the call that admits it, and the agent is told
 // which version it made. A refusal reaches the agent as the tool's failure.
 func TestGatewayPublishesShowcases(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	status, result := g.post(t, "/v1/showcase/publish", g.token, showcasePublish(bound, "call-1", "Mockup"))
@@ -313,6 +322,7 @@ func TestGatewayPublishesShowcases(t *testing.T) {
 
 // A tool Kingdom runs is never granted as if OpenCode ran it.
 func TestGatewayGrantsOnlyOpenCodeToolsForOpenCodeToRun(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	call := admission(bound, "call-1")
@@ -389,6 +399,7 @@ func grantOutcome(t *testing.T, bound *boundRun, callID string) string {
 // and receipted with how it ended. A replay is never run again, and only page
 // tools go this way.
 func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	if status, refused := g.post(t, "/v1/page/invoke", g.token, pageCallBody(bound, "call-0", agenttools.PageOpen)); status != http.StatusConflict || refused["error"] != "page tools are not available" {
@@ -429,6 +440,7 @@ func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
 // A screenshot's capture is kept with its call's receipt, and the model is
 // sent its image.
 func TestGatewayKeepsAScreenshotWithItsReceipt(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	capture := []byte("\x89PNG fake capture")
@@ -464,6 +476,7 @@ func TestGatewayKeepsAScreenshotWithItsReceipt(t *testing.T) {
 // A screenshot Kingdom can't keep fails its call: the receipt says so, no
 // capture is left, and the agent is told why.
 func TestGatewayFailsAScreenshotItCannotKeep(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	g := newTestGateway(t, bound)
 	g.servePages(&fakePages{result: agentbrowser.Result{
@@ -490,6 +503,7 @@ func TestGatewayFailsAScreenshotItCannotKeep(t *testing.T) {
 // tools, and keeps its screenshots as its own. It cannot open a page without
 // naming a run, and a run's agents cannot use the run tools.
 func TestGatewayLetsThePlannerLookAtRuns(t *testing.T) {
+	t.Parallel()
 	planner := newBoundPlanner(t)
 	g := newTestGateway(t, planner)
 	pages, runs := &fakePages{}, &fakeRuns{}

@@ -13,6 +13,7 @@ import (
 // version it made, the call is admitted and receipted in Kingdom, and the
 // request settles like any other.
 func TestStockShowcaseIsPublishedAndMatched(t *testing.T) {
+	t.Parallel()
 	script := fakeToolScript(fakeToolCall{Name: "showcase_publish", Input: map[string]any{"title": "Mockup", "html": "<!doctype html><p>Hello</p>"}})
 	for _, owner := range []string{"planning", "run"} {
 		t.Run(owner, func(t *testing.T) {

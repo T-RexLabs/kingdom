@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
 // A cancellation that waited for an operator to recover missing guardian
 // evidence waits for quiescence again, which Kingdom's own proof now resumes.
 func TestOrphanedCommandMigrationReturnsQuarantinedCancellationsToQuiescence(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)

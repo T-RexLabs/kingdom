@@ -73,6 +73,7 @@ func sweepTarget(client *Client, tracked ...string) *serviceStart {
 }
 
 func TestRemoveSessionsDeletesWhatTheLedgerReleasesExceptTrackedSessions(t *testing.T) {
+	t.Parallel()
 	client, deleted := sessionServer(t, []string{"ses_done", "ses_kept"}, nil)
 	ledger := &recordingLedger{removable: []string{"ses_done", "ses_kept", "ses_gone"}}
 	if err := removeSessions(context.Background(), sweepTarget(client, "ses_kept"), ledger); err != nil {
@@ -88,6 +89,7 @@ func TestRemoveSessionsDeletesWhatTheLedgerReleasesExceptTrackedSessions(t *test
 }
 
 func TestRemoveSessionsKeepsARefusedSessionOwedAndRemovesTheRest(t *testing.T) {
+	t.Parallel()
 	client, _ := sessionServer(t, []string{"ses_a", "ses_c"}, []string{"ses_b"})
 	ledger := &recordingLedger{removable: []string{"ses_a", "ses_b", "ses_c"}}
 	err := removeSessions(context.Background(), sweepTarget(client), ledger)
@@ -100,6 +102,7 @@ func TestRemoveSessionsKeepsARefusedSessionOwedAndRemovesTheRest(t *testing.T) {
 }
 
 func TestRemoveSessionsStopsWhenTheServerIsUnreachable(t *testing.T) {
+	t.Parallel()
 	client, err := NewClient("http://127.0.0.1:1", "secret")
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +117,7 @@ func TestRemoveSessionsStopsWhenTheServerIsUnreachable(t *testing.T) {
 }
 
 func TestRemoveSessionsRecordsDeletionsInBatches(t *testing.T) {
+	t.Parallel()
 	var ids []string
 	for i := range sessionRemovalBatch + 1 {
 		ids = append(ids, fmt.Sprintf("ses_%03d", i))

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -52,6 +53,7 @@ func TestExternalCommentCaptureRejectsChangedReplayAtomically(t *testing.T) {
 }
 
 func TestCompleteCommentBaselinePreservesSnapshotProvenance(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Open(t)
 	ctx := context.Background()
 	store := NewExternalStore(db)

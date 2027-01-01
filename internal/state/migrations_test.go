@@ -14,6 +14,7 @@ import (
 
 	"kingdom/internal/bootstrapassets"
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 
 	_ "modernc.org/sqlite"
@@ -21,6 +22,7 @@ import (
 
 func TestMigrationBaselineSchema(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Open(t)
 
@@ -182,6 +184,7 @@ func TestMigrationBaselineSchema(t *testing.T) {
 
 func TestMigrationBaselineContainsRecoveryLeaseAndResponseWorkspaceCleanupFields(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	raw, err := dbmigrations.Read("0001_initial_schema.up.sql")
 	if err != nil {
@@ -205,6 +208,7 @@ func TestMigrationBaselineContainsRecoveryLeaseAndResponseWorkspaceCleanupFields
 
 func TestMigrationRunSearchProjectionMaintainedByTriggers(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Open(t)
 
@@ -261,6 +265,7 @@ func TestMigrationRunSearchProjectionMaintainedByTriggers(t *testing.T) {
 
 func TestMigrationConstraints(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
@@ -702,6 +707,7 @@ func TestMigrationConstraints(t *testing.T) {
 
 func TestMigrationStatusQueryIndexes(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Open(t)
 	seedMinimumGraph(t, db)
@@ -876,6 +882,7 @@ func TestBootstrapMigrationScaffoldMatchesCanonicalMigrations(t *testing.T) {
 
 func TestFreshDatabaseGetsFinalExternalSchema(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Empty(t)
 	names, err := dbmigrations.List()
@@ -988,6 +995,7 @@ func TestFreshDatabaseGetsFinalExternalSchema(t *testing.T) {
 
 func TestFreshDatabaseGetsFencedResumableManagedWorktreeCleanupSchema(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Empty(t)
 	names, err := dbmigrations.List()
@@ -1035,6 +1043,7 @@ func TestFreshDatabaseGetsFencedResumableManagedWorktreeCleanupSchema(t *testing
 
 func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	load := func(t *testing.T, names ...string) []dbmigrations.Migration {
 		t.Helper()
@@ -1301,6 +1310,7 @@ func TestApplySQLMigrationsBaselineOnly(t *testing.T) {
 
 func TestApplySQLMigrationsValidatesHistoryBeforeChanges(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 	ctx := context.Background()
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	first := dbmigrations.Migration{Name: "0001_example.up.sql", SQL: []byte(`CREATE TABLE example (id TEXT PRIMARY KEY)`)}

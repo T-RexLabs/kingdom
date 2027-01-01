@@ -8,6 +8,7 @@ import (
 
 	"kingdom/internal/dbmigrations"
 	"kingdom/internal/idempotency"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -15,6 +16,7 @@ import (
 // start it at zero instead (testdb), so this is checked on a real migration.
 func TestMigrationStartsRetentionClockWhenTheDatabaseIsCreated(t *testing.T) {
 	t.Parallel()
+	testutil.SkipSingleGoroutineUnderRace(t)
 
 	db := testdb.Empty(t)
 	before := time.Now().Unix()

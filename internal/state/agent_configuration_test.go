@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -180,6 +181,7 @@ func TestAgentConfigurationSnapshotsStayPinnedForRunsAndPlanningSessions(t *test
 const agentSettingsMigration = "0005_agent_voice_and_guidance.up.sql"
 
 func TestAgentConfigurationMigrationDoesNotFabricatePromptSnapshots(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	names, err := dbmigrations.List()

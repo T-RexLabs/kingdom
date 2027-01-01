@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -15,6 +16,7 @@ import (
 // workspace. Tool names are left to Kingdom's tool registry, and a grant's
 // identity, now with its workspace flag, and its receipt stay immutable.
 func TestToolGrantsMigrationRecordsWhetherEachGrantCanChangeTheWorkspace(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)

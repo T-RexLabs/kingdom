@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
@@ -13,6 +14,7 @@ import (
 // by a live worker that could not save the provider's answer, never by a stop.
 // Earlier recovery provenance is kept unchanged and stays immutable.
 func TestRestartRecoveryMigrationKeepsEarlierMarkersAndRecoveries(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)

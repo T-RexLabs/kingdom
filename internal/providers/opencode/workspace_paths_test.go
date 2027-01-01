@@ -8,6 +8,7 @@ import (
 )
 
 func TestFileToolPathsStayInsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	project := realTempDir(t)
 	workspace := filepath.Join(project, ".kingdom", "runtime", "copy")
 	writeFile(t, "x", workspace, "src", "app.js")
@@ -59,6 +60,7 @@ func TestFileToolPathsStayInsideTheWorkspace(t *testing.T) {
 }
 
 func TestFileToolPathIsCleanedBeforeLinksAreFollowed(t *testing.T) {
+	t.Parallel()
 	workspace, outside := realTempDir(t), realTempDir(t)
 	writeFile(t, "x", workspace, "a", "x", "f")
 	writeFile(t, "x", workspace, "a", "b", "f")
@@ -77,6 +79,7 @@ func TestFileToolPathIsCleanedBeforeLinksAreFollowed(t *testing.T) {
 }
 
 func TestReadIgnoresInstructionsThatOpenCodeDoesNotLoad(t *testing.T) {
+	t.Parallel()
 	repository := realTempDir(t)
 	workspace := filepath.Join(repository, "packages", "app")
 	writeFile(t, "x", workspace, "a.txt")

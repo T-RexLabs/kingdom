@@ -31,6 +31,7 @@ func sessionTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 }
 
 func TestSessionCreationSendsExactIdentityAndRejectsDifferentSession(t *testing.T) {
+	t.Parallel()
 	var body map[string]any
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/session" {
@@ -66,6 +67,7 @@ func TestSessionCreationSendsExactIdentityAndRejectsDifferentSession(t *testing.
 }
 
 func TestPromptRequiresExactAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, response string
 		ok             bool
@@ -94,6 +96,7 @@ func TestPromptRequiresExactAdmission(t *testing.T) {
 }
 
 func TestInterruptParksSessionQueue(t *testing.T) {
+	t.Parallel()
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/session/ses_1/interrupt" || r.URL.Query().Get("resume") != "false" || r.URL.Query().Get("location[directory]") != "/workspace" {
 			t.Fatalf("unexpected interrupt %s", r.URL)
@@ -106,6 +109,7 @@ func TestInterruptParksSessionQueue(t *testing.T) {
 }
 
 func TestWaitIsNotBoundByTheShortRequestTimeout(t *testing.T) {
+	t.Parallel()
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(60 * time.Millisecond)
 		w.WriteHeader(http.StatusNoContent)
@@ -122,6 +126,7 @@ func TestWaitIsNotBoundByTheShortRequestTimeout(t *testing.T) {
 }
 
 func TestMessagesPageNewestFirstAndFollowCursor(t *testing.T) {
+	t.Parallel()
 	var queries []string
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		queries = append(queries, r.URL.RawQuery)
@@ -164,6 +169,7 @@ func TestMessagesPageNewestFirstAndFollowCursor(t *testing.T) {
 }
 
 func TestPluginCallWrapsInputAndDecodesOutput(t *testing.T) {
+	t.Parallel()
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Input map[string]string `json:"input"`
@@ -183,6 +189,7 @@ func TestPluginCallWrapsInputAndDecodesOutput(t *testing.T) {
 }
 
 func TestSessionLogReturnsWatermarkAndRejectsTrailingEvents(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, stream string
 		watermark    int64
@@ -209,6 +216,7 @@ func TestSessionLogReturnsWatermarkAndRejectsTrailingEvents(t *testing.T) {
 }
 
 func TestFollowEventsRequiresConnectionEventAndReportsEveryEnd(t *testing.T) {
+	t.Parallel()
 	client := sessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "data: {\"type\":\"server.connected\"}\n\ndata: {\"id\":\"e1\"}\r\n\r\ndata: {\"id\":\ndata: \"e2\"}\n\n")
 	})
@@ -231,6 +239,7 @@ func TestFollowEventsRequiresConnectionEventAndReportsEveryEnd(t *testing.T) {
 }
 
 func TestEventStreamRejectsOversizedEvents(t *testing.T) {
+	t.Parallel()
 	err := readEventStream(strings.NewReader("data: "+strings.Repeat("x", maxEventLine+1)+"\n\n"), func([]byte) error { return nil })
 	if err == nil {
 		t.Fatal("accepted an unbounded event")

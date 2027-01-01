@@ -22,6 +22,7 @@ import (
 // new capture. Production adoption still needs a durable checkpoint and closed
 // predecessor ownership; enrolling arbitrary session IDs is not a recovery API.
 func TestStockRestartContinuationKeepsHistoryAndVerifiesOnlyNewRequest(t *testing.T) {
+	t.Parallel()
 	for _, parked := range []bool{false, true} {
 		name := "empty inbox"
 		if parked {

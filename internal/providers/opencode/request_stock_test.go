@@ -139,6 +139,7 @@ func (h *stockHarness) run(session, operation, invocation string, req ExecuteReq
 }
 
 func TestStockPlanningRequestIsVerifiedAndLeftForSettlement(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	var progress strings.Builder
 	req := h.planningRequest("inv-1", "op-1", "TEXT:hello")
@@ -190,6 +191,7 @@ func (h *stockHarness) builderRequest(invocation, attempt, prompt string) Execut
 }
 
 func TestStockWriteIsAdmittedReceiptedAndMatched(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.runOwner("attempt-1", "inv-run")
 	req := h.builderRequest("inv-run", "attempt-1", "WRITE:created.txt")
@@ -233,6 +235,7 @@ func TestStockWriteIsAdmittedReceiptedAndMatched(t *testing.T) {
 }
 
 func TestStockPlanningProfileCannotWrite(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	_, response, err := h.run("session-ro", "op-ro", "inv-ro", h.planningRequest("inv-ro", "op-ro", "WRITE:forbidden.txt"))
 	if err != nil {
@@ -251,6 +254,7 @@ func TestStockPlanningProfileCannotWrite(t *testing.T) {
 }
 
 func TestStockContinuationReusesSessionAndSendsOnlyNewInput(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	first := h.planningRequest("inv-a", "op-a", "TEXT:first")
 	first.KeepSession = true
@@ -292,6 +296,7 @@ func TestStockContinuationReusesSessionAndSendsOnlyNewInput(t *testing.T) {
 }
 
 func TestStockUntrackedSessionIsNotContinued(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.planningOwner("session-u", "op-u", "inv-u")
 	req := h.planningRequest("inv-u", "op-u", "TEXT:fresh")
@@ -309,6 +314,7 @@ func TestStockUntrackedSessionIsNotContinued(t *testing.T) {
 }
 
 func TestStockCancellationInterruptsOnlyThisRequestAndIsProven(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	req := h.planningRequest("inv-cancel", "op-cancel", "SLEEP:30 TEXT:late")
 	h.planningOwner("session-x", "op-cancel", "inv-cancel")
@@ -345,6 +351,7 @@ func TestStockCancellationInterruptsOnlyThisRequestAndIsProven(t *testing.T) {
 }
 
 func TestStockSilentRequestIsInterruptedAtItsLimit(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	req := h.planningRequest("inv-quiet", "op-quiet", "SLEEP:30 TEXT:late")
 	req.FirstEventTimeout, req.StreamInactivityTimeout = 5*time.Second, 5*time.Second
@@ -360,6 +367,7 @@ func TestStockSilentRequestIsInterruptedAtItsLimit(t *testing.T) {
 // A command sends no events while it runs, but it is not silence: the request
 // lasts as long as the command's own timeout allows.
 func TestStockCommandLongerThanTheSilenceLimitCompletes(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner("attempt-long", "inv-long")
@@ -392,6 +400,7 @@ func openText(text string) func(context.Context) (io.ReadCloser, error) {
 }
 
 func TestStockManagedCommandRunsUnderTheGuardianAndIsClaimed(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner("attempt-sh", "inv-sh")
@@ -433,6 +442,7 @@ func TestStockManagedCommandRunsUnderTheGuardianAndIsClaimed(t *testing.T) {
 }
 
 func TestStockUnavailableModelFailureIsProvenWithStructuredError(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	req := h.planningRequest("inv-bad", "op-bad", "TEXT:x")
 	req.Model = "fixture/missing"
@@ -458,6 +468,7 @@ func TestStockUnavailableModelFailureIsProvenWithStructuredError(t *testing.T) {
 // TestStockProviderErrorTypesAreClassifiedExactly proves the Kingdom code for
 // each provider rejection follows the structured error type OpenCode reports.
 func TestStockProviderErrorTypesAreClassifiedExactly(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	for i, tt := range []struct{ reject, errorType, reason string }{
 		{reject: "content_policy_violation", errorType: "provider.content-filter", reason: "llm_content_filtered"},
@@ -482,6 +493,7 @@ func TestStockProviderErrorTypesAreClassifiedExactly(t *testing.T) {
 }
 
 func TestStockCancellingOneRequestLeavesAConcurrentRequestUntouched(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	slow := h.planningRequest("inv-slow", "op-slow", "SLEEP:30 TEXT:slow")
 	h.planningOwner("session-slow", "op-slow", "inv-slow")
@@ -520,6 +532,7 @@ func TestStockCancellingOneRequestLeavesAConcurrentRequestUntouched(t *testing.T
 }
 
 func TestStockPrepareRefusesWhatCannotBeProven(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.planningOwner("session-p", "op-p", "inv-p")
 	for name, mutate := range map[string]func(*ExecuteRequest){
@@ -551,6 +564,7 @@ func TestStockPrepareRefusesWhatCannotBeProven(t *testing.T) {
 // OpenCode files its worktree removal as an edit, which a builder may make, so
 // only the managed server's own tool set keeps it out of reach.
 func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.runOwner("attempt-tool", "inv-tool")
 	req := h.builderRequest("inv-tool", "attempt-tool", "TOOL:opencode_worktree_remove")
@@ -580,6 +594,7 @@ func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
 }
 
 func TestStockPlanningProfileIsOfferedItsTools(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	if _, _, err := h.run("session-tools", "op-tools", "inv-tools", h.planningRequest("inv-tools", "op-tools", "TEXT:x")); err != nil {
 		t.Fatal(err)
@@ -590,6 +605,7 @@ func TestStockPlanningProfileIsOfferedItsTools(t *testing.T) {
 }
 
 func TestStockReviewerIsOfferedReadAndPageTools(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	req := h.planningRequest("inv-review", "op-review", "TEXT:x")
 	req.Agent = "reviewer"
@@ -602,6 +618,7 @@ func TestStockReviewerIsOfferedReadAndPageTools(t *testing.T) {
 }
 
 func TestStockPlanningSearchToolsAreAdmittedAndReturnMatches(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"glob", "grep"} {
 		t.Run(tool, func(t *testing.T) {
 			h := newStockHarness(t)
@@ -629,6 +646,7 @@ func TestStockPlanningSearchToolsAreAdmittedAndReturnMatches(t *testing.T) {
 }
 
 func TestStockPlanningReadLoadsNestedInstructionsDuringItsStep(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	directory := filepath.Join(h.workspace, "nested")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -698,6 +716,7 @@ func TestStockPlanningReadLoadsNestedInstructionsDuringItsStep(t *testing.T) {
 }
 
 func TestStockCommandRunsInNestedWorkspaceDirectory(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	directory := filepath.Join(h.workspace, "packages", "app")
@@ -739,6 +758,7 @@ func TestStockCommandRunsInNestedWorkspaceDirectory(t *testing.T) {
 }
 
 func TestStockRequestOutlivingTheSettleLimitStillSettles(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.requests.settleLimit = 3 * time.Second
 	_, response, err := h.run("session-long", "op-long", "inv-long", h.planningRequest("inv-long", "op-long", "SLEEP:6 TEXT:late"))
@@ -751,6 +771,7 @@ func TestStockRequestOutlivingTheSettleLimitStillSettles(t *testing.T) {
 }
 
 func TestStockRequestCancelledBeforeDispatchIsAbandonedAndSettleable(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	req := h.planningRequest("inv-early", "op-early", "TEXT:never sent")
 	h.planningOwner("session-early", "op-early", "inv-early")
@@ -779,6 +800,7 @@ func TestStockRequestCancelledBeforeDispatchIsAbandonedAndSettleable(t *testing.
 }
 
 func TestStockConcurrentRequestsRunInTheirOwnWorkspaces(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	const requests = 4
 	directories := make([]string, requests)
@@ -836,6 +858,7 @@ func TestStockConcurrentRequestsRunInTheirOwnWorkspaces(t *testing.T) {
 }
 
 func TestStockCommandOutsideTheWorkspaceIsRefusedWithTheDirectoryToUse(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.runOwner("attempt-wd", "inv-wd")
 	command := "touch escaped.txt"
@@ -871,6 +894,7 @@ func TestStockCommandOutsideTheWorkspaceIsRefusedWithTheDirectoryToUse(t *testin
 }
 
 func TestStockRequestWhoseAdmissionClosedBeforeDispatchSettlesAsCancelled(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	req := h.planningRequest("inv-race", "op-race", "TEXT:never sent")
 	h.planningOwner("session-race", "op-race", "inv-race")
@@ -893,6 +917,7 @@ func TestStockRequestWhoseAdmissionClosedBeforeDispatchSettlesAsCancelled(t *tes
 }
 
 func TestStockServerInstanceIsRecordedWhileRunningAndClosedWhenStopped(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	ctx := context.Background()
 	if _, err := h.service.Client(ctx); err != nil {
@@ -926,6 +951,7 @@ func TestStockServerInstanceIsRecordedWhileRunningAndClosedWhenStopped(t *testin
 }
 
 func TestStockAgentThatIsNotAKingdomProfileCannotRunTools(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	ctx := context.Background()
 	client, err := h.service.Client(ctx)
@@ -958,6 +984,7 @@ func TestStockAgentThatIsNotAKingdomProfileCannotRunTools(t *testing.T) {
 }
 
 func TestStockAgentIsToldHowItsCommandEnded(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	shell := &scriptedTools{stockHarness: h, workspace: h.workspace}
@@ -982,6 +1009,7 @@ func TestStockAgentIsToldHowItsCommandEnded(t *testing.T) {
 // A command that returned no longer holds the request: quiet afterwards is
 // silence again.
 func TestStockQuietAfterACommandIsSilence(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner("attempt-after", "inv-after")
@@ -1002,6 +1030,7 @@ func TestStockQuietAfterACommandIsSilence(t *testing.T) {
 // The agent is told how Kingdom runs commands, not OpenCode's own rules, and a
 // field the tool does not know is dropped rather than refused.
 func TestStockShellToolStatesKingdomsRules(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	h.service.probeShell = h.service.runner.(*processguardian.Runner).ProbeSandboxMode
 	h.runOwner("attempt-rules", "inv-rules")

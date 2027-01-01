@@ -22,6 +22,7 @@ func projectEvents(t *testing.T, events ...string) []ExecuteActivityObservation 
 }
 
 func TestActivityReportsOnlyWhatTheProviderEmitted(t *testing.T) {
+	t.Parallel()
 	observed := projectEvents(t,
 		`{"type":"session.step.started","created":1792359424000,"data":{"assistantMessageID":"msg_a"}}`,
 		`{"type":"session.text.delta","created":1792359424001,"data":{"delta":"x"}}`,
@@ -52,6 +53,7 @@ func TestActivityReportsOnlyWhatTheProviderEmitted(t *testing.T) {
 }
 
 func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
+	t.Parallel()
 	observed := projectEvents(t,
 		`{"type":"session.tool.input.started","created":1792359424000,"data":{"id":"call_1","name":"shell"}}`,
 		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":{"command":"false"}}}`,
@@ -78,6 +80,7 @@ func TestActivityFollowsAToolCallToItsOutcome(t *testing.T) {
 // A call that failed before it ran has no content, only OpenCode's error,
 // as in this recorded trace.
 func TestActivityShowsWhyAToolCallFailed(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("protocol", "testdata", "failed.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +107,7 @@ func TestActivityShowsWhyAToolCallFailed(t *testing.T) {
 // The UI shows a call by its latest event, so its outcome repeats what the
 // call was given and what it acts on, however long the input.
 func TestActivityOutcomeDescribesTheWholeCall(t *testing.T) {
+	t.Parallel()
 	input, err := json.Marshal(map[string]string{"content": strings.Repeat("x", 6000), "path": "src/app.ts"})
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +134,7 @@ func TestActivityOutcomeDescribesTheWholeCall(t *testing.T) {
 }
 
 func TestActivityKeepsACallsInputWhenItsStartRepeats(t *testing.T) {
+	t.Parallel()
 	observed := projectEvents(t,
 		`{"type":"session.tool.input.started","created":1792359424000,"data":{"id":"call_1","name":"read"}}`,
 		`{"type":"session.tool.called","created":1792359424001,"data":{"id":"call_1","input":{"path":"src/app.ts"}}}`,
@@ -142,6 +147,7 @@ func TestActivityKeepsACallsInputWhenItsStartRepeats(t *testing.T) {
 }
 
 func TestEventFeedDeliversInOrderAndEnds(t *testing.T) {
+	t.Parallel()
 	feed := newEventFeed()
 	feed.push(json.RawMessage(`1`))
 	feed.push(json.RawMessage(`2`))

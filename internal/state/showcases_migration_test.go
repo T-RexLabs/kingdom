@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
 // A showcase has exactly one owner and one name there, its versions never
 // change, and a planning session's showcases go with the session.
 func TestShowcasesMigrationOwnsVersionsByTheirToolCall(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	if err := dbmigrations.ApplyAll(ctx, db, time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)); err != nil {
@@ -73,6 +75,7 @@ func TestShowcasesMigrationOwnsVersionsByTheirToolCall(t *testing.T) {
 // copies no tool call of its own published: they have no grant, name no
 // step, and stay when the session goes.
 func TestShowcasesMigrationKeepsCopiesForAWorkOrder(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	if err := dbmigrations.ApplyAll(ctx, db, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)); err != nil {

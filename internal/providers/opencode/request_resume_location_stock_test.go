@@ -17,6 +17,7 @@ import (
 // new per-attempt workspace. This exercises the provider contract only; it does
 // not relax canonical checkpoint or ownership admission.
 func TestStockRestartedSessionMoveDoesNotReplayOldInput(t *testing.T) {
+	t.Parallel()
 	h := newStockHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

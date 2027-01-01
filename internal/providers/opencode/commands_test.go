@@ -67,6 +67,7 @@ func shellCallWithTimeout(bound *boundRun, callID, command string, timeout int64
 }
 
 func TestCommandRunsGuardedAndIsClaimedOnce(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, ordinals := newTestBridge(t, bound)
 	call := shellCall(bound, "call-1", "echo ran >> runs.txt; echo output")
@@ -91,6 +92,7 @@ func TestCommandRunsGuardedAndIsClaimedOnce(t *testing.T) {
 }
 
 func TestCommandRunsInItsRequestedWorkspaceDirectory(t *testing.T) {
+	t.Parallel()
 	for _, spelling := range []string{"relative", "absolute", "symlink"} {
 		t.Run(spelling, func(t *testing.T) {
 			bound := newBoundRun(t)
@@ -134,6 +136,7 @@ func TestCommandRunsInItsRequestedWorkspaceDirectory(t *testing.T) {
 }
 
 func TestCommandRejectsInvalidWorkspaceDirectoriesBeforeClaiming(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	external := t.TempDir()
@@ -163,6 +166,7 @@ func TestCommandRejectsInvalidWorkspaceDirectoriesBeforeClaiming(t *testing.T) {
 }
 
 func TestCommandKeepsExitStatusAndBoundsOutput(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	result, err := bridge.invoke(context.Background(), shellCall(bound, "call-1", "head -c 200000 /dev/zero | tr '\\000' x; exit 3"))
@@ -174,6 +178,7 @@ func TestCommandKeepsExitStatusAndBoundsOutput(t *testing.T) {
 // A shell call is activity from the moment it arrives, so a command waiting
 // for its turn is not silence either.
 func TestShellCallIsActivityWhileItHoldsItsTurn(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	if _, _, ok := bridge.shellActivity(bound.identity); ok {
@@ -221,6 +226,7 @@ func TestShellCallIsActivityWhileItHoldsItsTurn(t *testing.T) {
 // The plugin states the limits to the agent; they must be the ones Kingdom
 // enforces.
 func TestShellToolTextStatesTheEnforcedLimits(t *testing.T) {
+	t.Parallel()
 	source, err := pluginSource.ReadFile("plugin/index.js")
 	if err != nil {
 		t.Fatal(err)
@@ -239,6 +245,7 @@ func TestShellToolTextStatesTheEnforcedLimits(t *testing.T) {
 }
 
 func TestCommandTimeoutIsTheDefaultOrTheRequestUpToTheMaximum(t *testing.T) {
+	t.Parallel()
 	millis := func(value int64) *int64 { return &value }
 	for _, tc := range []struct {
 		name      string
@@ -264,6 +271,7 @@ func TestCommandTimeoutIsTheDefaultOrTheRequestUpToTheMaximum(t *testing.T) {
 }
 
 func TestCommandTellsTheAgentHowItEnded(t *testing.T) {
+	t.Parallel()
 	cut := "The output was too long and was cut off."
 	for _, tc := range []struct {
 		name, command string
@@ -301,6 +309,7 @@ func TestCommandTellsTheAgentHowItEnded(t *testing.T) {
 // A command whose time runs out while it starts may or may not have run, so the
 // agent is told about the timeout and not about Kingdom's launch steps.
 func TestCommandTimeoutWhileStartingIsReportedAsATimeout(t *testing.T) {
+	t.Parallel()
 	for _, persisted := range []bool{false, true} {
 		t.Run(fmt.Sprintf("guardian persisted=%t", persisted), func(t *testing.T) {
 			t.Parallel()
@@ -341,6 +350,7 @@ func TestCommandTimeoutWhileStartingIsReportedAsATimeout(t *testing.T) {
 // The time limit can run out while a cancellation or a normal end is already
 // decided, so only the guardian's own report makes it a timeout.
 func TestCommandNoticeFollowsTheGuardiansReport(t *testing.T) {
+	t.Parallel()
 	finished := processguardian.Result{Quiescent: true}
 	if notice := commandNotice(finished, true, time.Second, false); notice != "" {
 		t.Fatalf("a finished command was reported as %q", notice)
@@ -352,6 +362,7 @@ func TestCommandNoticeFollowsTheGuardiansReport(t *testing.T) {
 }
 
 func TestCommandIsRefusedBeforeAnyClaimWhenItIsNotTheToolCall(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	elsewhere := shellCall(bound, "call-1", "true")
@@ -383,6 +394,7 @@ func TestCommandIsRefusedBeforeAnyClaimWhenItIsNotTheToolCall(t *testing.T) {
 }
 
 func TestCommandCannotStartAfterAdmissionCloses(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	if err := bridge.cancel(context.Background(), bound.identity); err != nil {
@@ -397,6 +409,7 @@ func TestCommandCannotStartAfterAdmissionCloses(t *testing.T) {
 }
 
 func TestCommandCancellationStopsTheTreeAndClosesTheClaim(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	finished := make(chan error, 1)
@@ -436,6 +449,7 @@ func TestCommandCancellationStopsTheTreeAndClosesTheClaim(t *testing.T) {
 }
 
 func TestCommandWithUnknownOutcomeAfterRestartIsNotRunAgain(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	call := shellCall(bound, "call-1", "echo ran >> runs.txt")
 	first, _ := newTestBridge(t, bound)
@@ -452,6 +466,7 @@ func TestCommandWithUnknownOutcomeAfterRestartIsNotRunAgain(t *testing.T) {
 }
 
 func TestCommandEnvironmentWithholdsHostCredentialsAndConfiguration(t *testing.T) {
+	t.Parallel()
 	bridge := newCommandBridge(nil, nil, []string{
 		"PATH=/etc/profile", "OPENAI_API_KEY=provider", "OPENCODE_PASSWORD=secret", "KINGDOM_AUTHORITY_TOKEN=token",
 		"HOME=/private", "HTTPS_PROXY=host", "LANG=C", "TERM=xterm", "LANGUAGE=en_US", "LC_PAPER=C", "LC_FAKE=omitted",
@@ -462,6 +477,7 @@ func TestCommandEnvironmentWithholdsHostCredentialsAndConfiguration(t *testing.T
 	}
 }
 
+// It replaces the default logger, so it doesn't run in parallel.
 func TestCommandRefusedAtGuardianAdmissionNeverRanAndClosesItsClaim(t *testing.T) {
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
@@ -500,7 +516,8 @@ func (g failingGuardian) Start(context.Context, processguardian.Command, process
 }
 
 // A command Kingdom can't set up fails as the tool call, whose error the
-// activity shows, and is logged as Kingdom's own failure.
+// activity shows, and is logged as Kingdom's own failure. It replaces the
+// default logger, so it doesn't run in parallel.
 func TestCommandKingdomCouldNotStartIsLogged(t *testing.T) {
 	var logged bytes.Buffer
 	previous := slog.Default()
@@ -520,6 +537,7 @@ func TestCommandKingdomCouldNotStartIsLogged(t *testing.T) {
 // A command waits while its folder's dependencies are installed, and the
 // install waits for running commands.
 func TestCommandWaitsWhileItsFolderIsHeld(t *testing.T) {
+	t.Parallel()
 	bound := newBoundRun(t)
 	bridge, _ := newTestBridge(t, bound)
 	release, err := bridge.gates.Hold(t.Context(), bound.workspace)
