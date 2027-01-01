@@ -4537,6 +4537,7 @@ export interface components {
                 "nav.connections"?: components["schemas"]["ThemeIcon"];
                 "nav.appearance"?: components["schemas"]["ThemeIcon"];
                 "nav.tools"?: components["schemas"]["ThemeIcon"];
+                "nav.network"?: components["schemas"]["ThemeIcon"];
                 "role.operator"?: components["schemas"]["ThemeIcon"];
                 "role.governance"?: components["schemas"]["ThemeIcon"];
                 "role.coordinator"?: components["schemas"]["ThemeIcon"];

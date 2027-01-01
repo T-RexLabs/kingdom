@@ -8172,6 +8172,9 @@ components:
               "nav.tools": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
+              "nav.network": {
+                "$ref": "#/components/schemas/ThemeIcon"
+              },
               "role.operator": {
                 "$ref": "#/components/schemas/ThemeIcon"
               },
