@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
@@ -39,6 +39,10 @@ export default defineConfig({
     // Kingdom's origin is a loopback IP; localhost is kept for agent content.
     host: "127.0.0.1",
     port: 5173,
+    // The app imports the theme contract, which lives outside web/.
+    fs: {
+      allow: [searchForWorkspaceRoot(__dirname), path.resolve(__dirname, "../contracts/theme")],
+    },
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8080",
