@@ -130,3 +130,17 @@ type Refusal struct {
 func (r *Refusal) Error() string {
 	return fmt.Sprintf("Kingdom refused %s: %s", net.JoinHostPort(r.Host, strconv.Itoa(r.Port)), r.Reason)
 }
+
+// ListenPort is the port of a listen address such as 127.0.0.1:8080, for
+// KingdomPorts.
+func ListenPort(address string) (int, error) {
+	_, raw, err := net.SplitHostPort(address)
+	if err != nil {
+		return 0, fmt.Errorf("listen address %q: %w", address, err)
+	}
+	port, err := strconv.Atoi(raw)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("listen address %q has no valid port", address)
+	}
+	return port, nil
+}

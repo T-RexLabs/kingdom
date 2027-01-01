@@ -28,7 +28,7 @@ func TestWriteScaffoldDoesNotOverwriteWithoutForce(t *testing.T) {
 		t.Fatalf("initial scaffold write: %v", err)
 	}
 
-	policyPath := filepath.Join(kingdomHome, "policies", "network_policy.yaml")
+	policyPath := filepath.Join(kingdomHome, "policies", "retry_policy.yaml")
 	if err := os.WriteFile(policyPath, []byte("custom"), 0o644); err != nil {
 		t.Fatalf("write override file: %v", err)
 	}
@@ -128,6 +128,7 @@ func TestFreshScaffoldContainsCanonicalMigrations(t *testing.T) {
 		"0025_captures.up.sql",
 		"0026_planning_run_views.up.sql",
 		"0027_allowed_hosts.up.sql",
+		"0028_internet_access.up.sql",
 	}
 	if len(entries) != len(want) {
 		t.Fatalf("fresh scaffold has %d migrations, want %d", len(entries), len(want))
@@ -192,7 +193,7 @@ func TestWriteScaffoldIgnoresProjectFilesWithKingdomNames(t *testing.T) {
 			t.Fatalf("policy %s differs from kd's built-in copy", entry.Name())
 		}
 	}
-	want := []string{"network_policy.yaml", "opencode_provider_policy.yaml", "retry_policy.yaml"}
+	want := []string{"opencode_provider_policy.yaml", "retry_policy.yaml"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("policies = %v, want %v", names, want)
 	}

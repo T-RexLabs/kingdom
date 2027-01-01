@@ -21,9 +21,35 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"kingdom/internal/netaccess"
 )
 
 const approvedHost = "approved.example"
+
+// limitedTo is a Limited policy whose Allowed Hosts are entries.
+func limitedTo(t *testing.T, entries ...string) netaccess.Policy {
+	t.Helper()
+	policy := netaccess.Policy{Level: netaccess.Limited}
+	for _, entry := range entries {
+		host, err := netaccess.ParseHost(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy.Allowed = append(policy.Allowed, host)
+	}
+	return policy
+}
+
+func upstreamDial(t *testing.T, address string, want string) func(context.Context, string, string) (net.Conn, error) {
+	var dialer net.Dialer
+	return func(ctx context.Context, network, target string) (net.Conn, error) {
+		if want != "" && (network != "tcp" || target != want) {
+			t.Errorf("dial target = %s %s, want %s", network, target, want)
+		}
+		return dialer.DialContext(ctx, "tcp", address)
+	}
+}
 
 func TestBrokerConnectsOnlyToPinnedApprovedAddress(t *testing.T) {
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,34 +59,22 @@ func TestBrokerConnectsOnlyToPinnedApprovedAddress(t *testing.T) {
 		fmt.Fprint(w, "approved HTTPS response")
 	}))
 	defer upstream.Close()
-	var lookups, dials atomic.Int32
-	var dialer net.Dialer
+	var lookups atomic.Int32
 	broker, proxy := startTestBroker(t, t.Context(), Options{
-		AllowedHosts: []string{"Approved.Example."},
-		lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
-			if host != approvedHost {
-				t.Errorf("lookup host = %q", host)
-			}
-			lookups.Add(1)
-			return []netip.Addr{netip.MustParseAddr("::ffff:1.1.1.1")}, nil
-		},
-		dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if network != "tcp" || address != "1.1.1.1:443" {
-				t.Errorf("dial target = %s %s", network, address)
-			}
-			dials.Add(1)
-			return dialer.DialContext(ctx, "tcp", upstream.Listener.Addr().String())
+		Policy: limitedTo(t, "Approved.Example."),
+		dialer: netaccess.Dialer{
+			Lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if host != approvedHost {
+					t.Errorf("lookup host = %q", host)
+				}
+				lookups.Add(1)
+				return []netip.Addr{netip.MustParseAddr("::ffff:1.1.1.1")}, nil
+			},
+			Dial: upstreamDial(t, upstream.Listener.Addr().String(), "1.1.1.1:443"),
 		},
 	})
 	defer broker.Close()
-	transport := &http.Transport{
-		Proxy: http.ProxyURL(proxy),
-		// The generated test certificate belongs to local test names. This client
-		// uses a synthetic hostname so its SNI has to pass the real proxy rules.
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
+	client := proxyClient(proxy)
 	res, err := client.Get("https://" + approvedHost + "/fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +84,63 @@ func TestBrokerConnectsOnlyToPinnedApprovedAddress(t *testing.T) {
 	if err != nil || res.StatusCode != http.StatusOK || string(body) != "approved HTTPS response" {
 		t.Fatalf("approved response = %d %q %v", res.StatusCode, body, err)
 	}
-	if lookups.Load() != 1 || dials.Load() != 1 {
-		t.Fatalf("lookups = %d, dials = %d", lookups.Load(), dials.Load())
+	if lookups.Load() != 1 {
+		t.Fatalf("lookups = %d", lookups.Load())
+	}
+}
+
+func TestBrokerTunnelsToAnyPortOfAnAllowedHost(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "8443") }))
+	defer upstream.Close()
+	_, proxy := startTestBroker(t, t.Context(), Options{
+		Policy: netaccess.Policy{Level: netaccess.Full},
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: upstreamDial(t, upstream.Listener.Addr().String(), "1.1.1.1:8443")},
+	})
+	res, err := proxyClient(proxy).Get("https://" + approvedHost + ":8443/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if string(body) != "8443" {
+		t.Fatalf("response = %q", body)
+	}
+}
+
+func TestBrokerForwardsPlainHTTP(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("proxy credential reached the upstream server")
+		}
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "http://unapproved.example/", http.StatusFound)
+			return
+		}
+		fmt.Fprintf(w, "plain %s %s", r.Host, r.URL.Path)
+	}))
+	defer upstream.Close()
+	_, proxy := startTestBroker(t, t.Context(), Options{
+		Policy: limitedTo(t, approvedHost),
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: upstreamDial(t, upstream.Listener.Addr().String(), "1.1.1.1:80")},
+	})
+	client := proxyClient(proxy)
+	res, err := client.Get("http://" + approvedHost + "/page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || string(body) != "plain "+approvedHost+" /page" {
+		t.Fatalf("plain response = %d %q", res.StatusCode, body)
+	}
+	res, err = client.Get("http://" + approvedHost + "/moved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "Kingdom refused unapproved.example:80") {
+		t.Fatalf("a redirect to a refused host = %d %q", res.StatusCode, body)
 	}
 }
 
@@ -81,21 +150,15 @@ func TestBrokerRejectsRedirectOutsideApprovedDestinations(t *testing.T) {
 	}))
 	defer upstream.Close()
 	var dials atomic.Int32
-	var dialer net.Dialer
+	dial := upstreamDial(t, upstream.Listener.Addr().String(), "")
 	_, proxy := startTestBroker(t, t.Context(), Options{
-		AllowedHosts: []string{approvedHost}, lookup: publicLookup,
-		dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		Policy: limitedTo(t, approvedHost),
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
 			dials.Add(1)
-			return dialer.DialContext(ctx, "tcp", upstream.Listener.Addr().String())
-		},
+			return dial(ctx, network, address)
+		}},
 	})
-	transport := &http.Transport{
-		Proxy:           http.ProxyURL(proxy),
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // Local test certificate.
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
-	response, err := client.Get("https://" + approvedHost + "/module.zip")
+	response, err := proxyClient(proxy).Get("https://" + approvedHost + "/module.zip")
 	if response != nil {
 		_ = response.Body.Close()
 	}
@@ -104,18 +167,19 @@ func TestBrokerRejectsRedirectOutsideApprovedDestinations(t *testing.T) {
 	}
 }
 
-func TestBrokerDeniesUnauthorizedRequestsBeforeDial(t *testing.T) {
+func TestBrokerRefusesBeforeDial(t *testing.T) {
 	var lookups atomic.Int32
 	_, proxy := startTestBroker(t, t.Context(), Options{
-		AllowedHosts: []string{approvedHost},
-		DeniedCIDRs:  []netip.Prefix{netip.MustParsePrefix("1.1.1.0/24")},
-		lookup: func(context.Context, string) ([]netip.Addr, error) {
-			lookups.Add(1)
-			return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
-		},
-		dial: func(context.Context, string, string) (net.Conn, error) {
-			t.Error("unapproved destination was dialed")
-			return nil, errors.New("unexpected dial")
+		Policy: limitedTo(t, approvedHost+":443"),
+		dialer: netaccess.Dialer{
+			Lookup: func(context.Context, string) ([]netip.Addr, error) {
+				lookups.Add(1)
+				return []netip.Addr{netip.MustParseAddr("169.254.169.254")}, nil
+			},
+			Dial: func(context.Context, string, string) (net.Conn, error) {
+				t.Error("refused destination was dialed")
+				return nil, errors.New("unexpected dial")
+			},
 		},
 	})
 	for _, tc := range []struct {
@@ -123,13 +187,13 @@ func TestBrokerDeniesUnauthorizedRequestsBeforeDial(t *testing.T) {
 		want                                int
 	}{
 		{"wrong command credential", "CONNECT", approvedHost + ":443", "kingdom:other-command", 407},
-		{"other HTTP method", "GET", "/", proxy.User.String(), 405},
+		{"not an absolute http address", "GET", "/", proxy.User.String(), 400},
 		{"different host", "CONNECT", "other.example:443", proxy.User.String(), 403},
 		{"subdomain", "CONNECT", "other." + approvedHost + ":443", proxy.User.String(), 403},
 		{"different port", "CONNECT", approvedHost + ":80", proxy.User.String(), 403},
 		{"IPv4 literal", "CONNECT", "1.1.1.1:443", proxy.User.String(), 403},
 		{"IPv6 literal", "CONNECT", "[2606:4700:4700::1111]:443", proxy.User.String(), 403},
-		{"global CIDR denial", "CONNECT", approvedHost + ":443", proxy.User.String(), 502},
+		{"link-local answer", "CONNECT", approvedHost + ":443", proxy.User.String(), 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			connection := openTestProxy(t, "tcp", proxy.Host, tc.method, tc.authority, tc.credential, tc.want)
@@ -137,101 +201,50 @@ func TestBrokerDeniesUnauthorizedRequestsBeforeDial(t *testing.T) {
 		})
 	}
 	if got := lookups.Load(); got != 1 {
-		t.Fatalf("DNS queries = %d, want one otherwise approved destination", got)
+		t.Fatalf("DNS queries = %d, want one for the listed destination", got)
 	}
 }
 
-func TestBrokerRequiresPublicAddresses(t *testing.T) {
-	for _, address := range []string{
-		"0.1.2.3", "10.0.0.1", "100.64.0.1", "invalid address", "127.0.0.1", "169.254.169.254", "192.0.2.1",
-		"198.18.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "240.0.0.1", "255.255.255.255",
-		"::", "::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2001::1", "2001:db8::1", "2002::1", "3fff::1",
-		"fc00::1", "fe80::1", "ff02::1", "2606:4700:4700::1111%unexpected",
-	} {
-		t.Run(address, func(t *testing.T) {
-			ip, _ := netip.ParseAddr(address)
-			if publicAddress(ip) {
-				t.Error("accepted a nonpublic address")
-			}
-			broker := Broker{lookup: func(context.Context, string) ([]netip.Addr, error) {
-				return []netip.Addr{netip.MustParseAddr("1.1.1.1"), ip}, nil
-			}}
-			if _, err := broker.resolve(t.Context(), approvedHost); err == nil {
-				t.Error("accepted a DNS response containing a nonpublic address")
-			}
-		})
-	}
-	for _, address := range []string{"1.1.1.1", "::ffff:1.1.1.1", "2606:4700:4700::1111"} {
-		if !publicAddress(netip.MustParseAddr(address)) {
-			t.Errorf("rejected public address %s", address)
-		}
-	}
-}
-
-func TestBrokerRejectsLocalInterfaceAddresses(t *testing.T) {
+func TestBrokerRefusesThisMachineUnlessListed(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		resolved netip.Addr
-		local    net.Addr
-		err      error
+		name  string
+		local net.Addr
+		err   error
+		want  int
 	}{
-		{"mapped IPv4", netip.MustParseAddr("::ffff:8.8.8.8"), &net.IPNet{IP: net.ParseIP("8.8.8.8"), Mask: net.CIDRMask(24, 32)}, nil},
-		{"zoned IPv6", netip.MustParseAddr("2606:4700:4700::1111"), &net.IPAddr{IP: net.ParseIP("2606:4700:4700::1111"), Zone: "interface"}, nil},
-		{"enumeration failure", netip.MustParseAddr("8.8.8.8"), nil, errors.New("interfaces unavailable")},
+		{"mapped IPv4", &net.IPNet{IP: net.ParseIP("8.8.8.8"), Mask: net.CIDRMask(24, 32)}, nil, http.StatusForbidden},
+		{"enumeration failure", nil, errors.New("interfaces unavailable"), http.StatusBadGateway},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, proxy := startTestBroker(t, t.Context(), Options{
-				AllowedHosts: []string{approvedHost},
-				lookup: func(context.Context, string) ([]netip.Addr, error) {
-					return []netip.Addr{netip.MustParseAddr("1.1.1.1"), tc.resolved}, nil
-				},
-				interfaceAddrs: func() ([]net.Addr, error) { return []net.Addr{tc.local}, tc.err },
-				dial: func(context.Context, string, string) (net.Conn, error) {
-					t.Error("broker dialed after failing local address verification")
-					return nil, errors.New("unexpected dial")
+				Policy: netaccess.Policy{Level: netaccess.Full},
+				dialer: netaccess.Dialer{
+					Lookup: func(context.Context, string) ([]netip.Addr, error) {
+						return []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("::ffff:8.8.8.8")}, nil
+					},
+					InterfaceAddrs: func() ([]net.Addr, error) { return []net.Addr{tc.local}, tc.err },
+					Dial: func(context.Context, string, string) (net.Conn, error) {
+						t.Error("broker dialed after failing local address verification")
+						return nil, errors.New("unexpected dial")
+					},
 				},
 			})
-			connection := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), http.StatusBadGateway)
+			connection := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), tc.want)
 			_ = connection.Close()
 		})
 	}
 }
 
-func TestBrokerRechecksLocalInterfaceAddressesBeforeDial(t *testing.T) {
-	checks := 0
-	broker := Broker{
-		lookup: publicLookup,
-		interfaceAddrs: func() ([]net.Addr, error) {
-			checks++
-			if checks == 1 {
-				return nil, nil
-			}
-			return []net.Addr{&net.IPAddr{IP: net.ParseIP("1.1.1.1")}}, nil
-		},
-		dial: func(context.Context, string, string) (net.Conn, error) {
-			t.Error("broker dialed an address newly assigned to the host")
-			return nil, errors.New("unexpected dial")
-		},
-	}
-	addresses, err := broker.resolve(t.Context(), approvedHost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := broker.connect(t.Context(), addresses); err == nil || checks != 2 {
-		t.Fatalf("dial check = %v with %d interface enumerations", err, checks)
-	}
-}
-
-func TestBrokerDeniesPlaintextAndDifferentTLSName(t *testing.T) {
+func TestBrokerDeniesADifferentTLSName(t *testing.T) {
 	var dials atomic.Int32
 	_, proxy := startTestBroker(t, t.Context(), Options{
-		AllowedHosts: []string{approvedHost}, lookup: publicLookup,
-		dial: func(context.Context, string, string) (net.Conn, error) {
+		Policy: limitedTo(t, approvedHost),
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) {
 			dials.Add(1)
 			return nil, errors.New("unexpected dial")
-		},
+		}},
 	})
-	for _, payload := range [][]byte{[]byte("GET / HTTP/1.1\r\n\r\n"), clientHello("other.example"), clientHelloWithECH(approvedHost)} {
+	for _, payload := range [][]byte{clientHello("other.example"), clientHelloWithECH(approvedHost)} {
 		connection := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), 200)
 		if _, err := connection.Write(payload); err != nil {
 			t.Fatal(err)
@@ -242,7 +255,57 @@ func TestBrokerDeniesPlaintextAndDifferentTLSName(t *testing.T) {
 		connection.Close()
 	}
 	if dials.Load() != 0 {
-		t.Errorf("unapproved TLS reached upstream dial %d times", dials.Load())
+		t.Errorf("a different TLS name reached upstream dial %d times", dials.Load())
+	}
+}
+
+func TestBrokerTunnelsOtherProtocols(t *testing.T) {
+	upstream, remote := net.Pipe()
+	defer remote.Close()
+	_, proxy := startTestBroker(t, t.Context(), Options{
+		Policy: limitedTo(t, approvedHost),
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) { return upstream, nil }},
+	})
+	client := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":9418", proxy.User.String(), 200)
+	defer client.Close()
+	request := []byte("0032git-upload-pack /project.git\x00host=approved.example\x00")
+	if _, err := client.Write(request); err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	received := make([]byte, len(request))
+	if _, err := io.ReadFull(remote, received); err != nil || !bytes.Equal(received, request) {
+		t.Fatalf("a non-TLS tunnel was not copied upstream: %q %v", received, err)
+	}
+}
+
+func TestBrokerAcceptsTLSWithoutServerNameForAnAddress(t *testing.T) {
+	upstream, remote := net.Pipe()
+	defer remote.Close()
+	_, proxy := startTestBroker(t, t.Context(), Options{
+		Policy: netaccess.Policy{Level: netaccess.Full},
+		dialer: netaccess.Dialer{Dial: func(context.Context, string, string) (net.Conn, error) { return upstream, nil }},
+	})
+	client := openTestProxy(t, "tcp", proxy.Host, "CONNECT", "1.1.1.1:443", proxy.User.String(), 200)
+	defer client.Close()
+	hello := clientHello("")
+	if _, err := client.Write(hello); err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(remote, make([]byte, len(hello))); err != nil {
+		t.Fatalf("TLS to an address was not forwarded: %v", err)
+	}
+}
+
+func TestNewBrokerRefusesOff(t *testing.T) {
+	if broker, err := NewBroker(t.Context(), Options{Policy: netaccess.Policy{Level: netaccess.Off}}); err == nil {
+		_ = broker.Close()
+		t.Fatal("a command whose Internet Access is Off got a proxy")
 	}
 }
 
@@ -252,8 +315,8 @@ func TestBrokerCancellationClosesHijackedConnections(t *testing.T) {
 	upstream, remote := net.Pipe()
 	defer remote.Close()
 	broker, proxy := startTestBroker(t, ctx, Options{
-		AllowedHosts: []string{approvedHost}, lookup: publicLookup,
-		dial: func(context.Context, string, string) (net.Conn, error) { return upstream, nil },
+		Policy: limitedTo(t, approvedHost),
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) { return upstream, nil }},
 	})
 	client := openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), 200)
 	defer client.Close()
@@ -289,7 +352,7 @@ func TestBrokerUnixListenerLifecycle(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	broker, proxy := startTestBroker(t, t.Context(), Options{
-		AllowedHosts: []string{approvedHost}, SocketDir: directory,
+		Policy: limitedTo(t, approvedHost), SocketDir: directory,
 	})
 	if proxy.Host != RelayAddress || broker.SocketPath == "" {
 		t.Fatal("Unix proxy did not report the relay endpoint")
@@ -327,8 +390,8 @@ func TestReadApprovedClientHelloAcceptsFragmentation(t *testing.T) {
 
 func startTestBroker(t *testing.T, ctx context.Context, opts Options) (*Broker, *url.URL) {
 	t.Helper()
-	if opts.interfaceAddrs == nil {
-		opts.interfaceAddrs = func() ([]net.Addr, error) { return nil, nil }
+	if opts.dialer.InterfaceAddrs == nil {
+		opts.dialer.InterfaceAddrs = func() ([]net.Addr, error) { return nil, nil }
 	}
 	broker, err := NewBroker(ctx, opts)
 	if err != nil {
@@ -371,6 +434,16 @@ func openTestProxy(t *testing.T, network, address, method, authority, credential
 		t.Fatalf("proxy status = %d, want %d", res.StatusCode, want)
 	}
 	return connection
+}
+
+func proxyClient(proxy *url.URL) *http.Client {
+	transport := &http.Transport{
+		Proxy: http.ProxyURL(proxy),
+		// The generated test certificate belongs to local test names. This client
+		// uses a synthetic hostname so its SNI has to pass the real proxy rules.
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}
+	return &http.Client{Transport: transport, Timeout: 3 * time.Second}
 }
 
 func publicLookup(context.Context, string) ([]netip.Addr, error) {

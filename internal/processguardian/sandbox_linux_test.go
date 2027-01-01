@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"kingdom/internal/commandsandbox"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/testutil"
 )
 
@@ -739,7 +740,7 @@ func TestLinuxJVMReachesItsBrokerThroughTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireLinuxSandbox(t, t.Context(), runner)
-	broker, err := commandsandbox.NewBroker(t.Context(), commandsandbox.Options{AllowedHosts: []string{"registry.npmjs.org"}, SocketDir: "/tmp"})
+	broker, err := commandsandbox.NewBroker(t.Context(), commandsandbox.Options{Policy: netaccess.Policy{Level: netaccess.Limited}, SocketDir: "/tmp"})
 	if err != nil {
 		t.Fatal(err)
 	}

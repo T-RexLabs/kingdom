@@ -21,11 +21,11 @@ import (
 	"kingdom/internal/agentbrowser"
 	"kingdom/internal/api"
 	"kingdom/internal/browserinstall"
-	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/localauth"
+	"kingdom/internal/netaccess"
 	kingdom "kingdom/internal/orchestration"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
@@ -150,9 +150,9 @@ func run() (exitCode int) {
 	}
 
 	bootstrapPaths := kingdom.DefaultBootstrapPaths(filepath.Dir(dbPath))
-	shellPolicy, err := policyguard.Load(bootstrapPaths.NetworkPolicyPath)
+	apiPort, err := netaccess.ListenPort(listen)
 	if err != nil {
-		log.Printf("load shell network policy: %v", err)
+		log.Printf("read the API port: %v", err)
 		return exitFatalStartup
 	}
 	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(filepath.Dir(dbPath), "runtime"))
@@ -165,7 +165,7 @@ func run() (exitCode int) {
 		BinaryPath:          providerBinary,
 		WorkDir:             repoRoot,
 		RuntimeRoot:         providerServiceRoot,
-		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
+		Requests:            providerrequest.NewAuthority(db, nil).WithKingdomPorts(apiPort),
 		ShellToolchainRoots: shellToolchainRoots,
 		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(filepath.Join(repoRoot, ".kingdom"), dbPath, "", credentialFile),
 		RunHomesRoot:        runHomes,
@@ -215,7 +215,6 @@ func run() (exitCode int) {
 	runtime, err := kingdom.NewRuntime(kingdom.Config{
 		DB:                  db,
 		Paths:               bootstrapPaths,
-		PolicyGuard:         shellPolicy,
 		ProviderEngine:      providerEngine,
 		GovernanceMode:      governanceMode,
 		AutonomousApprovals: &autonomousApprovals,

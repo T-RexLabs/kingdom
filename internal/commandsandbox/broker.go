@@ -1,4 +1,4 @@
-// Package commandsandbox manages the outbound HTTPS broker for a shell command.
+// Package commandsandbox manages the outbound proxy for a shell command.
 package commandsandbox
 
 import (
@@ -15,16 +15,18 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"kingdom/internal/loopback"
+	"kingdom/internal/netaccess"
 )
 
 const (
@@ -37,34 +39,29 @@ const (
 
 // Options describes the immutable egress rules and listener for a command.
 type Options struct {
-	AllowedHosts []string
-	DeniedCIDRs  []netip.Prefix
+	Policy netaccess.Policy
 	// SocketDir enables a Unix socket for a trusted namespace relay.
 	SocketDir string
 
-	lookup         func(context.Context, string) ([]netip.Addr, error)
-	interfaceAddrs func() ([]net.Addr, error)
-	dial           func(context.Context, string, string) (net.Conn, error)
+	dialer netaccess.Dialer
 }
 
-// Broker owns one isolated HTTPS proxy and all its tunnels for a command.
+// Broker owns one isolated proxy and all its tunnels for a command: HTTPS
+// and other protocols through CONNECT to any port, plain HTTP forwarded.
 // ProxyURL contains a credential and only belongs in the shell's environment.
 type Broker struct {
 	ProxyURL   string
 	SocketPath string
 
-	ctx            context.Context
-	cancel         context.CancelFunc
-	server         *http.Server
-	listener       net.Listener
-	portHold       *os.File
-	socketDir      string
-	hosts          map[string]struct{}
-	denied         []netip.Prefix
-	credential     []byte
-	lookup         func(context.Context, string) ([]netip.Addr, error)
-	interfaceAddrs func() ([]net.Addr, error)
-	dial           func(context.Context, string, string) (net.Conn, error)
+	ctx        context.Context
+	cancel     context.CancelFunc
+	server     *http.Server
+	listener   net.Listener
+	portHold   *os.File
+	socketDir  string
+	policy     netaccess.Policy
+	dialer     netaccess.Dialer
+	credential []byte
 
 	mu          sync.Mutex
 	connections map[net.Conn]struct{}
@@ -79,21 +76,8 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	if err := parent.Err(); err != nil {
 		return nil, err
 	}
-	hosts := make(map[string]struct{}, len(opts.AllowedHosts))
-	for _, host := range opts.AllowedHosts {
-		canonical, ok := canonicalHostname(host)
-		if !ok {
-			return nil, fmt.Errorf("invalid approved HTTPS hostname %q", host)
-		}
-		hosts[canonical] = struct{}{}
-	}
-	if len(hosts) == 0 {
-		return nil, fmt.Errorf("HTTPS broker requires at least one approved hostname")
-	}
-	for _, prefix := range opts.DeniedCIDRs {
-		if !prefix.IsValid() {
-			return nil, fmt.Errorf("invalid denied HTTPS network prefix")
-		}
+	if opts.Policy.Level == netaccess.Off {
+		return nil, fmt.Errorf("a command whose Internet Access is Off gets no proxy")
 	}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
@@ -125,26 +109,12 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	if socketPath != "" {
 		proxyAddress = RelayAddress
 	}
-	if opts.lookup == nil {
-		opts.lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
-			// An absolute name keeps the system resolver's search list out of policy.
-			return net.DefaultResolver.LookupNetIP(ctx, "ip", host+".")
-		}
-	}
-	if opts.interfaceAddrs == nil {
-		opts.interfaceAddrs = net.InterfaceAddrs
-	}
-	if opts.dial == nil {
-		dialer := &net.Dialer{Timeout: 4 * time.Second}
-		opts.dial = dialer.DialContext
-	}
 	ctx, cancel := context.WithCancel(parent)
 	proxy := url.URL{Scheme: "http", Host: proxyAddress, User: url.UserPassword(proxyUser, password)}
 	b := &Broker{
 		ProxyURL: proxy.String(), SocketPath: socketPath,
 		ctx: ctx, cancel: cancel, listener: listener, portHold: portHold, socketDir: socketDir,
-		hosts: hosts, denied: slices.Clone(opts.DeniedCIDRs), credential: []byte(proxyUser + ":" + password),
-		lookup: opts.lookup, interfaceAddrs: opts.interfaceAddrs, dial: opts.dial,
+		policy: opts.Policy, dialer: opts.dialer, credential: []byte(proxyUser + ":" + password),
 		connections: map[net.Conn]struct{}{},
 	}
 	b.server = &http.Server{
@@ -214,26 +184,36 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		http.Error(w, "proxy authorization required", http.StatusProxyAuthRequired)
 		return
 	}
-	if request.Method != http.MethodConnect || request.ContentLength != 0 || len(request.TransferEncoding) != 0 {
-		http.Error(w, "only HTTPS CONNECT is supported", http.StatusMethodNotAllowed)
+	if request.Method == http.MethodConnect {
+		b.tunnelRequest(w, request)
 		return
 	}
-	hostname, port, err := net.SplitHostPort(request.RequestURI)
-	hostname, validHostname := canonicalHostname(hostname)
-	if _, approved := b.hosts[hostname]; err != nil || !validHostname || !approved || port != "443" {
-		http.Error(w, "HTTPS destination is not approved", http.StatusForbidden)
+	b.forward(w, request)
+}
+
+// tunnelRequest opens a CONNECT tunnel to any port of an allowed host. A
+// tunnel that starts a TLS handshake must name the same host, so a shared
+// address can't reach a host the policy refused.
+func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
+	if request.ContentLength != 0 || len(request.TransferEncoding) != 0 {
+		http.Error(w, "a CONNECT request has no body", http.StatusBadRequest)
+		return
+	}
+	host, port, err := splitHostPort(request.RequestURI, 0)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), setupTimeout)
 	defer cancel()
-	addresses, err := b.resolve(ctx, hostname)
+	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
 	if err != nil {
-		http.Error(w, "HTTPS destination could not be reached under policy", http.StatusBadGateway)
+		refuse(w, err)
 		return
 	}
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
-		http.Error(w, "HTTPS tunnel is unavailable", http.StatusInternalServerError)
+		http.Error(w, "tunnel is unavailable", http.StatusInternalServerError)
 		return
 	}
 	client, buffered, err := hijacker.Hijack()
@@ -251,11 +231,15 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil || buffered.Flush() != nil {
 		return
 	}
-	hello, err := readApprovedClientHello(buffered.Reader, hostname)
-	if err != nil {
+	var first []byte
+	if start, err := buffered.Reader.Peek(1); err != nil {
 		return
+	} else if start[0] == tlsHandshakeRecord {
+		if first, err = readApprovedClientHello(buffered.Reader, serverNameFor(host)); err != nil {
+			return
+		}
 	}
-	upstream, err := b.connect(ctx, addresses)
+	upstream, err := b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
 	if err != nil || !b.track(upstream) {
 		return
 	}
@@ -263,13 +247,85 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	if err := upstream.SetWriteDeadline(deadline); err != nil {
 		return
 	}
-	if _, err := upstream.Write(hello); err != nil {
+	if _, err := upstream.Write(first); err != nil {
 		return
 	}
 	if client.SetDeadline(time.Time{}) != nil || upstream.SetWriteDeadline(time.Time{}) != nil {
 		return
 	}
 	tunnel(client, buffered.Reader, upstream)
+}
+
+// forward sends a plain http:// request to an allowed host. A redirect comes
+// back to the command, whose next request is checked again.
+func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
+	if !request.URL.IsAbs() || request.URL.Scheme != "http" {
+		http.Error(w, "the proxy forwards http:// addresses; https goes through CONNECT", http.StatusBadRequest)
+		return
+	}
+	host, port, err := splitHostPort(request.URL.Host, 80)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), setupTimeout)
+	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
+	cancel()
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	// A download can outlast the setup deadlines the server applies.
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Time{})
+	_ = controller.SetWriteDeadline(time.Time{})
+	proxy := &httputil.ReverseProxy{
+		// The outgoing request keeps its absolute URL and Host; the proxy
+		// drops hop-by-hop headers, the proxy credential among them.
+		Rewrite: func(*httputil.ProxyRequest) {},
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+			},
+			DisableKeepAlives: true,
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { refuse(w, err) },
+	}
+	proxy.ServeHTTP(w, request)
+}
+
+// refuse answers a refused or unreachable destination with Kingdom's reason.
+func refuse(w http.ResponseWriter, err error) {
+	var refusal *netaccess.Refusal
+	if errors.As(err, &refusal) {
+		http.Error(w, refusal.Error(), http.StatusForbidden)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusBadGateway)
+}
+
+func splitHostPort(value string, defaultPort int) (string, int, error) {
+	host, rawPort, err := net.SplitHostPort(value)
+	if err != nil {
+		if defaultPort == 0 {
+			return "", 0, fmt.Errorf("%q names no port", value)
+		}
+		host, rawPort = strings.Trim(value, "[]"), strconv.Itoa(defaultPort)
+	}
+	port, err := strconv.Atoi(rawPort)
+	if err != nil || port < 1 || port > 65535 || host == "" {
+		return "", 0, fmt.Errorf("%q is not a host and port", value)
+	}
+	return host, port, nil
+}
+
+// serverNameFor is the TLS server name a client sends for host: the name
+// itself, or none for an IP address (RFC 6066).
+func serverNameFor(host string) string {
+	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 func (b *Broker) authorized(values []string) bool {
@@ -302,131 +358,7 @@ func (b *Broker) untrack(connection net.Conn) {
 	delete(b.connections, connection)
 }
 
-func (b *Broker) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	addresses, err := b.lookup(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	if len(addresses) == 0 {
-		return nil, fmt.Errorf("no address for approved HTTPS destination")
-	}
-	for _, address := range addresses {
-		if !publicAddress(address) {
-			return nil, fmt.Errorf("nonpublic address for approved HTTPS destination")
-		}
-		for _, prefix := range b.denied {
-			if prefix.Contains(address) || prefix.Contains(address.Unmap()) {
-				return nil, fmt.Errorf("denied address for approved HTTPS destination")
-			}
-		}
-	}
-	if err := b.rejectLocalAddresses(addresses); err != nil {
-		return nil, err
-	}
-	return addresses, nil
-}
-
-func (b *Broker) connect(ctx context.Context, addresses []netip.Addr) (net.Conn, error) {
-	for _, address := range addresses {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		// A host address can change while the broker waits for ClientHello or
-		// tries another DNS answer. Check the selected address at dial time too.
-		if err := b.rejectLocalAddresses([]netip.Addr{address}); err != nil {
-			return nil, err
-		}
-		connection, err := b.dial(ctx, "tcp", net.JoinHostPort(address.Unmap().String(), "443"))
-		if err == nil {
-			return connection, nil
-		}
-	}
-	return nil, fmt.Errorf("dial approved HTTPS destination")
-}
-
-func (b *Broker) rejectLocalAddresses(addresses []netip.Addr) error {
-	interfaces, err := b.interfaceAddrs()
-	if err != nil {
-		return fmt.Errorf("enumerate host interface addresses: %w", err)
-	}
-	for _, interfaceAddress := range interfaces {
-		var ip net.IP
-		switch address := interfaceAddress.(type) {
-		case *net.IPNet:
-			ip = address.IP
-		case *net.IPAddr:
-			ip = address.IP
-		default:
-			return fmt.Errorf("unsupported host interface address type %T", address)
-		}
-		local, ok := netip.AddrFromSlice(ip)
-		if !ok {
-			return fmt.Errorf("invalid host interface address")
-		}
-		for _, address := range addresses {
-			if local.Unmap() == address.Unmap() {
-				return fmt.Errorf("host interface address for approved HTTPS destination")
-			}
-		}
-	}
-	return nil
-}
-
-func canonicalHostname(host string) (string, bool) {
-	host = strings.TrimSuffix(host, ".")
-	lastDot := strings.LastIndexByte(host, '.')
-	if len(host) > 253 || lastDot < 0 || strings.Trim(host[lastDot+1:], "0123456789") == "" {
-		return "", false
-	}
-	for label := range strings.SplitSeq(host, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return "", false
-		}
-		for i := range len(label) {
-			c := label[i]
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
-				return "", false
-			}
-		}
-	}
-	return strings.ToLower(host), true
-}
-
-// Special-purpose addresses with global-unicast syntax are still outside the
-// public destination boundary. IPv6 is limited to the public allocation.
-var reservedAddresses = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("192.88.99.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("2001::/23"),
-	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("3fff::/20"),
-}
-
-var publicIPv6 = netip.MustParsePrefix("2000::/3")
-
-func publicAddress(address netip.Addr) bool {
-	if address.Zone() != "" {
-		return false
-	}
-	address = address.Unmap()
-	if !address.IsGlobalUnicast() || address.IsPrivate() || (address.Is6() && !publicIPv6.Contains(address)) {
-		return false
-	}
-	for _, prefix := range reservedAddresses {
-		if prefix.Contains(address) {
-			return false
-		}
-	}
-	return true
-}
+const tlsHandshakeRecord = 22
 
 // readApprovedClientHello validates the first TLS handshake before forwarding
 // anything to the approved peer. It preserves the exact TLS records for replay.
@@ -528,7 +460,7 @@ func clientServerName(extension []byte) (string, bool) {
 	if !ok || len(names) != 0 {
 		return "", false
 	}
-	return canonicalHostname(string(name))
+	return strings.TrimSuffix(strings.ToLower(string(name)), "."), true
 }
 
 func readVector(data *[]byte, width int) ([]byte, bool) {

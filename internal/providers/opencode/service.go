@@ -248,7 +248,7 @@ func (s *Service) ServerSandbox(ctx context.Context, workspace, directory, scrat
 // run's building node, its own scratch and home. close ends the command's
 // broker once the install's result is known.
 func (s *Service) SetupSandbox(ctx context.Context, runID, workspace, directory, scratch, home string) (processguardian.SandboxSpec, func(processguardian.Result), error) {
-	network, err := s.requests.authority.RunSetupNetworkScope(ctx, runID)
+	network, err := s.requests.authority.RunSetupNetwork(ctx, runID)
 	if err != nil {
 		return processguardian.SandboxSpec{}, nil, err
 	}

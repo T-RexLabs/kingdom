@@ -230,6 +230,10 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 
 	now := s.now().UTC().Format(time.RFC3339)
 	runID := s.idGenerator("run")
+	internetAccess := gen.InternetAccessFull
+	if req.InternetAccess != nil {
+		internetAccess = *req.InternetAccess
+	}
 	publishMode := workspace.NormalizePublishMode(string(req.PublishMode))
 	if publishMode == workspace.PublishModeGitWorktree {
 		topology := workspace.ResolveGitProjectTopology(strings.TrimSpace(s.projectRoot), nil)
@@ -284,14 +288,15 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 
 	_, err = tx.ExecContext(
 		r.Context(),
-		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, rework_cycle_count, autonomous_approvals, model_selection_json, publish_mode, when_rounds_run_out, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at)
-		 VALUES (?, NULL, ?, ?, 'pending', 'draft', 0, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+		`INSERT INTO workflow_runs (run_id, campaign_id, work_order_id, workflow_definition_id, run_status, plan_state, rework_cycle_count, autonomous_approvals, model_selection_json, publish_mode, internet_access, when_rounds_run_out, max_execution_review_cycles, max_validation_rework_cycles, row_version, created_at, updated_at)
+		 VALUES (?, NULL, ?, ?, 'pending', 'draft', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 		runID,
 		req.WorkOrderId,
 		workflowDefinitionID,
 		boolToInt(autonomousApprovals),
 		modelSelectionJSON,
 		publishMode,
+		string(internetAccess),
 		string(resolvedLoopSettings.WhenRoundsRunOut),
 		resolvedLoopSettings.MaxExecutionReviewCycles,
 		resolvedLoopSettings.MaxValidationReworkCycles,
@@ -370,6 +375,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		MaxExecutionReviewCycles:  &gates.maxReviewRounds,
 		MaxValidationReworkCycles: &gates.maxValidationRounds,
 		PublishMode:               refRunPublishMode(gen.RunPublishMode(publishMode)),
+		InternetAccess:            &internetAccess,
 		ModelSelection:            normalizedModelSelection,
 	})
 }

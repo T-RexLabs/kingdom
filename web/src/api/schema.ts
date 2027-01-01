@@ -3175,6 +3175,11 @@ export interface components {
         /** @enum {string} */
         RunPublishMode: "direct" | "git_worktree";
         /**
+         * @description What a run's agents reach on the network. `off` reaches nothing, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
+         * @enum {string}
+         */
+        InternetAccess: "off" | "limited" | "full";
+        /**
          * @example {
          *       "project_root": "/workspace/kingdom",
          *       "default_publish_mode": "direct",
@@ -3604,6 +3609,7 @@ export interface components {
             max_validation_rework_cycles?: number;
             autonomous_approvals?: boolean;
             publish_mode: components["schemas"]["RunPublishMode"];
+            internet_access?: components["schemas"]["InternetAccess"];
             model_selection: components["schemas"]["RunModelSelection"];
         };
         CancelRunRequest: {
@@ -3674,6 +3680,7 @@ export interface components {
             pending_approval_key?: string;
             awaiting_round_decision?: components["schemas"]["RoundDecisionGate"];
             publish_mode?: components["schemas"]["RunPublishMode"];
+            internet_access?: components["schemas"]["InternetAccess"];
             model_selection?: components["schemas"]["RunModelSelection"];
         };
         /**

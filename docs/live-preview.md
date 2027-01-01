@@ -35,7 +35,7 @@ The file must match Kingdom's schema exactly: an unknown field, `PORT` in `env`,
 The dev server runs in the same sandbox as the crew's shell commands, with these differences:
 
 - It reads the project but writes only in generated folders, such as `node_modules`, `.venv`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo` and `.parcel-cache`, at any depth. Kingdom creates the build caches before it starts, so it never changes your source files.
-- It has no network access. Its `setup` reaches the package registries the run's builder may reach (with several building steps, only what all of them may reach), and also writes only generated folders.
+- It has no network access. Its `setup` reaches what the run's commands reach, and the package registries when the run's Internet Access is Off, and also writes only generated folders.
 - It serves only this computer. A server that listens on every address (`0.0.0.0`, `--host`) fails at once on macOS; bind it to `localhost`.
 - On macOS its file watcher polls every 0.3 s, because the sandbox keeps FSEvents out of reach.
 

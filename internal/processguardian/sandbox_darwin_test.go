@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"kingdom/internal/commandsandbox"
+	"kingdom/internal/netaccess"
 )
 
 func TestSeatbeltExecDescriptorAllowlist(t *testing.T) {
@@ -441,7 +442,7 @@ func TestSeatbeltRejectsReplacedWorkingDirectory(t *testing.T) {
 
 func testBrokerReservation(t *testing.T, ctx context.Context) (*commandsandbox.Broker, *os.File, *os.File) {
 	t.Helper()
-	broker, err := commandsandbox.NewBroker(ctx, commandsandbox.Options{AllowedHosts: []string{"registry.npmjs.org"}})
+	broker, err := commandsandbox.NewBroker(ctx, commandsandbox.Options{Policy: netaccess.Policy{Level: netaccess.Limited}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -836,6 +837,26 @@ func TestSeatbeltRunsAProgramItsToolchainVariableNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireToolchainVariable(t, runner, seatbeltTestDirectory(t))
+}
+
+// An allowed app's port is granted on both loopback addresses, since a dev
+// server may listen on ::1 alone, and carries no hold: the app owns it.
+func TestSeatbeltHostPortRules(t *testing.T) {
+	workspace := seatbeltTestDirectory(t)
+	spec := SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir(), HostPorts: []int{3000, 5432}}
+	args, err := seatbeltArguments("/usr/local/bin/kd", "kingdom.command.test", spec, "launch", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := args[2]
+	for _, rule := range []string{`(allow network-outbound (remote tcp "localhost:3000"))`, `(allow network-outbound (remote tcp "localhost:5432"))`, `(socket-domain AF_INET6)`} {
+		if !strings.Contains(profile, rule) {
+			t.Fatalf("missing rule %q in profile:\n%s", rule, profile)
+		}
+	}
+	if strings.Contains(profile, "*:") || strings.Contains(profile, "network-inbound") {
+		t.Fatalf("host ports granted more than outbound loopback:\n%s", profile)
+	}
 }
 
 // Loopback ports share the broker's Seatbelt rule: one socket grant, one

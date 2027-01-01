@@ -51,9 +51,6 @@ func TestNewRuntimeLoadsPoliciesAndCoreServices(t *testing.T) {
 	if rt.ProviderPolicy().PolicyID == "" {
 		t.Fatal("expected provider policy to be loaded")
 	}
-	if rt.PolicyGuard() == nil {
-		t.Fatal("expected policy guard to be wired")
-	}
 	if rt.ProviderEngine() != "opencode" {
 		t.Fatalf("expected default provider engine opencode, got %q", rt.ProviderEngine())
 	}
@@ -336,7 +333,6 @@ escalation:
   unresolved_strategic_target_role: governance
   dead_letter_required: true
 `, "fallback_enabled"},
-		{"network", func(p *BootstrapPaths) *string { return &p.NetworkPolicyPath }, "version: v1\npolicy_id", "decode network policy"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

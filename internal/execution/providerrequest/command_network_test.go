@@ -7,106 +7,73 @@ import (
 	"testing"
 	"time"
 
-	"kingdom/internal/core/policyguard"
-	"kingdom/internal/core/workflow"
+	"kingdom/internal/netaccess"
 )
 
-func TestCommandClaimNetworkComesFromCanonicalWorkflowOwner(t *testing.T) {
+func TestCommandClaimNetworkComesFromTheRunAndAllowedHosts(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
-	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('correct','workflow','build','role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
 	bind(t, db, b, now)
 	dispatch(t, db, b, now)
-	guard := testCommandNetworkPolicy(t)
-	authority := NewAuthority(db, func() time.Time { return now }).WithCommandNetworkPolicy(guard)
-	call := ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd","role":"forged-role","node_class":"validation_gates"}`)}
+	execSQL(t, db, `UPDATE workflow_runs SET internet_access='limited' WHERE run_id='run'`)
+	execSQL(t, db, `INSERT INTO allowed_hosts(host,created_at) VALUES('localhost:3000',?),('wiki.internal',?)`, now.Format(time.RFC3339), now.Format(time.RFC3339))
+	authority := NewAuthority(db, func() time.Time { return now }).WithKingdomPorts(47991)
+	call := ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd","internet_access":"full"}`)}
 	claim, err := authority.ClaimCommand(context.Background(), call)
-	if err != nil || !claim.Execute || !slices.Equal(claim.Network.AllowedDomains, []string{"default.example", "registry.example"}) {
+	if err != nil || !claim.Execute {
 		t.Fatalf("claim = %#v, error = %v", claim, err)
 	}
+	network := claim.Network
+	if network.Level != netaccess.Limited || len(network.Allowed) != 2 || !slices.Equal(network.KingdomPorts, []int{47991}) {
+		t.Fatalf("a command's network is its run's level, the Allowed Hosts and Kingdom's ports, never its input: %#v", network)
+	}
+	if !slices.Equal(network.LoopbackPorts(), []int{3000}) {
+		t.Fatalf("loopback ports = %v", network.LoopbackPorts())
+	}
 	replayed, err := authority.ClaimCommand(context.Background(), call)
-	if err != nil || replayed.Execute || len(replayed.Network.AllowedDomains) != 0 || replayed.ID != claim.ID {
-		t.Fatalf("replayed claim = %#v, error = %v", replayed, err)
+	if err != nil || replayed.Execute || replayed.Network.Level != "" || replayed.ID != claim.ID {
+		t.Fatalf("a replayed claim runs nothing and gets no network: %#v, error = %v", replayed, err)
 	}
 }
 
 func TestCommandPreflightUsesCanonicalAttemptBeforeInvocationActivation(t *testing.T) {
-	db, _, now := fixture(t, OwnerRun)
+	db, _, _ := fixture(t, OwnerRun)
 	execSQL(t, db, `UPDATE attempt_executions SET state='queued',active_provider_invocation_id=NULL WHERE attempt_id='attempt'`)
 	execSQL(t, db, `DELETE FROM provider_invocations WHERE provider_invocation_id='inv'`)
-	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('correct','workflow','build','role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
-	offline := NewAuthority(db, nil)
-	if proxy, err := offline.CommandRequiresProxy(t.Context(), "attempt"); err != nil || proxy {
-		t.Fatalf("offline preflight mode = %v, error = %v", proxy, err)
+	authority := NewAuthority(db, nil)
+	if proxy, err := authority.CommandRequiresProxy(t.Context(), "attempt"); err != nil || !proxy {
+		t.Fatalf("a Full run's preflight mode = %v, error = %v", proxy, err)
 	}
-	configured := offline.WithCommandNetworkPolicy(testCommandNetworkPolicy(t))
-	if proxy, err := configured.CommandRequiresProxy(t.Context(), "attempt"); err != nil || !proxy {
-		t.Fatalf("brokered preflight mode = %v, error = %v", proxy, err)
+	execSQL(t, db, `UPDATE workflow_runs SET internet_access='off' WHERE run_id='run'`)
+	if proxy, err := authority.CommandRequiresProxy(t.Context(), "attempt"); err != nil || proxy {
+		t.Fatalf("an Off run's preflight mode = %v, error = %v", proxy, err)
 	}
-	if _, err := configured.CommandRequiresProxy(t.Context(), "unknown"); err == nil {
+	if _, err := authority.CommandRequiresProxy(t.Context(), "unknown"); err == nil {
 		t.Fatal("preflight inferred a network mode without a canonical attempt")
 	}
 }
 
-func TestCommandClaimWithoutCanonicalNetworkOwnerRollsBack(t *testing.T) {
-	db, b, now := fixture(t, OwnerRun)
-	bind(t, db, b, now)
-	dispatch(t, db, b, now)
-	authority := NewAuthority(db, func() time.Time { return now }).WithCommandNetworkPolicy(testCommandNetworkPolicy(t))
-	call := ToolCall{Identity: b.Identity, MessageID: "assistant", CallID: "command", Tool: "shell", Input: json.RawMessage(`{"command":"pwd"}`)}
-	if _, err := authority.ClaimCommand(context.Background(), call); err == nil {
-		t.Fatal("claim succeeded without a canonical workflow node")
-	}
-	var claims int
-	if err := db.QueryRow(`SELECT count(*) FROM provider_command_calls`).Scan(&claims); err != nil || claims != 0 {
-		t.Fatalf("recorded %d claims after rejection: %v", claims, err)
-	}
-}
-
-func testCommandNetworkPolicy(t *testing.T) *policyguard.Guard {
-	t.Helper()
-	guard, err := policyguard.NewGuard(policyguard.NetworkPolicy{
-		Mode: "deny_by_default",
-		Roles: map[string]policyguard.NetworkRoleRule{
-			"role": {
-				DefaultAllowedDomains: []string{"default.example"},
-				NodeClassOverrides: map[string][]string{
-					workflow.NodeClassDelegatedExecution: {"registry.example"},
-					workflow.NodeClassValidationGates:    {"other-node.example"},
-				},
-			},
-			"forged-role": {DefaultAllowedDomains: []string{"other-role.example"}},
-			"other-role":  {NodeClassOverrides: map[string][]string{workflow.NodeClassDelegatedExecution: {"registry.example"}}},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return guard
-}
-
-// A run's dependency install gets its building node's network, from the
-// run's own workflow definition.
-func TestRunSetupNetworkComesFromTheBuildingNode(t *testing.T) {
+// A run's dependency install reaches what its commands reach, and the
+// package registries when the run is Off.
+func TestRunSetupNetworkFollowsTheRun(t *testing.T) {
 	db, _, now := fixture(t, OwnerRun)
-	authority := NewAuthority(db, nil).WithCommandNetworkPolicy(testCommandNetworkPolicy(t))
-	if scope, err := authority.RunSetupNetworkScope(t.Context(), "run"); err != nil || len(scope.AllowedDomains) != 0 {
-		t.Fatalf("without a building node: %#v, %v", scope, err)
+	execSQL(t, db, `INSERT INTO allowed_hosts(host,created_at) VALUES('registry.company.dev',?)`, now.Format(time.RFC3339))
+	authority := NewAuthority(db, nil).WithKingdomPorts(47991)
+	for _, tc := range []struct {
+		level   string
+		want    netaccess.Level
+		allowed int
+	}{
+		{"full", netaccess.Full, 1},
+		{"limited", netaccess.Limited, 1},
+		{"off", netaccess.Limited, 0},
+	} {
+		execSQL(t, db, `UPDATE workflow_runs SET internet_access=? WHERE run_id='run'`, tc.level)
+		policy, err := authority.RunSetupNetwork(t.Context(), "run")
+		if err != nil || policy.Level != tc.want || len(policy.Allowed) != tc.allowed || !slices.Equal(policy.KingdomPorts, []int{47991}) {
+			t.Fatalf("%s run's setup network = %#v, %v", tc.level, policy, err)
+		}
 	}
-	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('a-review','workflow','a-review','role',?,?)`, workflow.NodeClassValidationGates, now.Format(time.RFC3339Nano))
-	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('build','workflow','build','role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
-	scope, err := authority.RunSetupNetworkScope(t.Context(), "run")
-	if err != nil || !slices.Equal(scope.AllowedDomains, []string{"default.example", "registry.example"}) {
-		t.Fatalf("setup network %#v, %v", scope, err)
-	}
-	if scope, err := NewAuthority(db, nil).RunSetupNetworkScope(t.Context(), "run"); err != nil || len(scope.AllowedDomains) != 0 {
-		t.Fatalf("without a network policy: %#v, %v", scope, err)
-	}
-	// With several building nodes, the install reaches only what all of
-	// them may reach.
-	execSQL(t, db, `INSERT INTO roles(role_id,display_name,can_spawn,created_at) VALUES('other-role','Other Role',0,?)`, now.Format(time.RFC3339Nano))
-	execSQL(t, db, `INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('rebuild','workflow','rebuild','other-role',?,?)`, workflow.NodeClassDelegatedExecution, now.Format(time.RFC3339Nano))
-	scope, err = authority.RunSetupNetworkScope(t.Context(), "run")
-	if err != nil || !slices.Equal(scope.AllowedDomains, []string{"registry.example"}) {
-		t.Fatalf("setup network over two building nodes %#v, %v", scope, err)
+	if _, err := authority.RunSetupNetwork(t.Context(), "unknown"); err == nil {
+		t.Fatal("setup network without a run")
 	}
 }

@@ -28,12 +28,12 @@ import (
 	"kingdom/internal/bootstrapassets"
 	"kingdom/internal/browserinstall"
 	"kingdom/internal/core/errorcatalog"
-	"kingdom/internal/core/policyguard"
 	"kingdom/internal/dbmigrations"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/external"
 	githubexternal "kingdom/internal/external/github"
 	"kingdom/internal/localauth"
+	"kingdom/internal/netaccess"
 	kingdom "kingdom/internal/orchestration"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/providers/opencode"
@@ -597,9 +597,9 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		return err
 	}
 	bootstrapPaths := kingdom.DefaultBootstrapPaths(cfg.KingdomHome)
-	shellPolicy, err := policyguard.Load(bootstrapPaths.NetworkPolicyPath)
+	apiPort, err := netaccess.ListenPort(cfg.Server.Listen)
 	if err != nil {
-		return fmt.Errorf("load shell network policy: %w", err)
+		return err
 	}
 	providerServiceRoot := opencode.ServiceRuntimeRoot(filepath.Join(cfg.KingdomHome, "runtime"))
 	runHomes, err := runHomesRootFunc()
@@ -610,7 +610,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		BinaryPath:          cfg.Provider.BinaryPath,
 		WorkDir:             filepath.Dir(cfg.KingdomHome),
 		RuntimeRoot:         providerServiceRoot,
-		Requests:            providerrequest.NewAuthority(db, nil).WithCommandNetworkPolicy(shellPolicy),
+		Requests:            providerrequest.NewAuthority(db, nil).WithKingdomPorts(apiPort),
 		ShellToolchainRoots: cfg.Provider.Sandbox.ToolchainRoots,
 		ShellProtectedPaths: opencode.KingdomShellProtectedPaths(cfg.KingdomHome, cfg.DBPath, resolvedConfigPath, credentialPath),
 		RunHomesRoot:        runHomes,
@@ -657,7 +657,6 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		DB:                  db,
 		StartupContext:      startupCtx,
 		Paths:               bootstrapPaths,
-		PolicyGuard:         shellPolicy,
 		ProviderEngine:      cfg.Provider.Engine,
 		GovernanceMode:      cfg.Provider.GovernanceMode,
 		AutonomousApprovals: cfg.Governance.AutonomousApprovals,

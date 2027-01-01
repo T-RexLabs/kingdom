@@ -105,9 +105,15 @@ provider:
       - /opt/toolchains/go
 ```
 
-Edit `.kingdom/policies/network_policy.yaml` to allow TLS connections by workflow role and node class. The effective allowlist combines the role's `default_allowed_domains` and the step's `node_class_overrides`. The shipped policy lets Build, review, and validation steps reach the package registries of the supported toolchains: the Go module proxy, checksum database and the Cloud Storage host that serves large modules, npm, PyPI, crates.io, Rust toolchain downloads, Maven Central and the Gradle plugin portal. `storage.googleapis.com` serves every public Cloud Storage bucket; remove it for a tighter policy, and large Go modules then fail. For offline execution, leave all applicable grants empty. Restart Kingdom to apply the policy. The broker requires an approved hostname in the CONNECT request and the initial TLS ClientHello, then opens a tunnel to a policy-checked address on port 443. End-to-end TLS keeps the HTTP request and its authority encrypted from the broker. An approved shared frontend can serve additional origins, so grant only frontends whose routing you trust. The native policy blocks direct remote connections. A redirect that opens a tunnel to a different hostname requires its own grant.
+### Internet Access and Allowed Hosts
 
-Shells find the broker in `HTTPS_PROXY`, whose URL carries a credential. A tool must send that credential with each CONNECT request, or the broker answers 407. npm 10 and later send it. npm 9 does not, so `npm ci` fails with E407.
+Each run has an Internet Access level, chosen when it's created: `full` (the default) reaches every public host, `limited` reaches the package registries of the supported toolchains and the Allowed Hosts, and `off` reaches nothing. The registries are the Go module proxy, checksum database and the Cloud Storage host that serves large modules, npm, PyPI, crates.io, Rust toolchain downloads, Maven Central and the Gradle plugin portal. Kingdom's own install step, the live preview's `setup`, reaches what the run's commands reach, and the registries under `off`.
+
+Allowed Hosts, in Settings › Network, are shared by every run. They are how a command reaches something that isn't public: an app on this machine, written as `localhost` with its port, or a host on your network, such as `wiki.internal` or `192.168.1.20:8080`. An entry without a port allows every port of that host. Public entries matter only under `limited`, since `full` already reaches them. Under every level, nothing reaches Kingdom's own API port, link-local addresses where cloud metadata services live, or a host on this machine or a private network that isn't listed.
+
+An app on this machine is reached directly, so any protocol works, such as Postgres on `localhost:5432`; its port must be 1024 or higher, and Windows commands can't reach one. Everything else goes through the command's proxy, which carries HTTP and HTTPS, and other protocols that tunnel through `CONNECT`, to any port. The proxy resolves each host itself and checks every address it connects to. An HTTPS tunnel must name the host it asked for in its TLS handshake, so a shared address can't reach a host the level refused. A refused request gets a 403 that says why.
+
+Shells find the proxy in `HTTP_PROXY`, `HTTPS_PROXY` and their lower-case names, whose URL carries a credential, and `NO_PROXY` keeps loopback direct. A tool must send that credential, or the proxy answers 407. npm 10 and later send it. npm 9 does not, so `npm ci` fails with E407.
 
 ### Unsupported OpenCode Changes
 

@@ -11,11 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"kingdom/internal/core/policyguard"
-	"kingdom/internal/core/workflow"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
 )
@@ -23,8 +21,11 @@ import (
 func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *testing.T) {
 	t.Parallel()
 	unavailable := errors.New("native shell sandbox unavailable")
+	fixture := newOwnerFixture(t, t.TempDir())
+	fixture.runOwner("attempt", "invocation")
+	fixture.exec(`UPDATE workflow_runs SET internet_access='off' WHERE run_id='run'`)
 	service := &Service{
-		requests: &requestRuntime{authority: providerrequest.NewAuthority(nil, nil)},
+		requests: &requestRuntime{authority: providerrequest.NewAuthority(fixture.db, nil)},
 		probeShell: func(_ context.Context, proxy bool) error {
 			if proxy {
 				t.Fatal("offline request required a proxy")
@@ -34,7 +35,7 @@ func TestSandboxPreflightRefusesShellCapableRequestBeforeProviderStartup(t *test
 	}
 	_, err := service.Prepare(context.Background(), ExecuteRequest{
 		AttemptID: "attempt", InvocationID: "invocation", RunID: "run", Agent: "builder",
-		System: "build", WorkspacePath: t.TempDir(),
+		System: "build", WorkspacePath: fixture.workspace,
 	})
 	if !errors.Is(err, unavailable) {
 		t.Fatalf("expected native probe failure, got %v", err)
@@ -79,34 +80,25 @@ func TestSandboxPreflightDoesNotApplyToPlanning(t *testing.T) {
 	}
 }
 
-func TestSandboxPreflightUsesApprovedDestinationsForCanonicalNode(t *testing.T) {
+func TestSandboxPreflightFollowsTheRunsInternetAccess(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		class    string
+		access   string
 		wantMode bool
 	}{
-		{name: "offline class", class: workflow.NodeClassValidationGates},
-		{name: "brokered class", class: workflow.NodeClassDelegatedExecution, wantMode: true},
+		{access: "off"},
+		{access: "limited", wantMode: true},
+		{access: "full", wantMode: true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.access, func(t *testing.T) {
 			fixture := newOwnerFixture(t, t.TempDir())
 			fixture.runOwner("attempt", "invocation")
 			fixture.exec(`UPDATE attempt_executions SET state='queued',active_provider_invocation_id=NULL WHERE attempt_id='attempt'`)
 			fixture.exec(`DELETE FROM provider_invocations WHERE provider_invocation_id='invocation'`)
-			fixture.exec(`INSERT INTO workflow_nodes(workflow_node_id,workflow_definition_id,node_id,required_role,node_class,created_at) VALUES('correct','workflow','build-attempt','role',?,?)`, tc.class, fixture.now.Format(time.RFC3339Nano))
-			policy, err := policyguard.NewGuard(policyguard.NetworkPolicy{
-				Mode: "deny_by_default",
-				Roles: map[string]policyguard.NetworkRoleRule{
-					"role": {NodeClassOverrides: map[string][]string{workflow.NodeClassDelegatedExecution: {"registry.example"}}},
-				},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			fixture.exec(`UPDATE workflow_runs SET internet_access=? WHERE run_id='run'`, tc.access)
 			probeErr := errors.New("fixture capability probe returned")
 			service := &Service{
-				requests: &requestRuntime{authority: providerrequest.NewAuthority(fixture.db, nil).WithCommandNetworkPolicy(policy)},
+				requests: &requestRuntime{authority: providerrequest.NewAuthority(fixture.db, nil)},
 				probeShell: func(_ context.Context, proxy bool) error {
 					if proxy != tc.wantMode {
 						t.Errorf("network probe mode = %t, want %t", proxy, tc.wantMode)
@@ -114,7 +106,7 @@ func TestSandboxPreflightUsesApprovedDestinationsForCanonicalNode(t *testing.T) 
 					return probeErr
 				},
 			}
-			_, err = service.Prepare(t.Context(), ExecuteRequest{
+			_, err := service.Prepare(t.Context(), ExecuteRequest{
 				AttemptID: "attempt", InvocationID: "invocation", RunID: "run", Agent: "builder",
 				System: "build", WorkspacePath: fixture.workspace,
 			})
@@ -195,7 +187,7 @@ func TestShellSandboxReleasesBrokerPortWhenCommandStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := providerrequest.CommandClaim{Network: policyguard.NetworkScope{AllowedDomains: []string{"registry.npmjs.org"}}}
+	claim := providerrequest.CommandClaim{Network: netaccess.Policy{Level: netaccess.Limited}}
 	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +271,7 @@ func TestShellSandboxPointsJVMsAtTheCommandProxy(t *testing.T) {
 	}
 	offline.close(processguardian.Result{Quiescent: true})
 
-	claim := providerrequest.CommandClaim{Network: policyguard.NetworkScope{AllowedDomains: []string{"repo.maven.apache.org"}}}
+	claim := providerrequest.CommandClaim{Network: netaccess.Policy{Level: netaccess.Limited}}
 	sandbox, err := cfg.prepare(context.Background(), workspace, workspace, claim, scratch, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -372,7 +364,7 @@ func TestKingdomCommandSandboxReachesItsNetworkThroughABroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := commandSandboxConfig{runtimeRoot: t.TempDir()}
-	sandbox, err := cfg.kingdomCommandSandbox(context.Background(), policyguard.NetworkScope{AllowedDomains: []string{"registry.npmjs.org"}}, workspace, workspace, t.TempDir(), t.TempDir())
+	sandbox, err := cfg.kingdomCommandSandbox(context.Background(), netaccess.Policy{Level: netaccess.Limited}, workspace, workspace, t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

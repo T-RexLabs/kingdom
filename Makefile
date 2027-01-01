@@ -45,7 +45,7 @@ WEB_OPENAPI_GENERATED ?= web/src/api/schema.ts
 WEB_THEME_VALIDATOR ?= web/src/theme/manifest-validator.gen.js
 # Core package coverage counts every test that runs core code, not only the core packages' own tests: much of the core
 # is exercised through the API, planning and orchestration. `make test` records it as it runs.
-CORE_COVERAGE_PACKAGES := ./internal/core/workflow,./internal/state,./internal/core/policyguard,./internal/core/schemas
+CORE_COVERAGE_PACKAGES := ./internal/core/workflow,./internal/state,./internal/core/schemas
 CORE_COVERAGE_PROFILE := .tmp/core.cover.out
 CORE_COVERAGE_MIN ?= 72.0
 

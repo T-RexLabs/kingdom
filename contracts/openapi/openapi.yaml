@@ -5381,6 +5381,15 @@ components:
       type: string
       enum: [direct, git_worktree]
 
+    InternetAccess:
+      type: string
+      enum: [off, limited, full]
+      x-enum-varnames: [InternetAccessOff, InternetAccessLimited, InternetAccessFull]
+      description: >-
+        What a run's agents reach on the network. `off` reaches nothing, though Kingdom's own
+        install step still reaches the package registries; `limited` reaches the package
+        registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
+
     WorkspaceCapabilities:
       type: object
       additionalProperties: false
@@ -6141,6 +6150,8 @@ components:
           type: boolean
         publish_mode:
           $ref: "#/components/schemas/RunPublishMode"
+        internet_access:
+          $ref: "#/components/schemas/InternetAccess"
         model_selection:
           $ref: "#/components/schemas/RunModelSelection"
       example:
@@ -6235,6 +6246,8 @@ components:
           $ref: "#/components/schemas/RoundDecisionGate"
         publish_mode:
           $ref: "#/components/schemas/RunPublishMode"
+        internet_access:
+          $ref: "#/components/schemas/InternetAccess"
         model_selection:
           $ref: "#/components/schemas/RunModelSelection"
       example:

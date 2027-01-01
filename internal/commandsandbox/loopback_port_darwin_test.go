@@ -7,13 +7,15 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"kingdom/internal/netaccess"
 )
 
 // Seatbelt grants the broker port on every address of the Mac, so while the
 // broker or its reservation lives no other wildcard or loopback listener may
 // take that port, over IPv4 or IPv6, with or without address reuse.
 func TestBrokerPortHoldCoversEveryLocalAddress(t *testing.T) {
-	broker, proxy := startTestBroker(t, t.Context(), Options{AllowedHosts: []string{approvedHost}, lookup: publicLookup})
+	broker, proxy := startTestBroker(t, t.Context(), Options{Policy: limitedTo(t, approvedHost), dialer: netaccess.Dialer{Lookup: publicLookup}})
 	port, err := strconv.Atoi(proxy.Port())
 	if err != nil {
 		t.Fatal(err)

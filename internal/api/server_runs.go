@@ -55,20 +55,21 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	var startedAt sql.NullString
 	var autonomousApprovalsInt int
 	var publishMode string
+	var internetAccess gen.InternetAccess
 	var modelSelectionJSON string
 	var pendingApprovalKey sql.NullString
 	var awaitingRoundDecision string
 	err = tx.QueryRowContext(
 		r.Context(),
 		`SELECT wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.awaiting_round_decision, wr.created_at, wr.updated_at, ra.last_activity_at,
-		        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), COALESCE(wr.model_selection_json, '{}'), `+state.PendingApprovalKeySelectExpr("wr")+`, `+state.RunStartedAtSelectExpr("wr")+`, `+state.RunStartStateSelectExpr("wr")+`
+		        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), wr.internet_access, COALESCE(wr.model_selection_json, '{}'), `+state.PendingApprovalKeySelectExpr("wr")+`, `+state.RunStartedAtSelectExpr("wr")+`, `+state.RunStartStateSelectExpr("wr")+`
 		 FROM workflow_runs wr
 		 JOIN run_activity ra ON ra.run_id = wr.run_id
 		 JOIN workflow_definitions wd ON wd.workflow_definition_id = wr.workflow_definition_id
 		 JOIN work_orders d ON d.work_order_id = wr.work_order_id
 		 WHERE wr.run_id = ?`,
 		runID,
-	).Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+	).Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &internetAccess, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "run not found", "api.get_run", map[string]any{"run_id": runID})
 		return
@@ -108,6 +109,7 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	summary.MaxExecutionReviewCycles = &gates.maxReviewRounds
 	summary.MaxValidationReworkCycles = &gates.maxValidationRounds
 	summary.PublishMode = refRunPublishMode(gen.RunPublishMode(workspace.NormalizePublishMode(publishMode)))
+	summary.InternetAccess = &internetAccess
 	modelSelection, decodeErr := decodeRunModelSelection(modelSelectionJSON)
 	if decodeErr != nil {
 		s.writeInternalError(w, "decode run model selection failed")
@@ -625,7 +627,7 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	baseSelect := `wr.run_id, wd.workflow_name, wr.work_order_id, d.work_order_title, wr.run_status, wr.plan_state, wr.awaiting_round_decision, wr.created_at, wr.updated_at, ra.last_activity_at,
-	        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), COALESCE(wr.model_selection_json, '{}'), ` + state.PendingApprovalKeySelectExpr("wr") + `, ` + state.RunStartedAtSelectExpr("wr") + `, ` + state.RunStartStateSelectExpr("wr")
+	        COALESCE(wr.autonomous_approvals, 1), COALESCE(wr.publish_mode, 'direct'), wr.internet_access, COALESCE(wr.model_selection_json, '{}'), ` + state.PendingApprovalKeySelectExpr("wr") + `, ` + state.RunStartedAtSelectExpr("wr") + `, ` + state.RunStartStateSelectExpr("wr")
 	baseJoins := `
 	 JOIN run_activity ra ON ra.run_id = wr.run_id
 	 JOIN workflow_definitions wd ON wd.workflow_definition_id = wr.workflow_definition_id
@@ -716,14 +718,15 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		var startedAt sql.NullString
 		var autonomousApprovalsInt int
 		var publishMode string
+		var internetAccess gen.InternetAccess
 		var modelSelectionJSON string
 		var pendingApprovalKey sql.NullString
 		var awaitingRoundDecision string
 		var scanErr error
 		if searchEnabled {
-			scanErr = rows.Scan(&matchPriority, &summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+			scanErr = rows.Scan(&matchPriority, &summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &internetAccess, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 		} else {
-			scanErr = rows.Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
+			scanErr = rows.Scan(&summary.RunId, &summary.WorkflowId, &summary.WorkOrderId, &summary.WorkOrderTitle, &summary.Status, &summary.PlanState, &awaitingRoundDecision, &createdAt, &updatedAt, &lastActivityAt, &autonomousApprovalsInt, &publishMode, &internetAccess, &modelSelectionJSON, &pendingApprovalKey, &startedAt, &summary.StartState)
 		}
 		if scanErr != nil {
 			s.writeInternalError(w, "list runs failed")
@@ -741,6 +744,7 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		summary.DisplayState = gen.RunDisplayState(state.DeriveRunDisplayState(string(summary.Status), string(summary.PlanState), awaitingRoundDecision))
 		summary.AwaitingRoundDecision = roundDecisionGate(string(summary.Status), awaitingRoundDecision)
 		summary.PublishMode = refRunPublishMode(gen.RunPublishMode(workspace.NormalizePublishMode(publishMode)))
+		summary.InternetAccess = &internetAccess
 		modelSelection, decodeErr := decodeRunModelSelection(modelSelectionJSON)
 		if decodeErr != nil {
 			s.writeInternalError(w, "decode run model selection failed")

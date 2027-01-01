@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"kingdom/internal/agentbrowser"
-	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerpolicy"
 	"kingdom/internal/core/retryengine"
 	"kingdom/internal/core/rolecomm"
@@ -35,7 +34,6 @@ import (
 type BootstrapPaths struct {
 	RetryPolicyPath    string
 	ProviderPolicyPath string
-	NetworkPolicyPath  string
 }
 
 // DefaultBootstrapPaths returns the policy files in the policies folder of
@@ -46,7 +44,6 @@ func DefaultBootstrapPaths(kingdomHome string) BootstrapPaths {
 	return BootstrapPaths{
 		RetryPolicyPath:    filepath.Join(cleanRoot, "policies", "retry_policy.yaml"),
 		ProviderPolicyPath: filepath.Join(cleanRoot, "policies", "opencode_provider_policy.yaml"),
-		NetworkPolicyPath:  filepath.Join(cleanRoot, "policies", "network_policy.yaml"),
 	}
 }
 
@@ -54,8 +51,6 @@ type Config struct {
 	DB             *sql.DB
 	StartupContext context.Context
 	Paths          BootstrapPaths
-	// PolicyGuard shares the operator policy snapshot with the managed shell authority.
-	PolicyGuard *policyguard.Guard
 	// Provider runs provider-backed work. It is shared with planning and model
 	// discovery and is closed by the process that created it.
 	Provider                                opencode.Provider
@@ -108,7 +103,6 @@ type Runtime struct {
 	schemas        *schemas.Set
 	retryEngine    *retryengine.Engine
 	providerPolicy providerpolicy.Policy
-	policyGuard    *policyguard.Guard
 
 	sessionManager  *state.SessionManager
 	reconciler      *state.Reconciler
@@ -238,14 +232,6 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 		return nil, err
 	}
 
-	guard := cfg.PolicyGuard
-	if guard == nil {
-		guard, err = policyguard.Load(cfg.Paths.NetworkPolicyPath)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	promptCatalog, err := state.CanonicalPromptCatalog()
 	if err != nil {
 		return nil, fmt.Errorf("load canonical prompt catalog: %w", err)
@@ -302,7 +288,6 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 		schemas:         schemaSet,
 		retryEngine:     retryPlanEngine,
 		providerPolicy:  providerCfg,
-		policyGuard:     guard,
 		sessionManager:  sessionManager,
 		reconciler:      state.NewReconcilerWithRoleCommunicationPolicy(cfg.DB, sessionManager, retryPlanEngine, roleCommPolicy, schemaSet),
 		eventIngestor:   state.NewAttemptEventIngestor(cfg.DB, schemaSet).WithRoleCommunicationPolicy(roleCommPolicy),
@@ -1195,10 +1180,6 @@ func (r *Runtime) ProviderPolicy() providerpolicy.Policy {
 	return copy
 }
 
-func (r *Runtime) PolicyGuard() *policyguard.Guard {
-	return r.policyGuard
-}
-
 func (r *Runtime) ProviderEngine() string {
 	return r.providerEngine
 }
@@ -1209,9 +1190,6 @@ func validatePaths(paths BootstrapPaths) error {
 	}
 	if strings.TrimSpace(paths.ProviderPolicyPath) == "" {
 		return fmt.Errorf("provider policy path is required")
-	}
-	if strings.TrimSpace(paths.NetworkPolicyPath) == "" {
-		return fmt.Errorf("network policy path is required")
 	}
 	return nil
 }
