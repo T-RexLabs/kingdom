@@ -19,6 +19,11 @@
 - Runtime/operator guidance changes: update `README.md` and relevant runbooks in `docs/`.
 - Verification evidence: keep command output and artifacts in `kd-sandbox/`. Summarize the results and any remaining gaps that matter for review in the pull request.
 
+## Writing
+
+- Keep all text short, or very short: PRs, commits, comments, docs, prompts, UI, and replies to the user.
+- Write plain words a person understands on first read. If a sentence needs the chat, the code, or a second read to make sense, rephrase it.
+
 ## Pull Request Descriptions
 
 - Before publishing a PR description, check a recent merged PR in this repository for tone and length.
