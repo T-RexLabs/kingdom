@@ -2,10 +2,12 @@ package api
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,6 +78,47 @@ func TestNewOpenAPIRequestValidator(t *testing.T) {
 	}
 	if validator == nil {
 		t.Fatal("expected validator middleware function")
+	}
+}
+
+// Handlers read query values the validator has already checked: a boolean is
+// only ever "true" or "false", and an empty value never stands in for a
+// default.
+func TestOpenAPIRequestValidatorChecksQueryValues(t *testing.T) {
+	t.Parallel()
+
+	validate, err := NewOpenAPIRequestValidator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := validate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	for target, want := range map[string]int{
+		"/runs?limit=10&search=abc":                     http.StatusNoContent,
+		"/runs?limit=":                                  http.StatusBadRequest,
+		"/runs?search=":                                 http.StatusBadRequest,
+		"/runs/events/stream?follow=true&poll_ms=50":    http.StatusNoContent,
+		"/runs/events/stream?follow=false":              http.StatusNoContent,
+		"/runs/events/stream?follow=1":                  http.StatusBadRequest,
+		"/runs/events/stream?follow=yes":                http.StatusBadRequest,
+		"/runs/events/stream?follow=":                   http.StatusBadRequest,
+		"/events/stream?run_id=run_1&follow=true":       http.StatusNoContent,
+		"/events/stream?run_id=run_1&follow=TRUE":       http.StatusBadRequest,
+		"/events/stream?run_id=run_1&poll_ms=":          http.StatusBadRequest,
+		"/planning-sessions?q=":                         http.StatusNoContent,
+		"/provider/models?refresh=true":                 http.StatusNoContent,
+		"/provider/models?refresh=1":                    http.StatusBadRequest,
+		"/runs/run_1/mailbox/messages?unread_only=true": http.StatusNoContent,
+		"/runs/run_1/mailbox/messages?unread_only=1":    http.StatusBadRequest,
+		"/connections/conn_1/repositories/repo_1/issues/1/preview?include_comments=true": http.StatusNoContent,
+		"/connections/conn_1/repositories/repo_1/issues/1/preview?include_comments=1":    http.StatusBadRequest,
+	} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, principal{ActorID: "operator", Method: "bearer"}))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != want {
+			t.Errorf("GET %s: status %d, want %d: %s", target, recorder.Code, want, recorder.Body.String())
+		}
 	}
 }
 

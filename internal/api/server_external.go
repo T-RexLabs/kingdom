@@ -518,11 +518,7 @@ func (s *Server) handleListConnectionIssues(w http.ResponseWriter, r *http.Reque
 }
 
 func importProfileFromQuery(r *http.Request) state.ExternalImportProfile {
-	comments := false
-	if raw := r.URL.Query().Get("include_comments"); raw != "" {
-		comments, _ = strconv.ParseBool(raw)
-	}
-	return state.ExternalImportProfile{IncludeComments: comments}
+	return state.ExternalImportProfile{IncludeComments: r.URL.Query().Get("include_comments") == "true"}
 }
 func (s *Server) handlePreviewConnectionIssue(w http.ResponseWriter, r *http.Request) {
 	conn, adapter, ok := s.connectionAdapter(w, r)
