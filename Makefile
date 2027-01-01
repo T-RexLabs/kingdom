@@ -1,8 +1,9 @@
 GO ?= go
 GOFMT ?= $(shell $(GO) env GOROOT)/bin/gofmt
-COREPACK ?= corepack
-PNPM ?= $(COREPACK) pnpm
+PNPM ?= pnpm
 WEB_PNPM = cd web && $(PNPM)
+# pnpm downloads and runs the Node version web/package.json pins.
+WEB_NODE = $(WEB_PNPM) exec node
 GOBIN ?= $(shell $(GO) env GOBIN)
 
 ifeq ($(strip $(GOBIN)),)
@@ -11,11 +12,9 @@ endif
 
 .DEFAULT_GOAL := help
 
-GO_VERSION ?= 1.27.0
-NODE_VERSION ?= 26.15.1
-PNPM_VERSION ?= 12.3.4
+# Go, Node and pnpm versions live where their tools read them: the go line in
+# go.mod, and devEngines.runtime and packageManager in web/package.json.
 OAPI_CODEGEN_VERSION ?= v2.4.1
-GOLANG_MIGRATE_VERSION ?= v4.18.2
 # The OpenCode release the stock tests run against: each platform's archive and
 # its SHA-256, as GitHub publishes them for the release's assets in
 # github.com/anomalyco/opencode. The version and checksums change together.
@@ -42,7 +41,7 @@ CORE_COVERAGE_PROFILE := .tmp/core.cover.out
 CORE_COVERAGE_MIN ?= 72.0
 
 WORKDIR_ID := $(shell printf '%s' '$(CURDIR)' | cksum | awk '{print $$1}')
-WEB_NODE_MODULES_STAMP := web/node_modules/.pnpm-ready-$(PNPM_VERSION)-$(WORKDIR_ID).stamp
+WEB_NODE_MODULES_STAMP := web/node_modules/.pnpm-ready-$(WORKDIR_ID).stamp
 WEB_DIST_INDEX := web/dist/index.html
 KD_BINARY := bin/kd
 THEME_INPUTS := $(shell find contracts/theme -type f)
@@ -130,8 +129,8 @@ verify: test test-web lint-web test-race vet fmt-check coverage-core contracts-c
 
 ##@ Contracts
 contracts-check: $(WEB_NODE_MODULES_STAMP) ## Verify generated contracts are up to date
-	node scripts/generate_theme_contract.mjs --check
-	node scripts/generate_theme_validator.mjs --check
+	$(WEB_NODE) ../scripts/generate_theme_contract.mjs --check
+	$(WEB_NODE) ../scripts/generate_theme_validator.mjs --check
 	@tmp_dir="$$(mktemp -d)"; trap 'rm -rf "$$tmp_dir"' EXIT; \
 	$(GO) run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION) -generate types,client,spec -package apigen -o "$$tmp_dir/types.gen.go" $(OPENAPI_SPEC); \
 	($(WEB_PNPM) exec openapi-typescript ../$(OPENAPI_SPEC) -o "$$tmp_dir/schema.ts"); \
@@ -143,9 +142,12 @@ openapi-lint: $(WEB_NODE_MODULES_STAMP) ## Lint the OpenAPI spec with Redocly
 	$(WEB_PNPM) exec redocly lint ../$(OPENAPI_SPEC)
 
 ##@ Utilities
-tool-versions: ## Print the pinned local tool versions
-	@printf "Go: %s\nNode: %s\npnpm: %s\noapi-codegen: %s\ngolang-migrate: %s\nOpenCode: %s\n" \
-		"$(GO_VERSION)" "$(NODE_VERSION)" "$(PNPM_VERSION)" "$(OAPI_CODEGEN_VERSION)" "$(GOLANG_MIGRATE_VERSION)" "$(OPENCODE_VERSION)"
+tool-versions: $(WEB_NODE_MODULES_STAMP) ## Print the tool versions Kingdom builds with
+	@printf "Go: %s\nNode: %s\npnpm: %s\noapi-codegen: %s\nOpenCode: %s\n" \
+		"$$($(GO) env GOVERSION | sed 's/^go//')" \
+		"$$($(WEB_NODE) --version | sed 's/^v//')" \
+		"$$($(WEB_PNPM) --version)" \
+		"$(OAPI_CODEGEN_VERSION)" "$(OPENCODE_VERSION)"
 
 # Internal targets
 contracts-generate: $(OPENAPI_GENERATED) $(WEB_OPENAPI_GENERATED) $(WEB_THEME_VALIDATOR)
@@ -155,11 +157,11 @@ $(OPENCODE_BINARY):
 	scripts/fetch_opencode.sh https://opencode.ai/files/bin/$(OPENCODE_VERSION)/opencode-$(word 1,$(OPENCODE_ARCHIVE)) $(word 2,$(OPENCODE_ARCHIVE)) $@
 endif
 
-$(OPENAPI_SPEC): contracts/theme/theme.schema.json scripts/generate_theme_contract.mjs
-	node scripts/generate_theme_contract.mjs
+$(OPENAPI_SPEC): contracts/theme/theme.schema.json scripts/generate_theme_contract.mjs | $(WEB_NODE_MODULES_STAMP)
+	$(WEB_NODE) ../scripts/generate_theme_contract.mjs
 
 $(WEB_THEME_VALIDATOR): contracts/theme/theme.schema.json scripts/generate_theme_validator.mjs $(WEB_NODE_MODULES_STAMP)
-	node scripts/generate_theme_validator.mjs
+	$(WEB_NODE) ../scripts/generate_theme_validator.mjs
 
 $(WEB_NODE_MODULES_STAMP): web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml Makefile
 	rm -rf web/node_modules
