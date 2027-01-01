@@ -4,7 +4,7 @@ Use this guide when changing Kingdom itself. If you only want to run it on a pro
 
 ## Install the tools
 
-Kingdom pins Go in `go.mod`, and Node (`devEngines.runtime`) and pnpm (`packageManager`) in `web/package.json`. Install Go and [pnpm](https://pnpm.io/installation): pnpm switches to the pinned pnpm version and downloads the pinned Node, which runs the web app's scripts. `make tool-versions` prints the versions in use. You also need OpenCode V2 installed and signed in to the providers you plan to use.
+Kingdom pins Go in `go.mod`, and Node (`devEngines.runtime`) and pnpm (`packageManager`) in `web/package.json`. Install Go and [pnpm](https://pnpm.io/installation) directly, not through Corepack, which before 0.37 can't run pnpm 12. pnpm switches to the pinned pnpm version and downloads the pinned Node, which runs the web app's scripts. `make tool-versions` prints the versions in use. You also need OpenCode V2 installed and signed in to the providers you plan to use.
 
 From the repository root, run:
 

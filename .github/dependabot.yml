@@ -40,6 +40,8 @@ updates:
       prefix: chore
       include: scope
 
+  # Dependabot doesn't update packageManager in web/package.json, so pnpm is
+  # bumped by hand.
   - package-ecosystem: npm
     directory: /web
     schedule:
