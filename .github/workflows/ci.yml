@@ -17,22 +17,40 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# Every run executes every test, even when a restored build cache holds an
+# earlier result.
+env:
+  GOFLAGS: -count=1
+
+# The jobs run in parallel and together cover `make verify`, plus the sandbox
+# tests and vulnerability checks. Checks that don't depend on the OS run on
+# Linux only.
+#
+# Each Go job names its own build cache: setup-go keys the cache on the files in
+# cache-dependency-path, and the jobs' builds differ (coverage, race, vet for
+# three operating systems), so a shared cache would fit only one of them. The
+# pnpm store is the same everywhere, so only Web and the macOS Go Tests save it.
 jobs:
-  verify:
-    name: Verify (${{ matrix.os }})
+  go-tests:
+    name: Go Tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Name the Go Build Cache
+        run: mkdir -p .tmp && printf '%s\n' "$GITHUB_JOB" > .tmp/go-cache-key
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            .tmp/go-cache-key
       # Installs the pnpm version web/package.json pins; make runs the web
       # scripts with the Node that pnpm installs from the same file.
       - uses: pnpm/setup@v3.2.0
@@ -40,35 +58,100 @@ jobs:
           working-directory: web
           install: false
           cache: true
+          save-cache: ${{ runner.os == 'macOS' }}
       # Kingdom's Linux shells, and so the tests that run them, need it.
       - if: runner.os == 'Linux'
         uses: ./.github/actions/setup-bubblewrap
-      - name: Verify
-        run: make verify
+      - name: Test
+        run: make test coverage-core SANDBOX=1
       # On each OS, since build tags decide which code govulncheck reaches.
       - name: Check Vulnerabilities
         run: make vulncheck
-      - name: Test Sandbox
-        run: make test-sandbox
 
-  lint:
-    name: Lint Workflows and Scripts
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  race-tests:
+    name: Race Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Races don't depend on the OS, so pull requests check on Linux. The
+        # weekly run adds macOS, whose different timing can surface others.
+        os: ${{ github.event_name == 'schedule' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Name the Go Build Cache
+        run: mkdir -p .tmp && printf '%s\n' "$GITHUB_JOB" > .tmp/go-cache-key
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-          # Keeps this job from saving the Go cache that Verify reuses.
-          cache: false
+          cache-dependency-path: |
+            go.sum
+            .tmp/go-cache-key
+      # Installs the pnpm version web/package.json pins; make runs the web
+      # scripts with the Node that pnpm installs from the same file.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          install: false
+          cache: true
+          save-cache: false
+      - name: Test with the Race Detector
+        run: make test-race
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          install: false
+          cache: true
+      - name: Test
+        run: make test-web
       - name: Lint
+        run: make lint-web
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the Go Build Cache
+        run: mkdir -p .tmp && printf '%s\n' "$GITHUB_JOB" > .tmp/go-cache-key
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            .tmp/go-cache-key
+      # Installs the pnpm version web/package.json pins; make runs the web
+      # scripts with the Node that pnpm installs from the same file.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          install: false
+          cache: true
+          save-cache: false
+      - name: Lint Workflows and Scripts
         # Lets zizmor check pinned actions against GitHub's advisories.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: make lint-ci
+        run: make lint-ci scripts-check
+      - name: Check Go Code
+        run: make vet fmt-check tidy-check
+      - name: Check Generated Contracts
+        run: make contracts-check
 
   dependency-review:
     name: Dependency Review
