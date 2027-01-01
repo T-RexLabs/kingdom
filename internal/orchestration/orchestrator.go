@@ -328,7 +328,6 @@ type asyncExecutionResult struct {
 	outputText                           string
 	tokens                               opencode.TokenUsage
 	outcome                              opencode.ExecutionOutcome
-	launchObserved                       bool
 	err                                  error
 }
 

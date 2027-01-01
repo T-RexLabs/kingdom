@@ -9325,7 +9325,12 @@ func TestDispatchNodeAttemptProviderBackedLaunchEmitsAttemptStartedOnlyAfterObse
 
 	provider.releaseLaunch()
 
+	// The launch observation records the start, or the completion does when
+	// the provider finishes first. Either way there is exactly one.
 	testutil.Eventually(t, 10*time.Millisecond, func() error {
+		if err := rt.drainExecutionOutboxUntilIdle(context.Background()); err != nil {
+			return err
+		}
 		var startedEvents int
 		if err := db.QueryRow(`SELECT COUNT(1) FROM events WHERE attempt_id = 'run_dispatch:plan_drafting:1' AND event_type = 'attempt.started'`).Scan(&startedEvents); err != nil {
 			return err
@@ -9485,7 +9490,6 @@ func TestCommitExecutionCompletionContinuesWhenProviderInvokedBackfillFails(t *t
 		completionMode:            executionstore.ProviderCompletionModeServerResponse,
 		expectedLeaseOwner:        claim.LeaseOwner,
 		expectedLeaseVersion:      claim.LeaseVersion,
-		launchObserved:            true,
 		launchObservedAt:          "2026-03-01T12:00:04Z",
 		model:                     "github-copilot/gpt-5.4-mini",
 		variant:                   "low",

@@ -815,13 +815,8 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 		defer cancelExecution()
 		heartbeat := o.startProviderLeaseHeartbeat(executionCtx, cancelExecution, job)
 
-		launchObserved := false
 		launchObservedAt := ""
-		startPayloadRaw, startPayloadErr := marshalAsyncExecutionAttemptEventPayload(job, "orchestration_progress", map[string]any{
-			"execution_mode":           string(job.attempt.ExecutionMode),
-			"resolved_model":           strings.TrimSpace(job.model),
-			"resolved_thinking_effort": strings.TrimSpace(job.variant),
-		})
+		startPayloadRaw, startPayloadErr := executionLaunchPayload(job)
 		if startPayloadErr != nil {
 			slog.Warn("failed to marshal provider execution start payload", "attempt_id", job.attemptID, "error", startPayloadErr)
 			startPayloadRaw = "{}"
@@ -834,7 +829,6 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 			return o.ingestProviderCommandGuardianQuiescence(callbackCtx, job, guard)
 		}
 		request.OnInvocationStarted = func() {
-			launchObserved = true
 			launchObservedAt = o.now().UTC().Format(time.RFC3339Nano)
 			o.observeExecutionLaunchAsync(ctx, job, startPayloadRaw, launchObservedAt)
 		}
@@ -846,7 +840,6 @@ func (o *orchestrationLoop) startOwnedAsyncExecution(ctx context.Context, job as
 		if o.interruptedByRuntimeStop(executionCtx, job.attemptID, job.outcome) {
 			job.outcome = runtimeInterruptedOutcome()
 		}
-		job.launchObserved = launchObserved
 		job.launchObservedAt = strings.TrimSpace(launchObservedAt)
 		hasSettlementAuthority := heartbeatResult.err == nil && !heartbeatResult.authorityLost
 		if heartbeat != nil && hasSettlementAuthority {
@@ -951,7 +944,9 @@ func (o *orchestrationLoop) observeExecutionLaunchAsync(ctx context.Context, job
 				return err
 			}
 			return o.ensureProviderInvokedEventRecorded(launchCtx, job)
-		}); err != nil {
+		}); err != nil && !errors.Is(err, context.Canceled) {
+			// A provider that finishes first ends the execution's context.
+			// Its completion then records the launch.
 			slog.Warn("failed to record execution launch", "attempt_id", job.attemptID, "error", err)
 		}
 	}()
@@ -970,6 +965,9 @@ func (o *orchestrationLoop) retryLaunchObservation(ctx context.Context, job asyn
 		cancel()
 		if err == nil {
 			return nil
+		}
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if attempt == 0 || (attempt+1)%5 == 0 {
 			slog.Warn("retrying execution launch persistence", "attempt_id", job.attemptID, "retry", attempt+1, "error", err)

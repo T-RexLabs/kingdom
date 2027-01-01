@@ -408,6 +408,37 @@ func TestLinuxBubblewrapRunsAlternatives(t *testing.T) {
 	}
 }
 
+// Where nsswitch resolves hosts only from files and DNS, as on Ubuntu,
+// localhost resolves only through /etc/hosts.
+func TestLinuxSandboxResolvesLocalhost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	runner, err := NewRunner(Config{RuntimeRoot: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLinuxSandbox(t, ctx, runner)
+	hosts, err := os.ReadFile("/etc/hosts")
+	if err != nil {
+		t.Skipf("this host has no /etc/hosts: %v", err)
+	}
+	if _, err := exec.LookPath("getent"); err != nil {
+		t.Skip("this host has no getent")
+	}
+	workspace := t.TempDir()
+	handle, err := runner.Start(ctx, Command{
+		Path: "/bin/sh", Args: []string{"-c", `test "$(cat /etc/hosts)" = "$1" && getent hosts localhost | grep -Eq '^(127\.|::1[[:space:]])'`, "sh", strings.TrimRight(string(hosts), "\n")}, Dir: workspace,
+		Sandbox: &SandboxSpec{Workspace: workspace, ScratchDir: t.TempDir(), HomeDir: t.TempDir()},
+	}, func(context.Context, Ownership) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Stdin().Close()
+	if result, err := handle.Wait(ctx); err != nil || result.ExitCode != 0 {
+		t.Fatalf("the sandbox does not read the host's /etc/hosts or resolve localhost: exit code %d, error %v", result.ExitCode, err)
+	}
+}
+
 func TestLinuxBubblewrapCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
