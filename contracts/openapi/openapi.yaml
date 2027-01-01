@@ -1578,6 +1578,81 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /network/allowed-hosts:
+    get:
+      tags: [system]
+      operationId: listAllowedHosts
+      summary: List the hosts every run and planner chat may reach beyond its Internet Access.
+      responses:
+        "200":
+          description: The Allowed Hosts, in alphabetical order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllowedHostList"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+    post:
+      tags: [system]
+      operationId: addAllowedHost
+      summary: Add a host to the Allowed Hosts.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAllowedHostRequest"
+      responses:
+        "200":
+          description: The host was already allowed; the entry is unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllowedHost"
+        "201":
+          description: The host was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllowedHost"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
+  /network/allowed-hosts/{host}:
+    delete:
+      tags: [system]
+      operationId: removeAllowedHost
+      summary: Remove a host from the Allowed Hosts.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CSRFToken"
+        - name: host
+          in: path
+          required: true
+          description: The entry's canonical host, such as localhost:3000.
+          schema: { type: string, minLength: 1, maxLength: 300 }
+      responses:
+        "204": { description: Host removed. }
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs:
     get:
       tags: [runs]
@@ -5339,6 +5414,44 @@ components:
         git_worktree_reason: project root is not a valid git working tree
         default_max_execution_review_cycles: 5
         default_max_validation_rework_cycles: 5
+
+    AllowedHostList:
+      type: object
+      additionalProperties: false
+      required: [hosts]
+      properties:
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllowedHost"
+
+    AllowedHost:
+      type: object
+      additionalProperties: false
+      required: [host, local, created_at]
+      properties:
+        host:
+          type: string
+          description: >-
+            The canonical entry: a host name or address, with the one port it allows, or every
+            port when it names none. An app on this machine is localhost with its port.
+        local:
+          type: boolean
+          description: >-
+            True for this machine or its local network: reachable under Limited and Full access.
+            A public host only matters under Limited, since Full reaches every public host.
+        created_at: { type: string, format: date-time }
+
+    AddAllowedHostRequest:
+      type: object
+      additionalProperties: false
+      required: [host]
+      properties:
+        host:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          description: A host as people write it, such as docs.example.com, localhost:3000 or a pasted http or https address.
 
     AgentTools:
       type: object
