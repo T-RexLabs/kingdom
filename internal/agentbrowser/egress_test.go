@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"kingdom/internal/loopback"
+	"kingdom/internal/testutil"
 )
 
 // destination is a Kingdom listener on both loopback addresses, like a
@@ -191,4 +192,15 @@ func TestEgressTunnelsToAllowedHosts(t *testing.T) {
 	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
 		t.Fatal("the tunnel stayed open after its proxy closed")
 	}
+}
+
+// A closed proxy stops listening at once, even if its server hadn't taken up
+// the listener yet.
+func TestEgressStopsListeningWhenClosed(t *testing.T) {
+	e, err := openEgress(t.Context(), func() map[string]bool { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.close()
+	testutil.RequireNotListening(t, e.listener)
 }

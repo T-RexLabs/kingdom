@@ -100,10 +100,11 @@ func Serve(pages contentReader) (*Server, error) {
 // Origin is the content listener's origin, such as http://localhost:51234.
 func (s *Server) Origin() string { return s.origin }
 
-// Close stops the listener, letting requests in flight finish until ctx ends.
+// Close stops the listeners, letting requests in flight finish until ctx ends.
 func (s *Server) Close(ctx context.Context) error {
-	if err := s.server.Shutdown(ctx); err != nil {
-		return errors.Join(err, s.server.Close())
+	err := s.server.Shutdown(ctx)
+	if err != nil {
+		err = errors.Join(err, s.server.Close())
 	}
-	return nil
+	return errors.Join(err, loopback.Close(s.listeners...))
 }

@@ -23,6 +23,7 @@ import (
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/runlook"
+	"kingdom/internal/testutil"
 )
 
 func newTestGateway(t *testing.T, bound *boundRun) *gateway {
@@ -554,4 +555,19 @@ func TestGatewayLetsThePlannerLookAtRuns(t *testing.T) {
 	if runs.listed != 1 {
 		t.Fatalf("listed %d times", runs.listed)
 	}
+}
+
+// A closed gateway stops listening at once, even if its server hadn't taken up
+// the listener yet.
+func TestGatewayStopsListeningWhenClosed(t *testing.T) {
+	t.Parallel()
+	bound := newBoundRun(t)
+	g, err := newGateway(bound.authority, newCommandBridge(bound.authority, nil, nil, commandSandboxConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	testutil.RequireNotListening(t, g.listener)
 }

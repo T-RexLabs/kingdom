@@ -94,6 +94,7 @@ func (m *Manager) openFront(p *preview) (*front, error) {
 // close stops the front at once; the server behind it is already gone.
 func (f *front) close() {
 	_ = f.server.Close()
+	_ = loopback.Close(f.listeners...)
 	f.transport.CloseIdleConnections()
 }
 

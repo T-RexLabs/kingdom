@@ -1,4 +1,5 @@
-// Package loopback listens for Kingdom's own servers on this computer only.
+// Package loopback listens for Kingdom's own servers on this computer only,
+// and closes their listeners.
 package loopback
 
 import (
