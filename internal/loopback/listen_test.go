@@ -12,11 +12,7 @@ func TestListenHoldsBothLoopbackAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		for _, listener := range listeners {
-			_ = listener.Close()
-		}
-	}()
+	defer func() { _ = Close(listeners...) }()
 	if port == 0 || len(listeners) == 0 {
 		t.Fatalf("port %d, %d listeners", port, len(listeners))
 	}

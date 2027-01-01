@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"kingdom/internal/testutil"
 )
 
 const pageDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -182,10 +184,5 @@ func TestContentListenerStopsOnClose(t *testing.T) {
 	if err := server.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, listener := range server.listeners {
-		if conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second); err == nil {
-			conn.Close()
-			t.Fatalf("%s still accepts connections", listener.Addr())
-		}
-	}
+	testutil.RequireNotListening(t, server.listeners...)
 }

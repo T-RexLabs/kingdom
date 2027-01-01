@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kingdom/internal/loopback"
 )
 
 const (
@@ -195,11 +197,7 @@ func (b *Broker) Close() error {
 			_ = connection.Close()
 		}
 		b.mu.Unlock()
-		b.closeErr = b.server.Close()
-		// Server.Close cannot close a listener that Serve has yet to register.
-		if err := b.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			b.closeErr = errors.Join(b.closeErr, err)
-		}
+		b.closeErr = errors.Join(b.server.Close(), loopback.Close(b.listener))
 		if b.portHold != nil {
 			b.closeErr = errors.Join(b.closeErr, b.portHold.Close())
 		}

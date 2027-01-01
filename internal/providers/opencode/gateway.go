@@ -22,6 +22,7 @@ import (
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/loopback"
 	"kingdom/internal/showcase"
 )
 
@@ -139,7 +140,7 @@ func newGateway(authority *providerrequest.Authority, commands *commandBridge) (
 func (g *gateway) url() string { return "http://" + g.listener.Addr().String() }
 
 func (g *gateway) close(ctx context.Context) error {
-	return g.server.Shutdown(ctx)
+	return errors.Join(g.server.Shutdown(ctx), loopback.Close(g.listener))
 }
 
 func (g *gateway) authorized(r *http.Request) bool {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"kingdom/internal/commandsandbox"
+	"kingdom/internal/loopback"
 	"kingdom/internal/processguardian"
 )
 
@@ -161,6 +162,7 @@ func (e *egress) untrack(conns ...net.Conn) {
 // browser behind it is already stopped.
 func (e *egress) close() {
 	_ = e.server.Close()
+	_ = loopback.Close(e.listener)
 	e.mu.Lock()
 	for conn := range e.tunnels {
 		_ = conn.Close()

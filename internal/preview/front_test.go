@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"kingdom/internal/testutil"
 )
 
 // startReady starts the fixture's preview and waits until it serves.
@@ -317,4 +319,16 @@ func TestFrontWakesOnlyForSomeoneOpeningTheApp(t *testing.T) {
 			t.Errorf("%s: wakes %v, want %v", c.name, got, c.wakes)
 		}
 	}
+}
+
+// A closed front stops listening at once, even on an address its server hadn't
+// taken up yet.
+func TestFrontStopsListeningWhenClosed(t *testing.T) {
+	m := &Manager{}
+	f, err := m.openFront(&preview{runID: "run-closed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.close()
+	testutil.RequireNotListening(t, f.listeners...)
 }
