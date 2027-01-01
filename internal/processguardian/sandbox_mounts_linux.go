@@ -189,9 +189,7 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 		}
 		payload.Relays = append(payload.Relays, port)
 		payload.targets = append(payload.targets, linuxRelayTarget{network: "unix", address: spec.ProxySocket})
-		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
-			payload.Env = append(payload.Env, name+"="+spec.ProxyURL)
-		}
+		payload.Env = append(payload.Env, proxyEnvironment(spec.ProxyURL, true)...)
 	}
 	if payload.Env, err = appendSandboxVariables(payload.Env, spec.Variables); err != nil {
 		return nil, linuxSandboxPayload{}, nil, err
@@ -201,6 +199,10 @@ func linuxSandboxPlan(executable string, command Command) ([]string, linuxSandbo
 	for _, grant := range spec.LoopbackPorts {
 		payload.Relays = append(payload.Relays, grant.Port)
 		payload.targets = append(payload.targets, linuxRelayTarget{network: "tcp4", address: net.JoinHostPort("127.0.0.1", strconv.Itoa(grant.Port))})
+	}
+	for _, port := range spec.HostPorts {
+		payload.Relays = append(payload.Relays, port)
+		payload.targets = append(payload.targets, linuxRelayTarget{network: "tcp4", address: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))})
 	}
 	if spec.InboundPort != nil {
 		payload.Inbound = spec.InboundPort.Port

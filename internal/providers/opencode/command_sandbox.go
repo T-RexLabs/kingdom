@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"kingdom/internal/commandsandbox"
-	"kingdom/internal/core/policyguard"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/javaagent"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/shelltools"
 )
@@ -254,12 +254,22 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	if runtime.GOOS == "linux" {
 		sandbox.spec.ReservedNames = shellReservedNames
 	}
-	if len(claim.Network.AllowedDomains) == 0 {
+	network := claim.Network
+	if network.Level != netaccess.Limited && network.Level != netaccess.Full {
 		return sandbox, nil
 	}
-	options := commandsandbox.Options{
-		AllowedHosts: claim.Network.AllowedDomains, DeniedCIDRs: claim.Network.DeniedCIDRs,
+	// Allowed apps on this machine are reached directly, so any protocol
+	// works; everything else goes through the command's proxy. Windows
+	// sandboxes reach no loopback port, and host ports are unprivileged ones,
+	// which the Linux namespace can relay.
+	if runtime.GOOS != "windows" {
+		for _, port := range network.LoopbackPorts() {
+			if port >= 1024 {
+				sandbox.spec.HostPorts = append(sandbox.spec.HostPorts, port)
+			}
+		}
 	}
+	options := commandsandbox.Options{Policy: network}
 	if runtime.GOOS == "linux" {
 		// Unix socket names are bounded independently of the workspace path.
 		options.SocketDir = "/tmp"
@@ -267,14 +277,14 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 	sandbox.broker, err = commandsandbox.NewBroker(ctx, options)
 	if err != nil {
 		sandbox.close(processguardian.Result{Quiescent: true})
-		return nil, fmt.Errorf("start shell HTTPS broker: %w", err)
+		return nil, fmt.Errorf("start shell proxy: %w", err)
 	}
 	sandbox.spec.ProxyURL, sandbox.spec.ProxySocket = sandbox.broker.ProxyURL, sandbox.broker.SocketPath
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		sandbox.spec.BrokerReservation, sandbox.spec.BrokerPortHold, err = sandbox.broker.DuplicateReservation()
 		if err != nil {
 			sandbox.close(processguardian.Result{Quiescent: true})
-			return nil, fmt.Errorf("reserve shell HTTPS broker endpoint: %w", err)
+			return nil, fmt.Errorf("reserve shell proxy endpoint: %w", err)
 		}
 	}
 	if access.javaAgent != "" {
@@ -291,7 +301,7 @@ func (cfg commandSandboxConfig) prepare(ctx context.Context, workspace, director
 // paths and checks of its working directory, its own scratch and home, which
 // it seeds as a run's home, and no network.
 func (cfg commandSandboxConfig) serverSandbox(ctx context.Context, workspace, directory, scratch, home string) (processguardian.SandboxSpec, error) {
-	sandbox, err := cfg.kingdomCommandSandbox(ctx, policyguard.NetworkScope{}, workspace, directory, scratch, home)
+	sandbox, err := cfg.kingdomCommandSandbox(ctx, netaccess.Policy{}, workspace, directory, scratch, home)
 	if err != nil {
 		return processguardian.SandboxSpec{}, err
 	}
@@ -301,7 +311,7 @@ func (cfg commandSandboxConfig) serverSandbox(ctx context.Context, workspace, di
 // kingdomCommandSandbox prepares the sandbox for a command Kingdom itself
 // runs in workspace, with network: an agent shell's, with its own seeded
 // home and scratch. Its close releases the broker once the command ends.
-func (cfg commandSandboxConfig) kingdomCommandSandbox(ctx context.Context, network policyguard.NetworkScope, workspace, directory, scratch, home string) (*commandSandbox, error) {
+func (cfg commandSandboxConfig) kingdomCommandSandbox(ctx context.Context, network netaccess.Policy, workspace, directory, scratch, home string) (*commandSandbox, error) {
 	if err := cfg.seedRunHome(home); err != nil {
 		return nil, err
 	}
@@ -320,7 +330,7 @@ func (cfg commandSandboxConfig) kingdomCommandSandbox(ctx context.Context, netwo
 func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
 	endpoint, err := url.Parse(s.spec.ProxyURL)
 	if err != nil || endpoint.User == nil {
-		return errors.New("read the shell HTTPS broker endpoint")
+		return errors.New("read the shell proxy endpoint")
 	}
 	password, _ := endpoint.User.Password()
 	settings, err := os.CreateTemp(scratch, "maven-proxy-*.xml")
@@ -342,17 +352,28 @@ func (s *commandSandbox) addJVMProxy(agent, scratch string) error {
 	return nil
 }
 
-// mavenProxySettings takes the proxy's host and port. Maven reads <port> as
-// a number before it expands variables, so only the credential is one.
+// mavenProxySettings takes the proxy's host and port, twice: once for https
+// and once for plain http. Maven reads <port> as a number before it expands
+// variables, so only the credential is one.
 const mavenProxySettings = `<settings>
   <proxies>
     <proxy>
-      <id>kingdom</id>
+      <id>kingdom-https</id>
       <protocol>https</protocol>
-      <host>%s</host>
-      <port>%s</port>
+      <host>%[1]s</host>
+      <port>%[2]s</port>
       <username>${env.KINGDOM_PROXY_USER}</username>
       <password>${env.KINGDOM_PROXY_PASSWORD}</password>
+      <nonProxyHosts>localhost|127.0.0.1</nonProxyHosts>
+    </proxy>
+    <proxy>
+      <id>kingdom-http</id>
+      <protocol>http</protocol>
+      <host>%[1]s</host>
+      <port>%[2]s</port>
+      <username>${env.KINGDOM_PROXY_USER}</username>
+      <password>${env.KINGDOM_PROXY_PASSWORD}</password>
+      <nonProxyHosts>localhost|127.0.0.1</nonProxyHosts>
     </proxy>
   </proxies>
 </settings>

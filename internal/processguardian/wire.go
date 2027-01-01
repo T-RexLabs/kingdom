@@ -204,7 +204,18 @@ func validateSandboxSpec(command Command) error {
 			return fmt.Errorf("sandbox loopback port %d must be a distinct unprivileged TCP port other than the broker's", grant.Port)
 		}
 	}
-	if inbound := sandbox.InboundPort; inbound != nil && (inbound.Port < 1024 || inbound.Port > 65535 || inbound.Port == brokerPort ||
+	if len(sandbox.HostPorts) > maxHostPorts {
+		return fmt.Errorf("sandbox has %d host ports, at most %d are supported", len(sandbox.HostPorts), maxHostPorts)
+	}
+	// The Linux namespace init relays each port without the capability a
+	// privileged port needs.
+	for index, port := range sandbox.HostPorts {
+		if port < 1024 || port > 65535 || port == brokerPort || slices.Contains(sandbox.HostPorts[:index], port) ||
+			slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Port == port }) {
+			return fmt.Errorf("sandbox host port %d must be a distinct unprivileged TCP port other than the broker's and the loopback ports", port)
+		}
+	}
+	if inbound := sandbox.InboundPort; inbound != nil && (slices.Contains(sandbox.HostPorts, inbound.Port) || inbound.Port < 1024 || inbound.Port > 65535 || inbound.Port == brokerPort ||
 		slices.ContainsFunc(sandbox.LoopbackPorts, func(grant LoopbackPort) bool { return grant.Port == inbound.Port })) {
 		return fmt.Errorf("sandbox inbound port %d must be an unprivileged TCP port other than the broker's and the loopback ports", inbound.Port)
 	}

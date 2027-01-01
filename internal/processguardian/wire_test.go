@@ -52,6 +52,35 @@ func TestValidateSandboxSpecChecksLoopbackPorts(t *testing.T) {
 	}
 }
 
+func TestValidateSandboxSpecChecksHostPorts(t *testing.T) {
+	workspace, scratch := t.TempDir(), t.TempDir()
+	sandbox := func(ports ...int) Command {
+		spec := &SandboxSpec{Workspace: workspace, ScratchDir: scratch, HomeDir: t.TempDir(), ProxyURL: "http://user:secret@127.0.0.1:42371", LoopbackPorts: []LoopbackPort{{Port: 41001}}}
+		spec.HostPorts = ports
+		return Command{Path: "/bin/true", Dir: workspace, Sandbox: spec}
+	}
+	if err := validateSandboxSpec(sandbox(3000, 5432)); err != nil {
+		t.Fatal(err)
+	}
+	many := make([]int, maxHostPorts+1)
+	for i := range many {
+		many[i] = 3000 + i
+	}
+	for name, command := range map[string]Command{
+		"zero":          sandbox(0),
+		"privileged":    sandbox(80),
+		"out of range":  sandbox(65536),
+		"duplicate":     sandbox(3000, 3000),
+		"broker port":   sandbox(42371),
+		"loopback port": sandbox(41001),
+		"too many":      sandbox(many...),
+	} {
+		if err := validateSandboxSpec(command); err == nil || !strings.Contains(err.Error(), "host port") {
+			t.Errorf("%s: got %v, want a refusal", name, err)
+		}
+	}
+}
+
 func TestValidateSandboxSpecChecksWritableNames(t *testing.T) {
 	workspace := t.TempDir()
 	command := func(readOnly bool, names ...string) Command {

@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"kingdom/internal/netaccess"
 )
 
 func TestBrokerDuplicateReservationReservesPortAfterClose(t *testing.T) {
-	broker, proxy := startTestBroker(t, t.Context(), Options{AllowedHosts: []string{approvedHost}, lookup: publicLookup})
+	broker, proxy := startTestBroker(t, t.Context(), Options{Policy: limitedTo(t, approvedHost), dialer: netaccess.Dialer{Lookup: publicLookup}})
 	reservation, portHold, err := broker.DuplicateReservation()
 	if err != nil {
 		t.Fatal(err)

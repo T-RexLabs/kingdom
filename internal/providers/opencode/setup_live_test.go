@@ -12,27 +12,23 @@ import (
 	"testing"
 	"time"
 
-	"kingdom/internal/core/policyguard"
-	"kingdom/internal/core/workflow"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/trackedfs"
 )
 
-// A preview's setup installs dependencies through the builder's network
-// while the workspace stays read-only but for its generated folders:
+// A preview's setup installs dependencies from the package registries, which
+// it reaches under every level, while the workspace stays read-only but for
+// its generated folders:
 //
 //	KINGDOM_TEST_LIVE_SETUP=1 go test ./internal/providers/opencode -run LiveSetup
-func TestLiveSetupInstallsThroughTheBuildersNetwork(t *testing.T) {
+func TestLiveSetupInstallsFromTheRegistries(t *testing.T) {
 	t.Parallel()
 	if os.Getenv("KINGDOM_TEST_LIVE_SETUP") != "1" {
 		t.Skip("set KINGDOM_TEST_LIVE_SETUP=1 to install from the public registries")
 	}
-	policies := filepath.Join("..", "..", "..", "policies")
-	guard, err := policyguard.Load(filepath.Join(policies, "network_policy.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
+	// What RunSetupNetwork gives an Off run: the registries alone.
+	scope := netaccess.Policy{Level: netaccess.Limited}
 	cfg, err := newCommandSandboxConfig(nil, nil)
 	if err != nil {
 		t.Fatal(err)

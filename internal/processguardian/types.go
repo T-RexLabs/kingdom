@@ -38,6 +38,10 @@ const (
 	// maxLoopbackPorts bounds SandboxSpec.LoopbackPorts. A command needs a
 	// few; each adds a held descriptor and a relay.
 	maxLoopbackPorts = 8
+
+	// maxHostPorts bounds SandboxSpec.HostPorts, the allowed apps on this
+	// machine. Each adds a relay on Linux and no descriptor.
+	maxHostPorts = 32
 )
 
 // Failure codes that callers tell apart.
@@ -117,6 +121,12 @@ type SandboxSpec struct {
 	// LoopbackPorts are host ports on IPv4 loopback that the command may
 	// connect to. Every other address stays unreachable. macOS and Linux only.
 	LoopbackPorts []LoopbackPort `json:",omitempty"`
+	// HostPorts are the ports of apps on this machine that the person allowed
+	// the command to reach directly, with any protocol. Unlike LoopbackPorts
+	// they are not Kingdom's and carry no hold: whatever listens there is the
+	// app they allowed. macOS grants each on both loopback addresses, Linux
+	// relays it to 127.0.0.1; Windows refuses them.
+	HostPorts []int `json:",omitempty"`
 	// Chromium marks a Chromium browser, which on macOS registers a Mach
 	// rendezvous service under its own process ID for its helpers. Linux
 	// needs nothing for it; Windows refuses it.

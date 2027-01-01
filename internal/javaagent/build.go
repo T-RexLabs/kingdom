@@ -1,5 +1,5 @@
 // Package javaagent builds the Java agent that points a sandboxed command's
-// JVMs at its HTTPS proxy. Kingdom carries the agent's source and compiles it
+// JVMs at its proxy. Kingdom carries the agent's source and compiles it
 // with the JDK it shares with commands, so neither its build nor its
 // repository needs a JDK or a binary jar.
 package javaagent

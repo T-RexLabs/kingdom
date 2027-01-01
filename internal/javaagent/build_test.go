@@ -113,6 +113,42 @@ public class Probe { public static void main(String[] a) throws Exception {
 	}
 }
 
+// Plain http:// goes through the same proxy with the same credential, and
+// loopback stays direct.
+func TestAgentSendsPlainHTTPThroughTheProxy(t *testing.T) {
+	jdk := testJDK(t)
+	jar, err := Build(t.Context(), jdk, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := newChallengingProxy(t, "kingdom", "secret")
+	probe := filepath.Join(t.TempDir(), "Probe.java")
+	if err := os.WriteFile(probe, []byte(`
+import java.net.*;
+public class Probe { public static void main(String[] a) throws Exception {
+  HttpURLConnection c = (HttpURLConnection) new URI("http://repository.example/").toURL().openConnection();
+  System.out.println("status " + c.getResponseCode());
+  System.out.println("loopback " + ProxySelector.getDefault().select(new URI("http://localhost:3000/")));
+}}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.HangTimeout)
+	defer cancel()
+	java := exec.CommandContext(ctx, filepath.Join(jdk, "bin", "java"), "-javaagent:"+jar, probe)
+	java.Env = []string{"HTTPS_PROXY=http://kingdom:secret@" + proxy.address}
+	output, err := java.CombinedOutput()
+	if err != nil {
+		t.Fatalf("probe failed: %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), "status 200") || !proxy.plainAuthenticated() {
+		t.Errorf("plain HTTP did not go through the proxy with its credential:\n%s", output)
+	}
+	if !strings.Contains(string(output), "loopback [DIRECT]") {
+		t.Errorf("loopback went through the proxy:\n%s", output)
+	}
+}
+
 func TestAgentLeavesAJVMWithoutAProxyAlone(t *testing.T) {
 	jdk := testJDK(t)
 	jar, err := Build(t.Context(), jdk, t.TempDir())
@@ -130,12 +166,14 @@ func TestAgentLeavesAJVMWithoutAProxyAlone(t *testing.T) {
 	}
 }
 
-// challengingProxy answers CONNECT with 407 until it receives the expected
-// Basic credential, then refuses the tunnel with 403.
+// challengingProxy answers with 407 until it receives the expected Basic
+// credential, then refuses a CONNECT tunnel with 403 and answers a plain
+// request itself.
 type challengingProxy struct {
 	address string
 	mu      sync.Mutex
 	passed  bool
+	plain   bool
 }
 
 func newChallengingProxy(t *testing.T, user, password string) *challengingProxy {
@@ -161,6 +199,13 @@ func newChallengingProxy(t *testing.T, user, password string) *challengingProxy 
 					if err != nil {
 						return
 					}
+					if request.Method == http.MethodGet && request.URL.IsAbs() && request.Header.Get("Proxy-Authorization") == want {
+						proxy.mu.Lock()
+						proxy.plain = true
+						proxy.mu.Unlock()
+						_, _ = connection.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+						return
+					}
 					if request.Method == http.MethodConnect && request.Header.Get("Proxy-Authorization") == want {
 						proxy.mu.Lock()
 						proxy.passed = true
@@ -174,6 +219,12 @@ func newChallengingProxy(t *testing.T, user, password string) *challengingProxy 
 		}
 	}()
 	return proxy
+}
+
+func (p *challengingProxy) plainAuthenticated() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.plain
 }
 
 func (p *challengingProxy) authenticated() bool {

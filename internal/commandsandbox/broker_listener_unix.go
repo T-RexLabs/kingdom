@@ -19,7 +19,7 @@ func duplicateTCPListener(listener *net.TCPListener) (*os.File, error) {
 	if err := raw.Control(func(fd uintptr) {
 		// TCPListener.File would return a File whose Fd method changes the
 		// shared socket to blocking when the guardian inherits it.
-		duplicate, duplicateErr = duplicateDescriptor(fd, "sandbox HTTPS proxy address")
+		duplicate, duplicateErr = duplicateDescriptor(fd, "sandbox proxy address")
 	}); err != nil {
 		return nil, err
 	}

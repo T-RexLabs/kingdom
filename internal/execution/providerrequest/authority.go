@@ -8,9 +8,8 @@ import (
 	"time"
 
 	"kingdom/internal/core/agenttools"
-	"kingdom/internal/core/policyguard"
 	"kingdom/internal/core/providerexecution"
-	"kingdom/internal/core/workflow"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/sqlitex"
 )
 
@@ -18,9 +17,9 @@ import (
 // Callers name a request by identity; the stored binding supplies its lease, and
 // the canonical owner checks inside every helper reject a superseded binding.
 type Authority struct {
-	db             *sql.DB
-	now            func() time.Time
-	commandNetwork *policyguard.Guard
+	db           *sql.DB
+	now          func() time.Time
+	kingdomPorts []int
 }
 
 func NewAuthority(db *sql.DB, now func() time.Time) *Authority {
@@ -30,65 +29,76 @@ func NewAuthority(db *sql.DB, now func() time.Time) *Authority {
 	return &Authority{db: db, now: now}
 }
 
-// WithCommandNetworkPolicy returns an authority that supplies approved
-// outbound destinations to newly admitted commands. An authority without a
-// network policy grants no outbound destinations.
-func (a *Authority) WithCommandNetworkPolicy(guard *policyguard.Guard) *Authority {
+// WithKingdomPorts returns an authority whose network policies keep
+// commands away from Kingdom's own loopback ports, such as its API's.
+func (a *Authority) WithKingdomPorts(ports ...int) *Authority {
 	configured := *a
-	configured.commandNetwork = guard
+	configured.kingdomPorts = slices.Clone(ports)
 	return &configured
 }
 
-// RunSetupNetworkScope is the network a run's dependency install may use:
-// that of the run's building nodes, the nodes of its workflow that do the
-// delegated execution, and only what all of them may reach. Like a
-// command's, it comes only from the canonical run and its workflow
-// definition. A run without such a node, or an authority without a network
-// policy, installs offline.
-func (a *Authority) RunSetupNetworkScope(ctx context.Context, runID string) (policyguard.NetworkScope, error) {
-	if a.commandNetwork == nil {
-		return policyguard.NetworkScope{}, nil
-	}
-	rows, err := a.db.QueryContext(ctx, `SELECT wn.required_role,wn.node_id,wn.node_class
-		FROM workflow_runs wr JOIN workflow_nodes wn ON wn.workflow_definition_id=wr.workflow_definition_id
-		WHERE wr.run_id=? ORDER BY wn.node_id`, runID)
+// RunSetupNetwork is the network a run's dependency install may use: its
+// commands', or the package registries when the run is Off, since the
+// install is Kingdom's own step. Like a command's, it comes only from the
+// canonical run.
+func (a *Authority) RunSetupNetwork(ctx context.Context, runID string) (netaccess.Policy, error) {
+	policy, err := a.networkPolicy(ctx, a.db, a.db.QueryRowContext(ctx, `SELECT internet_access FROM workflow_runs WHERE run_id=?`, runID))
 	if err != nil {
-		return policyguard.NetworkScope{}, fmt.Errorf("load the run's building nodes: %w", err)
+		return netaccess.Policy{}, err
 	}
-	defer rows.Close()
-	var scope *policyguard.NetworkScope
-	for rows.Next() {
-		var role, node, class string
-		if err := rows.Scan(&role, &node, &class); err != nil {
-			return policyguard.NetworkScope{}, err
-		}
-		resolved := workflow.ResolveNodeClass(node, class)
-		if resolved != workflow.NodeClassDelegatedExecution {
-			continue
-		}
-		next := a.commandNetwork.NetworkScope(role, resolved)
-		if scope == nil {
-			scope = &next
-			continue
-		}
-		scope.AllowedDomains = slices.DeleteFunc(scope.AllowedDomains, func(domain string) bool { return !slices.Contains(next.AllowedDomains, domain) })
+	if policy.Level == netaccess.Off {
+		policy = netaccess.Policy{Level: netaccess.Limited, KingdomPorts: policy.KingdomPorts}
 	}
-	if err := rows.Err(); err != nil || scope == nil {
-		return policyguard.NetworkScope{}, err
-	}
-	return *scope, nil
+	return policy, nil
 }
 
-// CommandRequiresProxy selects the preflight mode from the attempt and its
-// workflow definition, before the invocation exists. Admission still checks
-// the bound owner in the command claim transaction.
+// CommandRequiresProxy selects the preflight mode from the attempt's run,
+// before the invocation exists. Admission still checks the bound owner in
+// the command claim transaction.
 func (a *Authority) CommandRequiresProxy(ctx context.Context, attemptID string) (bool, error) {
-	if a.commandNetwork == nil {
-		return false, nil
+	var level string
+	err := a.db.QueryRowContext(ctx, `SELECT wr.internet_access FROM attempt_executions ae JOIN workflow_runs wr ON wr.run_id=ae.run_id
+		WHERE ae.attempt_id=? AND ae.execution_mode='provider_backed'`, attemptID).Scan(&level)
+	if err != nil {
+		return false, fmt.Errorf("load the attempt's internet access: %w", err)
 	}
-	row := a.db.QueryRowContext(ctx, selectCommandNetworkOwner+` WHERE ae.attempt_id=? AND ae.execution_mode='provider_backed'`, attemptID)
-	scope, err := commandNetworkScope(row, a.commandNetwork)
-	return len(scope.AllowedDomains) != 0, err
+	return netaccess.Level(level) != netaccess.Off, nil
+}
+
+// networkPolicy reads a run's level from row and the Allowed Hosts through q.
+// Only the canonical run grants a network; neither a plugin nor the model
+// supplies it.
+func (a *Authority) networkPolicy(ctx context.Context, q queryer, row *sql.Row) (netaccess.Policy, error) {
+	var stored string
+	if err := row.Scan(&stored); err != nil {
+		return netaccess.Policy{}, fmt.Errorf("load the run's internet access: %w", err)
+	}
+	level, err := netaccess.ParseLevel(stored)
+	if err != nil {
+		return netaccess.Policy{}, err
+	}
+	policy := netaccess.Policy{Level: level, KingdomPorts: slices.Clone(a.kingdomPorts)}
+	rows, err := q.QueryContext(ctx, `SELECT host FROM allowed_hosts ORDER BY host`)
+	if err != nil {
+		return netaccess.Policy{}, fmt.Errorf("load the allowed hosts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entry string
+		if err := rows.Scan(&entry); err != nil {
+			return netaccess.Policy{}, err
+		}
+		host, err := netaccess.ParseHost(entry)
+		if err != nil {
+			return netaccess.Policy{}, fmt.Errorf("allowed host %q: %w", entry, err)
+		}
+		policy.Allowed = append(policy.Allowed, host)
+	}
+	return policy, rows.Err()
+}
+
+type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 func (a *Authority) transact(ctx context.Context, identity providerexecution.RequestIdentity, body func(Binding, time.Time, *sql.Tx) error) error {
@@ -158,13 +168,13 @@ func (a *Authority) ClaimCommand(ctx context.Context, call ToolCall) (CommandCla
 	err := a.transact(ctx, call.Identity, func(b Binding, now time.Time, tx *sql.Tx) (err error) {
 		call.BindingID = b.ID
 		claim, err = ClaimCommandTx(ctx, tx, call, now)
-		if err != nil || !claim.Execute || a.commandNetwork == nil {
+		if err != nil || !claim.Execute {
 			return err
 		}
-		row := tx.QueryRowContext(ctx, selectCommandNetworkOwner+`
-			JOIN provider_invocations pi ON pi.attempt_id=ae.attempt_id AND pi.run_id=ae.run_id AND pi.node_run_id=ae.node_run_id
+		row := tx.QueryRowContext(ctx, `SELECT wr.internet_access FROM provider_invocations pi
+			JOIN workflow_runs wr ON wr.run_id=pi.run_id
 			WHERE pi.provider_invocation_id=?`, b.Owner.InvocationID)
-		claim.Network, err = commandNetworkScope(row, a.commandNetwork)
+		claim.Network, err = a.networkPolicy(ctx, tx, row)
 		return err
 	})
 	return claim, err

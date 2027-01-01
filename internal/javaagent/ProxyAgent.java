@@ -6,10 +6,11 @@ import java.net.PasswordAuthentication;
 import java.net.URI;
 
 /**
- * Points a sandboxed JVM at the command's HTTPS proxy. JVMs ignore HTTPS_PROXY
- * and take proxy credentials only from an Authenticator, so Kingdom loads this
- * agent through JAVA_TOOL_OPTIONS, which names only the agent: the JVM prints
- * that variable, so the credential stays in HTTPS_PROXY.
+ * Points a sandboxed JVM at the command's proxy, for https and plain http.
+ * JVMs ignore HTTPS_PROXY and take proxy credentials only from an
+ * Authenticator, so Kingdom loads this agent through JAVA_TOOL_OPTIONS, which
+ * names only the agent: the JVM prints that variable, so the credential stays
+ * in HTTPS_PROXY.
  *
  * <p>Modelled on Anthropic sandbox-runtime's proxy agent (Apache-2.0). Compiled
  * with --release 8 so every JVM a command starts can load it.
@@ -40,8 +41,12 @@ public final class ProxyAgent {
     final int port = uri.getPort();
     final String user = decode(userInfo.substring(0, colon));
     final char[] password = decode(userInfo.substring(colon + 1)).toCharArray();
-    System.setProperty("https.proxyHost", host);
-    System.setProperty("https.proxyPort", Integer.toString(port));
+    for (String scheme : new String[] {"https", "http"}) {
+      System.setProperty(scheme + ".proxyHost", host);
+      System.setProperty(scheme + ".proxyPort", Integer.toString(port));
+    }
+    // An allowed app on this machine is reached directly, as NO_PROXY says.
+    System.setProperty("http.nonProxyHosts", "localhost|127.0.0.1|[::1]");
     // Java refuses Basic credentials for CONNECT tunnels unless these are empty.
     System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");
     System.setProperty("jdk.http.auth.proxying.disabledSchemes", "");

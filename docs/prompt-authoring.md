@@ -12,7 +12,7 @@
 | `planning_modes.yaml` | Planning invocation context, shared safety, and the `reply`, `formalize`, and `generate_title` contracts and final checks |
 | `communication_styles.yaml` | Built-in Neutral style and protected Communication Style framing |
 
-Kingdom decides what a role may do: the tools each role gets, the command sandbox, and `policies/network_policy.yaml`. The prompt catalog guides model behavior; it does not grant capabilities or authorize workflow transitions.
+Kingdom decides what a role may do: the tools each role gets, the command sandbox, and each run's Internet Access. The prompt catalog guides model behavior; it does not grant capabilities or authorize workflow transitions.
 
 ## Protected And Editable Content
 

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"kingdom/internal/processguardian"
+
+	"kingdom/internal/netaccess"
 )
 
 func TestMain(m *testing.M) {
@@ -51,21 +53,21 @@ func TestLinuxNativeHTTPSBroker(t *testing.T) {
 	defer upstream.Close()
 	var dials atomic.Int32
 	broker, err := NewBroker(ctx, Options{
-		AllowedHosts: []string{approvedHost}, SocketDir: "/tmp",
-		lookup: func(_ context.Context, name string) ([]netip.Addr, error) {
+		Policy: limitedTo(t, approvedHost), SocketDir: "/tmp",
+		dialer: netaccess.Dialer{Lookup: func(_ context.Context, name string) ([]netip.Addr, error) {
 			if name != approvedHost {
 				return nil, fmt.Errorf("unexpected fixture hostname")
 			}
 			return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
 		},
-		dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if network != "tcp" || address != "1.1.1.1:443" {
-				return nil, fmt.Errorf("unexpected fixture address")
-			}
-			dials.Add(1)
-			var dialer net.Dialer
-			return dialer.DialContext(ctx, "tcp", upstream.Listener.Addr().String())
-		},
+			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				if network != "tcp" || address != "1.1.1.1:443" {
+					return nil, fmt.Errorf("unexpected fixture address")
+				}
+				dials.Add(1)
+				var dialer net.Dialer
+				return dialer.DialContext(ctx, "tcp", upstream.Listener.Addr().String())
+			}},
 	})
 	if err != nil {
 		t.Fatal(err)

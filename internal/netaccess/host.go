@@ -109,6 +109,10 @@ func loopbackHost(port int) (Host, error) {
 	if port == 0 {
 		return Host{}, errors.New("add the port your local app listens on, such as localhost:3000")
 	}
+	// A command's sandbox can't relay a privileged port on Linux.
+	if port < 1024 {
+		return Host{}, errors.New("a local app must listen on port 1024 or higher for agents to reach it")
+	}
 	return Host{Name: "localhost", Port: port}, nil
 }
 
@@ -173,4 +177,10 @@ func (h Host) Local() bool {
 		}
 	}
 	return false
+}
+
+// Matches reports whether the entry allows host on port. An entry names one
+// host, not its subdomains, and every port unless it names one.
+func (h Host) Matches(host string, port int) bool {
+	return requestName(host) == h.Name && (h.Port == 0 || h.Port == port)
 }

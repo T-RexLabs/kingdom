@@ -14,26 +14,20 @@ import (
 	"testing"
 	"time"
 
-	"kingdom/internal/core/policyguard"
-	"kingdom/internal/core/workflow"
+	"kingdom/internal/netaccess"
 )
 
 func TestLiveBrokerColdGoModuleDownload(t *testing.T) {
 	if os.Getenv("KINGDOM_TEST_LIVE_GO_DOWNLOAD") != "1" {
-		t.Skip("set KINGDOM_TEST_LIVE_GO_DOWNLOAD=1 to download the project modules through the HTTPS broker")
+		t.Skip("set KINGDOM_TEST_LIVE_GO_DOWNLOAD=1 to download the project modules through the command proxy")
 	}
 	repository := filepath.Join("..", "..")
-	policies := filepath.Join(repository, "policies")
-	guard, err := policyguard.Load(filepath.Join(policies, "network_policy.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	scope := guard.NetworkScope("builder", workflow.NodeClassDelegatedExecution)
-	options := Options{AllowedHosts: scope.AllowedDomains, DeniedCIDRs: scope.DeniedCIDRs}
+	// Limited reaches the package registries and nothing else.
+	options := Options{Policy: netaccess.Policy{Level: netaccess.Limited}}
 	// The proxy redirects large archives, such as SQLite's, to Cloud Storage.
 	sqlite, err := liveGoModuleDownload(t, repository, options)
 	if err != nil || sqlite.Zip == "" {
-		t.Fatalf("the shipped policy did not complete the project module download; download failed = %t", err != nil)
+		t.Fatalf("Limited access did not complete the project module download; download failed = %t", err != nil)
 	}
 	if info, err := os.Stat(sqlite.Zip); err != nil || info.Size() == 0 {
 		t.Fatalf("the local cache is missing the SQLite archive: %v", err)
@@ -54,7 +48,7 @@ func liveGoModuleDownload(t *testing.T, repository string, options Options) (goM
 	addresses, lookupErr := net.DefaultResolver.LookupNetIP(probe, "ip", moduleProxy+".")
 	finishProbe()
 	if lookupErr != nil || len(addresses) == 0 {
-		t.Skipf("the live HTTPS broker needs direct host DNS for %s", moduleProxy)
+		t.Skipf("the live command proxy needs direct host DNS for %s", moduleProxy)
 	}
 	root := t.TempDir()
 	for _, name := range []string{"go.mod", "go.sum"} {
