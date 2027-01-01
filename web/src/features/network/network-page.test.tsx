@@ -9,7 +9,7 @@ const removeMock = vi.fn();
 vi.mock("@/api/hooks", () => ({
   useAllowedHosts: () => hostsMock(),
   useAddAllowedHost: () => ({ mutateAsync: addMock, isPending: false, error: null, reset: vi.fn() }),
-  useRemoveAllowedHost: () => ({ mutateAsync: removeMock, isPending: false, error: null, variables: undefined }),
+  useRemoveAllowedHost: () => ({ mutateAsync: removeMock, isPending: false, error: null, variables: undefined, reset: vi.fn() }),
 }));
 vi.mock("@/theme", async () => {
   const { themeContext } = await import("@/test/theme-context");

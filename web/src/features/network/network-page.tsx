@@ -87,6 +87,11 @@ function AllowedHosts() {
             className={fieldClass}
           />
         </div>
+        {remove.error && (
+          <p role="alert" className="border-b border-border px-4 py-2 text-sm text-status-failed sm:px-5">
+            {remove.error.message}
+          </p>
+        )}
         <div className="h-58 overflow-y-auto">
           {query.error ? (
             <div role="alert" className="p-4 text-sm">
@@ -110,7 +115,10 @@ function AllowedHosts() {
                   key={host.host}
                   host={host}
                   removing={remove.isPending && remove.variables?.value === host.host}
-                  onRemove={() => void remove.mutateAsync({ value: host.host, key: newIdempotencyKey("allowed-host-remove") }).catch(() => undefined)}
+                  onRemove={() => {
+                    add.reset();
+                    void remove.mutateAsync({ value: host.host, key: newIdempotencyKey("allowed-host-remove") }).catch(() => undefined);
+                  }}
                 />
               ))}
             </ul>
@@ -125,6 +133,7 @@ function AllowedHosts() {
               onChange={(event) => {
                 setDraft(event.target.value);
                 if (add.error) add.reset();
+                if (remove.error) remove.reset();
               }}
               autoComplete="off"
               spellCheck={false}
@@ -142,7 +151,6 @@ function AllowedHosts() {
               and HTTPS.
             </p>
           )}
-          {remove.error && <p role="alert" className="text-sm text-status-failed">{remove.error.message}</p>}
         </form>
       </div>
     </section>
@@ -156,7 +164,7 @@ export function NetworkPage() {
       eyebrow="What Agents Can Reach"
       wash="stroke"
       title="Network"
-      description="The hosts agents can reach besides public websites."
+      description="What agents can reach beyond each run's Internet Access."
     >
       <AllowedHosts />
     </WorkspacePage>

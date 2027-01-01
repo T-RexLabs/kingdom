@@ -70,7 +70,7 @@ func (s *Server) handleRemoveAllowedHost(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !removed {
-		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "allowed host not found", "api.allowed_hosts", map[string]any{"host": host})
+		writeCanonicalError(w, http.StatusNotFound, errorcatalog.CodeDependencyBlocked, "That host isn't in Allowed Hosts.", "api.allowed_hosts", map[string]any{"host": host})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

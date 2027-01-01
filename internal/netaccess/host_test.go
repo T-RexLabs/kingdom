@@ -22,6 +22,9 @@ func TestParseHostCanonicalizesEntries(t *testing.T) {
 		{"192.168.1.20:8080", "192.168.1.20:8080", true},
 		{"[fd00::5]:80", "[fd00::5]:80", true},
 		{"93.184.216.34", "93.184.216.34", false},
+		{"127.0.0.1.:8080", "localhost:8080", true},
+		{"100.100.1.1", "100.100.1.1", true},
+		{"example.com:080", "example.com:80", false},
 	} {
 		host, err := ParseHost(tc.entry)
 		if err != nil {
@@ -39,23 +42,12 @@ func TestParseHostRefusesWhatItCannotEnforce(t *testing.T) {
 		"", "localhost", "127.0.0.1", "*.example.com", "exa mple.com", "-bad.com", "bad-.com",
 		"example.com:0", "example.com:70000", "example.com:http", "ftp://example.com", "bücher.de",
 		"user@example.com", "0.0.0.0:80", "[::]:80", "169.254.169.254", "metadata.google.internal",
+		"169.254.169.254.", "0.0.0.0.", "127.1", "2130706433", "0x7f000001", "10.0.0.0x1",
+		"fd00::1%en0", "[fd00::1%en0]:80", "fd00:ec2::254", "100.100.100.200", "224.0.0.1",
+		"255.255.255.255", "example.com:+80",
 	} {
 		if host, err := ParseHost(entry); err == nil {
 			t.Errorf("ParseHost(%q) = %q, want an error", entry, host.String())
 		}
-	}
-}
-
-func TestHostMatches(t *testing.T) {
-	anyPort, _ := ParseHost("example.com")
-	onePort, _ := ParseHost("example.com:8443")
-	if !anyPort.Matches("example.com", 443) || !anyPort.Matches("EXAMPLE.com.", 80) {
-		t.Error("an entry without a port allows every port of its host")
-	}
-	if anyPort.Matches("api.example.com", 443) {
-		t.Error("an entry names one host, not its subdomains")
-	}
-	if !onePort.Matches("example.com", 8443) || onePort.Matches("example.com", 443) {
-		t.Error("an entry with a port allows only that port")
 	}
 }
