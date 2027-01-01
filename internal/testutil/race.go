@@ -4,5 +4,7 @@ package testutil
 
 import "time"
 
-// HangTimeout under the race detector: see hang_timeout.go.
+// HangTimeout and raceEnabled under the race detector: see norace.go.
 const HangTimeout = 5 * time.Minute
+
+const raceEnabled = true

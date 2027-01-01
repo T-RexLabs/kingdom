@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"kingdom/internal/dbmigrations"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
 // Governance never runs a model, so its saved settings are deleted; the
 // settings of roles that run a model are kept.
 func TestGovernanceSettingsMigrationKeepsOnlyModelRoleSettings(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Empty(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)

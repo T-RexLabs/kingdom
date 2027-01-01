@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"kingdom/internal/acp"
+	"kingdom/internal/testutil"
 	"kingdom/internal/testutil/testdb"
 )
 
 func TestPlanningContextBaselinePreservesExactSnapshotEntries(t *testing.T) {
+	testutil.SkipSingleGoroutineUnderRace(t)
 	db := testdb.Open(t)
 	store := NewPlanningStore(db)
 	ctx := context.Background()
