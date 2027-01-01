@@ -34,6 +34,10 @@ OPENCODE_ARCHIVE := $(OPENCODE_ARCHIVE_$(shell uname -s)_$(shell uname -m))
 OPENCODE_BINARY := $(if $(OPENCODE_ARCHIVE),.tmp/opencode/$(OPENCODE_VERSION)/opencode)
 STOCK_OPENCODE_ENV := $(if $(OPENCODE_BINARY),KINGDOM_OPENCODE_V2_TEST_BINARY=$(abspath $(OPENCODE_BINARY)))
 STOCK_OPENCODE_NOTICE := $(if $(OPENCODE_BINARY),:,echo "No OpenCode release is pinned for this platform, so the stock OpenCode tests skip.")
+# Requires native isolation on Linux and Windows and runs the pinned browser's
+# tests. `make test-sandbox` runs the sandbox packages this way; `make test
+# SANDBOX=1` runs every package this way, the preview tests included, as CI does.
+SANDBOX_TEST_ENV := KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 KINGDOM_TEST_BROWSER_CACHE=$(abspath .tmp/browser)
 
 OPENAPI_SPEC ?= contracts/openapi/openapi.yaml
 OPENAPI_GENERATED ?= internal/apigen/types.gen.go
@@ -74,10 +78,10 @@ dev-web: $(WEB_NODE_MODULES_STAMP) ## Start the web app in Vite dev mode
 	$(WEB_PNPM) dev
 
 ##@ Verification
-test: $(WEB_DIST_INDEX) $(OPENCODE_BINARY) ## Run `go test ./...` and record core package coverage
+test: $(WEB_DIST_INDEX) $(OPENCODE_BINARY) ## Run `go test ./...` and record core package coverage; SANDBOX=1 adds the sandbox tests
 	@mkdir -p $(dir $(CORE_COVERAGE_PROFILE))
 	@$(STOCK_OPENCODE_NOTICE)
-	$(STOCK_OPENCODE_ENV) $(GO) test -coverpkg=$(CORE_COVERAGE_PACKAGES) -coverprofile=$(CORE_COVERAGE_PROFILE) ./...
+	$(STOCK_OPENCODE_ENV) $(if $(SANDBOX),$(SANDBOX_TEST_ENV)) $(GO) test -coverpkg=$(CORE_COVERAGE_PACKAGES) -coverprofile=$(CORE_COVERAGE_PROFILE) ./...
 
 test-web: $(WEB_NODE_MODULES_STAMP) ## Run the frontend unit test suite
 	$(WEB_PNPM) test
@@ -108,7 +112,7 @@ test-opencode-security-smoke: ## Run the opt-in live adversarial planner contain
 
 test-sandbox: $(OPENCODE_BINARY) ## Run the sandbox tests, the pinned browser's included, and require native isolation on Linux and Windows
 	@$(STOCK_OPENCODE_NOTICE)
-	$(STOCK_OPENCODE_ENV) KINGDOM_TEST_LINUX_NATIVE_SANDBOX=1 KINGDOM_TEST_WINDOWS_SANDBOX=1 KINGDOM_TEST_BROWSER_CACHE=$(abspath .tmp/browser) $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode ./internal/browserinstall ./internal/browserruntime ./internal/agentbrowser
+	$(STOCK_OPENCODE_ENV) $(SANDBOX_TEST_ENV) $(GO) test -count=1 ./internal/processguardian/... ./internal/commandsandbox ./internal/providers/opencode ./internal/browserinstall ./internal/browserruntime ./internal/agentbrowser
 
 vet: $(WEB_DIST_INDEX) ## Run `go vet ./...` for each supported operating system
 	@for goos in $(VET_GOOS); do \

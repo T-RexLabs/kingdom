@@ -27,7 +27,7 @@ On Linux, stop any running Kingdom instance with its installed version before re
 | `make test-web` | Web app unit tests. |
 | `make lint-web` | Web app lint rules. |
 | `make contracts-check` | Generated API types and theme contracts. |
-| `make test-sandbox` | Shell sandbox tests for this operating system. On Linux and Windows, it fails if native isolation is unavailable. The [Windows sandbox guide](windows-sandbox.md) covers signed package and live broker checks. |
+| `make test-sandbox` | Shell sandbox tests for this operating system. On Linux and Windows, it fails if native isolation is unavailable. `make test SANDBOX=1` runs them with the other Go tests and also requires native isolation for the preview tests. The [Windows sandbox guide](windows-sandbox.md) covers signed package and live broker checks. |
 | `make vulncheck` | Known vulnerabilities in Go modules and the standard library that Kingdom's code reaches. Its result changes when new advisories are published, so it is not part of `make verify`. |
 | `make lint-ci` | GitHub workflows (actionlint and zizmor) and shell scripts (ShellCheck). Needs ShellCheck and pipx. |
 
@@ -35,17 +35,19 @@ On Linux, stop any running Kingdom instance with its installed version before re
 
 ## Checks on GitHub
 
-Pull requests get these checks. The CI workflow also runs on each push to `main` and weekly, and its Verify and Lint checks run the same make targets you run locally:
+Pull requests get these checks. The CI workflow also runs on each push to `main` and weekly. Its jobs run in parallel and use the same make targets you run locally:
 
 | Check | What runs |
 | --- | --- |
-| Verify (ubuntu-latest) | `make verify`, `make vulncheck` and `make test-sandbox`, with Bubblewrap built from its release. |
-| Verify (macos-latest) | `make verify`, `make vulncheck` and `make test-sandbox`. |
-| Lint Workflows and Scripts | `make lint-ci`. |
+| Go Tests (ubuntu-latest) | `make test coverage-core SANDBOX=1` and `make vulncheck`, with Bubblewrap built from its release. |
+| Go Tests (macos-latest) | `make test coverage-core SANDBOX=1` and `make vulncheck`. |
+| Race Tests (ubuntu-latest) | `make test-race`. The weekly run adds macOS. |
+| Web | `make test-web` and `make lint-web`. |
+| Lint | `make lint-ci scripts-check`, `make vet fmt-check tidy-check` and `make contracts-check`. |
 | Dependency Review | Fails a pull request that adds a dependency with a known vulnerability. |
 | Conventional Commits | The PR title follows [Conventional Commits](https://www.conventionalcommits.org/), such as `fix(api): reject empty query values`. |
 
-Dependabot proposes one grouped version update a week each for actions, Go modules and web packages, and a separate pull request for each security update.
+Dependabot proposes one grouped version update a week each for actions, Go modules and web packages. Security updates don't wait, and also arrive as one grouped pull request per ecosystem.
 
 ## Check an installed runtime
 
