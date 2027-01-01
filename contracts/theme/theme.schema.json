@@ -197,6 +197,9 @@
         "nav.tools": {
           "$ref": "#/definitions/icon"
         },
+        "nav.network": {
+          "$ref": "#/definitions/icon"
+        },
         "role.operator": {
           "$ref": "#/definitions/icon"
         },

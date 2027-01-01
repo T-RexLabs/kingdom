@@ -264,6 +264,7 @@
     "nav.connections": "asset:connection",
     "nav.appearance": "asset:palette",
     "nav.tools": "asset:code",
+    "nav.network": "asset:server",
     "work-order": "asset:document",
     "node.work-intake": "asset:inbox",
     "node.advisor-consultation": "asset:conversation",

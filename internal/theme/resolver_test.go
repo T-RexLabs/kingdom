@@ -501,6 +501,7 @@ func TestCompleteThemeWithoutLaterIconSlotsStillResolves(t *testing.T) {
 	}
 	m["id"], m["name"] = "custom", "Custom"
 	delete(m["icons"].(map[string]any), "nav.tools")
+	delete(m["icons"].(map[string]any), "nav.network")
 	files := map[string][]byte{}
 	for _, asset := range m["assets"].(map[string]any) {
 		path := asset.(map[string]any)["path"].(string)

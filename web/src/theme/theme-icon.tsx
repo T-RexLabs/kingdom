@@ -8,7 +8,7 @@ import type { IconSlot, ResolvedThemeManifest } from "./contract";
 const lucideNames = new Set<string>(iconNames);
 // Slots added after themes were first published; a complete theme that
 // predates one shows its default.
-const defaultIcons: Partial<Record<IconSlot, string>> = { "nav.tools": "lucide:wrench" };
+const defaultIcons: Partial<Record<IconSlot, string>> = { "nav.tools": "lucide:wrench", "nav.network": "lucide:globe" };
 function IconFallback() { return <Circle size="100%" aria-hidden="true" />; }
 function AssetIcon({ url, size, title, className, original }: { url: string; size: number | string; title?: string; className?: string; original: boolean }) {
   const [failed, setFailed] = useState(false);

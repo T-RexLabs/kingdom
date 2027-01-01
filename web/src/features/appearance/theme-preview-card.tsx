@@ -21,6 +21,7 @@ const navigation: { slot: IconSlot; label: string }[] = [
   { slot: "nav.runs", label: "Runs" }, { slot: "nav.agents", label: "Agents" },
   { slot: "nav.analytics", label: "Analytics" }, { slot: "nav.connections", label: "Connections" },
   { slot: "nav.appearance", label: "Appearance" }, { slot: "nav.tools", label: "Tools" },
+  { slot: "nav.network", label: "Network" },
 ];
 
 type SampleProps = { manifest: ResolvedThemeManifest; urls: ThemeAssetURLs };

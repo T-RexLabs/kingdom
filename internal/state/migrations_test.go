@@ -851,6 +851,7 @@ func TestBootstrapMigrationScaffoldMatchesCanonicalMigrations(t *testing.T) {
 		"0024_browser_instances.up.sql",
 		"0025_captures.up.sql",
 		"0026_planning_run_views.up.sql",
+		"0027_allowed_hosts.up.sql",
 	}
 	if strings.Join(canonicalNames, ",") != strings.Join(expectedNames, ",") {
 		t.Fatalf("expected canonical migration sequence %v, got %v", expectedNames, canonicalNames)

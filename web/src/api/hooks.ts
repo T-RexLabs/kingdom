@@ -4,6 +4,7 @@ export * from "./hooks-types";
 export * from "./hooks-connections";
 export * from "./hooks-agent-configuration";
 export * from "./hooks-agent-tools";
+export * from "./hooks-network";
 export * from "./hooks-metrics";
 export * from "./hooks-planning";
 export * from "./hooks-runs";

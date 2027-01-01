@@ -140,6 +140,12 @@ const toolsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/tools/tools-page"), "ToolsPage"),
 });
 
+const networkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/network",
+  component: lazyRouteComponent(() => import("@/features/network/network-page"), "NetworkPage"),
+});
+
 const analyticsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/analytics",
@@ -183,6 +189,7 @@ const routeTree = rootRoute.addChildren([
   appearanceRoute,
   createThemeRoute,
   toolsRoute,
+  networkRoute,
   analyticsRoute,
   githubSetupReturnRoute,
 ]);
