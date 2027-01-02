@@ -3,6 +3,7 @@ package acp
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ func target(toolName, input string) string {
 		PatchText string `json:"patchText"`
 		Title     string `json:"title"`
 		Showcase  string `json:"showcase"`
+		URL       string `json:"url"`
 		Text      string `json:"text"`
 		Key       string `json:"key"`
 		Width     int    `json:"width"`
@@ -67,6 +69,13 @@ func target(toolName, input string) string {
 	case "page_open", "run_open":
 		if showcase := strings.TrimSpace(fields.Showcase); showcase != "" {
 			return "the showcase " + showcase
+		}
+		// A web address reads as its host and path, without its scheme.
+		if address := strings.TrimSpace(fields.URL); address != "" {
+			if parsed, err := url.Parse(address); err == nil && parsed.Host != "" {
+				return parsed.Host + parsed.RequestURI()
+			}
+			return address
 		}
 		if path := strings.TrimSpace(fields.Path); path != "" {
 			return path

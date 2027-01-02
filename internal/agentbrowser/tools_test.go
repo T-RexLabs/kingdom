@@ -22,6 +22,10 @@ func TestPageInputsAreCheckedFirst(t *testing.T) {
 		"an address":             {agenttools.PageOpen, `{"path":"http://localhost:1/"}`},
 		"a relative path":        {agenttools.PageOpen, `{"path":"about"}`},
 		"path and showcase":      {agenttools.PageOpen, `{"path":"/","showcase":"Mockup"}`},
+		"path and url":           {agenttools.PageOpen, `{"path":"/","url":"https://example.com/"}`},
+		"a relative url":         {agenttools.PageOpen, `{"url":"example.com"}`},
+		"another scheme":         {agenttools.PageOpen, `{"url":"file:///etc/passwd"}`},
+		"a url with a user":      {agenttools.PageOpen, `{"url":"https://user:pass@example.com/"}`},
 		"an unknown field":       {agenttools.PageClick, `{"ref":"e1","force":true}`},
 		"two values":             {agenttools.PageSnapshot, `{} {}`},
 		"not a page tool":        {agenttools.Shell, `{}`},
@@ -39,6 +43,12 @@ func TestPageInputsAreCheckedFirst(t *testing.T) {
 	}
 	if _, err := parseAction(agenttools.PageOpen, nil); err != nil {
 		t.Fatalf("open with no input: %v", err)
+	}
+	for _, address := range []string{"https://sqlite.org/wal.html", "http://localhost:3000/", "https://docs.example.com/guide?x=1#part"} {
+		raw, _ := json.Marshal(map[string]string{"url": address})
+		if _, err := parseAction(agenttools.PageOpen, raw); err != nil {
+			t.Fatalf("url %q: %v", address, err)
+		}
 	}
 }
 

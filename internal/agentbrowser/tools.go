@@ -155,12 +155,26 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 		var in struct {
 			Path     *string `json:"path"`
 			Showcase *string `json:"showcase"`
+			URL      *string `json:"url"`
 		}
 		if err := decodeInput(raw, &in); err != nil {
 			return nil, err
 		}
-		if in.Path != nil && in.Showcase != nil {
-			return nil, errors.New("give either path or showcase, not both")
+		given := 0
+		for _, field := range []*string{in.Path, in.Showcase, in.URL} {
+			if field != nil {
+				given++
+			}
+		}
+		if given > 1 {
+			return nil, errors.New("give one of path, showcase or url")
+		}
+		if in.URL != nil {
+			address, err := checkURL(*in.URL)
+			if err != nil {
+				return nil, err
+			}
+			return func(ctx context.Context, p *pageCall) (Result, error) { return p.navigate(ctx, address) }, nil
 		}
 		if in.Showcase != nil {
 			title := strings.TrimSpace(*in.Showcase)
@@ -268,6 +282,16 @@ func decodeInput(raw json.RawMessage, destination any) error {
 		return errors.New("the input must be one JSON object")
 	}
 	return nil
+}
+
+// checkURL accepts an absolute http or https address without a user name,
+// which loads as the run's Internet Access allows.
+func checkURL(address string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+		return "", fmt.Errorf("url %q must be an http or https address, such as https://example.com/", address)
+	}
+	return parsed.String(), nil
 }
 
 // checkPath accepts a path on the app's own address, with its query and

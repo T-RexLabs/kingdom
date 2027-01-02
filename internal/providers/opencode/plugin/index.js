@@ -30,12 +30,13 @@ const PAGE_TOOLS = [
     name: "open",
     permission: "page_open",
     description:
-      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. This browser reaches only the run's app and showcases, so what the page loads from the internet, such as a web font, does not load here, though it does in a person's browser. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
+      "Open a page in a browser of your own: the run's app, one of the run's showcases, or a web address. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. A web address, and what any page loads from the internet, such as a web font, loads as the run's Internet Access allows. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {
         path: { type: "string", description: "A path on the app, such as / or /settings?tab=2. Defaults to /." },
         showcase: { type: "string", description: "The title of one of the run's showcases, to open its newest version instead of the app." },
+        url: { type: "string", description: "An http or https address to open instead of the app, such as https://example.com/docs." },
       },
       additionalProperties: false,
     },

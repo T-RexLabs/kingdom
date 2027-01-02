@@ -109,6 +109,7 @@ func TestToolActivityLabelsNamePageCalls(t *testing.T) {
 		{"page_open", `{"path":"/settings?tab=2"}`, "Opening /settings?tab=2", "Opened /settings?tab=2"},
 		{"page_open", `{}`, "Opening /", "Opened /"},
 		{"page_open", `{"showcase":"Signup mockup"}`, "Opening the showcase Signup mockup", "Opened the showcase Signup mockup"},
+		{"page_open", `{"url":"https://sqlite.org/wal.html?x=1"}`, "Opening sqlite.org/wal.html?x=1", "Opened sqlite.org/wal.html?x=1"},
 		{"page_snapshot", `{}`, "Reading the page", "Read the page"},
 		{"page_click", `{"ref":"e12"}`, "Clicking on the page", "Clicked on the page"},
 		{"page_type", `{"ref":"e4","text":"ada@example.com","submit":true}`, "Typing ada@example.com", "Typed ada@example.com"},
