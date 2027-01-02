@@ -37,6 +37,7 @@ import type { WorkOrderPlanningLineageSearch } from "./work-order-route-search";
 import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { useTheme, useThemeCopy, roleIdentity } from "@/theme";
 import { isAmbiguousMutationFailure } from "./mutation-recovery";
+import { saveDraft, useDraftSaveFailed } from "./draft-storage";
 
 /** A typed round limit, or undefined to use the workflow's own. */
 function parseRoundsInput(rawValue: string): number | undefined {
@@ -143,7 +144,7 @@ type CreationDraft = {
   reviews: boolean; validations: boolean; whenRoundsRunOut: WhenRoundsRunOut;
   reviewRoundsInput: string; validationRoundsInput: string;
   operatorApprovalRequired: boolean; useGlobalModel: boolean; globalSelection: ModelSelectionDraft;
-  agentSelectionsByRole: Record<string, ModelSelectionDraft>; useGitWorktree: boolean; publishModeInitialized: boolean;
+  agentSelectionsByRole: Record<string, ModelSelectionDraft>; useGitWorktree: boolean;
 };
 function savedCreationDraft(workspace: string, scope: string): Partial<CreationDraft> {
   try { return JSON.parse(sessionStorage.getItem(creationStorageKeyFor(workspace, scope)) ?? "{}") as Partial<CreationDraft>; } catch { return {}; }
@@ -290,8 +291,10 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
     workspaceCapabilities.data?.default_publish_mode === "git_worktree" && workspaceCapabilities.data?.git_worktree_available
   );
   const gitWorktreeAvailable = workspaceCapabilities.data?.git_worktree_available ?? false;
-  const [useGitWorktree, setUseGitWorktree] = useState(savedDraft.useGitWorktree ?? false);
-  const [publishModeInitialized, setPublishModeInitialized] = useState(savedDraft.publishModeInitialized ?? false);
+  // The form mounts once capabilities have loaded, so the project default is
+  // known here. Availability can change later, so it's applied when read.
+  const [gitWorktreeChoice, setUseGitWorktree] = useState(savedDraft.useGitWorktree ?? defaultUseGitWorktree);
+  const useGitWorktree = gitWorktreeChoice && gitWorktreeAvailable;
 
   const orderedRoleGroups = useMemo(() => {
     const grouped = new Map<string, RoleGroup>();
@@ -331,6 +334,13 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
   }, [roles?.items]);
 
   const orderedRoleIDs = useMemo(() => orderedRoleGroups.flatMap((group) => group.roles.map((role) => role.role_id)), [orderedRoleGroups]);
+  // What each role runs with. Stored choices only count once the operator
+  // diverges from the global model, and every choice is checked against the
+  // models available now.
+  const roleSelections = useMemo(() => Object.fromEntries(orderedRoleIDs.map((roleID) => [
+    roleID,
+    useGlobalModel ? normalizedGlobalSelection : normalizeModelSelectionDraft(allModels, agentSelectionsByRole[roleID] ?? normalizedGlobalSelection),
+  ])) as Record<string, ModelSelectionDraft>, [agentSelectionsByRole, allModels, normalizedGlobalSelection, orderedRoleIDs, useGlobalModel]);
   const selectedPlanningDraft = currentPlanningDraft.data ?? undefined;
   const selectedDraftKey = [planningSessionId ?? "", selectedPlanningDraft?.planning_draft_id ?? ""].join("::");
   const [appliedDraftKey, setAppliedDraftKey] = useState(savedDraft.appliedDraftKey ?? "");
@@ -338,13 +348,13 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
   const creationDraft = useMemo<CreationDraft>(() => ({
     title, text, origin, appliedDraftKey, reviews, validations, whenRoundsRunOut,
     reviewRoundsInput, validationRoundsInput, operatorApprovalRequired,
-    useGlobalModel, globalSelection, agentSelectionsByRole, useGitWorktree, publishModeInitialized,
-  }), [title, text, origin, appliedDraftKey, reviews, validations, whenRoundsRunOut, reviewRoundsInput, validationRoundsInput, operatorApprovalRequired, useGlobalModel, globalSelection, agentSelectionsByRole, useGitWorktree, publishModeInitialized]);
+    useGlobalModel, globalSelection, agentSelectionsByRole, useGitWorktree: gitWorktreeChoice,
+  }), [title, text, origin, appliedDraftKey, reviews, validations, whenRoundsRunOut, reviewRoundsInput, validationRoundsInput, operatorApprovalRequired, useGlobalModel, globalSelection, agentSelectionsByRole, gitWorktreeChoice]);
 
+  const draftSaveFailed = useDraftSaveFailed();
   useEffect(() => {
     if (dispatchSession?.phase === "completed") return;
-    try { sessionStorage.setItem(creationStorageKey, JSON.stringify(creationDraft)); }
-    catch { setDispatchError("This browser could not save your draft. Keep this page open until storage is available."); }
+    saveDraft(creationStorageKey, creationDraft);
   }, [creationStorageKey, creationDraft, dispatchSession?.phase]);
 
   const setCurrentDispatchSession = (next: DispatchSession | null) => {
@@ -354,66 +364,20 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
     setDispatchSession(next);
   };
 
-  useEffect(() => {
-    if (sameModelSelection(globalSelection, normalizedGlobalSelection)) {
-      return;
-    }
-    setGlobalSelection(normalizedGlobalSelection);
-  }, [globalSelection, normalizedGlobalSelection]);
-
-  useEffect(() => {
-    if (orderedRoleIDs.length === 0) {
-      return;
-    }
-    if (normalizedGlobalSelection.model === "") {
-      return;
-    }
-    setAgentSelectionsByRole((current) => {
-      const next = { ...current };
-      let changed = false;
-      for (const roleID of orderedRoleIDs) {
-        if (useGlobalModel) {
-          if (!sameModelSelection(next[roleID] ?? { model: "", thinkingEffort: "" }, normalizedGlobalSelection)) {
-            next[roleID] = normalizedGlobalSelection;
-            changed = true;
-          }
-          continue;
-        }
-        const normalizedCurrent = normalizeModelSelectionDraft(allModels, next[roleID] ?? normalizedGlobalSelection);
-        if (!sameModelSelection(next[roleID] ?? { model: "", thinkingEffort: "" }, normalizedCurrent)) {
-          next[roleID] = normalizedCurrent;
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [allModels, normalizedGlobalSelection, orderedRoleIDs, useGlobalModel]);
-
-  useEffect(() => {
-    if (!workspaceCapabilities.data) {
-      return;
-    }
-    if (!publishModeInitialized) {
-      setUseGitWorktree(defaultUseGitWorktree);
-      setPublishModeInitialized(true);
-      return;
-    }
-    if (!workspaceCapabilities.data.git_worktree_available) {
-      setUseGitWorktree(false);
-    }
-  }, [defaultUseGitWorktree, publishModeInitialized, workspaceCapabilities.data]);
-
-  useEffect(() => {
-    if (!planningSessionId || !selectedPlanningDraft || selectedDraftKey === "::") {
-      return;
-    }
-    if (selectedDraftKey === appliedDraftKey) {
-      return;
-    }
+  // A newly selected planning draft fills the title and text once. This runs
+  // during render, React's pattern for adjusting state when an input changes.
+  if (planningSessionId && selectedPlanningDraft && selectedDraftKey !== appliedDraftKey) {
+    setAppliedDraftKey(selectedDraftKey);
     setTitle(selectedPlanningDraft.work_order_title);
     setText(selectedPlanningDraft.work_order_text);
-    setAppliedDraftKey(selectedDraftKey);
-  }, [appliedDraftKey, planningSessionId, selectedDraftKey, selectedPlanningDraft]);
+  }
+
+  // Diverging one role keeps the others on what they run with now.
+  const chooseRoleModel = (roleID: string, selection: ModelSelectionDraft) => {
+    if (useGlobalModel && sameModelSelection(selection, normalizedGlobalSelection)) return;
+    setAgentSelectionsByRole(useGlobalModel ? { ...roleSelections, [roleID]: selection } : (current) => ({ ...current, [roleID]: selection }));
+    setUseGlobalModel(false);
+  };
 
   const buildWorkOrderBody = (): CreateWorkOrderRequest | null => {
     if (!title.trim() || !text.trim() || normalizedGlobalSelection.model === "") {
@@ -437,11 +401,10 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 
   const buildRunRequest = (): Omit<CreateRunRequest, "work_order_id"> | null => {
     // A restored draft may hold a choice for a role that no longer has one.
-    const cleanedRoleSelections = Object.entries(agentSelectionsByRole).reduce<Record<string, RunModelSelectionEntry>>((acc, [roleId, selection]) => {
-      const trimmedRole = roleId.trim();
+    const cleanedRoleSelections = Object.entries(roleSelections).reduce<Record<string, RunModelSelectionEntry>>((acc, [roleId, selection]) => {
       const entry = toRunModelSelectionEntry(allModels, selection);
-      if (orderedRoleIDs.includes(trimmedRole) && entry) {
-        acc[trimmedRole] = entry;
+      if (entry) {
+        acc[roleId] = entry;
       }
       return acc;
     }, {});
@@ -713,7 +676,6 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
     setValidationRoundsInput("");
     setOperatorApprovalRequired(false);
     setUseGitWorktree(defaultUseGitWorktree);
-    setPublishModeInitialized(Boolean(workspaceCapabilities.data));
     setUseGlobalModel(true);
     setGlobalSelection({ model: "", thinkingEffort: "" });
     setShowAgentModelOverrides(false);
@@ -943,15 +905,6 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                     onChange={(next) => {
                       const nextSelection = normalizeModelSelectionDraft(allModels, { ...normalizedGlobalSelection, model: next });
                       setGlobalSelection(nextSelection);
-                      if (useGlobalModel) {
-                        setAgentSelectionsByRole((current) => {
-                          const merged = { ...current };
-                          for (const roleID of orderedRoleIDs) {
-                            merged[roleID] = nextSelection;
-                          }
-                          return merged;
-                        });
-                      }
                     }}
                   />
                   <ThinkingEffortField
@@ -963,15 +916,6 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                     onChange={(next) => {
                       const nextSelection = normalizeModelSelectionDraft(allModels, { ...normalizedGlobalSelection, thinkingEffort: next });
                       setGlobalSelection(nextSelection);
-                      if (useGlobalModel) {
-                        setAgentSelectionsByRole((current) => {
-                          const merged = { ...current };
-                          for (const roleID of orderedRoleIDs) {
-                            merged[roleID] = nextSelection;
-                          }
-                          return merged;
-                        });
-                      }
                     }}
                   />
               </div>
@@ -985,15 +929,8 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                     checked={useGlobalModel}
                     onChange={(next) => {
                       setUseGlobalModel(next);
-                      if (next) {
-                        setAgentSelectionsByRole((current) => {
-                          const merged = { ...current };
-                          for (const roleID of orderedRoleIDs) {
-                            merged[roleID] = normalizedGlobalSelection;
-                          }
-                          return merged;
-                        });
-                      }
+                      // Turning it back off starts every role from the global model.
+                      if (next) setAgentSelectionsByRole({});
                     }}
                     disabled={runControlsLocked}
                     info="When enabled, every visible role inherits the same model selection unless you diverge a role below."
@@ -1003,7 +940,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                         <h4 className="text-sm font-medium text-foreground-muted">{group.label}</h4>
                         <div className="space-y-2">
                           {group.roles.map((role) => {
-                            const roleSelection = normalizeModelSelectionDraft(allModels, agentSelectionsByRole[role.role_id] ?? normalizedGlobalSelection);
+                            const roleSelection = roleSelections[role.role_id];
                             return (
                               <div key={role.role_id} className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
                                 <ModelSelectField
@@ -1017,10 +954,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                                   emptyStateLabel={providerModelCatalog.emptyStateLabel}
                                   onChange={(next) => {
                                     const nextSelection = normalizeModelSelectionDraft(allModels, { ...roleSelection, model: next });
-                                    setAgentSelectionsByRole((current) => ({ ...current, [role.role_id]: nextSelection }));
-                                    if (useGlobalModel && !sameModelSelection(nextSelection, normalizedGlobalSelection)) {
-                                      setUseGlobalModel(false);
-                                    }
+                                    chooseRoleModel(role.role_id, nextSelection);
                                   }}
                                 />
                                 <ThinkingEffortField
@@ -1031,10 +965,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                                   disabled={runControlsLocked || providerModelCatalog.disableSelection}
                                   onChange={(next) => {
                                     const nextSelection = normalizeModelSelectionDraft(allModels, { ...roleSelection, thinkingEffort: next });
-                                    setAgentSelectionsByRole((current) => ({ ...current, [role.role_id]: nextSelection }));
-                                    if (useGlobalModel && !sameModelSelection(nextSelection, normalizedGlobalSelection)) {
-                                      setUseGlobalModel(false);
-                                    }
+                                    chooseRoleModel(role.role_id, nextSelection);
                                   }}
                                 />
                               </div>
@@ -1128,6 +1059,7 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
 
             {dispatchSession && (isRecoveringWorkOrder || isRecoveringRun) && <details className="rounded-lg border border-border px-4 py-3 text-xs text-foreground-muted"><summary className="cursor-pointer font-medium">Recovery Details</summary><dl className="mt-3 grid gap-2"><dt>Request</dt><dd className="break-all font-mono">{isRecoveringRun ? dispatchSession.runKey : dispatchSession.workOrderKey}</dd><dt>Work Title</dt><dd>{dispatchSession.workOrderBody.work_order_title}</dd><dt>Original Model</dt><dd className="break-all font-mono">{dispatchSession.runRequest?.model_selection?.global?.model}</dd></dl></details>}
             {isCompleted && <p role="status" className="text-sm text-foreground-muted">The run has already been created. Opening it will only clear this saved draft.</p>}
+            {draftSaveFailed && <div role="alert"><ErrorBanner message="This browser could not save your draft. Keep this page open until storage is available." /></div>}
             {dispatchError && <div role="alert"><ErrorBanner message={dispatchError} /></div>}
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-6">
 	              <Button type="submit" disabled={submitDisabled}>

@@ -1,6 +1,6 @@
-import { ApiError, apiFetch } from "@/api/client";
+import { ApiError } from "@/api/client";
 import { selectedFill, unselectedHover } from "@/components/ui/selection";
-import { useConnections } from "@/api/hooks";
+import { useConnections, useGitHubIssuePreview, useGitHubIssues, useGitHubRepositories, type IssueStateFilter } from "@/api/hooks";
 import type { components } from "@/api/schema";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -14,15 +14,12 @@ import { fieldClass, fieldLabelClass, selectTriggerClass } from "@/components/ui
 import { SelectTriggerContent } from "@/components/ui/select-trigger";
 import { cn } from "@/lib/utils";
 import { ExternalLink, Github, Link2, Loader2, Search } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { isConnectionUsable } from "./connection-readiness";
 import { safeGitHubIssueURL } from "./github-url";
 
 type Connection = components["schemas"]["Connection"];
-type Repository = components["schemas"]["Repository"];
-type RepositoryPage = components["schemas"]["RepositoryPage"];
 type IssueSummary = components["schemas"]["IssueSummary"];
-type IssuePage = components["schemas"]["IssuePage"];
 type IssuePreview = components["schemas"]["IssuePreview"];
 type ExternalComment = components["schemas"]["ExternalComment"];
 type ExternalIntake = components["schemas"]["ExternalIntake"];
@@ -57,67 +54,8 @@ export function IssuePicker({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [opened, setOpenedState] = useState(false);
+  // Kept across openings: the operator usually imports from the same place.
   const [connectionId, setConnectionId] = useState("");
-  const [repositories, setRepositories] = useState<Repository[]>([]);
-  const [repositoryId, setRepositoryId] = useState("");
-  const [repositoryCursor, setRepositoryCursor] = useState<string>();
-  const [repositoryQuery, setRepositoryQuery] = useState("");
-  const [debouncedRepositoryQuery, setDebouncedRepositoryQuery] = useState("");
-  const [issues, setIssues] = useState<IssueSummary[]>([]);
-  const [issueCursor, setIssueCursor] = useState<string>();
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [stateFilter, setStateFilter] = useState<"open" | "closed" | "all">("open");
-  const [selected, setSelected] = useState<IssueSummary>();
-  const [preview, setPreview] = useState<IssuePreview>();
-  const [includeComments, setIncludeComments] = useState(false);
-  const [commentPage, setCommentPage] = useState(0);
-  const [loadingRepositories, setLoadingRepositories] = useState(false);
-  const [loadingIssues, setLoadingIssues] = useState(false);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [incomplete, setIncomplete] = useState(false);
-  const [error, setError] = useState<RequestError>();
-  const [repositoryAttempt, setRepositoryAttempt] = useState(0);
-  const [issueAttempt, setIssueAttempt] = useState(0);
-  const [previewAttempt, setPreviewAttempt] = useState(0);
-  const repositoryPagination = useRef<AbortController | undefined>(undefined);
-  const issuePagination = useRef<AbortController | undefined>(undefined);
-  const repositoryGeneration = useRef(0);
-  const issueGeneration = useRef(0);
-
-  const setOpened = useCallback((next: boolean) => {
-    setOpenedState(next);
-    onOpenChange?.(next);
-  }, [onOpenChange]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedRepositoryQuery(repositoryQuery.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [repositoryQuery]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
-  useEffect(() => {
-    repositoryGeneration.current += 1;
-    repositoryPagination.current?.abort();
-    repositoryPagination.current = undefined;
-    setRepositoryCursor(undefined);
-    setLoadingRepositories(false);
-    return () => repositoryPagination.current?.abort();
-  }, [opened, connectionId, repositoryQuery, repositoryAttempt]);
-
-  useEffect(() => {
-    issueGeneration.current += 1;
-    issuePagination.current?.abort();
-    issuePagination.current = undefined;
-    setIssueCursor(undefined);
-    setLoadingIssues(false);
-    return () => issuePagination.current?.abort();
-  }, [opened, connectionId, repositoryId, query, stateFilter, issueAttempt]);
 
   // The trigger has to know whether importing is possible before it is
   // clicked, so connections load with the surface rather than with the modal.
@@ -127,152 +65,132 @@ export function IssuePicker({
   const connectionsQuery = useConnections();
   const refetchConnections = connectionsQuery.refetch;
   const allConnections = connectionsQuery.data?.items ?? [];
+
+  const setOpened = (next: boolean) => {
+    setOpenedState(next);
+    onOpenChange?.(next);
+    if (next) void refetchConnections();
+  };
+
+  return (
+    <>
+      <PickerTrigger
+        label={triggerLabel}
+        compact={compact}
+        needsSetup={connectionsQuery.isSuccess && allConnections.length === 0}
+        disabled={connectionsQuery.isPending}
+        onOpen={() => setOpened(true)}
+      />
+      {/* Mounted only while open, so closing discards what was browsed. */}
+      {opened ? (
+        <IssuePickerDialog
+          connectionsQuery={connectionsQuery}
+          connectionId={connectionId}
+          onConnectionChange={setConnectionId}
+          onSelect={onSelect}
+          actionLabel={actionLabel}
+          onClose={() => setOpened(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function useDebouncedSearch(value: string) {
+  const [debounced, setDebounced] = useState(value.trim());
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return debounced;
+}
+
+type PagedQuery = { error: unknown; isFetching: boolean; isFetchNextPageError: boolean; fetchNextPage: () => Promise<unknown>; refetch: () => Promise<unknown> };
+
+// A query's failure, hidden while it retries. A failed next page retries that
+// page; anything else reloads the list.
+function pagedError(query: PagedQuery, scope: ErrorScope) {
+  if (!query.error || query.isFetching) return undefined;
+  return { error: { ...requestError(query.error), scope }, retry: () => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch()) };
+}
+
+function IssuePickerDialog({
+  connectionsQuery,
+  connectionId,
+  onConnectionChange,
+  onSelect,
+  actionLabel,
+  onClose,
+}: {
+  connectionsQuery: ReturnType<typeof useConnections>;
+  connectionId: string;
+  onConnectionChange: (value: string) => void;
+  onSelect: (value: IssueSelection) => void | Promise<void>;
+  actionLabel: string;
+  onClose: () => void;
+}) {
+  const [repositoryId, setRepositoryId] = useState("");
+  const [repositoryQuery, setRepositoryQuery] = useState("");
+  const [query, setQuery] = useState("");
+  const [stateFilter, setStateFilter] = useState<IssueStateFilter>("open");
+  const [includeComments, setIncludeComments] = useState(false);
+  const [commentPage, setCommentPage] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [selectError, setSelectError] = useState<RequestError>();
+  const repositorySearch = useDebouncedSearch(repositoryQuery);
+  const issueSearch = useDebouncedSearch(query);
+
+  // An issue belongs to the list it was picked from. A new connection,
+  // repository, state or search shows a new list, and the pick no longer counts.
+  const issueListKey = JSON.stringify([connectionId, repositoryId, stateFilter, issueSearch]);
+  const [selection, setSelection] = useState<{ listKey: string; item: IssueSummary }>();
+  const selected = selection?.listKey === issueListKey ? selection.item : undefined;
+
+  const allConnections = connectionsQuery.data?.items ?? [];
   const connections = allConnections.filter(isConnectionUsable);
-  const connectionsLoaded = connectionsQuery.isSuccess;
-  const loadingConnections = connectionsQuery.isPending;
   const connectionError = connectionsQuery.error ? requestError(connectionsQuery.error) : undefined;
 
-  useEffect(() => {
-    if (opened) void refetchConnections();
-  }, [opened, refetchConnections]);
+  const repositoriesQuery = useGitHubRepositories(connectionId, repositorySearch);
+  const repositories = repositoriesQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const loadingRepositories = repositoriesQuery.isFetching;
+  const issuesQuery = useGitHubIssues(connectionId, repositoryId, stateFilter, issueSearch);
+  const issuePages = issuesQuery.data?.pages ?? [];
+  const issues = issuePages.flatMap((page) => page.items);
+  const incomplete = issuePages.at(-1)?.incomplete_results ?? false;
+  const loadingIssues = issuesQuery.isFetching;
+  const previewQuery = useGitHubIssuePreview(connectionId, repositoryId, selected?.issue.issue_number, includeComments);
+  const preview = selected ? previewQuery.data : undefined;
+  const loadingPreview = previewQuery.isFetching;
 
-  useEffect(() => {
-    setRepositories([]);
+  const listFailure = pagedError(repositoriesQuery, "repositories") ?? pagedError(issuesQuery, "issues");
+  const previewFailure = selected && previewQuery.error && !loadingPreview
+    ? { error: { ...requestError(previewQuery.error), scope: "preview" as const }, retry: () => void previewQuery.refetch() }
+    : undefined;
+  const detailFailure = previewFailure ?? (selectError ? { error: selectError, retry: () => void submit() } : undefined);
+
+  const chooseConnection = (next: string) => {
+    onConnectionChange(next);
     setRepositoryId("");
-    setRepositoryCursor(undefined);
-    setIssues([]);
-    setIssueCursor(undefined);
-    setSelected(undefined);
-    setPreview(undefined);
-    if (!opened || !connectionId) return;
-    const controller = new AbortController();
-    setLoadingRepositories(true);
-    setError(undefined);
-    apiFetch<RepositoryPage>(`/connections/${connectionId}/repositories`, {
-      signal: controller.signal,
-      params: { search: debouncedRepositoryQuery || undefined },
-    })
-      .then((value) => {
-        setRepositories(value.items);
-        setRepositoryCursor(value.next_cursor);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError({ ...requestError(cause), scope: "repositories" });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingRepositories(false);
-      });
-    return () => controller.abort();
-  }, [opened, connectionId, debouncedRepositoryQuery, repositoryAttempt]);
-
-  useEffect(() => {
-    setIssues([]);
-    setIssueCursor(undefined);
-    setSelected(undefined);
-    setPreview(undefined);
-    setIncomplete(false);
-    if (!opened || !connectionId || !repositoryId) return;
-    const controller = new AbortController();
-    setLoadingIssues(true);
-    setError(undefined);
-    apiFetch<IssuePage>(`/connections/${connectionId}/repositories/${repositoryId}/issues`, {
-      signal: controller.signal,
-      params: { state: stateFilter, search: debouncedQuery || undefined },
-    })
-      .then((value) => {
-        setIssues(value.items);
-        setIssueCursor(value.next_cursor);
-        setIncomplete(value.incomplete_results);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError({ ...requestError(cause), scope: "issues" });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingIssues(false);
-      });
-    return () => controller.abort();
-  }, [opened, connectionId, repositoryId, stateFilter, debouncedQuery, issueAttempt]);
-
-  useEffect(() => {
-    setPreview(undefined);
+  };
+  // Filtering can hide the chosen repository, so a new filter starts over.
+  const searchRepositories = (next: string) => {
+    setRepositoryQuery(next);
+    if (next.trim() !== repositoryQuery.trim()) setRepositoryId("");
+  };
+  const chooseIssue = (item: IssueSummary) => {
+    setSelection({ listKey: issueListKey, item });
     setCommentPage(0);
-    if (!selected || !connectionId || !repositoryId) return;
-    const controller = new AbortController();
-    setLoadingPreview(true);
-    setError(undefined);
-    apiFetch<IssuePreview>(`/connections/${connectionId}/repositories/${repositoryId}/issues/${selected.issue.issue_number}/preview`, {
-      signal: controller.signal,
-      params: { include_comments: includeComments },
-    })
-      .then(setPreview)
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError({ ...requestError(cause), scope: "preview" });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingPreview(false);
-      });
-    return () => controller.abort();
-  }, [selected, connectionId, repositoryId, includeComments, previewAttempt]);
-
-  async function loadMoreRepositories() {
-    if (!repositoryCursor || loadingRepositories) return;
-    const generation = repositoryGeneration.current;
-    const controller = new AbortController();
-    repositoryPagination.current?.abort();
-    repositoryPagination.current = controller;
-    setLoadingRepositories(true);
-    setError(undefined);
-    try {
-      const value = await apiFetch<RepositoryPage>(`/connections/${connectionId}/repositories`, {
-        signal: controller.signal,
-        params: { cursor: repositoryCursor, search: debouncedRepositoryQuery || undefined },
-      });
-      if (controller.signal.aborted || generation !== repositoryGeneration.current) return;
-      setRepositories((current) => [...current, ...value.items]);
-      setRepositoryCursor(value.next_cursor);
-    } catch (cause) {
-      if (!controller.signal.aborted && generation === repositoryGeneration.current)
-        setError({ ...requestError(cause), scope: "repositories" });
-    } finally {
-      if (generation === repositoryGeneration.current && repositoryPagination.current === controller) {
-        repositoryPagination.current = undefined;
-        setLoadingRepositories(false);
-      }
-    }
-  }
-
-  async function loadMoreIssues() {
-    if (!issueCursor || loadingIssues) return;
-    const generation = issueGeneration.current;
-    const controller = new AbortController();
-    issuePagination.current?.abort();
-    issuePagination.current = controller;
-    setLoadingIssues(true);
-    setError(undefined);
-    try {
-      const value = await apiFetch<IssuePage>(`/connections/${connectionId}/repositories/${repositoryId}/issues`, {
-        signal: controller.signal,
-        params: { cursor: issueCursor, state: stateFilter, search: debouncedQuery || undefined },
-      });
-      if (controller.signal.aborted || generation !== issueGeneration.current) return;
-      setIssues((current) => [...current, ...value.items]);
-      setIssueCursor(value.next_cursor);
-      setIncomplete(value.incomplete_results);
-    } catch (cause) {
-      if (!controller.signal.aborted && generation === issueGeneration.current)
-        setError({ ...requestError(cause), scope: "issues" });
-    } finally {
-      if (generation === issueGeneration.current && issuePagination.current === controller) {
-        issuePagination.current = undefined;
-        setLoadingIssues(false);
-      }
-    }
-  }
+    setSelectError(undefined);
+  };
+  const toggleComments = (next: boolean) => {
+    setIncludeComments(next);
+    setCommentPage(0);
+  };
 
   async function submit() {
     if (!preview) return;
     setSubmitting(true);
-    setError(undefined);
+    setSelectError(undefined);
     try {
       await onSelect({
         issue: preview.issue,
@@ -283,9 +201,9 @@ export function IssuePicker({
           include_comments: includeComments,
         },
       });
-		setOpened(false);
+      onClose();
     } catch (cause) {
-      setError({ ...requestError(cause), scope: "select" });
+      setSelectError({ ...requestError(cause), scope: "select" });
     } finally {
       setSubmitting(false);
     }
@@ -298,35 +216,27 @@ export function IssuePicker({
   const issueURL = shownIssue ? safeGitHubIssueURL(shownIssue.canonical_url, shownIssue.repository, shownIssue.issue_number) : null;
 
   return (
-    <>
-      <PickerTrigger
-        label={triggerLabel}
-        compact={compact}
-        needsSetup={connectionsLoaded && allConnections.length === 0}
-        disabled={loadingConnections}
-        onOpen={() => setOpened(true)}
-      />
       <Modal
-        open={opened}
-        onClose={() => setOpened(false)}
+        open
+        onClose={onClose}
         title="Import from GitHub Issues"
         size="xl"
         height="workbench"
         bodyClassName="overflow-hidden p-0"
         overlayClassName="p-2 sm:p-4"
-        footer={<ModalFooter><Button type="button" variant="ghost" onClick={() => setOpened(false)}>Cancel</Button><Button type="button" onClick={() => void submit()} disabled={!preview || loadingPreview || submitting}>{submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{actionLabel}</Button></ModalFooter>}
+        footer={<ModalFooter><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" onClick={() => void submit()} disabled={!preview || loadingPreview || submitting}>{submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{actionLabel}</Button></ModalFooter>}
       >
           <div data-testid="issue-picker-layout" className="grid h-full min-h-0 min-w-0 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:overflow-hidden">
             <div className="flex min-w-0 flex-col gap-4 border-b border-border p-4 lg:overflow-hidden lg:border-b-0 lg:border-r sm:p-5">
               <ConnectionControls
-                loading={loadingConnections}
-                loaded={connectionsLoaded}
+                loading={connectionsQuery.isPending}
+                loaded={connectionsQuery.isSuccess}
                 loadError={connectionError}
                 allConnections={allConnections}
                 connections={connections}
                 connectionId={connectionId}
-                onConnectionChange={setConnectionId}
-                onRetry={() => void refetchConnections()}
+                onConnectionChange={chooseConnection}
+                onRetry={() => void connectionsQuery.refetch()}
               />
               {connections.length > 0 ? (
                 <div className="min-w-0">
@@ -341,11 +251,11 @@ export function IssuePicker({
                     items={repositories.map((item) => ({ id: item.id, label: item.locator }))}
                     selectedId={repositoryId || null}
                     onSelect={setRepositoryId}
-                    search={{ value: repositoryQuery, onChange: setRepositoryQuery, placeholder: "Filter owner/name" }}
+                    search={{ value: repositoryQuery, onChange: searchRepositories, placeholder: "Filter owner/name" }}
                     minWidth={280}
-                    onReachEnd={() => void loadMoreRepositories()}
-                    emptyState={<p className="px-3 py-2 text-xs text-foreground-subtle">{loadingRepositories ? "Loading repositories..." : repositoryCursor ? "No repositories match the pages loaded so far. Keep scrolling to load more." : "No repositories match."}</p>}
-                    footer={repositoryCursor ? <p role="status" className="flex items-center justify-center gap-2 py-1 text-xs text-foreground-subtle">{loadingRepositories ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Loading more repositories...</p> : undefined}
+                    onReachEnd={() => { if (repositoriesQuery.hasNextPage && !loadingRepositories) void repositoriesQuery.fetchNextPage(); }}
+                    emptyState={<p className="px-3 py-2 text-xs text-foreground-subtle">{loadingRepositories ? "Loading repositories..." : repositoriesQuery.hasNextPage ? "No repositories match the pages loaded so far. Keep scrolling to load more." : "No repositories match."}</p>}
+                    footer={repositoriesQuery.hasNextPage ? <p role="status" className="flex items-center justify-center gap-2 py-1 text-xs text-foreground-subtle">{loadingRepositories ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Loading more repositories...</p> : undefined}
                   />
                 </div>
               ) : null}
@@ -360,14 +270,14 @@ export function IssuePicker({
                       className="sm:w-32"
                       value={stateFilter}
                       options={[{ label: "Open", value: "open" }, { label: "Closed", value: "closed" }, { label: "All", value: "all" }]}
-                      onChange={(next) => setStateFilter(next as typeof stateFilter)}
+                      onChange={(next) => setStateFilter(next as IssueStateFilter)}
                     />
                   </div>
                   {incomplete ? <p role="status" className="text-xs text-status-warning">GitHub returned partial search results. Search is capped at 1,000 issues.</p> : null}
                   <div className="max-h-64 min-w-0 divide-y divide-border overflow-auto rounded-md border border-border lg:max-h-none lg:min-h-0 lg:flex-1">
-                    {loadingIssues && issues.length === 0 ? <p className="flex items-center gap-2 p-3 text-xs text-foreground-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading issues...</p> : issues.length === 0 ? <p className="p-3 text-xs text-foreground-muted">No issues found. Pull requests are excluded.</p> : issues.map((item) => <button type="button" key={`${item.native_id}-${item.issue.issue_number}`} onClick={() => setSelected(item)} aria-pressed={selected?.native_id === item.native_id} className={cn("w-full min-w-0 p-3 text-left", selected?.native_id === item.native_id ? selectedFill : unselectedHover)}><span className="text-xs text-foreground-subtle">#{item.issue.issue_number} / {item.issue.state}</span><p className="break-words text-sm font-medium">{item.issue.title}</p></button>)}
+                    {loadingIssues && issues.length === 0 ? <p className="flex items-center gap-2 p-3 text-xs text-foreground-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading issues...</p> : issues.length === 0 ? <p className="p-3 text-xs text-foreground-muted">No issues found. Pull requests are excluded.</p> : issues.map((item) => <button type="button" key={`${item.native_id}-${item.issue.issue_number}`} onClick={() => chooseIssue(item)} aria-pressed={selected?.native_id === item.native_id} className={cn("w-full min-w-0 p-3 text-left", selected?.native_id === item.native_id ? selectedFill : unselectedHover)}><span className="text-xs text-foreground-subtle">#{item.issue.issue_number} / {item.issue.state}</span><p className="break-words text-sm font-medium">{item.issue.title}</p></button>)}
                   </div>
-                  {issueCursor ? <Button type="button" variant="ghost" size="sm" onClick={() => void loadMoreIssues()} disabled={loadingIssues}>{loadingIssues ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Load More Issues</Button> : null}
+                  {issuesQuery.hasNextPage ? <Button type="button" variant="ghost" size="sm" onClick={() => void issuesQuery.fetchNextPage()} disabled={loadingIssues}>{loadingIssues ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Load More Issues</Button> : null}
                   {/* Whether comments come along changes what the import is
                       worth, and it changes the work order text the operator ends up
                       with. Behind the preview it was a choice they only found
@@ -377,12 +287,12 @@ export function IssuePicker({
                       label="Include Comments"
                       checked={includeComments}
                       info="Imports all available comment bodies in full."
-                      onChange={setIncludeComments}
+                      onChange={toggleComments}
                     />
                   </div>
                 </>
               ) : null}
-              {error && (error.scope === "repositories" || error.scope === "issues") ? <PickerError error={error} onRetry={() => error.scope === "repositories" ? setRepositoryAttempt((value) => value + 1) : setIssueAttempt((value) => value + 1)} /> : null}
+              {listFailure ? <PickerError error={listFailure.error} onRetry={listFailure.retry} /> : null}
             </div>
             <div className="flex min-w-0 flex-col p-4 lg:overflow-hidden sm:p-5">
               {shownIssue ? (
@@ -404,14 +314,13 @@ export function IssuePicker({
                   <div data-testid="issue-preview-body" aria-busy={loadingPreview} className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto lg:pr-1">
                     <div className="min-w-0 rounded-lg border border-accent/20 bg-accent/5 p-3 text-sm"><MarkdownBlock content={shownIssue.body || "_No issue body._"} /></div>
                     {includeComments && preview?.profile.include_comments ? <CommentPreview comments={shownComments} allComments={previewComments} page={commentPage} pageCount={commentPageCount} preview={preview} onPageChange={setCommentPage} /> : null}
-                    {error && (error.scope === "preview" || error.scope === "select") ? <PickerError error={error} onRetry={() => error.scope === "preview" ? setPreviewAttempt((value) => value + 1) : void submit()} /> : null}
+                    {detailFailure ? <PickerError error={detailFailure.error} onRetry={detailFailure.retry} /> : null}
                   </div>
                 </div>
               ) : <div className="flex h-full min-h-40 items-center justify-center rounded-lg border border-dashed border-border p-6 text-center text-sm text-foreground-muted">Select an issue to preview its content before continuing.</div>}
             </div>
           </div>
       </Modal>
-    </>
   );
 }
 
