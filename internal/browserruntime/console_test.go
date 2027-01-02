@@ -78,10 +78,10 @@ func TestConsoleErrorsAndDialogs(t *testing.T) {
 	}
 	// A page dialog never blocks the tab: it is dismissed and reported.
 	snapshot := snapshotOf(t, tab)
-	if err := tab.Click(t.Context(), refOf(t, snapshot, `button "Alert"`)); err != nil {
+	if _, err := tab.Click(t.Context(), refOf(t, snapshot, `button "Alert"`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Click(t.Context(), refOf(t, snapshot, `button "Confirm"`)); err != nil {
+	if _, err := tab.Click(t.Context(), refOf(t, snapshot, `button "Confirm"`)); err != nil {
 		t.Fatal(err)
 	}
 	dialogs, _ := waitConsole(t, tab, "Sure?")

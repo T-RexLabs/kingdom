@@ -1629,7 +1629,7 @@ export interface paths {
         };
         /**
          * Watch one agent's or the planner's page over SSE.
-         * @description Sends a `page` event with the page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, and a `closed` event when the agent's attempt or the planner's turn ends.
+         * @description Sends a `page` event with the page first and whenever it changes, a `frame` event with what the page shows as it changes, at most about twelve a second, a `pointer` event with where the agent clicked, typed or pressed a key (`action` is click, type or press; `x`, `y`, `width` and `height` are the element's box in the page's CSS pixels), and a `closed` event when the agent's attempt or the planner's turn ends.
          *     A watcher keeps the run's browser running; a slow one skips frames.
          */
         get: operations["streamRunAgentView"];

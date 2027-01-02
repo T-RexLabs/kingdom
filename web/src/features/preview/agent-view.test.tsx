@@ -46,6 +46,18 @@ describe("AgentView", () => {
     expect(header).toHaveBeenLastCalledWith(page.address);
   });
 
+  it("draws the agent's cursor over the frame once it acts, and nowhere else", () => {
+    const frame = { connected: true, page, frame: "data:image/jpeg;base64,AAAA", frameWidth: 390, frameHeight: 844 };
+    show(frame);
+    expect(screen.queryByTestId("agent-cursor")).not.toBeInTheDocument();
+    cleanup();
+    show({ ...frame, pointer: { action: "click", x: 10, y: 20, width: 100, height: 40, seq: 1 } });
+    expect(screen.getByTestId("agent-cursor")).toBeInTheDocument();
+    cleanup();
+    show({ ...frame, closed: true, pointer: { action: "click", x: 10, y: 20, width: 100, height: 40, seq: 1 } });
+    expect(screen.queryByTestId("agent-cursor")).not.toBeInTheDocument();
+  });
+
   it("says the page closed when the agent's step ended, and stops watching it", () => {
     show({ page }, true);
     expect(screen.getByText("This agent closed its page when its step ended.")).toBeTruthy();

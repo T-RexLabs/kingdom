@@ -112,7 +112,7 @@ func TestClickByRef(t *testing.T) {
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Click(t.Context(), refOf(t, snapshotOf(t, tab), `button "Start Run"`)); err != nil {
+	if _, err := tab.Click(t.Context(), refOf(t, snapshotOf(t, tab), `button "Start Run"`)); err != nil {
 		t.Fatal(err)
 	}
 	if snapshot := snapshotOf(t, tab); !strings.Contains(snapshot, `heading "Clicked" [level=1]`) {
@@ -136,13 +136,13 @@ func TestTypeReplacesTheFieldAndSubmits(t *testing.T) {
 		t.Fatal(err)
 	}
 	field := refOf(t, snapshotOf(t, tab), `textbox "Name"`)
-	if err := tab.Type(t.Context(), field, "Ada", true); err != nil {
+	if _, err := tab.Type(t.Context(), field, "Ada", true); err != nil {
 		t.Fatal(err)
 	}
 	if snapshot := snapshotOf(t, tab); !strings.Contains(snapshot, `heading "Hello Ada"`) {
 		t.Fatalf("the form was not submitted with the new text:\n%s", snapshot)
 	}
-	if err := tab.Type(t.Context(), refOf(t, snapshotOf(t, tab), `textbox "Name"`), "Grace", false); err != nil {
+	if _, err := tab.Type(t.Context(), refOf(t, snapshotOf(t, tab), `textbox "Name"`), "Grace", false); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := snapshotOf(t, tab)
@@ -158,20 +158,20 @@ func TestPressAndResize(t *testing.T) {
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Press(t.Context(), "Tab"); err != nil {
+	if _, err := tab.Press(t.Context(), "Tab"); err != nil {
 		t.Fatal(err)
 	}
 	if focused, err := chromedp.Run(tab.ctx, chromedp.Evaluate[string](`document.activeElement.id`)); err != nil || focused != "name" {
 		t.Fatalf("focus after Tab = %q, %v", focused, err)
 	}
-	if err := tab.Press(t.Context(), "x"); err != nil {
+	if _, err := tab.Press(t.Context(), "x"); err != nil {
 		t.Fatal(err)
 	}
 	// Tabbing into a field selects its text, so the key replaces it.
 	if value, err := chromedp.Run(tab.ctx, chromedp.Evaluate[string](`document.getElementById("name").value`)); err != nil || value != "x" {
 		t.Fatalf("value after pressing x = %q, %v", value, err)
 	}
-	if err := tab.Press(t.Context(), "NoSuchKey"); err == nil {
+	if _, err := tab.Press(t.Context(), "NoSuchKey"); err == nil {
 		t.Fatal("an unknown key was pressed")
 	}
 	if err := tab.Resize(t.Context(), 390, 844); err != nil {
@@ -196,28 +196,28 @@ func TestStaleRefs(t *testing.T) {
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Click(t.Context(), "e1"); !errors.Is(err, ErrStaleRef) {
+	if _, err := tab.Click(t.Context(), "e1"); !errors.Is(err, ErrStaleRef) {
 		t.Fatalf("a ref before any snapshot: %v", err)
 	}
 	snapshot := snapshotOf(t, tab)
 	other := refOf(t, snapshot, `button "Other"`)
-	if err := tab.Click(t.Context(), "e999999"); !errors.Is(err, ErrStaleRef) {
+	if _, err := tab.Click(t.Context(), "e999999"); !errors.Is(err, ErrStaleRef) {
 		t.Fatalf("a ref the snapshot did not name: %v", err)
 	}
-	if err := tab.Click(t.Context(), "button"); err == nil || errors.Is(err, ErrStaleRef) {
+	if _, err := tab.Click(t.Context(), "button"); err == nil || errors.Is(err, ErrStaleRef) {
 		t.Fatalf("a malformed ref: %v", err)
 	}
 	if _, err := chromedp.Run(tab.ctx, chromedp.Evaluate[any](`document.getElementById("other").remove()`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Click(t.Context(), other); !errors.Is(err, ErrStaleRef) {
+	if _, err := tab.Click(t.Context(), other); !errors.Is(err, ErrStaleRef) {
 		t.Fatalf("a ref of a removed element: %v", err)
 	}
 	field := refOf(t, snapshotOf(t, tab), `textbox "Name"`)
 	if err := tab.Navigate(t.Context(), site.url("/again")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Type(t.Context(), field, "x", false); !errors.Is(err, ErrStaleRef) {
+	if _, err := tab.Type(t.Context(), field, "x", false); !errors.Is(err, ErrStaleRef) {
 		t.Fatalf("a ref from before a navigation: %v", err)
 	}
 }
@@ -237,7 +237,7 @@ func TestSettleWaitsForTheNavigationAClickStarts(t *testing.T) {
 	if err := tab.Navigate(t.Context(), site.url("/")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Click(t.Context(), refOf(t, snapshotOf(t, tab), `link "Next"`)); err != nil {
+	if _, err := tab.Click(t.Context(), refOf(t, snapshotOf(t, tab), `link "Next"`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tab.Settle(t.Context()); err != nil {

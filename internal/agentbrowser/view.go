@@ -26,16 +26,37 @@ type FrameView struct {
 	Width, Height int
 }
 
+// Pointer actions a viewer sees.
+const (
+	PointerClick = "click"
+	PointerType  = "type"
+	PointerPress = "press"
+)
+
+// PointerView is where an agent just acted on its page, for people watching:
+// the element it clicked, typed into or pressed a key on.
+type PointerView struct {
+	Action string
+	Box    browserruntime.Box
+}
+
+// Update is what changed on a watched page since the last Take.
+type Update struct {
+	Frame   *FrameView
+	Page    *PageView
+	Pointer *PointerView
+	// Closed is set once the agent's page closed for good.
+	Closed bool
+}
+
 // Viewer follows one agent's page for a person watching it: its page as it
-// changes and frames of what it shows. It holds only the newest of each, so a
-// slow viewer misses frames and never falls behind.
+// changes, frames of what it shows and where the agent acts. It holds only
+// the newest of each, so a slow viewer misses frames and never falls behind.
 type Viewer struct {
 	changes chan struct{}
 
-	mu     sync.Mutex
-	frame  *FrameView
-	page   *PageView
-	closed bool
+	mu      sync.Mutex
+	pending Update
 
 	stop func()
 }
@@ -43,28 +64,30 @@ type Viewer struct {
 // Changes signals when there is something new to Take.
 func (v *Viewer) Changes() <-chan struct{} { return v.changes }
 
-// Take returns what changed since the last Take: the newest frame, the page
-// when it changed, and whether the agent's page closed for good.
-func (v *Viewer) Take() (*FrameView, *PageView, bool) {
+// Take returns what changed since the last Take.
+func (v *Viewer) Take() Update {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	frame, page := v.frame, v.page
-	v.frame, v.page = nil, nil
-	return frame, page, v.closed
+	update := v.pending
+	v.pending = Update{Closed: update.Closed}
+	return update
 }
 
 // Close ends the viewing.
 func (v *Viewer) Close() { v.stop() }
 
-func (v *Viewer) post(frame *FrameView, page *PageView, closed bool) {
+func (v *Viewer) post(update Update) {
 	v.mu.Lock()
-	if frame != nil {
-		v.frame = frame
+	if update.Frame != nil {
+		v.pending.Frame = update.Frame
 	}
-	if page != nil {
-		v.page = page
+	if update.Page != nil {
+		v.pending.Page = update.Page
 	}
-	v.closed = v.closed || closed
+	if update.Pointer != nil {
+		v.pending.Pointer = update.Pointer
+	}
+	v.pending.Closed = v.pending.Closed || update.Closed
 	v.mu.Unlock()
 	select {
 	case v.changes <- struct{}{}:
@@ -107,12 +130,24 @@ func (w *views) show(tab *browserruntime.Tab, page PageView) {
 	defer w.mu.Unlock()
 	if w.page != page {
 		for viewer := range w.viewers {
-			viewer.post(nil, &page, false)
+			viewer.post(Update{Page: &page})
 		}
 	}
 	w.tab, w.page = tab, page
 	if w.wake != nil {
 		w.wakeLocked()
+	}
+}
+
+// point shows the people watching where the agent just acted.
+func (w *views) point(pointer PointerView) {
+	if pointer.Box.Empty() {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for viewer := range w.viewers {
+		viewer.post(Update{Pointer: &pointer})
 	}
 }
 
@@ -122,7 +157,7 @@ func (w *views) close() {
 	defer w.mu.Unlock()
 	w.closed, w.tab = true, nil
 	for viewer := range w.viewers {
-		viewer.post(nil, nil, true)
+		viewer.post(Update{Closed: true})
 	}
 	if w.wake != nil {
 		w.wakeLocked()
@@ -215,7 +250,7 @@ func (m *Manager) supervise(b *runBrowser, t *agentTab) {
 			w.mu.Lock()
 			w.last = view
 			for viewer := range w.viewers {
-				viewer.post(view, nil, false)
+				viewer.post(Update{Frame: view})
 			}
 			w.mu.Unlock()
 		}
@@ -301,7 +336,7 @@ func (m *Manager) Watch(runID string, owner Owner) (*Viewer, error) {
 	// Posted under the lock, so a newer frame from the cast is never
 	// overwritten by this one.
 	page := w.page
-	viewer.post(w.last, &page, false)
+	viewer.post(Update{Frame: w.last, Page: &page})
 	supervise := w.wake == nil
 	if supervise {
 		w.wake = make(chan struct{}, 1)
