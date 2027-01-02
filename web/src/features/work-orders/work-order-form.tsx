@@ -26,7 +26,7 @@ import { findProviderModel, normalizeThinkingEffortSelection } from "./provider-
 import { ThinkingEffortField } from "./thinking-effort-field";
 import { ToggleRow } from "@/components/ui/toggle-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { fieldClass } from "@/components/ui/field-styles";
 import { gateRoundsLabel, WHEN_ROUNDS_RUN_OUT_LABELS } from "@/features/runs/gate-settings";
 import { ProviderModelCatalogNotice } from "./provider-model-catalog-state";
@@ -35,7 +35,7 @@ import { IssuePicker, type IssueSelection } from "@/features/connections/issue-p
 import { ExternalSourceComparison } from "@/features/connections/external-source-comparison";
 import { ExternalSourceCoordinate, ExternalSourceStrip } from "@/features/connections/external-source-strip";
 import { useRecoverableMutation } from "@/lib/use-recoverable-mutation";
-import type { WorkOrderPlanningLineageSearch } from "./work-order-route-search";
+import { validateWorkOrderNewSearch, type WorkOrderPlanningLineageSearch } from "./work-order-route-search";
 import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { useTheme, useThemeCopy, roleIdentity } from "@/theme";
 import { isAmbiguousMutationFailure } from "./mutation-recovery";
@@ -74,9 +74,9 @@ const internetAccessOptions = [
   { value: "off", label: "Off" },
 ] as const satisfies readonly { value: InternetAccess; label: string }[];
 const internetAccessNotes: Record<InternetAccess, string> = {
-  full: "Agents reach any public website, plus your allowed hosts.",
-  limited: "Agents reach the package registries and your allowed hosts only.",
-  off: "Agents reach nothing outside Kingdom. Kingdom still installs the project's packages.",
+  full: "Commands reach any public host, plus your allowed hosts.",
+  limited: "Commands reach the package registries and your allowed hosts only.",
+  off: "Commands reach nothing outside Kingdom. Kingdom still installs the project's packages.",
 };
 
 function normalizeModelSelectionDraft(models: ProviderModel[], draft: ModelSelectionDraft): ModelSelectionDraft {
@@ -221,7 +221,6 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
   const [validationRoundsInput, setValidationRoundsInput] = useState(savedDraft.validationRoundsInput ?? "");
   const [operatorApprovalRequired, setOperatorApprovalRequired] = useState(savedDraft.operatorApprovalRequired ?? false);
   const [internetAccess, setInternetAccess] = useState<InternetAccess>(savedDraft.internetAccess ?? "full");
-  const returnHere = useLocation().href;
   const [useGlobalModel, setUseGlobalModel] = useState(savedDraft.useGlobalModel ?? true);
   const [globalSelection, setGlobalSelection] = useState<ModelSelectionDraft>(savedDraft.globalSelection ?? { model: "", thinkingEffort: "" });
   const [showAgentModelOverrides, setShowAgentModelOverrides] = useState(false);
@@ -1067,12 +1066,12 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
             <section aria-labelledby="work-network-heading" className="space-y-3 border-t border-border pt-7">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h2 id="work-network-heading" className="font-display text-2xl">Internet Access</h2>
-                <Link to="/network" search={{ return: returnHere }} className="text-sm text-foreground-muted underline-offset-4 hover:text-foreground hover:underline">
+                <Link to="/network" search={{ from_work_order: true, ...validateWorkOrderNewSearch(initialPlanningLineage ?? {}) }} className="text-sm text-foreground-muted underline-offset-4 hover:text-foreground hover:underline">
                   Manage Allowed Hosts
                 </Link>
               </div>
-              <SegmentedControl label="Internet Access" value={internetAccess} options={internetAccessOptions} onChange={setInternetAccess} disabled={runControlsLocked} className="max-w-md" />
-              <p className="text-sm text-foreground-muted">{internetAccessNotes[internetAccess]}</p>
+              <SegmentedControl labelledBy="work-network-heading" describedBy="work-network-note" value={internetAccess} options={internetAccessOptions} onChange={setInternetAccess} disabled={runControlsLocked} className="max-w-md" />
+              <p id="work-network-note" className="text-sm text-foreground-muted">{internetAccessNotes[internetAccess]}</p>
             </section>
             <section aria-labelledby="work-options-heading" className="space-y-5 border-t border-border pt-7">
               <h2 id="work-options-heading" className="font-display text-2xl">Run Options</h2>

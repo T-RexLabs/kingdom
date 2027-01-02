@@ -128,7 +128,7 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
   }
 }
 /* surfaces.buttonShape: every theme root sets --theme-button-radius, and every button takes its corners from it. */
-.ui-button { border-radius: var(--theme-button-radius); }
+.ui-button, .ui-segmented, .ui-segmented > [role="radio"] { border-radius: var(--theme-button-radius); }
 .theme-surface { background: var(--theme-surface-base); border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); }
 .theme-overlay { background: var(--theme-surface-overlay); border: var(--theme-border-width) solid var(--theme-border-default); border-radius: var(--theme-radius); box-shadow: var(--theme-shadow); }
 .theme-tool { background: var(--theme-tool-background); border: var(--theme-border-width) solid var(--theme-tool-border); border-radius: var(--theme-radius); }
@@ -163,4 +163,6 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
   :focus-visible { outline-color: Highlight; }
   .ui-dag-viewport:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .theme-status, .theme-surface, .theme-overlay, .theme-tool { border-color: CanvasText; }
+  .ui-segmented { border-color: CanvasText; }
+  .ui-segmented > [aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

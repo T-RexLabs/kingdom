@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { router } from "./router";
+import { validateNetworkSearch } from "./router";
 
 describe("the Network route's way back", () => {
-  it("accepts only the work order form's own path", () => {
-    const validate = router.routesByPath["/network"].options.validateSearch as (search: Record<string, unknown>) => { return?: string };
-    expect(validate({ return: "/work-orders/new?planning_session_id=s&planning_draft_id=d" })).toEqual({ return: "/work-orders/new?planning_session_id=s&planning_draft_id=d" });
-    for (const back of ["//evil.example/work-orders/new", "https://evil.example", "/runs", 42]) {
-      expect(validate({ return: back })).toEqual({});
-    }
+  it("keeps the work order's planning lineage, and offers no way back otherwise", () => {
+    expect(validateNetworkSearch({ from_work_order: true, planning_session_id: "ps_1", planning_draft_id: "pd_2", extra: "x" })).toEqual({
+      from_work_order: true, planning_session_id: "ps_1", planning_draft_id: "pd_2",
+    });
+    expect(validateNetworkSearch({ from_work_order: true })).toEqual({ from_work_order: true });
+    expect(validateNetworkSearch({ from_work_order: "true", planning_session_id: "ps_1" })).toEqual({});
+    expect(validateNetworkSearch({})).toEqual({});
   });
 });

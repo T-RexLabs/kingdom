@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NetworkPage } from "./network-page";
 
-let search: { return?: string } = {};
+let search: Record<string, unknown> = {};
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search: linkSearch }: { children: React.ReactNode; to: string; search?: Record<string, string> }) => (
     <a href={`${to}?${new URLSearchParams(linkSearch).toString()}`}>{children}</a>
@@ -83,7 +83,7 @@ describe("network page", () => {
     const { unmount } = render(<NetworkPage />);
     expect(screen.queryByRole("link", { name: "Back to Work Order" })).not.toBeInTheDocument();
     unmount();
-    search = { return: "/work-orders/new?planning_session_id=session-1&planning_draft_id=draft-2" };
+    search = { from_work_order: true, planning_session_id: "session-1", planning_draft_id: "draft-2" };
     render(<NetworkPage />);
     expect(screen.getByRole("link", { name: "Back to Work Order" })).toHaveAttribute("href", "/work-orders/new?planning_session_id=session-1&planning_draft_id=draft-2");
   });

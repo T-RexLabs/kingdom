@@ -10,13 +10,18 @@ type Option<T extends string> = { value: T; label: string };
  */
 export function SegmentedControl<T extends string>({
   label,
+  labelledBy,
+  describedBy,
   value,
   options,
   onChange,
   disabled = false,
   className,
 }: {
-  label: string;
+  /** Names the group when no visible heading does. */
+  label?: string;
+  labelledBy?: string;
+  describedBy?: string;
   value: T;
   options: readonly Option<T>[];
   onChange: (value: T) => void;
@@ -30,20 +35,21 @@ export function SegmentedControl<T extends string>({
     buttons.current[(index + options.length) % options.length]?.focus();
   };
   const onKeyDown = (event: KeyboardEvent, index: number) => {
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      event.preventDefault();
-      pick(index + 1);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      pick(index - 1);
-    }
+    const next = { ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: options.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    pick(next);
   };
+  // Tab reaches the chosen option, or the first when none is chosen.
+  const reachable = Math.max(0, options.findIndex((option) => option.value === value));
   return (
     <div
       role="radiogroup"
       aria-label={label}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       aria-disabled={disabled || undefined}
-      className={cn("ui-segmented grid rounded-full border border-border-strong bg-background p-[3px]", className)}
+      className={cn("ui-segmented grid border border-border-strong bg-background p-[3px]", className)}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map((option, index) => {
@@ -57,12 +63,12 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={index === reachable ? 0 : -1}
             disabled={disabled}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "min-h-10 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50",
+              "min-h-10 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50",
               checked ? "bg-foreground text-background" : "text-foreground hover:bg-surface-raised",
             )}
           >
