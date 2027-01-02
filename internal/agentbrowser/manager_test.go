@@ -30,6 +30,8 @@ import (
 	"kingdom/internal/processguardian"
 	"kingdom/internal/showcase"
 	"kingdom/internal/testutil/testdb"
+
+	"kingdom/internal/netaccess"
 )
 
 func TestMain(m *testing.M) {
@@ -179,7 +181,8 @@ func newBrowserFixture(t *testing.T, idle time.Duration) *browserFixture {
 	var ids atomic.Int64
 	state := t.TempDir()
 	manager, err := NewManager(Config{
-		DB: db, Runner: runner, GuardianRuntimeRoot: guardians, StateRoot: state,
+		Network: offNetwork,
+		DB:      db, Runner: runner, GuardianRuntimeRoot: guardians, StateRoot: state,
 		Browsers: installation, Previews: previews, Owners: owners, IdleTimeout: idle,
 		Showcases: fakeShowcases{showcases: []showcase.Showcase{{ID: "shc_1", Title: "Mockup", Versions: []showcase.Version{
 			{ShowcaseID: "shc_1", Title: "Mockup", Number: 1, SHA256: "v1digest"},
@@ -304,15 +307,21 @@ func TestClickFollowsALinkAndConsoleErrorsAreReported(t *testing.T) {
 	}
 }
 
-// The browser reaches only the run's addresses: a link elsewhere shows
-// Kingdom's refusal.
-func TestLinksElsewhereAreRefused(t *testing.T) {
+// Under Off the browser reaches only the run's addresses: a link elsewhere
+// shows Kingdom's refusal, and the call says so and keeps the host.
+func TestLinksElsewhereAreRefusedUnderOff(t *testing.T) {
 	f := newBrowserFixture(t, time.Hour)
 	about := f.mustAct(t, "attempt_1", agenttools.PageOpen, map[string]string{"path": "/about"})
 	elsewhere := regexp.MustCompile(`link "Elsewhere" \[ref=(e\d+)\]`)
-	refused := f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, about, elsewhere)})
-	if !strings.Contains(refused, `heading "Address Not Available"`) {
-		t.Fatalf("the browser left the run's addresses:\n%s", refused)
+	result, err := f.call(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, about, elsewhere)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.Text, "this run's Internet Access is Off") {
+		t.Fatalf("the browser left the run's addresses:\n%s", result.Text)
+	}
+	if len(result.Network) != 1 || result.Network[0].Outcome != netaccess.Refused {
+		t.Fatalf("the call's hosts = %+v", result.Network)
 	}
 }
 
@@ -564,7 +573,8 @@ func TestCallDuringTheInstallSaysTheBrowserIsComing(t *testing.T) {
 	t.Cleanup(installing.Close)
 	app := serveLoopback(t, testApp())
 	manager, err := NewManager(Config{
-		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
+		Network: offNetwork,
+		DB:      testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
 		Browsers: installing, Previews: &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}},
 		Showcases: fakeShowcases{}, Owners: &fakeOwners{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
 		Now: time.Now, NewID: func() string { return "browser_1" },
@@ -594,7 +604,8 @@ func TestCloseDoesNotWaitForACallWaitingOnTheInstall(t *testing.T) {
 	t.Cleanup(installing.Close)
 	app := serveLoopback(t, testApp())
 	manager, err := NewManager(Config{
-		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
+		Network: offNetwork,
+		DB:      testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
 		Browsers: installing, Previews: &fakePreviews{status: preview.Status{State: preview.StateReady, URL: app + "/"}},
 		Showcases: fakeShowcases{}, Owners: &fakeOwners{}, IdleTimeout: time.Hour, ShowcaseOrigin: app,
 		Now: time.Now, NewID: func() string { return "browser_1" },
@@ -670,7 +681,8 @@ func TestStatusGivesTheFixForMissingLibraries(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager, err := NewManager(Config{
-		DB: testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
+		Network: offNetwork,
+		DB:      testdb.Open(t), Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(),
 		Browsers: missingLibraries{}, Previews: &fakePreviews{}, Showcases: fakeShowcases{}, Owners: &fakeOwners{},
 		IdleTimeout: time.Hour, ShowcaseOrigin: "http://localhost:47101", Now: time.Now, NewID: func() string { return "browser_1" },
 	})
@@ -681,4 +693,9 @@ func TestStatusGivesTheFixForMissingLibraries(t *testing.T) {
 	if status.Install != InstallFailed || !strings.Contains(status.Problem, "libnss3.so") || status.Fix != "sudo apt-get install -y libnss3" {
 		t.Fatalf("status %+v", status)
 	}
+}
+
+// offNetwork keeps a test browser to Kingdom's own addresses.
+func offNetwork(context.Context, string) (netaccess.Policy, error) {
+	return netaccess.Policy{Level: netaccess.Off}, nil
 }

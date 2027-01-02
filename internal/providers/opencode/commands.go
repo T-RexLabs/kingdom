@@ -403,7 +403,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout ti
 	call.result.Exit, call.result.GuardID, call.result.Quiescent = result.ExitCode, result.GuardID, result.Quiescent
 	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), timeout, call.result.Truncated)
 	visits := sandbox.visits()
-	if refused := networkNotice(visits); refused != "" {
+	if refused := netaccess.NetworkNotice(visits); refused != "" {
 		call.result.Notice = strings.TrimSpace(call.result.Notice + " " + refused)
 	}
 	if result.GuardID == "" || !result.Quiescent {
@@ -444,24 +444,6 @@ func commandNotice(result processguardian.Result, deadlinePassed bool, timeout t
 		notices = append(notices, "The output was too long and was cut off.")
 	}
 	return strings.Join(notices, " ")
-}
-
-// maxRefusalNotices bounds the refusals a notice names one by one.
-const maxRefusalNotices = 5
-
-// networkNotice states each host Kingdom refused the command, since a tool
-// that reports a proxy refusal rarely says why.
-func networkNotice(visits []netaccess.Visit) string {
-	refused := netaccess.Refusals(visits)
-	var lines []string
-	for i, visit := range refused {
-		if i == maxRefusalNotices {
-			lines = append(lines, fmt.Sprintf("Kingdom refused %d more hosts.", len(refused)-maxRefusalNotices))
-			break
-		}
-		lines = append(lines, (&netaccess.Refusal{Host: visit.Host, Port: visit.Port, Reason: visit.Reason}).Error()+".")
-	}
-	return strings.Join(lines, " ")
 }
 
 func timeoutNotice(timeout time.Duration) string {

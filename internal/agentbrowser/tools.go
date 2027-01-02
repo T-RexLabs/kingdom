@@ -10,10 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"kingdom/internal/browserruntime"
 	"kingdom/internal/captures"
 	"kingdom/internal/core/agenttools"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/preview"
 	"kingdom/internal/showcase"
 )
@@ -26,6 +28,9 @@ type Result struct {
 	Image []byte
 	// Capture is the screenshot to keep as evidence.
 	Capture *Capture
+	// Network is what became of the hosts outside Kingdom the page asked for
+	// during the call.
+	Network []netaccess.Visit
 }
 
 // Capture is a lossless screenshot of a page.
@@ -94,7 +99,18 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 		return Result{}, errors.New("this page closed while the call waited for it; open a page again")
 	}
 	page := &pageCall{m: m, runID: b.runID, browser: b, tab: t}
+	since := t.networkMark()
 	result, err := act(ctx, page)
+	// What the page reached or was refused during the call is kept with it
+	// and told to the agent, whether the call succeeded or not.
+	result.Network = t.networkSince(since)
+	if notice := netaccess.NetworkNotice(result.Network); notice != "" {
+		if err != nil {
+			err = fmt.Errorf("%w. %s", err, notice)
+		} else {
+			result.Text += notice + "\n"
+		}
+	}
 	if errors.Is(err, browserruntime.ErrStopped) {
 		return Result{}, errors.New("the browser stopped during this call; call the tool again to use a new one")
 	}
@@ -155,12 +171,26 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 		var in struct {
 			Path     *string `json:"path"`
 			Showcase *string `json:"showcase"`
+			URL      *string `json:"url"`
 		}
 		if err := decodeInput(raw, &in); err != nil {
 			return nil, err
 		}
-		if in.Path != nil && in.Showcase != nil {
-			return nil, errors.New("give either path or showcase, not both")
+		given := 0
+		for _, field := range []*string{in.Path, in.Showcase, in.URL} {
+			if field != nil {
+				given++
+			}
+		}
+		if given > 1 {
+			return nil, errors.New("give one of path, showcase or url")
+		}
+		if in.URL != nil {
+			address, err := checkURL(*in.URL)
+			if err != nil {
+				return nil, err
+			}
+			return func(ctx context.Context, p *pageCall) (Result, error) { return p.navigate(ctx, address) }, nil
 		}
 		if in.Showcase != nil {
 			title := strings.TrimSpace(*in.Showcase)
@@ -181,6 +211,11 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 		return func(ctx context.Context, p *pageCall) (Result, error) {
 			return p.onPage(ctx, func(context.Context, *browserruntime.Tab) error { return nil })
 		}, nil
+	case agenttools.PageRead:
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, p *pageCall) (Result, error) { return p.read(ctx) }, nil
 	case agenttools.PageClick:
 		var in struct {
 			Ref string `json:"ref"`
@@ -268,6 +303,16 @@ func decodeInput(raw json.RawMessage, destination any) error {
 		return errors.New("the input must be one JSON object")
 	}
 	return nil
+}
+
+// checkURL accepts an absolute http or https address without a user name,
+// which loads as the run's Internet Access allows.
+func checkURL(address string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+		return "", fmt.Errorf("url %q must be an http or https address, such as https://example.com/", address)
+	}
+	return parsed.String(), nil
 }
 
 // checkPath accepts a path on the app's own address, with its query and
@@ -520,13 +565,48 @@ func pageLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
+// read returns the agent's open page as text, capped like a snapshot.
+func (p *pageCall) read(ctx context.Context) (Result, error) {
+	tab, reopened, err := p.current(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if reopened {
+		p.notes = append(p.notes, "The browser had stopped, so Kingdom reopened the page in a new one.")
+	}
+	result, err := p.report(ctx, tab, false)
+	if err != nil {
+		return Result{}, err
+	}
+	text, err := tab.ReadableText(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	result.Text += "Text:\n" + capText(text, "(The text was cut at %d KB.)\n") + "\n"
+	return result, nil
+}
+
 // capSnapshot cuts a snapshot at a line within maxSnapshotBytes, and says so.
 func capSnapshot(tree string) string {
-	if len(tree) <= maxSnapshotBytes {
-		return tree
+	return capText(tree, "(The snapshot was cut at %d KB. Resize the page or open a narrower path to see the rest.)\n")
+}
+
+// capText cuts text within maxSnapshotBytes, at its last line break there,
+// or at a character boundary when it has none, and adds note, which takes the
+// limit in KB.
+func capText(text, note string) string {
+	if len(text) <= maxSnapshotBytes {
+		return text
 	}
-	cut := strings.LastIndexByte(tree[:maxSnapshotBytes], '\n') + 1
-	return tree[:cut] + fmt.Sprintf("(The snapshot was cut at %d KB. Resize the page or open a narrower path to see the rest.)\n", maxSnapshotBytes>>10)
+	cut := strings.LastIndexByte(text[:maxSnapshotBytes], '\n') + 1
+	if cut == 0 {
+		for cut = maxSnapshotBytes; cut > 0 && !utf8.RuneStart(text[cut]); cut-- {
+		}
+		text = text[:cut] + "\n"
+	} else {
+		text = text[:cut]
+	}
+	return text + fmt.Sprintf(note, maxSnapshotBytes>>10)
 }
 
 // describe names a page the way the agent asked for it: a path of the run's

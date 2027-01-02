@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"kingdom/internal/browserruntime"
+	"kingdom/internal/netaccess"
 )
 
 // The viewport a new tab starts with: a laptop's window.
@@ -53,6 +54,35 @@ func (b *runBrowser) release(owner Owner) {
 	if t != nil {
 		t.close()
 	}
+}
+
+// networkMark is where a page call starts: the browser it began in and the
+// point in that browser's record. Hosts the tab asked for before the call are
+// dropped, so they aren't charged to it.
+type networkMark struct {
+	session *session
+	at      uint64
+}
+
+func (t *agentTab) networkMark() networkMark {
+	if t.session == nil || t.tab == nil {
+		return networkMark{}
+	}
+	t.tab.RequestedHosts()
+	return networkMark{session: t.session, at: t.session.egress.mark()}
+}
+
+// networkSince is what the tab's page reached or was refused since mark. A
+// call that started or restarted the browser reads all of the new one's.
+func (t *agentTab) networkSince(mark networkMark) []netaccess.Visit {
+	if t.session == nil || t.tab == nil {
+		return nil
+	}
+	at := mark.at
+	if mark.session != t.session {
+		at = 0
+	}
+	return t.session.egress.visits(at, t.tab.RequestedHosts())
 }
 
 // errNoPage is a page call before the agent or the planner opened a page.

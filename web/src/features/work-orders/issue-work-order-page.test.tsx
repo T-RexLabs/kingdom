@@ -394,10 +394,10 @@ describe("issue work order page", () => {
     renderWithReviewOptions(<IssueWorkOrderPage />);
     const access = screen.getByRole("radiogroup", { name: "Internet Access" });
     expect(within(access).getByRole("radio", { name: "Full" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("Commands reach any public host, plus your allowed hosts.")).toBeInTheDocument();
+    expect(screen.getByText("Agents' commands and pages reach any public host, plus your allowed hosts.")).toBeInTheDocument();
     await user.click(within(access).getByRole("radio", { name: "Limited" }));
-    expect(screen.getByText("Commands reach the package registries and your allowed hosts only.")).toBeInTheDocument();
-    expect(access).toHaveAccessibleDescription("Commands reach the package registries and your allowed hosts only.");
+    expect(screen.getByText("Agents' commands and pages reach the package registries and your allowed hosts only.")).toBeInTheDocument();
+    expect(access).toHaveAccessibleDescription("Agents' commands and pages reach the package registries and your allowed hosts only.");
     expect(screen.getByRole("link", { name: "Manage Allowed Hosts" })).toHaveAttribute("data-search", JSON.stringify({ from_work_order: true, planning_session_id: "planning-session-1", planning_draft_id: "planning-draft-1" }));
     await selectGlobalModel(user);
     await user.type(screen.getByLabelText("Title"), "Work Order Net");

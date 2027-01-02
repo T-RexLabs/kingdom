@@ -15,6 +15,8 @@ import (
 
 	"kingdom/internal/loopback"
 	"kingdom/internal/testutil"
+
+	"kingdom/internal/netaccess"
 )
 
 // destination is a Kingdom listener on both loopback addresses, like a
@@ -72,7 +74,12 @@ func (a *allowList) get() map[string]bool {
 
 func openTestEgress(t *testing.T, allowed *allowList) *egress {
 	t.Helper()
-	e, err := openEgress(t.Context(), allowed.get)
+	return openTestEgressWith(t, allowed, netaccess.Policy{Level: netaccess.Off})
+}
+
+func openTestEgressWith(t *testing.T, allowed *allowList, policy netaccess.Policy) *egress {
+	t.Helper()
+	e, err := openEgress(t.Context(), allowed.get, func() (netaccess.Policy, error) { return policy, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +101,8 @@ func proxied(t *testing.T, e *egress, address string) (int, string) {
 }
 
 // The proxy forwards to the run's own addresses with the Host the page
-// used, so a dev server's host check and its links work, and refuses every
-// other address.
+// used, so a dev server's host check and its links work. Under Off it
+// refuses every other address with Kingdom's reason.
 func TestEgressForwardsOnlyToAllowedHosts(t *testing.T) {
 	app, other := destination(t), destination(t)
 	allowed := &allowList{}
@@ -106,7 +113,7 @@ func TestEgressForwardsOnlyToAllowedHosts(t *testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(app)
 	for _, address := range []string{"http://" + other + "/", "http://127.0.0.1:" + port + "/", "http://example.com/"} {
-		if status, body := proxied(t, e, address); status != http.StatusForbidden || !strings.Contains(body, "only this run's app and Kingdom's showcases") {
+		if status, body := proxied(t, e, address); status != http.StatusForbidden || !strings.Contains(body, "Kingdom refused") {
 			t.Fatalf("%s answered %d %q", address, status, body)
 		}
 	}
@@ -127,8 +134,7 @@ func TestEgressFollowsTheAllowedHosts(t *testing.T) {
 	}
 }
 
-// A request that is not in a proxy's absolute form, or not plain http, is
-// refused.
+// A request that is not in a proxy's absolute form is refused.
 func TestEgressRefusesOtherRequestForms(t *testing.T) {
 	app := destination(t)
 	allowed := &allowList{}
@@ -139,7 +145,7 @@ func TestEgressRefusesOtherRequestForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = response.Body.Close()
-	if response.StatusCode != http.StatusForbidden {
+	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("an origin-form request answered %d", response.StatusCode)
 	}
 }
@@ -159,6 +165,27 @@ func connect(t *testing.T, e *egress, host string) (net.Conn, *bufio.Reader, int
 		t.Fatal(err)
 	}
 	return conn, reader, response.StatusCode
+}
+
+// Beyond Kingdom's own addresses, pages reach what the run's Internet Access
+// allows: here an app on this machine the Allowed Hosts list, over plain
+// http and through a tunnel, and nothing else.
+func TestEgressReachesWhatTheRunAllows(t *testing.T) {
+	listed, other := destination(t), destination(t)
+	entry, err := netaccess.ParseHost(listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := openTestEgressWith(t, &allowList{}, netaccess.Policy{Level: netaccess.Limited, Allowed: []netaccess.Host{entry}})
+	if status, body := proxied(t, e, "http://"+listed+"/page"); status != http.StatusOK || body != "host="+listed+" path=/page" {
+		t.Fatalf("a listed host answered %d %q", status, body)
+	}
+	if status, body := proxied(t, e, "http://"+other+"/"); status != http.StatusForbidden || !strings.Contains(body, "add it to Allowed Hosts") {
+		t.Fatalf("an unlisted local app answered %d %q", status, body)
+	}
+	if _, _, status := connect(t, e, listed); status != http.StatusOK {
+		t.Fatalf("a tunnel to a listed host answered %d", status)
+	}
 }
 
 // A browser sends a WebSocket, such as a dev server's hot reload, through
@@ -197,10 +224,34 @@ func TestEgressTunnelsToAllowedHosts(t *testing.T) {
 // A closed proxy stops listening at once, even if its server hadn't taken up
 // the listener yet.
 func TestEgressStopsListeningWhenClosed(t *testing.T) {
-	e, err := openEgress(t.Context(), func() map[string]bool { return nil })
+	e, err := openEgress(t.Context(), func() map[string]bool { return nil }, func() (netaccess.Policy, error) { return netaccess.Policy{}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.close()
 	testutil.RequireNotListening(t, e.listener)
+}
+
+// A page call's hosts become visits from what the egress decided since the
+// call began: Kingdom's own addresses never reach its record, a host that
+// never reached the proxy has none, and an earlier call's requests don't
+// count.
+func TestEgressVisitsAreWhatItDecided(t *testing.T) {
+	app, listed, other := destination(t), destination(t), destination(t)
+	entry, err := netaccess.ParseHost(listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := &allowList{}
+	allowed.set(app)
+	e := openTestEgressWith(t, allowed, netaccess.Policy{Level: netaccess.Limited, Allowed: []netaccess.Host{entry}})
+	proxied(t, e, "http://"+other+"/")
+	mark := e.mark()
+	proxied(t, e, "http://"+app+"/")
+	proxied(t, e, "http://"+listed+"/")
+	proxied(t, e, "http://"+other+"/")
+	visits := e.visits(mark, []string{app, listed, other, "cached.example:443"})
+	if len(visits) != 2 || visits[0].Outcome != netaccess.Reached || visits[1].Outcome != netaccess.Refused {
+		t.Fatalf("visits = %+v", visits)
+	}
 }

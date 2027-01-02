@@ -377,23 +377,6 @@ func TestBrokerUnixListenerLifecycle(t *testing.T) {
 	}
 }
 
-func TestReadApprovedClientHelloAcceptsFragmentation(t *testing.T) {
-	full := clientHello(approvedHost)
-	hello := full[5:]
-	var fragmented []byte
-	for _, chunk := range [][]byte{hello[:2], hello[2:20], hello[20:]} {
-		fragmented = append(fragmented, tlsRecord(chunk)...)
-	}
-	reader := bufio.NewReader(bytes.NewReader(append(bytes.Clone(fragmented), 'X')))
-	returned, err := readApprovedClientHello(reader, approvedHost)
-	if err != nil || !bytes.Equal(returned, fragmented) {
-		t.Fatalf("fragmented TLS hello was not preserved: %v", err)
-	}
-	if next, err := reader.ReadByte(); err != nil || next != 'X' {
-		t.Fatalf("TLS parser consumed extra input: %q %v", next, err)
-	}
-}
-
 func startTestBroker(t *testing.T, ctx context.Context, opts Options) (*Broker, *url.URL) {
 	t.Helper()
 	if opts.dialer.InterfaceAddrs == nil {

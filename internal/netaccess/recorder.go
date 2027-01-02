@@ -3,10 +3,14 @@ package netaccess
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
 	"sync"
 )
 
-// Outcome is what became of one host a command asked for.
+// Outcome is what became of one host a command or page asked for.
 type Outcome string
 
 const (
@@ -31,12 +35,25 @@ type Visit struct {
 	Requests int
 }
 
-// Recorder collects a call's visits, one per host, port and outcome, in the
-// order they were first asked for. It is safe for concurrent use.
+// Recorder collects visits, one per host, port and outcome, in the order
+// they were first asked for. It also keeps its recent requests in order, so
+// one call of a longer-lived client, such as a page call in a browser, reads
+// only what happened since its Mark. It is safe for concurrent use.
 type Recorder struct {
 	mu     sync.Mutex
 	visits []Visit
+	recent []event
+	seq    uint64
 }
+
+// event is one request's outcome, numbered in the order it was recorded.
+type event struct {
+	seq   uint64
+	visit Visit
+}
+
+// maxRecent bounds the requests a Recorder keeps in order.
+const maxRecent = 4096
 
 // Record notes a request's outcome: reached for a nil err, refused for a
 // *Refusal, unreachable otherwise.
@@ -45,7 +62,7 @@ func (r *Recorder) Record(host string, port int, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	visit := Visit{Host: requestName(host), Port: port, Outcome: Reached}
+	visit := Visit{Host: RequestName(host), Port: port, Outcome: Reached}
 	var refusal *Refusal
 	switch {
 	case errors.As(err, &refusal):
@@ -55,16 +72,49 @@ func (r *Recorder) Record(host string, port int, err error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i := range r.visits {
-		if seen := &r.visits[i]; seen.Host == visit.Host && seen.Port == visit.Port && seen.Outcome == visit.Outcome {
+	r.seq++
+	r.recent = append(r.recent, event{seq: r.seq, visit: visit})
+	if len(r.recent) > maxRecent {
+		r.recent = r.recent[len(r.recent)-maxRecent:]
+	}
+	r.visits = merge(r.visits, visit)
+}
+
+// merge adds visit to visits, counting it with an earlier one of the same
+// host, port and outcome. Refusals are always kept; other hosts up to
+// maxVisits.
+func merge(visits []Visit, visit Visit) []Visit {
+	for i := range visits {
+		if seen := &visits[i]; seen.Host == visit.Host && seen.Port == visit.Port && seen.Outcome == visit.Outcome {
 			seen.Requests++
-			return
+			return visits
 		}
 	}
-	if visit.Outcome == Refused || len(r.visits)-len(Refusals(r.visits)) < maxVisits {
+	if visit.Outcome == Refused || len(visits)-len(Refusals(visits)) < maxVisits {
 		visit.Requests = 1
-		r.visits = append(r.visits, visit)
+		visits = append(visits, visit)
 	}
+	return visits
+}
+
+// Mark is where a call starts reading.
+func (r *Recorder) Mark() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.seq
+}
+
+// Since returns the visits recorded after mark.
+func (r *Recorder) Since(mark uint64) []Visit {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var visits []Visit
+	for _, recorded := range r.recent {
+		if recorded.seq > mark {
+			visits = merge(visits, recorded.visit)
+		}
+	}
+	return visits
 }
 
 // Visits returns a copy of the visits so far.
@@ -83,4 +133,35 @@ func Refusals(visits []Visit) []Visit {
 		}
 	}
 	return refused
+}
+
+// maxNotices bounds the hosts a notice names one by one.
+const maxNotices = 5
+
+// NetworkNotice states each host Kingdom refused or couldn't reach, for the
+// agent that asked, since a tool or page that meets a proxy refusal rarely
+// says why.
+func NetworkNotice(visits []Visit) string {
+	var lines []string
+	unnamed := 0
+	for _, visit := range visits {
+		var line string
+		switch visit.Outcome {
+		case Refused:
+			line = (&Refusal{Host: visit.Host, Port: visit.Port, Reason: visit.Reason}).Error() + "."
+		case Unreachable:
+			line = fmt.Sprintf("Kingdom couldn't reach %s: %s.", net.JoinHostPort(visit.Host, strconv.Itoa(visit.Port)), visit.Reason)
+		default:
+			continue
+		}
+		if len(lines) == maxNotices {
+			unnamed++
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if unnamed > 0 {
+		lines = append(lines, fmt.Sprintf("Kingdom refused or couldn't reach %d more hosts.", unnamed))
+	}
+	return strings.Join(lines, " ")
 }

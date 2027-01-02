@@ -86,7 +86,7 @@ describe("applyRunStreamEvent activity routing", () => {
     expect(showcaseRefetches()).toBe(1);
   });
 
-  it("refetches the run's network hosts when a command finishes, and only then", () => {
+  it("refetches the run's network hosts when a command or page call ends, and only then", () => {
     const qc = new QueryClient();
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     const tool = (id: string, name: string, status: string) =>
@@ -109,6 +109,7 @@ describe("applyRunStreamEvent activity routing", () => {
     applyRunStreamEvent(qc, "run-1", tool("evt-done", "shell", "completed"));
     applyRunStreamEvent(qc, "run-1", tool("evt-failed", "shell", "failed"));
     applyRunStreamEvent(qc, "run-1", tool("evt-error", "shell", "error"));
-    expect(networkRefetches()).toBe(3);
+    applyRunStreamEvent(qc, "run-1", tool("evt-page", "page_open", "failed"));
+    expect(networkRefetches()).toBe(4);
   });
 });

@@ -11,6 +11,7 @@ import (
 
 	"kingdom/internal/agentbrowser"
 	"kingdom/internal/browserinstall"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/preview"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/showcase"
@@ -60,6 +61,9 @@ func TestRunBrowserShowsItsInstallAndPages(t *testing.T) {
 		DB: db, Runner: runner, GuardianRuntimeRoot: t.TempDir(), StateRoot: t.TempDir(), Browsers: preparingBrowsers{},
 		Previews: noPreviews{}, Showcases: noShowcases{}, Owners: noOwners{}, IdleTimeout: time.Hour,
 		ShowcaseOrigin: "http://localhost:47101", Now: time.Now, NewID: func() string { return "browser_1" },
+		Network: func(context.Context, string) (netaccess.Policy, error) {
+			return netaccess.Policy{Level: netaccess.Off}, nil
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

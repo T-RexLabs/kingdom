@@ -317,22 +317,20 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 	} else {
 		result, failure = pages.Act(ctx, call)
 	}
-	var keepShot keep
-	if capture := result.Capture; failure == nil && capture != nil {
-		// A screenshot is kept with the receipt, so it exists exactly when
-		// its call completed.
-		keepShot = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-			_, err := captures.Record(ctx, tx, captures.Shot{
+	// A screenshot and the hosts the page asked for are kept with the
+	// receipt, so they exist exactly when their call completed.
+	keepWithReceipt := func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+		if capture := result.Capture; failure == nil && capture != nil {
+			if _, err := captures.Record(ctx, tx, captures.Shot{
 				GrantID: grant.ID, RunID: capture.RunID, Taker: taker(owner), MessageID: in.MessageID, CallID: in.CallID,
 				Address: capture.Address, Title: capture.Title, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
-			}, now)
-			if err != nil {
+			}, now); err != nil {
 				return fmt.Errorf("keep the screenshot: %w", err)
 			}
-			return nil
 		}
+		return providerrequest.RecordToolNetworkTx(ctx, tx, grant.ID, result.Network)
 	}
-	if err := g.settle(ctx, in.Identity, grant, failure, keepShot); err != nil {
+	if err := g.settle(ctx, in.Identity, grant, failure, keepWithReceipt); err != nil {
 		return nil, err
 	}
 	return toolResult(result.Text, result.Image), nil
@@ -386,8 +384,10 @@ func (g *gateway) invokeRun(ctx context.Context, raw json.RawMessage) (any, erro
 			text = result.Text
 			// The planning session keeps the runs it looked at, so it can
 			// show their Live Apps.
-			keepView = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-				return runs.RecordView(ctx, tx, owner.PlanningSessionID, runID, now)
+			if failure == nil {
+				keepView = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+					return runs.RecordView(ctx, tx, owner.PlanningSessionID, runID, now)
+				}
 			}
 		}
 	}
@@ -418,11 +418,12 @@ func (g *gateway) admitOnce(ctx context.Context, in pageInvocation) (providerreq
 }
 
 // settle records how an admitted call ended, with what it made, and returns
-// the call's failure. What it made that cannot be kept fails the call.
+// the call's failure. made is kept whether the call failed or not, since a
+// failed page call still asked for hosts; what cannot be kept fails the call.
 func (g *gateway) settle(ctx context.Context, identity providerexecution.RequestIdentity, grant providerrequest.Grant, failure error, made keep) error {
 	outcome, started := "completed", true
 	if failure != nil {
-		outcome, made = "failed", nil
+		outcome = "failed"
 	}
 	receipt := providerrequest.ToolReceipt{GrantID: grant.ID, Digest: grant.Digest, Outcome: outcome, Started: &started}
 	var keepErr error

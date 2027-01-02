@@ -42,7 +42,7 @@ func (a *Authority) WithKingdomPorts(ports ...int) *Authority {
 // install is Kingdom's own step. Like a command's, it comes only from the
 // canonical run.
 func (a *Authority) RunSetupNetwork(ctx context.Context, runID string) (netaccess.Policy, error) {
-	policy, err := a.networkPolicy(ctx, a.db, a.db.QueryRowContext(ctx, `SELECT internet_access FROM workflow_runs WHERE run_id=?`, runID))
+	policy, err := a.RunNetwork(ctx, runID)
 	if err != nil {
 		return netaccess.Policy{}, err
 	}
@@ -50,6 +50,12 @@ func (a *Authority) RunSetupNetwork(ctx context.Context, runID string) (netacces
 		policy = netaccess.Policy{Level: netaccess.Limited, KingdomPorts: policy.KingdomPorts}
 	}
 	return policy, nil
+}
+
+// RunNetwork is what a run's agents may reach, as its commands and its
+// browser's pages do, read from the canonical run.
+func (a *Authority) RunNetwork(ctx context.Context, runID string) (netaccess.Policy, error) {
+	return a.networkPolicy(ctx, a.db, a.db.QueryRowContext(ctx, `SELECT internet_access FROM workflow_runs WHERE run_id=?`, runID))
 }
 
 // CommandRequiresProxy selects the preflight mode from the attempt's run,

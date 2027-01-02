@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"kingdom/internal/agentbrowser"
+	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/showcase"
 )
@@ -30,7 +31,7 @@ const (
 // the sandbox's reach, and each browser's profile, home and scratch in the
 // user's cache folder, in a folder of this project's own so one project's
 // recovery never touches another's.
-func newBrowserManager(db *sql.DB, runtimeRoot string, browsers agentbrowser.Executables, showcaseOrigin string, o *orchestrationLoop) (*agentbrowser.Manager, error) {
+func newBrowserManager(db *sql.DB, runtimeRoot string, browsers agentbrowser.Executables, showcaseOrigin string, kingdomPorts []int, o *orchestrationLoop) (*agentbrowser.Manager, error) {
 	root, err := filepath.Abs(filepath.Join(runtimeRoot, "browsers"))
 	if err != nil {
 		return nil, err
@@ -54,6 +55,7 @@ func newBrowserManager(db *sql.DB, runtimeRoot string, browsers agentbrowser.Exe
 		Owners:         browserOwners{o.db},
 		IdleTimeout:    browserIdleTimeout,
 		ShowcaseOrigin: showcaseOrigin,
+		Network:        providerrequest.NewAuthority(db, nil).WithKingdomPorts(kingdomPorts...).RunNetwork,
 		Now:            time.Now,
 		NewID:          func() string { return "browser_" + rand.Text() },
 	})

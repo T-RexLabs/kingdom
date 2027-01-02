@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -125,5 +126,55 @@ func TestUnreachableReasonsReadAsSentences(t *testing.T) {
 	recorder.Record("missing.example", 443, err)
 	if visits := recorder.Visits(); len(visits) != 1 || visits[0].Reason != "no address was found for it" {
 		t.Fatalf("unreachable reason = %+v", visits)
+	}
+}
+
+func TestNetworkNoticeStatesEachRefusalOnce(t *testing.T) {
+	if got := NetworkNotice(nil); got != "" {
+		t.Fatalf("no refusals gave %q", got)
+	}
+	visits := []Visit{
+		{Host: "registry.npmjs.org", Port: 443, Outcome: Reached, Requests: 3},
+		{Host: "api.example.com", Port: 443, Outcome: Refused, Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Requests: 2},
+	}
+	want := "Kingdom refused api.example.com:443: it isn't in Allowed Hosts, and this run's Internet Access is Limited."
+	if got := NetworkNotice(visits); got != want {
+		t.Fatalf("NetworkNotice = %q, want %q", got, want)
+	}
+	var many []Visit
+	for i := range 8 {
+		many = append(many, Visit{Host: fmt.Sprintf("host%d.example", i), Port: 443, Outcome: Refused, Reason: "no"})
+	}
+	if got := NetworkNotice(many); strings.Count(got, "Kingdom refused host") != 5 || !strings.HasSuffix(got, "Kingdom refused or couldn't reach 3 more hosts.") {
+		t.Fatalf("many refusals = %q", got)
+	}
+}
+
+// A call reads only what happened since its mark, so a host refused earlier
+// and allowed since shows as reached, with this call's count.
+func TestSinceIsWhatHappenedAfterTheMark(t *testing.T) {
+	var recorder Recorder
+	recorder.Record("docs.example.com", 443, &Refusal{Host: "docs.example.com", Port: 443, Reason: "no"})
+	mark := recorder.Mark()
+	recorder.Record("docs.example.com", 443, nil)
+	recorder.Record("docs.example.com", 443, nil)
+	visits := recorder.Since(mark)
+	if len(visits) != 1 || visits[0].Outcome != Reached || visits[0].Requests != 2 {
+		t.Fatalf("Since = %+v", visits)
+	}
+	for i := range maxVisits + 20 {
+		recorder.Record(fmt.Sprintf("cdn%d.example", i), 443, nil)
+	}
+	mark = recorder.Mark()
+	recorder.Record("late.example", 443, nil)
+	if visits := recorder.Since(mark); len(visits) != 1 || visits[0].Host != "late.example" {
+		t.Fatalf("a host after the browser's first hundred was lost: %+v", visits)
+	}
+}
+
+func TestNetworkNoticeNamesUnreachableHostsToo(t *testing.T) {
+	visits := []Visit{{Host: "gone.example", Port: 443, Outcome: Unreachable, Reason: "no address was found for it", Requests: 1}}
+	if got := NetworkNotice(visits); got != "Kingdom couldn't reach gone.example:443: no address was found for it." {
+		t.Fatalf("NetworkNotice = %q", got)
 	}
 }

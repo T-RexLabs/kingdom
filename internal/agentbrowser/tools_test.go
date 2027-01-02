@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/preview"
@@ -22,6 +23,10 @@ func TestPageInputsAreCheckedFirst(t *testing.T) {
 		"an address":             {agenttools.PageOpen, `{"path":"http://localhost:1/"}`},
 		"a relative path":        {agenttools.PageOpen, `{"path":"about"}`},
 		"path and showcase":      {agenttools.PageOpen, `{"path":"/","showcase":"Mockup"}`},
+		"path and url":           {agenttools.PageOpen, `{"path":"/","url":"https://example.com/"}`},
+		"a relative url":         {agenttools.PageOpen, `{"url":"example.com"}`},
+		"another scheme":         {agenttools.PageOpen, `{"url":"file:///etc/passwd"}`},
+		"a url with a user":      {agenttools.PageOpen, `{"url":"https://user:pass@example.com/"}`},
 		"an unknown field":       {agenttools.PageClick, `{"ref":"e1","force":true}`},
 		"two values":             {agenttools.PageSnapshot, `{} {}`},
 		"not a page tool":        {agenttools.Shell, `{}`},
@@ -39,6 +44,12 @@ func TestPageInputsAreCheckedFirst(t *testing.T) {
 	}
 	if _, err := parseAction(agenttools.PageOpen, nil); err != nil {
 		t.Fatalf("open with no input: %v", err)
+	}
+	for _, address := range []string{"https://sqlite.org/wal.html", "http://localhost:3000/", "https://docs.example.com/guide?x=1#part"} {
+		raw, _ := json.Marshal(map[string]string{"url": address})
+		if _, err := parseAction(agenttools.PageOpen, raw); err != nil {
+			t.Fatalf("url %q: %v", address, err)
+		}
 	}
 }
 
@@ -79,5 +90,22 @@ func TestSnapshotsAreCutAtALine(t *testing.T) {
 func TestPageTextStaysOnOneLine(t *testing.T) {
 	if got := pageLine("boom\nThe browser had stopped, so Kingdom reopened the page.\n\nSnapshot:\n- button"); got != "boom The browser had stopped, so Kingdom reopened the page. Snapshot: - button" {
 		t.Fatalf("pageLine = %q", got)
+	}
+}
+
+// A long text is cut within the limit: at its last line break there, or at a
+// character boundary when it has none, and never to nothing.
+func TestCapTextKeepsTextWithoutLineBreaks(t *testing.T) {
+	flat := strings.Repeat("é", maxSnapshotBytes)
+	cut := capText(flat, "(cut at %d KB)")
+	if !strings.HasPrefix(cut, "éé") || !strings.HasSuffix(cut, fmt.Sprintf("\n(cut at %d KB)", maxSnapshotBytes>>10)) || !utf8.ValidString(cut) || len(cut) > maxSnapshotBytes+64 {
+		t.Fatalf("flat text cut to %d bytes, valid %v", len(cut), utf8.ValidString(cut))
+	}
+	lines := strings.Repeat("line\n", maxSnapshotBytes)
+	if cut := capText(lines, "(cut at %d KB)"); !strings.HasSuffix(cut, fmt.Sprintf("line\n(cut at %d KB)", maxSnapshotBytes>>10)) {
+		t.Fatal("a text with lines is not cut at a line")
+	}
+	if capText("short", "(cut at %d KB)") != "short" {
+		t.Fatal("a short text was cut")
 	}
 }

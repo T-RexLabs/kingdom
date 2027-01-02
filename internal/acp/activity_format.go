@@ -91,6 +91,7 @@ type pageLabel struct{ active, done, activeTarget, doneTarget string }
 var pageLabels = map[string]pageLabel{
 	"page_open":       {"Opening a page", "Opened a page", "Opening %s", "Opened %s"},
 	"page_snapshot":   {"Reading the page", "Read the page", "Reading the page", "Read the page"},
+	"page_read":       {"Reading the page's text", "Read the page's text", "Reading the page's text", "Read the page's text"},
 	"page_click":      {"Clicking on the page", "Clicked on the page", "Clicking on the page", "Clicked on the page"},
 	"page_type":       {"Typing on the page", "Typed on the page", "Typing %s", "Typed %s"},
 	"page_press":      {"Pressing a key", "Pressed a key", "Pressing %s", "Pressed %s"},

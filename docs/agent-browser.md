@@ -1,13 +1,14 @@
 # Agents' Browser
 
-The builder, the reviewer and the validators can look at the pages their work forms: the run's [live app](live-preview.md) and its showcases. The planner chat can look at any run's. Kingdom gives each run a headless browser, and each agent, and each planner turn that opens the run, a page of its own in it, through the page tools.
+The plan author, the builder, the reviewer and the validators can look at the pages their work forms, the run's [live app](live-preview.md) and its showcases, and at the web as the run's [Internet Access](config-reference.md#internet-access-and-allowed-hosts) allows. The planner chat can look at any run's. Kingdom gives each run a headless browser, and each agent, and each planner turn that opens the run, a page of its own in it, through the page tools.
 
 ## The Page Tools
 
 | Tool | What it does |
 |---|---|
-| `page_open` | Opens the run's app at a path, such as `/settings`, or the newest version of one of the run's showcases by its title. If the app is stopped or crashed, Kingdom starts it and waits until it answers; if it crashes again, the agent gets the reason and the server's last output. A run's agents only; the planner opens a run with `run_open`. |
+| `page_open` | Opens the run's app at a path, such as `/settings`, the newest version of one of the run's showcases by its title, or a web address. If the app is stopped or crashed, Kingdom starts it and waits until it answers; if it crashes again, the agent gets the reason and the server's last output. A run's agents only; the planner opens a run with `run_open`. |
 | `page_snapshot` | Reads the page again. |
+| `page_read` | Reads the page as text: its main content as a person reads it, then its links. For a long page, such as documentation. |
 | `page_click` | Clicks an element, as a person would. |
 | `page_type` | Replaces a field's text, and presses Enter if asked. |
 | `page_press` | Presses one key, such as Enter, Tab or Escape. |
@@ -15,7 +16,7 @@ The builder, the reviewer and the validators can look at the pages their work fo
 | `page_console` | Reads the page's console errors, failed loads and dialogs since the agent's last page call. |
 | `page_screenshot` | Shows the agent's model an image of the viewport, the whole page, or one element: the only way it sees how a page looks, which the snapshot does not show. Offered only when the run's model accepts images. |
 
-Every result names the page and its size, lists the console errors since the agent's last page call, and, except for `page_console` and `page_screenshot`, gives the page's accessibility snapshot. In the snapshot each element an agent can act on has a ref, such as `e12`, which the next click or typing names. A page's text is marked as untrusted data, not instructions. Agent Activity shows each call by what it did, such as Opened /settings or Typed ada@example.com.
+Every result names the page and its size, lists the console errors since the agent's last page call, states each host Kingdom refused the page, and, except for `page_read`, `page_console` and `page_screenshot`, gives the page's accessibility snapshot. In the snapshot each element an agent can act on has a ref, such as `e12`, which the next click or typing names. A page's text is marked as untrusted data, not instructions. Agent Activity shows each call by what it did, such as Opened /settings or Typed ada@example.com.
 
 ## Screenshots
 
@@ -43,7 +44,7 @@ Watching keeps the run's browser running, so it never stops for being idle while
 
 ## What It Can Reach
 
-The browser runs in the same OS sandbox as the crew's commands. Its one way out is a proxy Kingdom runs for it, which forwards to the run's app and to Kingdom's showcases, any run's by its address, and refuses everything else, so a link elsewhere shows a page saying so. The app sees the address it is served at, so its links and hot reload work as in your own browser. Agents' pages never share cookies or storage, and downloads are refused.
+The browser runs in the same OS sandbox as the crew's commands. Its one way out is a proxy Kingdom runs for it, which forwards to the run's app and to Kingdom's showcases, any run's by its address, and hands every other host to the same checks as the crew's commands: the run's Internet Access and the Allowed Hosts. Under Full a page loads its web fonts and CDNs, and an agent can open any public page; under Off the browser reaches only Kingdom's own addresses. Activity lists the hosts each agent's page call reached or was refused during the call, as it does for commands. Some sites refuse headless browsers, so a page can fail to load even when Kingdom allows it. The app sees the address it is served at, so its links and hot reload work as in your own browser. Agents' pages never share cookies or storage, and downloads are refused.
 
 The app the browser opens serves a read-only copy of the run's folder, so clicking through it never changes the project's files. Page calls take no turn with the crew's commands and file changes, and a page call never makes an attempt unsafe to repeat.
 

@@ -30,12 +30,13 @@ const PAGE_TOOLS = [
     name: "open",
     permission: "page_open",
     description:
-      "Open a page of the run's app in a browser of your own, or one of the run's showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. This browser reaches only the run's app and showcases, so what the page loads from the internet, such as a web font, does not load here, though it does in a person's browser. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
+      "Open a page in a browser of your own: the run's app, one of the run's showcases, or a web address. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. A web address, and what any page loads from the internet, such as a web font, loads as the run's Internet Access allows. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {
         path: { type: "string", description: "A path on the app, such as / or /settings?tab=2. Defaults to /." },
         showcase: { type: "string", description: "The title of one of the run's showcases, to open its newest version instead of the app." },
+        url: { type: "string", description: "An http or https address to open instead of the app, such as https://example.com/docs." },
       },
       additionalProperties: false,
     },
@@ -43,6 +44,11 @@ const PAGE_TOOLS = [
   {
     name: "snapshot",
     description: "Read the page you have open again, as an accessibility snapshot with a ref for each element you can act on.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "read",
+    description: "Read the page you have open as text: its main content as a person reads it, then its links. Use it to read a long page, such as documentation or an article; use snapshot to act on the page.",
     input: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -130,7 +136,7 @@ const RUN_TOOLS = [
     name: "open",
     permission: "runs",
     description:
-      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. This browser reaches only the run's app and showcases. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
+      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. What the page loads from the internet loads as that run's Internet Access allows. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {

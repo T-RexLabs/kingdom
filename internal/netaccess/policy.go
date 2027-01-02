@@ -69,7 +69,7 @@ type Decision struct {
 
 // Decide checks a requested host and port against the level and the list.
 func (p Policy) Decide(host string, port int) Decision {
-	host = requestName(host)
+	host = RequestName(host)
 	if host == "localhost" && slices.Contains(p.KingdomPorts, port) {
 		return Decision{Reason: "it's Kingdom's own port"}
 	}
@@ -127,9 +127,9 @@ func allowEntry(candidate string) string {
 	return host.String()
 }
 
-// requestName is a requested host as entries name it: lower case, without a
-// trailing dot, and localhost for every loopback address.
-func requestName(host string) string {
+// RequestName is a requested host as entries and visits name it: lower
+// case, without a trailing dot, and localhost for every loopback address.
+func RequestName(host string) string {
 	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
 	if addr, err := netip.ParseAddr(host); err == nil {
 		addr = addr.Unmap()

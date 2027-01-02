@@ -667,6 +667,7 @@ func runSummonWithDependencies(ctx context.Context, stdout io.Writer, stderr io.
 		UIOrigin:            "http://" + cfg.Server.Listen,
 		Browsers:            browserExecutables(browsers),
 		ShowcaseOrigin:      showcaseContent.Origin(),
+		KingdomPorts:        []int{apiPort},
 		YoloOutputRoot:      publishOutputRootFromConfig(cfg),
 		WorktreeRetention:   worktreeRetention,
 		Provider:            providerService,
