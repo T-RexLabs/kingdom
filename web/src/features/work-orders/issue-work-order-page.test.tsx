@@ -1,6 +1,6 @@
 import { render } from "./planning-test-render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, type ReactNode } from "react";
 import { ApiError, setCSRFToken } from "@/api/client";
@@ -67,7 +67,7 @@ let mockWorkspaceCapabilities = {
 };
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, ...props }: { children: ReactNode }) => <a href="#" {...props}>{children}</a>,
+  Link: ({ children, search, ...props }: { children: ReactNode; search?: unknown }) => <a href="#" data-search={search === undefined ? undefined : JSON.stringify(search)} {...props}>{children}</a>,
   useSearch: () => mockSearch,
   useNavigate: () => (...args: unknown[]) => navigate(...args),
 }));
@@ -387,6 +387,32 @@ describe("issue work order page", () => {
 
     expect(createRunMutate).toHaveBeenCalledTimes(1);
     expect(createRunMutate.mock.calls[0][0]).toMatchObject({ body: { autonomous_approvals: true, publish_mode: "direct" } });
+  });
+
+  it("issues the run with the Internet Access chosen for it, Full unless changed", async () => {
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+    const access = screen.getByRole("radiogroup", { name: "Internet Access" });
+    expect(within(access).getByRole("radio", { name: "Full" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Commands reach any public host, plus your allowed hosts.")).toBeInTheDocument();
+    await user.click(within(access).getByRole("radio", { name: "Limited" }));
+    expect(screen.getByText("Commands reach the package registries and your allowed hosts only.")).toBeInTheDocument();
+    expect(access).toHaveAccessibleDescription("Commands reach the package registries and your allowed hosts only.");
+    expect(screen.getByRole("link", { name: "Manage Allowed Hosts" })).toHaveAttribute("data-search", JSON.stringify({ from_work_order: true, planning_session_id: "planning-session-1", planning_draft_id: "planning-draft-1" }));
+    await selectGlobalModel(user);
+    await user.type(screen.getByLabelText("Title"), "Work Order Net");
+    await user.type(screen.getByLabelText("Work Brief"), "Reach only the registries");
+    await user.click(screen.getByRole("button", { name: "Issue Work Order" }));
+    expect(createRunMutate.mock.calls[0][0]).toMatchObject({ body: { internet_access: "limited" } });
+  });
+
+  it("keeps the chosen Internet Access when the person leaves and comes back", async () => {
+    const user = userEvent.setup();
+    const first = renderWithReviewOptions(<IssueWorkOrderPage />);
+    await user.click(within(screen.getByRole("radiogroup", { name: "Internet Access" })).getByRole("radio", { name: "Off" }));
+    first.unmount();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+    expect(within(screen.getByRole("radiogroup", { name: "Internet Access" })).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("forces manual approvals when operator toggle is on", async () => {

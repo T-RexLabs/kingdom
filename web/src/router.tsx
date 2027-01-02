@@ -10,7 +10,7 @@ import { NotFoundPage } from "@/components/error-boundary";
 import { RootLayout } from "@/components/root-layout";
 import { parseRunDetailSearch } from "@/features/runs/run-detail-tabs";
 import { isRunsStateFilter, type RunsStateFilter } from "@/lib/run-filters";
-import { validateWorkOrderNewSearch } from "@/features/work-orders/work-order-route-search";
+import { validateWorkOrderNewSearch, type WorkOrderPlanningLineageSearch } from "@/features/work-orders/work-order-route-search";
 import { GITHUB_SETUP_RETURN_PATH } from "@/features/connections/github-setup-return-path";
 
 const rootRoute = createRootRoute({
@@ -140,9 +140,17 @@ const toolsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/tools/tools-page"), "ToolsPage"),
 });
 
+// The Network page offers a way back to the work order that opened it, with
+// the work order's planning lineage, so it returns to the same draft.
+export type NetworkSearch = { from_work_order?: true } & Partial<WorkOrderPlanningLineageSearch>;
+export function validateNetworkSearch(search: Record<string, unknown>): NetworkSearch {
+  return search.from_work_order === true ? { from_work_order: true, ...validateWorkOrderNewSearch(search) } : {};
+}
+
 const networkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/network",
+  validateSearch: validateNetworkSearch,
   component: lazyRouteComponent(() => import("@/features/network/network-page"), "NetworkPage"),
 });
 

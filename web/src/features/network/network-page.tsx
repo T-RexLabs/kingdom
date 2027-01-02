@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { Link, useSearch } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
+import { validateWorkOrderNewSearch } from "@/features/work-orders/work-order-route-search";
 import { WorkspacePage } from "@/components/workspace-page";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/field-styles";
@@ -158,8 +161,21 @@ function AllowedHosts() {
 }
 
 export function NetworkPage() {
+  const search = useSearch({ from: "/network" });
   return (
     <WorkspacePage
+      back={
+        search.from_work_order && (
+          <Link
+            to="/work-orders/new"
+            search={validateWorkOrderNewSearch(search)}
+            className="inline-flex items-center gap-2 text-sm text-foreground-muted hover:text-foreground"
+          >
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            Back to Work Order
+          </Link>
+        )
+      }
       section="Network"
       eyebrow="What Agents Can Reach"
       wash="stroke"

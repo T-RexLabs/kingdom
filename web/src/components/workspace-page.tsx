@@ -12,6 +12,7 @@ export function WorkspacePage({
   title,
   wash,
   description,
+  back,
   actions,
   contentClassName,
   children,
@@ -21,6 +22,8 @@ export function WorkspacePage({
   title: string;
   wash: WashShape;
   description?: string;
+  /** A way back to where the person came from, above the title. */
+  back?: ReactNode;
   actions?: ReactNode;
   contentClassName?: string;
   children: ReactNode;
@@ -32,6 +35,7 @@ export function WorkspacePage({
       </PageHeader>
       <PageContent className={cn("py-8 sm:py-10", contentClassName)}>
         <div className="mx-auto w-full max-w-6xl">
+          {back && <div className="mb-5">{back}</div>}
           <div className="mb-8 flex flex-wrap items-start justify-between gap-5">
             <PageTitle eyebrow={eyebrow} title={title} wash={wash} description={description} />
             {actions && (
