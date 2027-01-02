@@ -33,7 +33,7 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 			// Agents of a run open their own run's pages; the planner opens any
 			// run's with run_open, after run_list. Both act on the page they
 			// opened with the other page tools.
-			wantOpen := agent == "builder" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "ux-reviewer"
+			wantOpen := agent == "builder" || agent == "plan-author" || agent == "reviewer" || agent == "qa-validator" || agent == "security-validator" || agent == "ux-reviewer"
 			wantRuns := agent == "planning-assistant"
 			if slices.Contains(actions, "page_open") != wantOpen {
 				t.Fatalf("page_open permitted %t, want %t", slices.Contains(actions, "page_open"), wantOpen)

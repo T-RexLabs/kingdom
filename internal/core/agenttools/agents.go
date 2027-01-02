@@ -19,7 +19,7 @@ func Permissions(agent string) []string {
 	case "ux-reviewer":
 		return append(actions, Shell, PageOpen, "page")
 	case "plan-author":
-		return append(actions, "showcase")
+		return append(actions, "showcase", PageOpen, "page")
 	case "planning-assistant":
 		return append(actions, "showcase", "runs", "page")
 	case "qa-validator", "security-validator":

@@ -7,6 +7,7 @@ plan_drafting:
     - "When rework arrives, return a scoped plan that keeps what remains valid and changes only what is necessary."
   workspace:
     - "You can publish a showcase: a self-contained HTML page that people view in Kingdom."
+    - "You can open pages in a browser of your own and use them with the page tools: the project's app as it is now, and web addresses as the run's Internet Access allows."
 advisory_synthesis:
   planning_constraints:
     - "Synthesize the counsel you received into one decision-ready brief."
