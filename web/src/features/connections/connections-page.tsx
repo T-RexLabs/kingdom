@@ -400,6 +400,8 @@ export function ConnectionsPage() {
   const [sharedFlow, setSharedFlow] = useState<DeviceFlow>();
   const [sharedStatusAttempt, setSharedStatusAttempt] = useState(0);
   const [sharedOpen, setSharedOpen] = useState(false);
+  // What the operator ticked for a new connection. A reconnect keeps the
+  // saved connection's installations, so it is derived below, not stored.
   const [selectedInstallations, setSelectedInstallations] = useState<
     Set<string>
   >(new Set());
@@ -433,8 +435,6 @@ export function ConnectionsPage() {
   const sharedFlowID = useRef<string | undefined>(undefined);
   const sharedStartAttempt = useRef(0);
   const sharedResumeRef = useRef<HTMLButtonElement | null>(null);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
   const createConnection = useRecoverableMutation(
     "connection",
     (form: ConnectionForm, key) =>
@@ -517,24 +517,7 @@ export function ConnectionsPage() {
 
       const reconnectID = next?.reconnect_connection_id ?? "";
       setSharedReconnectID(reconnectID);
-      if (!next) {
-        setSelectedInstallations(new Set());
-        return;
-      }
-      if (reconnectID) {
-        const reconnect = itemsRef.current.find(
-          (connection) => connection.connection_id === reconnectID,
-        );
-        setSelectedInstallations(
-          new Set(
-            reconnect?.installations.map(
-              (installation) => installation.installation_id,
-            ) ?? [],
-          ),
-        );
-        return;
-      }
-      if (preserveFreshSelection && sameFlow) {
+      if (next && !reconnectID && preserveFreshSelection && sameFlow) {
         const candidateIDs = new Set(
           next.candidates.map((candidate) => candidate.installation_id),
         );
@@ -665,23 +648,6 @@ export function ConnectionsPage() {
       active = false;
     };
   }, [adoptSharedFlow]);
-
-  useEffect(() => {
-    if (!sharedFlow?.reconnect_connection_id) return;
-    const reconnect = items.find(
-      (connection) =>
-        connection.connection_id === sharedFlow.reconnect_connection_id,
-    );
-    if (!reconnect) return;
-    setSharedReconnectID(reconnect.connection_id);
-    setSelectedInstallations(
-      new Set(
-        reconnect.installations.map(
-          (installation) => installation.installation_id,
-        ),
-      ),
-    );
-  }, [items, sharedFlow?.flow_id, sharedFlow?.reconnect_connection_id]);
 
   useEffect(() => {
     const advanceID = flow
@@ -939,16 +905,6 @@ export function ConnectionsPage() {
     setOperation("shared-start");
     setSharedError(undefined);
     adoptSharedFlow(undefined);
-    const reconnect = items.find(
-      (connection) => connection.connection_id === connectionID,
-    );
-    setSelectedInstallations(
-      new Set(
-        reconnect?.installations.map(
-          (installation) => installation.installation_id,
-        ) ?? [],
-      ),
-    );
     setSharedReconnectID(connectionID || "");
     setSharedOpen(true);
     try {
@@ -1208,6 +1164,13 @@ export function ConnectionsPage() {
   const reconnectConnection = sharedReconnectID
     ? items.find((connection) => connection.connection_id === sharedReconnectID)
     : undefined;
+  const shownInstallations = sharedReconnectID
+    ? new Set(
+        reconnectConnection?.installations.map(
+          (installation) => installation.installation_id,
+        ) ?? [],
+      )
+    : selectedInstallations;
   const reconnectCandidateIDs = new Set(
     sharedFlow?.candidates
       .filter((candidate) =>
@@ -2141,7 +2104,7 @@ export function ConnectionsPage() {
                         ? reconnectCandidates
                         : sharedFlow.candidates
                     }
-                    selected={selectedInstallations}
+                    selected={shownInstallations}
                     disabled={
                       !!sharedReconnectID || operation === "shared-finalize"
                     }
@@ -2161,8 +2124,8 @@ export function ConnectionsPage() {
                     aria-live="polite"
                   >
                     {sharedReconnectID
-                      ? `${selectedInstallations.size} saved`
-                      : `${selectedInstallations.size} selected`}
+                      ? `${shownInstallations.size} saved`
+                      : `${shownInstallations.size} selected`}
                   </p>
                   {sharedReconnectID &&
                   missingReconnectInstallations.length > 0 ? (
@@ -2189,7 +2152,7 @@ export function ConnectionsPage() {
                   <Button
                     className="w-full"
                     disabled={
-                      selectedInstallations.size === 0 ||
+                      shownInstallations.size === 0 ||
                       missingReconnectInstallations.length > 0 ||
                       !!operation
                     }

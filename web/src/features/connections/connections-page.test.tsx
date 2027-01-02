@@ -2002,6 +2002,62 @@ describe("ConnectionsPage", () => {
     expect(finalized).toMatchObject({ installation_ids: ["10", "11"], display_name: "Shared" });
   });
 
+  it("shows the saved installations of a discovered reconnect once connections load", async () => {
+    const shared = {
+      ...connection("Shared"),
+      credential_strategy: "user_access_token" as const,
+      installations: [{ installation_id: "10", account_id: "100", account_login: "monalisa" }],
+    };
+    let loadConnections!: () => void;
+    const connectionsLoaded = new Promise<void>((resolve) => {
+      loadConnections = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/connections") && (!init?.method || init.method === "GET")) {
+          await connectionsLoaded;
+          return json({ items: [shared] });
+        }
+        if (url.endsWith("/connections/github/setup-options"))
+          return json({ shared_enabled: true, app_slug: "kingdom" });
+        if (url.endsWith("/connections/github/manifest-flows"))
+          return new Response(null, { status: 204 });
+        if (url.endsWith("/connections/github/device-flows") && (!init?.method || init.method === "GET"))
+          return json({
+            flow_id: "flow-early-123456789",
+            stage: "selecting_installation",
+            reconnect_connection_id: "conn-1",
+            expires_at: "2099-08-15T13:00:00Z",
+            interval_seconds: 5,
+            retry_at: "2099-08-15T12:59:00Z",
+            candidates: [{
+              installation_id: "10",
+              display_name: "monalisa",
+              account_id: "100",
+              account_login: "monalisa",
+              app_id: "1",
+              client_id: "Iv1",
+              app_slug: "kingdom",
+            }],
+          });
+        throw new Error(`unexpected request ${url}`);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<ConnectionsPage />);
+    expect(await screen.findByText("GitHub Reconnect in Progress")).toBeInTheDocument();
+    loadConnections();
+    await screen.findByRole("button", { name: /^Manage / });
+    await user.click(screen.getByRole("button", { name: "Resume Setup" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Reconnect GitHub" });
+    expect(await within(dialog).findByRole("checkbox", { name: /@monalisa/ })).toBeChecked();
+    expect(within(dialog).getByText("1 saved")).toBeInTheDocument();
+  });
+
   it("discovers a resumable device flow without opening it and resumes polling only on request", async () => {
     const shared = {
       ...connection("Shared"),

@@ -718,6 +718,36 @@ describe("issue work order page", () => {
     expect(createRunMutate.mock.calls[0][0]).toMatchObject({ body: { publish_mode: "git_worktree" } });
   });
 
+  it("starts from the project's publish mode and keeps the operator's choice", async () => {
+    mockWorkspaceCapabilities = { ...mockWorkspaceCapabilities, default_publish_mode: "git_worktree" };
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    const worktree = screen.getByRole("switch", { name: "Use Git Worktree" });
+    expect(worktree).toBeChecked();
+    await user.click(worktree);
+    expect(worktree).not.toBeChecked();
+    await selectGlobalModel(user);
+    await user.type(screen.getByLabelText("Title"), "Direct Work Order");
+    await user.type(screen.getByLabelText("Work Brief"), "Publish here");
+    await user.click(screen.getByRole("button", { name: "Issue Work Order" }));
+
+    expect(createRunMutate.mock.calls[0][0]).toMatchObject({ body: { publish_mode: "direct" } });
+  });
+
+  it("warns while the browser can't save the draft", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    expect(await screen.findByText(/could not save your draft/)).toBeInTheDocument();
+    setItem.mockRestore();
+    await user.type(screen.getByLabelText("Title"), "Saved");
+    await waitFor(() => expect(screen.queryByText(/could not save your draft/)).not.toBeInTheDocument());
+  });
+
   async function chooseWhenRoundsRunOut(user: ReturnType<typeof userEvent.setup>, label: string) {
     await user.click(screen.getByRole("button", { name: "When Rounds Run Out" }));
     await user.click(screen.getByRole("option", { name: label }));
@@ -1047,6 +1077,22 @@ describe("issue work order page", () => {
     await user.click(screen.getByRole("switch", { name: "Use for All Agents" }));
 
     expect(screen.getByRole("switch", { name: "Use for All Agents" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("combobox", { name: "Reviewer Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
+  });
+
+  it("keeps each role's model when Use for All Agents is turned off and the global model changes", async () => {
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    await selectGlobalModel(user);
+    await user.click(screen.getByRole("button", { name: /Role Models/i }));
+    await user.click(screen.getByRole("switch", { name: "Use for All Agents" }));
+    await user.click(screen.getByRole("combobox", { name: "Global Model" }));
+    await user.type(screen.getByPlaceholderText("Search models"), "nano");
+    await user.click(screen.getByRole("option", { name: "OpenCode - GPT-5 Nano" }));
+
+    expect(screen.getByRole("combobox", { name: "Global Model" })).toHaveTextContent("OpenCode - GPT-5 Nano");
+    expect(screen.getByRole("combobox", { name: "Coordinator Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
     expect(screen.getByRole("combobox", { name: "Reviewer Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
   });
 

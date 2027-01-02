@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore, type Dispatch } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { API_BASE, buildAuthHeaders } from "@/api/client";
@@ -135,7 +135,7 @@ export function usePlannerOperation(operation?: AcpRun | null): UsePlannerOperat
   const client = useQueryClient();
   const runId = operation?.run_id ?? "__pending__";
   const shared = useMemo(() => sharedStream(client, runId), [client, runId]);
-  const token = useRef(Symbol("planner-stream-consumer")).current;
+  const [token] = useState(() => Symbol("planner-stream-consumer"));
   const snapshot = useSyncExternalStore(shared.subscribe, shared.getSnapshot, shared.getSnapshot);
   const ownsStream = snapshot.owner === token;
   const result = useOwnedPlannerOperation(ownsStream ? operation : null);

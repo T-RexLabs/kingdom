@@ -88,9 +88,10 @@ export function PlannerThread({
   // build (once each in: regenerate branch, reply branch, active-question id,
   // active question). The view model accepts the parsed value as a hint and
   // falls back to lazy parsing only when no operation is in flight.
+  const replyText = operation?.replyText;
   const parsedReply = useMemo(
-    () => (operation?.replyText ? parseStreamingQuestion(operation.replyText) : null),
-    [operation?.replyText],
+    () => (replyText ? parseStreamingQuestion(replyText) : null),
+    [replyText],
   );
 
   const transcript = useMemo(
