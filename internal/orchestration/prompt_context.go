@@ -396,16 +396,42 @@ func (o *orchestrationLoop) runPinnedNodePrompt(ctx context.Context, run runSnap
 	}
 	roleConfiguration := snapshot.ForRole(node.RequiredRole)
 	nodeClass := resolvedNodeClass(node.NodeID, node.NodeClass)
+	agent := o.providerPolicy.AgentForRole(node.RequiredRole)
+	access, err := o.runInternetAccess(ctx, run.RunID, agent)
+	if err != nil {
+		return prompts.Catalog{}, "", "", err
+	}
 	systemPrompt, err := snapshot.PromptCatalog.ExecutionSystemPrompt(prompts.ExecutionSystemPromptInput{
 		RoleID: node.RequiredRole, NodeClass: nodeClass,
-		RunsCommands:       agenttools.RunsCommands(o.providerPolicy.AgentForRole(node.RequiredRole)),
+		RunsCommands:       agenttools.RunsCommands(agent),
 		CommunicationStyle: roleConfiguration.Voice.Instruction, AgentGuidance: roleConfiguration.GuidanceText,
+		Access: access,
 	})
 	if err != nil {
 		return prompts.Catalog{}, "", "", fmt.Errorf("compose run-pinned agent system prompt: %w", err)
 	}
 	finalChecks := snapshot.PromptCatalog.FinalChecksSection(nodeClass)
 	return snapshot.PromptCatalog, systemPrompt, finalChecks, nil
+}
+
+// runInternetAccess is what an agent of the run reaches on the web: the run's
+// level, whether the agent has a browser and commands, and the Allowed Hosts
+// as they are now.
+func (o *orchestrationLoop) runInternetAccess(ctx context.Context, runID, agent string) (prompts.InternetAccess, error) {
+	var level string
+	if err := o.db.QueryRowContext(ctx, `SELECT internet_access FROM workflow_runs WHERE run_id=?`, runID).Scan(&level); err != nil {
+		return prompts.InternetAccess{}, fmt.Errorf("load the run's internet access: %w", err)
+	}
+	hosts, err := state.AllowedHostNames(ctx, o.db)
+	if err != nil {
+		return prompts.InternetAccess{}, err
+	}
+	return prompts.InternetAccess{
+		Level:        level,
+		Browser:      slices.Contains(agenttools.Permissions(agent), agenttools.PageOpen),
+		Commands:     agenttools.RunsCommands(agent),
+		AllowedHosts: hosts,
+	}, nil
 }
 
 // prepareResumePrompt is the only new input of a resumed attempt: the source

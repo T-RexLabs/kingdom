@@ -140,7 +140,12 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 	if providerInvocation == nil || providerInvocation.Activate == nil {
 		return ProviderExecutionMetadata{}, fmt.Errorf("a durable planner provider invocation is required")
 	}
-	systemPrompt, err := input.PromptCatalog.PlanningSystemPrompt(input.VoiceInstruction, input.GuidanceInstruction, mode)
+	// A title is written from the conversation alone, so its turn is told no access.
+	access := input.InternetAccess
+	if mode == "generate_title" {
+		access.Level = ""
+	}
+	systemPrompt, err := input.PromptCatalog.PlanningSystemPrompt(input.VoiceInstruction, input.GuidanceInstruction, mode, access)
 	if err != nil {
 		return ProviderExecutionMetadata{}, fmt.Errorf("build planner system prompt: %w", err)
 	}
@@ -182,7 +187,7 @@ func (a *OpenCodeAgent) execute(ctx context.Context, input AgentContext, prompts
 		InvocationID:            invocationID,
 		Model:                   input.ModelSelection.Model,
 		Variant:                 input.ModelSelection.ThinkingEffort,
-		Agent:                   "planning-assistant",
+		Agent:                   plannerAgent,
 		System:                  systemPrompt,
 		KeepSession:             mode != "generate_title",
 		ProviderSessionID:       reusable,

@@ -39,6 +39,25 @@ func ListAllowedHosts(ctx context.Context, db *sql.DB) ([]AllowedHost, error) {
 	return hosts, rows.Err()
 }
 
+// AllowedHostNames returns the Allowed Hosts' entries in alphabetical order,
+// for an agent's prompt.
+func AllowedHostNames(ctx context.Context, db *sql.DB) ([]string, error) {
+	hosts, err := ListAllowedHosts(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(hosts))
+	for i, host := range hosts {
+		names[i] = host.Host
+	}
+	return names, nil
+}
+
+// AllowedHostNames returns the Allowed Hosts' entries, for the planner's prompt.
+func (s *PlanningStore) AllowedHostNames(ctx context.Context) ([]string, error) {
+	return AllowedHostNames(ctx, s.db)
+}
+
 // AddAllowedHost adds a canonical entry. Adding one already there keeps it
 // as it was and reports added false.
 func AddAllowedHost(ctx context.Context, db *sql.DB, host, createdAt string) (AllowedHost, bool, error) {

@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kingdom/internal/core/agenttools"
+	"kingdom/internal/prompts"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -72,6 +75,10 @@ func (d runtimeDeps) agentContext(ctx context.Context, operation state.PlanningO
 	if err != nil {
 		return AgentContext{}, err
 	}
+	allowedHosts, err := d.store.AllowedHostNames(ctx)
+	if err != nil {
+		return AgentContext{}, err
+	}
 	var writeExternal func(context.Context, io.Writer) error
 	if len(snapshotIDs) > 0 {
 		writeExternal = func(ctx context.Context, out io.Writer) error {
@@ -93,6 +100,12 @@ func (d runtimeDeps) agentContext(ctx context.Context, operation state.PlanningO
 		ModelSelection:       decodeModelSelection(session.ModelSelectionJSON),
 		ForceNewSession:      forceNewSession,
 		RunOrigin:            runOrigin,
+		InternetAccess: prompts.InternetAccess{
+			Level:        session.InternetAccess,
+			Browser:      slices.Contains(agenttools.Permissions(plannerAgent), agenttools.PageOpen),
+			Commands:     agenttools.RunsCommands(plannerAgent),
+			AllowedHosts: allowedHosts,
+		},
 	}, nil
 }
 
