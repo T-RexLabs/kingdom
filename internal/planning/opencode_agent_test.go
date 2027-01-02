@@ -432,7 +432,7 @@ func TestPlannerPromptsDeclareModeSpecificOutputContracts(t *testing.T) {
 		}},
 	}
 
-	interactivePrompt, err := input.PromptCatalog.PlanningSystemPrompt("", "", "reply")
+	interactivePrompt, err := input.PromptCatalog.PlanningSystemPrompt("", "", "reply", input.InternetAccess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestPlannerPromptsDeclareModeSpecificOutputContracts(t *testing.T) {
 		}
 	}
 
-	formalizePrompt, err := input.PromptCatalog.PlanningSystemPrompt("", "", "formalize")
+	formalizePrompt, err := input.PromptCatalog.PlanningSystemPrompt("", "", "formalize", input.InternetAccess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestPlannerPromptsDeclareModeSpecificOutputContracts(t *testing.T) {
 		}
 	}
 
-	titlePrompt, err := input.PromptCatalog.PlanningSystemPrompt("", "", "generate_title")
+	titlePrompt, err := input.PromptCatalog.PlanningSystemPrompt("", "", "generate_title", input.InternetAccess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -775,6 +775,7 @@ func TestPlanningFinalChecksFollowAllStreamedContextFromPinnedCatalog(t *testing
 			input := AgentContext{
 				PromptCatalog: catalog, SessionID: "pinned-session", Title: "Planning Context",
 				VoiceInstruction: "Captured communication style.", GuidanceInstruction: "Captured editable guidance.",
+				InternetAccess:      prompts.InternetAccess{Level: "off", Browser: true},
 				ExternalSnapshotIDs: []string{"snapshot"},
 				WriteExternalContext: func(ctx context.Context, out io.Writer) error {
 					for i := 0; i < 512; i++ {
@@ -822,6 +823,10 @@ func TestPlanningFinalChecksFollowAllStreamedContextFromPinnedCatalog(t *testing
 				if !strings.Contains(adapter.request.System, setting) {
 					t.Errorf("mode %s lost captured setting %q", operation.mode, setting)
 				}
+			}
+			// A title turn is told no access; every other turn is told its chat's.
+			if told := strings.Contains(adapter.request.System, "Internet Access is Off."); told != (operation.mode != "generate_title") {
+				t.Errorf("mode %s told its access: %t", operation.mode, told)
 			}
 		})
 	}

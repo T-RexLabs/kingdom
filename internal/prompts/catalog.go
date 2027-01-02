@@ -320,6 +320,8 @@ type ExecutionSystemPromptInput struct {
 	RunsCommands       bool
 	CommunicationStyle string
 	AgentGuidance      string
+	// Access is what the agent reaches on the web, as its run allows.
+	Access InternetAccess
 }
 
 func (c Catalog) ExecutionSystemPrompt(input ExecutionSystemPromptInput) (string, error) {
@@ -333,11 +335,17 @@ func (c Catalog) ExecutionSystemPrompt(input ExecutionSystemPromptInput) (string
 	if guidance := strings.TrimSpace(input.AgentGuidance); guidance != "" {
 		blocks = append(blocks, promptSection("Agent Guidance", guidance))
 	}
-	blocks = append(blocks, promptSection("Kingdom Contract", c.KingdomRules(input.NodeClass, input.RunsCommands)))
+	contract := c.KingdomRules(input.NodeClass, input.RunsCommands)
+	if access := input.Access.text(); access != "" {
+		contract += "\n\n" + promptSection("Internet Access", access)
+	}
+	blocks = append(blocks, promptSection("Kingdom Contract", contract))
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-func (c Catalog) PlanningSystemPrompt(communicationStyle, guidance, mode string) (string, error) {
+// PlanningSystemPrompt composes the planner's system prompt for a mode, with
+// what its chat reaches on the web.
+func (c Catalog) PlanningSystemPrompt(communicationStyle, guidance, mode string, access InternetAccess) (string, error) {
 	roleInstruction, err := c.ProtectedRoleInstruction("plan-author")
 	if err != nil {
 		return "", err
@@ -371,6 +379,9 @@ func (c Catalog) PlanningSystemPrompt(communicationStyle, guidance, mode string)
 		promptSection("Planning Invocation", c.PlanningModes.InvocationContext),
 		promptSection("Planning Safety", strings.Join(bulletLines(c.PlanningModes.SharedSafety), "\n")),
 		promptSection("Planning Mode Contract", strings.Join(nonEmptyStrings(modeSections), "\n\n")),
+	}
+	if text := access.text(); text != "" {
+		kingdomContract = append(kingdomContract, promptSection("Internet Access", text))
 	}
 	blocks = append(blocks, promptSection("Kingdom Contract", strings.Join(kingdomContract, "\n\n")))
 	return strings.Join(blocks, "\n\n"), nil

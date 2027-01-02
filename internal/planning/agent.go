@@ -37,6 +37,10 @@ type ProviderInvocationContext struct {
 	activated bool
 }
 
+// plannerAgent is the OpenCode agent a planner turn runs as; its tools decide
+// what the turn is told it reaches.
+const plannerAgent = "planning-assistant"
+
 type AgentContext struct {
 	VisitMessages        state.PlanningMessageSource
 	WriteExternalContext func(context.Context, io.Writer) error
@@ -54,6 +58,9 @@ type AgentContext struct {
 	ForceNewSession      bool
 	// RunOrigin is the run Open Item the session follows up, if any.
 	RunOrigin *RunOriginContext
+	// InternetAccess is what the chat reaches on the web, read as the turn
+	// starts.
+	InternetAccess prompts.InternetAccess
 	// CurrentMessageID is the user message this request answers. A continued
 	// session already holds the earlier transcript, so only it is sent.
 	CurrentMessageID   string
