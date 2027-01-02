@@ -152,12 +152,22 @@ input::placeholder, textarea::placeholder { color: var(--theme-text-subtle); opa
 @keyframes notification-slide-out { to { opacity: 0; transform: translateX(1rem); } }
 .animate-notification-in { animation: notification-slide-in var(--motion-normal) var(--motion-ease) forwards; }
 .animate-notification-out { animation: notification-slide-out var(--motion-fast) ease-in forwards; }
+/* The agent's cursor in the Agent View: a ripple marks a click, an outline the element acted on. */
+@keyframes agent-ripple { from { transform: translate(-50%, -50%) scale(.2); opacity: .9; } to { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } }
+@keyframes agent-outline { 0% { opacity: 0; } 15%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.agent-ripple { animation: agent-ripple 520ms ease-out both; }
+.agent-outline { animation: agent-outline 1200ms ease-in-out both; }
+@keyframes agent-arrow-idle { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+.agent-arrow { animation: agent-arrow-idle 4s linear both; }
 @keyframes streaming-cursor-blink { 0%, 100% { opacity: 0.8; } 50% { opacity: 0; } }
 [data-streaming] > p:last-of-type::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--theme-accent-base); vertical-align: text-bottom; margin-left: 3px; animation: streaming-cursor-blink 1s step-end infinite; }
 /* Reduced motion stops every animation and transition. A fade isn't motion, as on the homepage, so theme/motion.css
    gives High's fades back their timing; the time of day's fade, on view-transition pseudo-elements, isn't touched. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  /* The agent's outline is a fade, so it keeps its timing, without waiting for a glide that no longer moves. */
+  .agent-outline { animation-duration: 1200ms !important; animation-delay: 0ms !important; }
+  .agent-arrow { animation-duration: 4s !important; }
 }
 @media (forced-colors: active) {
   :focus-visible { outline-color: Highlight; }

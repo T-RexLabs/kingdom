@@ -35,9 +35,17 @@ export function usePlanningSessionRuns(sessionId: string | null) {
   });
 }
 
-/** What an Agent View shows: the agent's page and the newest frame of it. */
+/**
+ * Where the agent just acted on its page: the element it clicked, typed into
+ * or pressed a key on, in the page's CSS pixels. seq tells one action from
+ * the next on the same element.
+ */
+export type AgentPointer = { action: "click" | "type" | "press"; x: number; y: number; width: number; height: number; seq: number };
+
+/** What an Agent View shows: the agent's page, the newest frame of it and where it acts. */
 export type AgentViewState = {
   page?: AgentPage;
+  pointer?: AgentPointer;
   /** The newest frame, as a data URL. */
   frame?: string;
   frameWidth?: number;
@@ -54,6 +62,9 @@ const EMPTY_VIEW: AgentViewState = { closed: false, connected: false, unavailabl
 
 /** Whose page in a run's browser: an agent's attempt, or a planner turn looking at the run. */
 export type PageOwner = { kind: AgentPage["owner_kind"]; id: string };
+
+/** Numbers pointers across streams, so a reconnected stream's first action never repeats the last one's. */
+let pointerSeq = 0;
 
 /**
  * Watches one agent's or the planner's page while enabled, which keeps the run's browser
@@ -87,6 +98,10 @@ export function useAgentView(runId: string, owner: PageOwner, enabled: boolean, 
         try {
           if (event.type === "page") {
             update({ page: JSON.parse(event.data) as AgentPage });
+          } else if (event.type === "pointer") {
+            const pointer = JSON.parse(event.data) as Omit<AgentPointer, "seq">;
+            pointerSeq += 1;
+            update({ pointer: { ...pointer, seq: pointerSeq } });
           } else if (event.type === "frame") {
             const frame = JSON.parse(event.data) as { data: string; width: number; height: number };
             update({ frame: `data:image/jpeg;base64,${frame.data}`, frameWidth: frame.width, frameHeight: frame.height });
