@@ -8,7 +8,7 @@ import (
 	"sync"
 )
 
-// Outcome is what became of one host a command asked for.
+// Outcome is what became of one host a command or page asked for.
 type Outcome string
 
 const (
