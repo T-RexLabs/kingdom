@@ -254,9 +254,9 @@ describe("focused provider activity", () => {
         event_id: "fetch-event",
         sequence: 1,
         kind: "tool",
-        tool_name: "webfetch",
+        tool_name: "page_open",
         tool_status: "completed",
-        label: "Fetched https://docs.example.test/guide",
+        label: "Opened https://docs.example.test/guide",
         input: {
           availability: "available",
           preview: '{"url":"https://docs.example.test/guide"}',
@@ -284,7 +284,7 @@ describe("focused provider activity", () => {
       />,
     );
     const response = screen.getByRole("region", { name: "Final response" });
-    const source = screen.getByRole("link", { name: "docs.example.test" });
+    const source = screen.getByRole("link", { name: "docs.example.test/guide" });
     expect(source).toHaveAttribute("href", "https://docs.example.test/guide");
     expect(source).toHaveAttribute("target", "_blank");
     expect(

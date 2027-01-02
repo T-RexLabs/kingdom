@@ -21,6 +21,7 @@ const actions: Record<string, string> = {
   run_list: "List Runs",
   run_open: "Open Run Page",
   screenshot_view: "View Screenshot",
+  websearch: "Search the Web",
 };
 
 const screenshotSummaries: Record<string, string> = {
@@ -63,6 +64,7 @@ export function activityToolSummary(item: ActivityItem): string {
   // Kingdom names what a screenshot covers in a fixed phrase.
   if (name === "page_screenshot") return screenshotSummaries[item.toolTitle ?? ""] ?? action;
   // The status badge reports a failure, so the summary names only the work.
+  if (name === "websearch") return item.toolTitle ? `${action} for ${item.toolTitle}` : action;
   if (targeted.has(name)) return item.toolTitle ? `${action} ${item.toolTitle}` : action;
   if (!["read", "write", "edit"].includes(name)) return action;
   const fileName = activityToolFileName(item);

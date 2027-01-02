@@ -44,6 +44,9 @@ func ToolActivityLabel(toolName string, status string, target string) string {
 	if label, ok := pageActivityLabel(toolName, status, target); ok {
 		return label
 	}
+	if toolName == "websearch" {
+		return searchActivityLabel(status, target)
+	}
 	switch status {
 	case "completed":
 		if target == "" {
@@ -82,6 +85,21 @@ func pageActivityLabel(toolName, status, target string) (string, bool) {
 	default:
 		return fmt.Sprintf(labels.activeTarget, target), true
 	}
+}
+
+// searchActivityLabel names a web search by its query.
+func searchActivityLabel(status, query string) string {
+	label := "Searching the web"
+	switch status {
+	case "completed":
+		label = "Searched the web"
+	case "failed", "error":
+		label = "Search failed"
+	}
+	if query == "" {
+		return label
+	}
+	return label + " for " + query
 }
 
 // pageLabel is how a page or run tool's call reads while it runs and once it

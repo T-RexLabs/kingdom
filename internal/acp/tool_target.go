@@ -36,6 +36,7 @@ func target(toolName, input string) string {
 		Height    int    `json:"height"`
 		FullPage  bool   `json:"fullPage"`
 		Ref       string `json:"ref"`
+		Query     string `json:"query"`
 	}
 	if json.Unmarshal([]byte(input), &fields) != nil {
 		return ""
@@ -63,6 +64,8 @@ func target(toolName, input string) string {
 		}
 	case "shell":
 		return strings.TrimSpace(fields.Command)
+	case "websearch":
+		return strings.TrimSpace(fields.Query)
 	case "showcase_publish":
 		// The page itself is no target; its title names it.
 		return strings.TrimSpace(fields.Title)

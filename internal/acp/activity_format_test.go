@@ -23,6 +23,7 @@ func TestToolTargetNamesWhatEachToolActsOn(t *testing.T) {
 		{"shell", `{"command":"go test ./...","timeout":1000}`, "go test ./..."},
 		{"shell", mustJSON(t, map[string]string{"command": "cat > notes.md <<'EOF'\n" + strings.Repeat("line\n", 8000) + "EOF"}), "cat > notes.md <<'EOF'…"},
 		{"shell", mustJSON(t, map[string]string{"command": strings.Repeat("a", 300)}), strings.Repeat("a", 119) + "…"},
+		{"websearch", `{"query":"  sqlite wal mode  "}`, "sqlite wal mode"},
 		{"read", `{"offset":10}`, ""},
 		{"read", `not json`, ""},
 		{"unknown", `{"path":"src/main.go"}`, ""},
@@ -41,6 +42,10 @@ func TestToolActivityLabelUsesFriendlyVerbsAndTargets(t *testing.T) {
 		{"glob", "completed", "**/*", "Listed **/*"},
 		{"read", "error", "src/main.go", "read failed for src/main.go"},
 		{"read", "completed", "", "Completed read"},
+		{"websearch", "running", "sqlite wal mode", "Searching the web for sqlite wal mode"},
+		{"websearch", "completed", "sqlite wal mode", "Searched the web for sqlite wal mode"},
+		{"websearch", "error", "sqlite wal mode", "Search failed for sqlite wal mode"},
+		{"websearch", "running", "", "Searching the web"},
 	} {
 		if got := ToolActivityLabel(tc.tool, tc.status, tc.target); got != tc.want {
 			t.Errorf("ToolActivityLabel(%s, %s, %q) = %q, want %q", tc.tool, tc.status, tc.target, got, tc.want)
