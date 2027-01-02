@@ -12,12 +12,12 @@ func TestRecorderKeepsOneVisitPerHostAndOutcome(t *testing.T) {
 	recorder.Record("registry.npmjs.org", 443, nil)
 	recorder.Record("registry.npmjs.org", 443, nil)
 	recorder.Record("api.example.com", 443, &Refusal{Host: "api.example.com", Port: 443, Reason: "no", Entry: "api.example.com"})
-	recorder.Record("missing.example", 443, fmt.Errorf("missing.example could not be found: %w", ErrUnreachable))
+	recorder.Record("missing.example", 443, unreachable("no address was found for it"))
 	visits := recorder.Visits()
 	want := []Visit{
 		{Host: "registry.npmjs.org", Port: 443, Outcome: Reached, Requests: 2},
 		{Host: "api.example.com", Port: 443, Outcome: Refused, Reason: "no", Entry: "api.example.com", Requests: 1},
-		{Host: "missing.example", Port: 443, Outcome: Unreachable, Reason: "missing.example could not be found: could not be reached", Requests: 1},
+		{Host: "missing.example", Port: 443, Outcome: Unreachable, Reason: "no address was found for it", Requests: 1},
 	}
 	if len(visits) != len(want) {
 		t.Fatalf("visits = %+v", visits)
@@ -64,5 +64,66 @@ func TestRefusalsSayWhichEntryWouldAllowThem(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.Entry != tc.entry {
 			t.Errorf("%s %s:%d refused with entry %+v, want %q", tc.policy.Level, tc.host, tc.port, refusal, tc.entry)
 		}
+	}
+}
+
+// Every entry Kingdom suggests is one Allowed Hosts accepts, and adding it
+// lets the host through: an entry that names the port wins over one that
+// doesn't.
+func TestSuggestedEntriesAreAcceptedAndWork(t *testing.T) {
+	dialer := fakeDialer(map[string][]string{"dev.test": {"127.0.0.1"}, "docs.example.com": {"93.184.216.34"}})
+	for _, tc := range []struct {
+		host string
+		port int
+	}{
+		{"localhost", 80}, {"127.0.0.1", 443}, {"169.254.169.254", 80}, {"fe80::1", 80}, {"100.100.100.200", 80},
+		{"metadata.google.internal", 80}, {"0.0.0.0", 80}, {"224.0.0.1", 80}, {"127.1", 80}, {"0x7f000001", 80},
+		{"foo_bar.example.com", 443}, {"bücher.de", 443}, {"docs.example.com", 443}, {"dev.test", 5173},
+	} {
+		policy := Policy{Level: Limited}
+		for range 3 {
+			_, _, err := dialer.Resolve(context.Background(), policy, tc.host, tc.port)
+			var refusal *Refusal
+			if !errors.As(err, &refusal) || refusal.Entry == "" {
+				break
+			}
+			entry, parseErr := ParseHost(refusal.Entry)
+			if parseErr != nil || entry.String() != refusal.Entry {
+				t.Fatalf("%s:%d suggested %q, which Allowed Hosts refuses: %v", tc.host, tc.port, refusal.Entry, parseErr)
+			}
+			policy.Allowed = append(policy.Allowed, entry)
+		}
+		if _, _, err := dialer.Resolve(context.Background(), policy, tc.host, tc.port); err == nil {
+			continue
+		} else if errors.As(err, new(*Refusal)) && (tc.host == "docs.example.com" || tc.host == "dev.test") {
+			t.Errorf("%s:%d is still refused after adding every suggested entry: %v", tc.host, tc.port, err)
+		}
+	}
+}
+
+func TestRecorderKeepsEveryRefusalAndSkipsACancelledRequest(t *testing.T) {
+	var recorder Recorder
+	for i := range maxVisits {
+		recorder.Record(fmt.Sprintf("host%d.example", i), 443, nil)
+	}
+	recorder.Record("late.example", 443, &Refusal{Host: "late.example", Port: 443, Reason: "no"})
+	recorder.Record("gone.example", 443, context.Canceled)
+	visits := recorder.Visits()
+	if refused := Refusals(visits); len(refused) != 1 || refused[0].Host != "late.example" {
+		t.Fatalf("a refusal past the cap was dropped: %+v", refused)
+	}
+	for _, visit := range visits {
+		if visit.Host == "gone.example" {
+			t.Fatal("a request its client gave up on was recorded")
+		}
+	}
+}
+
+func TestUnreachableReasonsReadAsSentences(t *testing.T) {
+	var recorder Recorder
+	_, _, err := fakeDialer(nil).Resolve(context.Background(), Policy{Level: Full}, "missing.example", 443)
+	recorder.Record("missing.example", 443, err)
+	if visits := recorder.Visits(); len(visits) != 1 || visits[0].Reason != "no address was found for it" {
+		t.Fatalf("unreachable reason = %+v", visits)
 	}
 }

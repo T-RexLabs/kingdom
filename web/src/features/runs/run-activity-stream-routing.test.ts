@@ -108,6 +108,7 @@ describe("applyRunStreamEvent activity routing", () => {
     expect(networkRefetches()).toBe(0);
     applyRunStreamEvent(qc, "run-1", tool("evt-done", "shell", "completed"));
     applyRunStreamEvent(qc, "run-1", tool("evt-failed", "shell", "failed"));
-    expect(networkRefetches()).toBe(2);
+    applyRunStreamEvent(qc, "run-1", tool("evt-error", "shell", "error"));
+    expect(networkRefetches()).toBe(3);
   });
 });

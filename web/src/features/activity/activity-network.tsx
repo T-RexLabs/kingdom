@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAddAllowedHost, useRunNetworkHosts, type NetworkHost } from "@/api/hooks-network";
 import { Button } from "@/components/ui/button";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -12,7 +12,6 @@ export function AttemptNetwork({ runId, attemptId, children }: { runId: string; 
   return <ActivityNetworkContext value={hosts}>{children}</ActivityNetworkContext>;
 }
 
-
 const outcomeLabels: Record<NetworkHost["outcome"], string> = { reached: "Reached", refused: "Blocked", unreachable: "Couldn't Reach" };
 
 function sentence(text: string): string {
@@ -22,7 +21,17 @@ function sentence(text: string): string {
 function AllowHost({ entry }: { entry: string }) {
   const add = useAddAllowedHost();
   const [added, setAdded] = useState(false);
-  if (added) return <p role="status" className="text-xs text-foreground-muted">Added to Allowed Hosts. Later commands can reach it.</p>;
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  // The button goes once it's used, so focus moves to what replaced it.
+  useEffect(() => {
+    if (added) confirmation.current?.focus();
+  }, [added]);
+  if (added)
+    return (
+      <p ref={confirmation} tabIndex={-1} role="status" className="text-xs text-foreground-muted outline-none">
+        Added to Allowed Hosts. Later commands can reach it.
+      </p>
+    );
   return (
     <div className="space-y-1">
       <Button
@@ -46,9 +55,10 @@ function AllowHost({ entry }: { entry: string }) {
 
 /** The hosts one command asked for: what it reached, and what Kingdom blocked and why. */
 export function ActivityNetworkList({ hosts }: { hosts: NetworkHost[] }) {
+  const heading = useId();
   return (
-    <section aria-label="Network" className="space-y-1.5">
-      <h4 className="text-xs font-medium text-foreground">Network</h4>
+    <section aria-labelledby={heading} className="space-y-1.5">
+      <h4 id={heading} className="text-xs font-medium text-foreground">Network</h4>
       <ul className="divide-y divide-border/60 rounded-md border border-border/70">
         {hosts.map((host) => (
           <li key={`${host.host}:${host.port}:${host.outcome}`} className="space-y-1.5 px-2.5 py-2">

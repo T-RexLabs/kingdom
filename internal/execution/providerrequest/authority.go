@@ -185,13 +185,15 @@ func (a *Authority) ClaimCommand(ctx context.Context, call ToolCall) (CommandCla
 func (a *Authority) CompleteCommand(ctx context.Context, identity providerexecution.RequestIdentity, claimID, digest, guardID string, visits []netaccess.Visit) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
 		var owner, messageID, callID string
-		if err := tx.QueryRowContext(ctx, `SELECT binding_id,message_id,call_id FROM provider_command_calls WHERE claim_id=?`, claimID).Scan(&owner, &messageID, &callID); err != nil {
+		var completed sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT binding_id,message_id,call_id,completed_at FROM provider_command_calls WHERE claim_id=?`, claimID).Scan(&owner, &messageID, &callID, &completed); err != nil {
 			return err
 		}
 		if owner != b.ID {
 			return fmt.Errorf("command claim belongs to a different provider request")
 		}
-		if err := CompleteCommandTx(ctx, tx, claimID, digest, guardID, now); err != nil {
+		if err := CompleteCommandTx(ctx, tx, claimID, digest, guardID, now); err != nil || completed.Valid {
+			// A replayed completion keeps the hosts the first one kept.
 			return err
 		}
 		return RecordNetworkTx(ctx, tx, b.ID, messageID, callID, visits)

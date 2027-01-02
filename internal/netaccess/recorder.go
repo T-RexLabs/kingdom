@@ -1,11 +1,12 @@
 package netaccess
 
 import (
+	"context"
 	"errors"
 	"sync"
 )
 
-// Outcome is what became of one host a command or page asked for.
+// Outcome is what became of one host a command asked for.
 type Outcome string
 
 const (
@@ -14,8 +15,8 @@ const (
 	Unreachable Outcome = "unreachable"
 )
 
-// maxVisits bounds one call's record; a command that asks for more hosts is
-// shown the first ones.
+// maxVisits bounds the hosts one call's record keeps besides its refusals,
+// which are always kept: a command that reaches more is shown the first ones.
 const maxVisits = 100
 
 // Visit is one host and port one call asked for, with what became of it:
@@ -40,6 +41,10 @@ type Recorder struct {
 // Record notes a request's outcome: reached for a nil err, refused for a
 // *Refusal, unreachable otherwise.
 func (r *Recorder) Record(host string, port int, err error) {
+	// A request its client gave up on says nothing about the host.
+	if errors.Is(err, context.Canceled) {
+		return
+	}
 	visit := Visit{Host: requestName(host), Port: port, Outcome: Reached}
 	var refusal *Refusal
 	switch {
@@ -56,7 +61,7 @@ func (r *Recorder) Record(host string, port int, err error) {
 			return
 		}
 	}
-	if len(r.visits) < maxVisits {
+	if visit.Outcome == Refused || len(r.visits)-len(Refusals(r.visits)) < maxVisits {
 		visit.Requests = 1
 		r.visits = append(r.visits, visit)
 	}

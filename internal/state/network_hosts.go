@@ -17,15 +17,15 @@ type NetworkHost struct {
 	Requests           int
 }
 
-// RunNetworkHosts lists the hosts a run's tool calls asked for, refused first
-// within each call, then by host.
+// RunNetworkHosts lists the hosts a run's tool calls asked for: within each
+// call refused first, then unreachable, then reached, each by host.
 func RunNetworkHosts(ctx context.Context, db *sql.DB, runID string) ([]NetworkHost, error) {
 	rows, err := db.QueryContext(ctx, `SELECT pi.attempt_id, nh.call_id, nh.host, nh.port, nh.outcome, nh.reason, nh.allow_entry, nh.requests
 		FROM network_hosts nh
 		JOIN provider_requests pr ON pr.binding_id = nh.binding_id
 		JOIN provider_invocations pi ON pi.provider_invocation_id = pr.run_invocation_id
 		WHERE pi.run_id = ?
-		ORDER BY pi.attempt_id, nh.call_id, nh.outcome = 'reached', nh.host, nh.port`, runID)
+		ORDER BY pi.attempt_id, nh.call_id, CASE nh.outcome WHEN 'refused' THEN 0 WHEN 'unreachable' THEN 1 ELSE 2 END, nh.host, nh.port`, runID)
 	if err != nil {
 		return nil, fmt.Errorf("list run network hosts: %w", err)
 	}

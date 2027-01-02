@@ -210,7 +210,7 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
 	if err != nil {
 		b.visits.Record(host, port, err)
-		refuse(w, err)
+		refuse(w, host, port, err)
 		return
 	}
 	hijacker, ok := w.(http.Hijacker)
@@ -240,6 +240,7 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	var first []byte
 	if b.policy.Level == netaccess.Limited && !decision.Listed {
 		if first, err = readApprovedClientHello(buffered.Reader, strings.TrimSuffix(strings.ToLower(host), ".")); err != nil {
+			b.visits.Record(host, port, &netaccess.Refusal{Host: host, Port: port, Reason: "under Limited, a package registry is reached only over TLS that names it"})
 			return
 		}
 	}
@@ -280,7 +281,7 @@ func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
 	cancel()
 	if err != nil {
 		b.visits.Record(host, port, err)
-		refuse(w, err)
+		refuse(w, host, port, err)
 		return
 	}
 	// A download can outlast the setup deadlines the server applies.
@@ -299,19 +300,19 @@ func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
 			},
 			DisableKeepAlives: true,
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { refuse(w, err) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { refuse(w, host, port, err) },
 	}
 	proxy.ServeHTTP(w, request)
 }
 
 // refuse answers a refused or unreachable destination with Kingdom's reason.
-func refuse(w http.ResponseWriter, err error) {
+func refuse(w http.ResponseWriter, host string, port int, err error) {
 	var refusal *netaccess.Refusal
 	if errors.As(err, &refusal) {
 		http.Error(w, refusal.Error(), http.StatusForbidden)
 		return
 	}
-	http.Error(w, err.Error(), http.StatusBadGateway)
+	http.Error(w, fmt.Sprintf("Kingdom couldn't reach %s: %s", net.JoinHostPort(host, strconv.Itoa(port)), err), http.StatusBadGateway)
 }
 
 func splitHostPort(value string, defaultPort int) (string, int, error) {

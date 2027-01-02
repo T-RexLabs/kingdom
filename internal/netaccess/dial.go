@@ -23,6 +23,12 @@ type Dialer struct {
 // ErrUnreachable is a host that could not be found or connected to.
 var ErrUnreachable = errors.New("could not be reached")
 
+// unreachable says why a host could not be reached, in words people read.
+type unreachable string
+
+func (u unreachable) Error() string        { return string(u) }
+func (u unreachable) Is(target error) bool { return target == ErrUnreachable }
+
 // Resolve decides a host and returns the addresses it may be reached at. A
 // refused host or address is a *Refusal; a host DNS doesn't know wraps
 // ErrUnreachable.
@@ -39,7 +45,7 @@ func (d Dialer) Resolve(ctx context.Context, policy Policy, host string, port in
 		addresses = []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.IPv6Loopback()}
 	} else {
 		if addresses, err = d.lookup(ctx, name); err != nil || len(addresses) == 0 {
-			return decision, nil, fmt.Errorf("%s could not be found: %w", host, ErrUnreachable)
+			return decision, nil, unreachable("no address was found for it")
 		}
 	}
 	local, err := d.localAddresses()
@@ -76,7 +82,7 @@ func (d Dialer) Connect(ctx context.Context, policy Policy, decision Decision, h
 			return connection, nil
 		}
 	}
-	return nil, fmt.Errorf("%s %w", host, ErrUnreachable)
+	return nil, unreachable("it didn't answer")
 }
 
 // checkAddress returns why host's address may not be reached, with the
@@ -95,10 +101,10 @@ func checkAddress(policy Policy, decision Decision, host string, address netip.A
 			return "it's Kingdom's own port", ""
 		}
 		if !decision.PortListed {
-			return "it resolves to this machine: add it to Allowed Hosts with its port", net.JoinHostPort(requestName(host), strconv.Itoa(port))
+			return "it resolves to this machine: add it to Allowed Hosts with its port", allowEntry(net.JoinHostPort(requestName(host), strconv.Itoa(port)))
 		}
 	case !publicAddress(address) && !decision.Listed:
-		return "it resolves to a private address: add it to Allowed Hosts", requestName(host)
+		return "it resolves to a private address: add it to Allowed Hosts", allowEntry(requestName(host))
 	}
 	return "", ""
 }

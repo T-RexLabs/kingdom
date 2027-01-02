@@ -2,6 +2,7 @@ package providerrequest
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -9,6 +10,17 @@ import (
 
 	"kingdom/internal/netaccess"
 )
+
+func TestRecordNetworkRefusesARowTheTableDoesNot(t *testing.T) {
+	db, b, now := fixture(t, OwnerRun)
+	bind(t, db, b, now)
+	err := transaction(t, db, func(tx *sql.Tx) error {
+		return RecordNetworkTx(context.Background(), tx, b.ID, "m", "c", []netaccess.Visit{{Host: "", Port: 443, Outcome: netaccess.Reached, Requests: 1}})
+	})
+	if err == nil {
+		t.Fatal("a host the table refuses was dropped without an error")
+	}
+}
 
 func TestCompletedCommandKeepsItsNetworkVisits(t *testing.T) {
 	db, b, now := fixture(t, OwnerRun)
@@ -28,10 +40,13 @@ func TestCompletedCommandKeepsItsNetworkVisits(t *testing.T) {
 		{Host: "registry.npmjs.org", Port: 443, Outcome: netaccess.Reached, Requests: 12},
 		{Host: "api.example.com", Port: 443, Outcome: netaccess.Refused, Reason: "it isn't in Allowed Hosts", Entry: "api.example.com", Requests: 1},
 	}
-	for range 2 {
-		if err := authority.CompleteCommand(context.Background(), call.Identity, claim.ID, claim.Digest, "guard", visits); err != nil {
-			t.Fatal(err)
-		}
+	if err := authority.CompleteCommand(context.Background(), call.Identity, claim.ID, claim.Digest, "guard", visits); err != nil {
+		t.Fatal(err)
+	}
+	// A replay, even with other hosts, keeps the first completion's.
+	replayed := append(visits, netaccess.Visit{Host: "later.example", Port: 443, Outcome: netaccess.Reached, Requests: 1})
+	if err := authority.CompleteCommand(context.Background(), call.Identity, claim.ID, claim.Digest, "guard", replayed); err != nil {
+		t.Fatal(err)
 	}
 	rows, err := db.Query(`SELECT host,port,outcome,reason,allow_entry,requests FROM network_hosts WHERE binding_id=? AND call_id=? ORDER BY host`, b.ID, call.CallID)
 	if err != nil {
