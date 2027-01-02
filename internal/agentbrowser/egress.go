@@ -16,14 +16,16 @@ import (
 
 	"kingdom/internal/commandsandbox"
 	"kingdom/internal/loopback"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 )
 
 // egress is a browser's forward proxy, its only way out: the sandbox lets
 // the browser reach this one port, and the browser sends every request
-// here. It forwards to the addresses its run's agents may see, looked up as
-// each request comes, so a preview that starts after the browser is reachable
-// at once, and refuses the rest.
+// here. Kingdom's own destinations, the run's preview and the showcases, are
+// looked up as each request comes, so a preview that starts after the
+// browser is reachable at once. Every other host goes through netaccess under
+// the run's Internet Access, as its commands' traffic does.
 type egress struct {
 	listener net.Listener
 	// hold keeps the port on every other address of a Mac while the browser
@@ -31,6 +33,7 @@ type egress struct {
 	hold   *os.File
 	port   int
 	server *http.Server
+	web    *netaccess.Proxy
 
 	mu      sync.Mutex
 	tunnels map[net.Conn]struct{}
@@ -40,16 +43,12 @@ type egress struct {
 // may reach now.
 type destinations func() map[string]bool
 
-// refusedPage is what a page sees at an address its browser may not reach.
-const refusedPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Address Not Available</title></head>
-<body><h1>Address Not Available</h1><p>Kingdom's browser opens only this run's app and Kingdom's showcases.</p></body></html>`
-
-func openEgress(ctx context.Context, allowed destinations) (*egress, error) {
+func openEgress(ctx context.Context, allowed destinations, network func() (netaccess.Policy, error)) (*egress, error) {
 	listener, hold, err := commandsandbox.ReserveLoopbackPort(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reserve the browser's proxy port: %w", err)
 	}
-	e := &egress{listener: listener, hold: hold, port: listener.Addr().(*net.TCPAddr).Port, tunnels: map[net.Conn]struct{}{}}
+	e := &egress{listener: listener, hold: hold, port: listener.Addr().(*net.TCPAddr).Port, tunnels: map[net.Conn]struct{}{}, web: &netaccess.Proxy{Policy: network}}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
 		Proxy: nil,
@@ -77,8 +76,8 @@ func openEgress(ctx context.Context, allowed destinations) (*egress, error) {
 			if r.Method != http.MethodConnect {
 				host = strings.ToLower(r.URL.Host)
 			}
-			if (r.Method != http.MethodConnect && (!r.URL.IsAbs() || r.URL.Scheme != "http")) || !allowed()[host] {
-				refuse(w)
+			if !allowed()[host] {
+				e.web.ServeHTTP(w, r)
 				return
 			}
 			if r.Method == http.MethodConnect {
@@ -162,6 +161,7 @@ func (e *egress) untrack(conns ...net.Conn) {
 // browser behind it is already stopped.
 func (e *egress) close() {
 	_ = e.server.Close()
+	e.web.Close()
 	_ = loopback.Close(e.listener)
 	e.mu.Lock()
 	for conn := range e.tunnels {
@@ -172,13 +172,6 @@ func (e *egress) close() {
 	if e.hold != nil {
 		_ = e.hold.Close()
 	}
-}
-
-func refuse(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusForbidden)
-	_, _ = io.WriteString(w, refusedPage)
 }
 
 // loopbackAddress is where a "localhost:port" host listens on IPv4.

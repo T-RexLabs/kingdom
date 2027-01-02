@@ -28,7 +28,7 @@ const setupTimeout = 10 * time.Second
 type Proxy struct {
 	// Policy is read for every request, so a change to the Allowed Hosts
 	// applies at once.
-	Policy func() Policy
+	Policy func() (Policy, error)
 	Dialer Dialer
 	Visits Recorder
 
@@ -67,7 +67,11 @@ func (p *Proxy) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	policy := p.Policy()
+	policy, err := p.Policy()
+	if err != nil {
+		http.Error(w, "Kingdom couldn't read what this run may reach: "+err.Error(), http.StatusBadGateway)
+		return
+	}
 	ctx, cancel := context.WithTimeout(request.Context(), setupTimeout)
 	defer cancel()
 	decision, addresses, err := p.Dialer.Resolve(ctx, policy, host, port)
@@ -139,7 +143,11 @@ func (p *Proxy) forward(w http.ResponseWriter, request *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	policy := p.Policy()
+	policy, err := p.Policy()
+	if err != nil {
+		http.Error(w, "Kingdom couldn't read what this run may reach: "+err.Error(), http.StatusBadGateway)
+		return
+	}
 	ctx, cancel := context.WithTimeout(request.Context(), setupTimeout)
 	decision, addresses, err := p.Dialer.Resolve(ctx, policy, host, port)
 	cancel()

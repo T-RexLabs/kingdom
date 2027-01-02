@@ -224,6 +224,7 @@ func run() (exitCode int) {
 		UIOrigin:            "http://" + listen,
 		Browsers:            browsers,
 		ShowcaseOrigin:      showcaseContent.Origin(),
+		KingdomPorts:        []int{apiPort},
 		Provider:            providerService,
 	})
 	if err != nil {

@@ -105,7 +105,7 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	b := &Broker{
 		ProxyURL: proxy.String(), SocketPath: socketPath,
 		ctx: ctx, cancel: cancel, listener: listener, portHold: portHold, socketDir: socketDir,
-		proxy:      &netaccess.Proxy{Policy: func() netaccess.Policy { return opts.Policy }, Dialer: opts.dialer},
+		proxy:      &netaccess.Proxy{Policy: func() (netaccess.Policy, error) { return opts.Policy, nil }, Dialer: opts.dialer},
 		credential: []byte(proxyUser + ":" + password),
 	}
 	b.server = &http.Server{

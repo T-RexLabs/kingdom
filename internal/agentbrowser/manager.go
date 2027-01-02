@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"kingdom/internal/browserruntime"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/preview"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/showcase"
@@ -87,8 +88,11 @@ type Config struct {
 	// ShowcaseOrigin is Kingdom's showcase listener, such as
 	// http://localhost:47101.
 	ShowcaseOrigin string
-	Now            func() time.Time
-	NewID          func() string
+	// Network is what a run's pages may reach besides Kingdom's own: the
+	// run's Internet Access and the Allowed Hosts.
+	Network func(ctx context.Context, runID string) (netaccess.Policy, error)
+	Now     func() time.Time
+	NewID   func() string
 }
 
 // Manager runs at most one browser per run. A browser runs while a page in
@@ -110,8 +114,8 @@ type Manager struct {
 
 // NewManager makes a manager. No browser runs until an agent opens a page.
 func NewManager(cfg Config) (*Manager, error) {
-	if cfg.DB == nil || cfg.Runner == nil || cfg.Browsers == nil || cfg.Previews == nil || cfg.Showcases == nil || cfg.Owners == nil || cfg.Now == nil || cfg.NewID == nil {
-		return nil, errors.New("browser manager needs its database, runner, browsers, previews, showcases, owners, clock and ids")
+	if cfg.DB == nil || cfg.Runner == nil || cfg.Browsers == nil || cfg.Previews == nil || cfg.Showcases == nil || cfg.Owners == nil || cfg.Network == nil || cfg.Now == nil || cfg.NewID == nil {
+		return nil, errors.New("browser manager needs its database, runner, browsers, previews, showcases, owners, network, clock and ids")
 	}
 	if strings.TrimSpace(cfg.StateRoot) == "" || strings.TrimSpace(cfg.GuardianRuntimeRoot) == "" || cfg.IdleTimeout <= 0 {
 		return nil, errors.New("browser manager needs its folders and idle timeout")
@@ -277,7 +281,9 @@ func (m *Manager) launch(ctx context.Context, b *runBrowser, executable string) 
 		return nil, errors.New("Kingdom is shutting down")
 	}
 	defer m.endLaunch(id)
-	out, err := openEgress(ctx, m.destinations(b.runID))
+	out, err := openEgress(ctx, m.destinations(b.runID), func() (netaccess.Policy, error) {
+		return m.cfg.Network(context.Background(), b.runID)
+	})
 	if err != nil {
 		return nil, err
 	}

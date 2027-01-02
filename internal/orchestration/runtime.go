@@ -76,7 +76,10 @@ type Config struct {
 	Browsers agentbrowser.Executables
 	// ShowcaseOrigin is Kingdom's showcase listener, which agents' browsers
 	// may open.
-	ShowcaseOrigin    string
+	ShowcaseOrigin string
+	// KingdomPorts are this Kingdom's own loopback ports, such as its API's,
+	// which agents' browsers never reach.
+	KingdomPorts      []int
 	YoloOutputRoot    string
 	WorktreeRetention time.Duration
 }
@@ -273,7 +276,7 @@ func NewRuntime(cfg Config) (*Runtime, error) {
 			return nil, err
 		}
 		if cfg.Browsers != nil {
-			if orchestrator.browsers, err = newBrowserManager(cfg.DB, cfg.WorkspaceRoot, cfg.Browsers, cfg.ShowcaseOrigin, orchestrator); err != nil {
+			if orchestrator.browsers, err = newBrowserManager(cfg.DB, cfg.WorkspaceRoot, cfg.Browsers, cfg.ShowcaseOrigin, cfg.KingdomPorts, orchestrator); err != nil {
 				return nil, err
 			}
 		}
