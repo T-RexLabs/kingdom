@@ -3212,7 +3212,7 @@ export interface components {
         /** @enum {string} */
         RunPublishMode: "direct" | "git_worktree";
         /**
-         * @description What a run's agents, or a planner chat, reach on the network. `off` reaches nothing, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
+         * @description What a run's agents, or a planner chat, reach on the network. `off` reaches nothing and has no web search, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts, and can search the web; `full` reaches every public host and the Allowed Hosts, and can search the web. Searches go to the search service directly.
          * @enum {string}
          */
         InternetAccess: "off" | "limited" | "full";

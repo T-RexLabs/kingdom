@@ -47,9 +47,9 @@ import { useThemeCopy } from "@/theme";
 import { normalizeThinkingEffortSelection } from "./provider-model-selection";
 
 const plannerInternetAccessNotes: Record<InternetAccess, string> = {
-  full: "This chat can open any public web page, plus your allowed hosts.",
-  limited: "This chat opens only your allowed hosts.",
-  off: "This chat opens no web pages outside Kingdom.",
+  full: "This chat can search the web and open any public web page, plus your allowed hosts.",
+  limited: "This chat can search the web, but opens only your allowed hosts.",
+  off: "This chat can't search the web or open web pages outside Kingdom.",
 };
 
 export function PlanningSessionPage() {

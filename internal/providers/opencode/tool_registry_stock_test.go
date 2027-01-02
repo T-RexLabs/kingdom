@@ -12,7 +12,9 @@ import (
 
 // Every tool OpenCode runs works through Kingdom: the call does its job, its
 // grant records whether the tool can change the workspace, and its receipt
-// closes. A tool added to the registry without a case here fails the test.
+// closes. A search can't reach its service from a test, so it fails after its
+// grant, and its receipt says so. A tool added to the registry without a case
+// here fails the test.
 func TestStockEveryRegisteredOpenCodeToolRunsThroughItsGrant(t *testing.T) {
 	t.Parallel()
 	h := newStockHarness(t)
@@ -36,17 +38,19 @@ func TestStockEveryRegisteredOpenCodeToolRunsThroughItsGrant(t *testing.T) {
 		}
 	}
 	cases := map[string]struct {
-		call  fakeToolCall
-		model string
-		check func(*testing.T, string)
+		call    fakeToolCall
+		model   string
+		check   func(*testing.T, string)
+		outcome string
 	}{
 		"write": {call: fakeToolCall{"write", map[string]any{"path": "written.txt", "content": "written\n"}}, check: content("written.txt", "written\n")},
 		"edit":  {call: fakeToolCall{"edit", map[string]any{"path": "edit.txt", "oldString": "old edit", "newString": "new edit"}}, check: content("edit.txt", "new edit\n")},
 		// OpenCode offers patch instead of edit and write to GPT models.
-		"patch": {call: fakeToolCall{"patch", map[string]any{"patchText": "*** Begin Patch\n*** Update File: patch.txt\n@@\n-old\n+new\n*** End Patch"}}, model: "fixture/gpt-scripted", check: content("patch.txt", "new\n")},
-		"read":  {call: fakeToolCall{"read", map[string]any{"path": "notes.txt"}}, check: shows("1: alpha NEEDLE")},
-		"glob":  {call: fakeToolCall{"glob", map[string]any{"pattern": "*.txt"}}, check: shows(filepath.Join(workspace, "notes.txt"))},
-		"grep":  {call: fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE"}}, check: shows(filepath.Join(workspace, "notes.txt"))},
+		"patch":     {call: fakeToolCall{"patch", map[string]any{"patchText": "*** Begin Patch\n*** Update File: patch.txt\n@@\n-old\n+new\n*** End Patch"}}, model: "fixture/gpt-scripted", check: content("patch.txt", "new\n")},
+		"read":      {call: fakeToolCall{"read", map[string]any{"path": "notes.txt"}}, check: shows("1: alpha NEEDLE")},
+		"glob":      {call: fakeToolCall{"glob", map[string]any{"pattern": "*.txt"}}, check: shows(filepath.Join(workspace, "notes.txt"))},
+		"grep":      {call: fakeToolCall{"grep", map[string]any{"pattern": "NEEDLE"}}, check: shows(filepath.Join(workspace, "notes.txt"))},
+		"websearch": {call: fakeToolCall{"websearch", map[string]any{"query": "sqlite wal mode"}}, check: shows("Unable to search the web for sqlite wal mode"), outcome: "failed"},
 	}
 	for _, tool := range agenttools.All() {
 		if tool.Runner != agenttools.OpenCode {
@@ -65,8 +69,12 @@ func TestStockEveryRegisteredOpenCodeToolRunsThroughItsGrant(t *testing.T) {
 			if err := h.db.QueryRow(`SELECT count(*),max(tool),max(changes_workspace),max(COALESCE(outcome,'')) FROM provider_tool_grants WHERE binding_id=?`, "binding-"+lastInvocation(files)).Scan(&grants, &name, &changes, &outcome); err != nil {
 				t.Fatal(err)
 			}
-			if grants != 1 || name != tool.Name || changes != tool.ChangesWorkspace || outcome != "completed" {
-				t.Fatalf("grants=%d tool=%s changes_workspace=%t outcome=%q, want one completed %s grant with changes_workspace=%t", grants, name, changes, outcome, tool.Name, tool.ChangesWorkspace)
+			want := tc.outcome
+			if want == "" {
+				want = "completed"
+			}
+			if grants != 1 || name != tool.Name || changes != tool.ChangesWorkspace || outcome != want {
+				t.Fatalf("grants=%d tool=%s changes_workspace=%t outcome=%q, want one %s %s grant with changes_workspace=%t", grants, name, changes, outcome, want, tool.Name, tool.ChangesWorkspace)
 			}
 		})
 	}

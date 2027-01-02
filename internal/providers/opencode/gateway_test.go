@@ -109,6 +109,31 @@ func TestGatewayAdmitsOnceAndReportsReceipts(t *testing.T) {
 	}
 }
 
+// A search names no files: it is admitted without paths, and a call that
+// names some is refused, as is a file tool's call that names none.
+func TestGatewayAdmitsSearchWithoutPaths(t *testing.T) {
+	t.Parallel()
+	bound := newBoundRun(t)
+	g := newTestGateway(t, bound)
+	search := map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": "search-1", "tool": "websearch", "input": map[string]any{"query": "sqlite wal"}}
+	if status, grant := g.post(t, "/v1/tool/admit", g.token, search); status != http.StatusOK || grant["execute"] != true {
+		t.Fatalf("search admission %d %v", status, grant)
+	}
+	search["callID"], search["paths"] = "search-2", []string{"."}
+	if status, _ := g.post(t, "/v1/tool/admit", g.token, search); status != http.StatusConflict {
+		t.Fatalf("a search that names paths was admitted: %d", status)
+	}
+	write := admission(bound, "write-1")
+	delete(write, "paths")
+	if status, _ := g.post(t, "/v1/tool/admit", g.token, write); status != http.StatusConflict {
+		t.Fatalf("a file tool without paths was admitted: %d", status)
+	}
+	page := map[string]any{"identity": bound.identity, "messageID": "msg_assistant", "callID": "page-1", "tool": "page_read", "input": map[string]any{}}
+	if status, _ := g.post(t, "/v1/tool/admit", g.token, page); status != http.StatusConflict {
+		t.Fatalf("a tool Kingdom runs was granted for OpenCode to run: %d", status)
+	}
+}
+
 func TestGatewayRefusesWorkOutsideTheBoundRequest(t *testing.T) {
 	t.Parallel()
 	bound := newBoundRun(t)

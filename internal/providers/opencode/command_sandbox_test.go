@@ -64,16 +64,19 @@ func TestSandboxPreflightMessageExplainsNativeFailureWithoutRawDiagnostics(t *te
 
 func TestSandboxPreflightDoesNotApplyToPlanning(t *testing.T) {
 	t.Parallel()
+	fixture := newOwnerFixture(t, t.TempDir())
+	fixture.planningOwner("session", "operation", "invocation")
 	service := &Service{
-		closed: true,
+		closed:   true,
+		requests: &requestRuntime{authority: providerrequest.NewAuthority(fixture.db, nil)},
 		probeShell: func(context.Context, bool) error {
 			t.Fatal("read-only planning reached the shell probe")
 			return nil
 		},
 	}
 	_, err := service.Prepare(t.Context(), ExecuteRequest{
-		AttemptID: "operation", InvocationID: "invocation", Agent: "plan-author",
-		System: "plan", WorkspacePath: t.TempDir(),
+		AttemptID: "operation", InvocationID: "invocation", Agent: "planning-assistant",
+		System: "plan", WorkspacePath: fixture.workspace,
 	})
 	if err == nil || err.Error() != "OpenCode service is closed" {
 		t.Fatalf("planning did not proceed to service readiness: %v", err)

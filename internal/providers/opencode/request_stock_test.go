@@ -81,6 +81,9 @@ func newStockHarnessWith(t *testing.T, prepare func(h *stockHarness, account sto
 		"PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "HOME=" + filepath.Join(root, "home"), "TMPDIR=" + filepath.Join(root, "tmp"),
 		"OPENCODE_DB=" + filepath.Join(root, "opencode.db"), "OPENCODE_CONFIG_CONTENT=" + string(config),
 		"OPENCODE_DISABLE_MODELS_FETCH=1", "OPENCODE_DISABLE_FFF=1",
+		// No stock test reaches the internet: an https request, such as a web
+		// search, fails at a proxy that isn't there. The fixture model is http.
+		"HTTPS_PROXY=http://127.0.0.1:9",
 		"XDG_CONFIG_HOME=" + filepath.Join(root, "xdg-config"), "XDG_DATA_HOME=" + filepath.Join(root, "xdg-data"),
 		"XDG_CACHE_HOME=" + filepath.Join(root, "xdg-cache"), "XDG_STATE_HOME=" + filepath.Join(root, "xdg-state"),
 	}
@@ -581,7 +584,7 @@ func TestStockUnavailableToolCallIsHarmlessAndStillProven(t *testing.T) {
 	if len(tools) != 1 || tools[0].Name != "opencode_worktree_remove" || tools[0].Status != "error" {
 		t.Fatalf("a call to a tool outside the profile must fail: %#v", tools)
 	}
-	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "edit,glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,shell,showcase_publish,write" {
+	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "edit,glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,shell,showcase_publish,websearch,write" {
 		t.Fatalf("a builder profile must be offered only its own tools: %v", offered)
 	}
 	var grants int
@@ -599,7 +602,7 @@ func TestStockPlanningProfileIsOfferedItsTools(t *testing.T) {
 	if _, _, err := h.run("session-tools", "op-tools", "inv-tools", h.planningRequest("inv-tools", "op-tools", "TEXT:x")); err != nil {
 		t.Fatal(err)
 	}
-	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,run_list,run_open,showcase_publish" {
+	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,run_list,run_open,showcase_publish,websearch" {
 		t.Fatalf("a planning profile must be offered only read tools, showcases and the run and page tools: %v", offered)
 	}
 }
@@ -612,8 +615,22 @@ func TestStockReviewerIsOfferedReadAndPageTools(t *testing.T) {
 	if _, _, err := h.run("session-review", "op-review", "inv-review", req); err != nil {
 		t.Fatal(err)
 	}
-	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read" {
+	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,websearch" {
 		t.Fatalf("a reviewer must be offered only read and page tools: %v", offered)
+	}
+}
+
+// A planner chat that is Off is offered no web search.
+func TestStockRequestIsOfferedNoSearchWhenOff(t *testing.T) {
+	t.Parallel()
+	h := newStockHarness(t)
+	stamp := h.now.Format(time.RFC3339Nano)
+	h.exec(`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,internet_access,created_at,updated_at) VALUES('session-off','Plan','custom','active','processing',?,'{}','off',?,?)`, h.workspace, stamp, stamp)
+	if _, _, err := h.run("session-off", "op-off", "inv-off", h.planningRequest("inv-off", "op-off", "TEXT:x")); err != nil {
+		t.Fatal(err)
+	}
+	if offered := h.model.Calls()[0].Tools; slices.Contains(offered, "websearch") || !slices.Contains(offered, "read") {
+		t.Fatalf("an Off planner chat was offered %v", offered)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 )
 
@@ -119,6 +120,15 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 		return Prepared{}, err
 	}
 	actions := agenttools.Permissions(req.Agent)
+	// The request's run or planner chat decides its network: under Off it is
+	// offered no search, and its commands get no proxy.
+	level, err := s.requests.authority.InternetAccess(ctx, req.AttemptID)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if level != netaccess.Off {
+		actions = append(actions, agenttools.WebSearch)
+	}
 	if slices.Contains(actions, "shell") {
 		if s.probeShell == nil {
 			return Prepared{}, &providerrequest.SandboxPreflightError{
@@ -126,10 +136,7 @@ func (s *Service) Prepare(ctx context.Context, req ExecuteRequest) (Prepared, er
 				Cause:           errors.New("required shell sandbox probe is unavailable"),
 			}
 		}
-		proxy, err := s.requests.authority.CommandRequiresProxy(ctx, req.AttemptID)
-		if err != nil {
-			return Prepared{}, err
-		}
+		proxy := level != netaccess.Off
 		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err = s.probeShell(probeCtx, proxy)
 		probeContextErr := probeCtx.Err()

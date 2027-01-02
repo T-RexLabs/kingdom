@@ -64,6 +64,9 @@ func TestStockRestartedSessionMoveDoesNotReplayOldInput(t *testing.T) {
 	second := h.planningRequest("inv-location-after", "op-location-after", "TEXT:bootstrap-must-not-run")
 	second.WorkspacePath = newWorkspace
 	second.ProviderSessionID = prepared.ProviderSessionID
+	// The interrupted turn has ended; the next turn of the chat continues it.
+	h.exec(`UPDATE planning_operations SET status='failed' WHERE operation_id=?`, first.AttemptID)
+	h.planningOwnerNext("session-location", second.AttemptID, second.InvocationID)
 	next, err := h.service.Prepare(ctx, second)
 	if err != nil {
 		t.Fatal(err)

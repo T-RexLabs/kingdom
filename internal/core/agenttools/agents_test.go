@@ -14,6 +14,8 @@ func TestEveryReadProfileCanSearchWithoutGainingOtherCapabilities(t *testing.T) 
 					t.Errorf("%s cannot %s", agent, action)
 				}
 			}
+			// No role grants search: a request's Internet Access does, when its
+			// profile is made.
 			for _, action := range []string{"webfetch", "websearch", "subagent"} {
 				if slices.Contains(actions, action) {
 					t.Errorf("%s unexpectedly permits %s", agent, action)
