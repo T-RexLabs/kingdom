@@ -1,6 +1,7 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
 import { runQueryKeys } from "./hooks-runs";
+import { plannerKeys } from "@/features/work-orders/planner-query-keys";
 import { manualRefetchQueryOptions } from "./query-freshness";
 import type { MutationWithValue } from "./hooks-types";
 import type { components } from "./schema";
@@ -45,6 +46,19 @@ export function useRemoveAllowedHost() {
         headers: { "Idempotency-Key": key },
       }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: networkKeys.allowedHosts }),
+  });
+}
+
+/**
+ * The hosts a planning session's planner's page calls asked for. The
+ * planner's turn refetches the list when one of its page calls ends.
+ */
+export function usePlanningSessionNetworkHosts(sessionId: string | null) {
+  return useQuery({
+    queryKey: sessionId ? plannerKeys.network(sessionId) : ["network", "__none__"],
+    queryFn: sessionId ? () => apiFetch<NetworkHostList>(`/planning-sessions/${sessionId}/network`) : skipToken,
+    ...manualRefetchQueryOptions,
+    refetchOnMount: true,
   });
 }
 

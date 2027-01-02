@@ -73,6 +73,9 @@ export const plannerKeys = {
   /** Exact key for the screenshots a session's planner took of runs' pages. */
   captures: (sessionId: string) => ["planning-sessions", sessionId, "captures"] as const,
 
+  /** Exact key for the hosts a session's planner's page calls asked for. */
+  network: (sessionId: string) => ["planning-sessions", sessionId, "network"] as const,
+
   /** Exact key for the runs a session's planner opened a page of. */
   runs: (sessionId: string) => ["planning-sessions", sessionId, "runs"] as const,
 

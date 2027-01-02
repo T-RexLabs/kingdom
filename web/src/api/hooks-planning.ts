@@ -178,6 +178,25 @@ export function useUpdatePlanningSessionModelSelection(sessionId: string) {
   );
 }
 
+/** Sets a planner chat's Internet Access; its browser reads it per request. */
+export function useUpdatePlanningSessionInternetAccess(sessionId: string) {
+  const qc = useQueryClient();
+  return useSlicedMutation<{ internetAccess: PlanningSessionDetail["internet_access"]; key: string }, PlanningSessionDetail>(
+    ({ internetAccess, key }, signal) =>
+      apiFetch<PlanningSessionDetail>(`/planning-sessions/${sessionId}`, {
+        method: "PATCH",
+        headers: { "Idempotency-Key": key },
+        body: JSON.stringify({ internet_access: internetAccess }),
+        signal,
+      }),
+    (updated) => {
+      applyPlanningSessionFields(qc, updated.planning_session_id, { internet_access: updated.internet_access });
+    },
+    `${sessionId}:internet`,
+    "planning-session-update",
+  );
+}
+
 export function useGeneratePlanningSessionTitle(sessionId: string) {
   const qc = useQueryClient();
   return useMutation({

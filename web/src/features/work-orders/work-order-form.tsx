@@ -26,6 +26,7 @@ import { findProviderModel, normalizeThinkingEffortSelection } from "./provider-
 import { ThinkingEffortField } from "./thinking-effort-field";
 import { ToggleRow } from "@/components/ui/toggle-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { internetAccessOptions, type InternetAccess } from "@/features/network/internet-access";
 import { Link } from "@tanstack/react-router";
 import { fieldClass } from "@/components/ui/field-styles";
 import { gateRoundsLabel, WHEN_ROUNDS_RUN_OUT_LABELS } from "@/features/runs/gate-settings";
@@ -39,8 +40,6 @@ import { validateWorkOrderNewSearch, type WorkOrderPlanningLineageSearch } from 
 import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { useTheme, useThemeCopy, roleIdentity } from "@/theme";
 import { isAmbiguousMutationFailure } from "./mutation-recovery";
-
-type InternetAccess = components["schemas"]["InternetAccess"];
 
 /** A typed round limit, or undefined to use the workflow's own. */
 function parseRoundsInput(rawValue: string): number | undefined {
@@ -68,11 +67,6 @@ type ModelSelectionDraft = {
   thinkingEffort: string;
 };
 
-const internetAccessOptions = [
-  { value: "full", label: "Full" },
-  { value: "limited", label: "Limited" },
-  { value: "off", label: "Off" },
-] as const satisfies readonly { value: InternetAccess; label: string }[];
 const internetAccessNotes: Record<InternetAccess, string> = {
   full: "Agents' commands and pages reach any public host, plus your allowed hosts.",
   limited: "Agents' commands and pages reach the package registries and your allowed hosts only.",

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { useAddAllowedHost, useRunNetworkHosts, type NetworkHost } from "@/api/hooks-network";
+import { useAddAllowedHost, usePlanningSessionNetworkHosts, useRunNetworkHosts, type NetworkHost } from "@/api/hooks-network";
 import { Button } from "@/components/ui/button";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,13 @@ import { ActivityNetworkContext } from "./activity-network-model";
 export function AttemptNetwork({ runId, attemptId, children }: { runId: string; attemptId: string | null; children: ReactNode }) {
   const list = useRunNetworkHosts(runId).data?.hosts;
   const hosts = useMemo(() => (attemptId ? (list ?? []).filter((host) => host.attempt_id === attemptId) : []), [list, attemptId]);
+  return <ActivityNetworkContext value={hosts}>{children}</ActivityNetworkContext>;
+}
+
+/** The hosts a planning session's planner's page calls asked for, for its chat's activity rows. */
+export function PlanningSessionNetwork({ sessionId, children }: { sessionId: string | null; children: ReactNode }) {
+  const list = usePlanningSessionNetworkHosts(sessionId).data?.hosts;
+  const hosts = useMemo(() => list ?? [], [list]);
   return <ActivityNetworkContext value={hosts}>{children}</ActivityNetworkContext>;
 }
 

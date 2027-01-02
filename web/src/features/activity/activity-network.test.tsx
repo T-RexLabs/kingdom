@@ -26,7 +26,7 @@ describe("activity network", () => {
     render(
       <ActivityNetworkList
         hosts={[
-          host({ host: "api.tidesnear.me", outcome: "refused", reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", allow_entry: "api.tidesnear.me" }),
+          host({ host: "api.tidesnear.me", outcome: "refused", reason: "it isn't in Allowed Hosts, and Internet Access is Limited", allow_entry: "api.tidesnear.me" }),
           host({ requests: 12 }),
           host({ host: "localhost", port: 47991, outcome: "refused", reason: "it's Kingdom's own port" }),
         ]}
@@ -34,7 +34,7 @@ describe("activity network", () => {
     );
     const rows = within(screen.getByRole("region", { name: "Network" })).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("api.tidesnear.me:443Blocked");
-    expect(rows[0]).toHaveTextContent("It isn't in Allowed Hosts, and this run's Internet Access is Limited.");
+    expect(rows[0]).toHaveTextContent("It isn't in Allowed Hosts, and Internet Access is Limited.");
     expect(rows[1]).toHaveTextContent("registry.npmjs.org:443Reached12 requests");
     expect(within(rows[2]).queryByRole("button")).not.toBeInTheDocument();
     await userEvent.click(within(rows[0]).getByRole("button", { name: "Add to Allowed Hosts" }));
