@@ -195,6 +195,32 @@ describe("IssuePicker", () => {
     expect(screen.getAllByText("Selected issue").length).toBeGreaterThan(0);
   });
 
+  it("leaves a rate-limited request for the operator to retry", async () => {
+    let previews = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/connections")) return json({ items: [readyConnection] });
+      if (url.endsWith("/repositories")) return json({ items: [{ id: "repo", locator: "owner/repo", canonical_url: "https://github.com/owner/repo" }] });
+      if (url.includes("/issues/1/preview")) {
+        previews += 1;
+        return new Response(JSON.stringify({ error: { code: "dependency_blocked", message: "GitHub rate limit reached", retryable: false, category: "core", details: {}, correlation_id: "test", occurred_at: "2026-08-14T10:40:00Z", retry_at: "2026-08-14T10:45:00Z" } }), { status: 429, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/issues?")) return json({ items: [issue(1, "Selected issue")], incomplete_results: false, search_result_cap: 1000 });
+      throw new Error(`unexpected request ${url}`);
+    }));
+    const user = userEvent.setup();
+    // The app's own client, which retries failed queries by default.
+    render(<QueryClientProvider client={new QueryClient()}><IssuePicker onSelect={() => undefined} /></QueryClientProvider>);
+
+    await user.click(screen.getByRole("button", { name: /import from github issue/i }));
+    await chooseOption(user, "Connection", "App");
+    await chooseOption(user, "GitHub repository", "owner/repo");
+    await user.click(await screen.findByRole("button", { name: /selected issue/i }));
+
+    expect(await screen.findByRole("alert", {}, { timeout: 500 })).toHaveTextContent(/rate limit/i);
+    expect(previews).toBe(1);
+  });
+
   it("aborts a stale issue request when the search changes", async () => {
     let staleSignal: AbortSignal | undefined;
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {

@@ -929,8 +929,9 @@ function WorkOrderFormContent({ initialPlanningLineage, onDispatched, workspace 
                     checked={useGlobalModel}
                     onChange={(next) => {
                       setUseGlobalModel(next);
-                      // Turning it back off starts every role from the global model.
-                      if (next) setAgentSelectionsByRole({});
+                      // Off, each role keeps what it runs with now, so a later
+                      // Global Model change leaves the roles alone.
+                      setAgentSelectionsByRole(next ? {} : roleSelections);
                     }}
                     disabled={runControlsLocked}
                     info="When enabled, every visible role inherits the same model selection unless you diverge a role below."

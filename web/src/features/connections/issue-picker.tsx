@@ -129,7 +129,6 @@ function IssuePickerDialog({
   actionLabel: string;
   onClose: () => void;
 }) {
-  const [repositoryId, setRepositoryId] = useState("");
   const [repositoryQuery, setRepositoryQuery] = useState("");
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<IssueStateFilter>("open");
@@ -139,6 +138,13 @@ function IssuePickerDialog({
   const [selectError, setSelectError] = useState<RequestError>();
   const repositorySearch = useDebouncedSearch(repositoryQuery);
   const issueSearch = useDebouncedSearch(query);
+
+  // A repository belongs to the connection and filter it was picked under. A
+  // new filter can hide it, so once the filter settles the pick no longer counts.
+  const repositoryListKey = JSON.stringify([connectionId, repositorySearch]);
+  const [repositoryPick, setRepositoryPick] = useState<{ listKey: string; id: string }>();
+  const repositoryId = repositoryPick?.listKey === repositoryListKey ? repositoryPick.id : "";
+  const chooseRepository = (id: string) => setRepositoryPick({ listKey: repositoryListKey, id });
 
   // An issue belongs to the list it was picked from. A new connection,
   // repository, state or search shows a new list, and the pick no longer counts.
@@ -162,21 +168,13 @@ function IssuePickerDialog({
   const preview = selected ? previewQuery.data : undefined;
   const loadingPreview = previewQuery.isFetching;
 
-  const listFailure = pagedError(repositoriesQuery, "repositories") ?? pagedError(issuesQuery, "issues");
+  const repositoryFailure = pagedError(repositoriesQuery, "repositories");
+  const issueFailure = pagedError(issuesQuery, "issues");
   const previewFailure = selected && previewQuery.error && !loadingPreview
     ? { error: { ...requestError(previewQuery.error), scope: "preview" as const }, retry: () => void previewQuery.refetch() }
     : undefined;
   const detailFailure = previewFailure ?? (selectError ? { error: selectError, retry: () => void submit() } : undefined);
 
-  const chooseConnection = (next: string) => {
-    onConnectionChange(next);
-    setRepositoryId("");
-  };
-  // Filtering can hide the chosen repository, so a new filter starts over.
-  const searchRepositories = (next: string) => {
-    setRepositoryQuery(next);
-    if (next.trim() !== repositoryQuery.trim()) setRepositoryId("");
-  };
   const chooseIssue = (item: IssueSummary) => {
     setSelection({ listKey: issueListKey, item });
     setCommentPage(0);
@@ -235,7 +233,7 @@ function IssuePickerDialog({
                 allConnections={allConnections}
                 connections={connections}
                 connectionId={connectionId}
-                onConnectionChange={chooseConnection}
+                onConnectionChange={onConnectionChange}
                 onRetry={() => void connectionsQuery.refetch()}
               />
               {connections.length > 0 ? (
@@ -250,8 +248,8 @@ function IssuePickerDialog({
                     triggerContent={<SelectTriggerContent>{repositories.find((item) => item.id === repositoryId)?.locator ?? "Select repository"}</SelectTriggerContent>}
                     items={repositories.map((item) => ({ id: item.id, label: item.locator }))}
                     selectedId={repositoryId || null}
-                    onSelect={setRepositoryId}
-                    search={{ value: repositoryQuery, onChange: searchRepositories, placeholder: "Filter owner/name" }}
+                    onSelect={chooseRepository}
+                    search={{ value: repositoryQuery, onChange: setRepositoryQuery, placeholder: "Filter owner/name" }}
                     minWidth={280}
                     onReachEnd={() => { if (repositoriesQuery.hasNextPage && !loadingRepositories) void repositoriesQuery.fetchNextPage(); }}
                     emptyState={<p className="px-3 py-2 text-xs text-foreground-subtle">{loadingRepositories ? "Loading repositories..." : repositoriesQuery.hasNextPage ? "No repositories match the pages loaded so far. Keep scrolling to load more." : "No repositories match."}</p>}
@@ -292,7 +290,8 @@ function IssuePickerDialog({
                   </div>
                 </>
               ) : null}
-              {listFailure ? <PickerError error={listFailure.error} onRetry={listFailure.retry} /> : null}
+              {repositoryFailure ? <PickerError error={repositoryFailure.error} onRetry={repositoryFailure.retry} /> : null}
+              {issueFailure ? <PickerError error={issueFailure.error} onRetry={issueFailure.retry} /> : null}
             </div>
             <div className="flex min-w-0 flex-col p-4 lg:overflow-hidden sm:p-5">
               {shownIssue ? (

@@ -46,8 +46,9 @@ export const issuePickerKeys = {
 // Results live only while the picker is open. Reopening starts fresh, and a
 // page that lands after it closed is dropped. While open, nothing refetches in
 // the background: each refetch would reread every loaded page from GitHub's
-// rate-limited API. Retry refetches on request.
-const pickerCache = { gcTime: 0, staleTime: Infinity };
+// rate-limited API. Nor does a failure retry by itself: a rate limit would only
+// spend more of it. The picker's Retry button refetches on request.
+const pickerCache = { gcTime: 0, staleTime: Infinity, retry: false };
 
 const cursorParam = (cursor?: string) => (cursor?.trim() ? cursor : undefined);
 

@@ -1080,6 +1080,22 @@ describe("issue work order page", () => {
     expect(screen.getByRole("combobox", { name: "Reviewer Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
   });
 
+  it("keeps each role's model when Use for All Agents is turned off and the global model changes", async () => {
+    const user = userEvent.setup();
+    renderWithReviewOptions(<IssueWorkOrderPage />);
+
+    await selectGlobalModel(user);
+    await user.click(screen.getByRole("button", { name: /Role Models/i }));
+    await user.click(screen.getByRole("switch", { name: "Use for All Agents" }));
+    await user.click(screen.getByRole("combobox", { name: "Global Model" }));
+    await user.type(screen.getByPlaceholderText("Search models"), "nano");
+    await user.click(screen.getByRole("option", { name: "OpenCode - GPT-5 Nano" }));
+
+    expect(screen.getByRole("combobox", { name: "Global Model" })).toHaveTextContent("OpenCode - GPT-5 Nano");
+    expect(screen.getByRole("combobox", { name: "Coordinator Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
+    expect(screen.getByRole("combobox", { name: "Reviewer Model" })).toHaveTextContent("GitHub Copilot - GPT-5.3-Codex");
+  });
+
   it("submits global and role-specific model selections", async () => {
     const user = userEvent.setup();
     renderWithReviewOptions(<IssueWorkOrderPage />);
