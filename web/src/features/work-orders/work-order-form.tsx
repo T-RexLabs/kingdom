@@ -74,9 +74,9 @@ const internetAccessOptions = [
   { value: "off", label: "Off" },
 ] as const satisfies readonly { value: InternetAccess; label: string }[];
 const internetAccessNotes: Record<InternetAccess, string> = {
-  full: "Commands reach any public host, plus your allowed hosts.",
-  limited: "Commands reach the package registries and your allowed hosts only.",
-  off: "Commands reach nothing outside Kingdom. Kingdom still installs the project's packages.",
+  full: "Agents' commands and pages reach any public host, plus your allowed hosts.",
+  limited: "Agents' commands and pages reach the package registries and your allowed hosts only.",
+  off: "Agents reach nothing outside Kingdom. Kingdom still installs the project's packages.",
 };
 
 function normalizeModelSelectionDraft(models: ProviderModel[], draft: ModelSelectionDraft): ModelSelectionDraft {
