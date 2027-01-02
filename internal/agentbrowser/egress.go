@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,7 +34,9 @@ type egress struct {
 	hold   *os.File
 	port   int
 	server *http.Server
-	web    *netaccess.Proxy
+	// kingdom are Kingdom's own destinations, reached directly.
+	kingdom destinations
+	web     *netaccess.Proxy
 
 	mu      sync.Mutex
 	tunnels map[net.Conn]struct{}
@@ -48,7 +51,7 @@ func openEgress(ctx context.Context, allowed destinations, network func() (netac
 	if err != nil {
 		return nil, fmt.Errorf("reserve the browser's proxy port: %w", err)
 	}
-	e := &egress{listener: listener, hold: hold, port: listener.Addr().(*net.TCPAddr).Port, tunnels: map[net.Conn]struct{}{}, web: &netaccess.Proxy{Policy: network}}
+	e := &egress{listener: listener, hold: hold, port: listener.Addr().(*net.TCPAddr).Port, tunnels: map[net.Conn]struct{}{}, kingdom: allowed, web: &netaccess.Proxy{Policy: network}}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
 		Proxy: nil,
@@ -94,6 +97,25 @@ func openEgress(ctx context.Context, allowed destinations, network func() (netac
 		}
 	}()
 	return e, nil
+}
+
+// visits are what became of the hosts outside Kingdom that a page asked
+// for, as host:port: refused, unreachable or reached. A host that never
+// reached the proxy, such as one served from the browser's cache, has none.
+func (e *egress) visits(hosts []string) []netaccess.Visit {
+	kingdom := e.kingdom()
+	var visits []netaccess.Visit
+	for _, address := range hosts {
+		host, rawPort, err := net.SplitHostPort(address)
+		port, portErr := strconv.Atoi(rawPort)
+		if err != nil || portErr != nil || kingdom[strings.ToLower(address)] {
+			continue
+		}
+		if visit, ok := e.web.Visits.Find(host, port); ok {
+			visits = append(visits, visit)
+		}
+	}
+	return visits
 }
 
 // grant is the port the guardian lets the browser reach, with its hold.

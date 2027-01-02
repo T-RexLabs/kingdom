@@ -231,3 +231,23 @@ func TestEgressStopsListeningWhenClosed(t *testing.T) {
 	e.close()
 	testutil.RequireNotListening(t, e.listener)
 }
+
+// A page's hosts become visits from what the egress decided: Kingdom's own
+// addresses are left out, and a host that never reached the proxy has none.
+func TestEgressVisitsAreWhatItDecided(t *testing.T) {
+	app, listed, other := destination(t), destination(t), destination(t)
+	entry, err := netaccess.ParseHost(listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := &allowList{}
+	allowed.set(app)
+	e := openTestEgressWith(t, allowed, netaccess.Policy{Level: netaccess.Limited, Allowed: []netaccess.Host{entry}})
+	proxied(t, e, "http://"+app+"/")
+	proxied(t, e, "http://"+listed+"/")
+	proxied(t, e, "http://"+other+"/")
+	visits := e.visits([]string{app, listed, other, "cached.example:443"})
+	if len(visits) != 2 || visits[0].Outcome != netaccess.Reached || visits[1].Outcome != netaccess.Refused {
+		t.Fatalf("visits = %+v", visits)
+	}
+}

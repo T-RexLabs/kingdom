@@ -28,7 +28,8 @@ type Tab struct {
 	// refs are the elements the last snapshot named. mu guards them.
 	refs map[cdp.BackendNodeID]bool
 
-	console consoleLog
+	console  consoleLog
+	requests requestLog
 }
 
 // NewTab opens an isolated tab. Downloads are denied in it, and its
@@ -61,6 +62,7 @@ func (b *Browser) NewTab(ctx context.Context) (*Tab, error) {
 		return nil, fmt.Errorf("open a tab: %w", err)
 	}
 	t.watch()
+	t.watchRequests()
 	return t, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -125,5 +126,42 @@ func TestUnreachableReasonsReadAsSentences(t *testing.T) {
 	recorder.Record("missing.example", 443, err)
 	if visits := recorder.Visits(); len(visits) != 1 || visits[0].Reason != "no address was found for it" {
 		t.Fatalf("unreachable reason = %+v", visits)
+	}
+}
+
+func TestFindPrefersARefusal(t *testing.T) {
+	var recorder Recorder
+	recorder.Record("Docs.Example.com", 443, nil)
+	recorder.Record("docs.example.com", 443, &Refusal{Host: "docs.example.com", Port: 443, Reason: "no"})
+	recorder.Record("127.0.0.1", 3000, nil)
+	if visit, ok := recorder.Find("docs.example.com", 443); !ok || visit.Outcome != Refused {
+		t.Fatalf("Find = %+v %v, want the refusal", visit, ok)
+	}
+	if visit, ok := recorder.Find("localhost", 3000); !ok || visit.Outcome != Reached {
+		t.Fatalf("Find(localhost) = %+v %v", visit, ok)
+	}
+	if _, ok := recorder.Find("other.example", 443); ok {
+		t.Fatal("found a host nothing asked for")
+	}
+}
+
+func TestRefusalNoticeStatesEachRefusalOnce(t *testing.T) {
+	if got := RefusalNotice(nil); got != "" {
+		t.Fatalf("no refusals gave %q", got)
+	}
+	visits := []Visit{
+		{Host: "registry.npmjs.org", Port: 443, Outcome: Reached, Requests: 3},
+		{Host: "api.example.com", Port: 443, Outcome: Refused, Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Requests: 2},
+	}
+	want := "Kingdom refused api.example.com:443: it isn't in Allowed Hosts, and this run's Internet Access is Limited."
+	if got := RefusalNotice(visits); got != want {
+		t.Fatalf("RefusalNotice = %q, want %q", got, want)
+	}
+	var many []Visit
+	for i := range 8 {
+		many = append(many, Visit{Host: fmt.Sprintf("host%d.example", i), Port: 443, Outcome: Refused, Reason: "no"})
+	}
+	if got := RefusalNotice(many); strings.Count(got, "Kingdom refused host") != 5 || !strings.HasSuffix(got, "Kingdom refused 3 more hosts.") {
+		t.Fatalf("many refusals = %q", got)
 	}
 }

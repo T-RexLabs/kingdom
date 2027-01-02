@@ -3,6 +3,8 @@ package netaccess
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -83,4 +85,36 @@ func Refusals(visits []Visit) []Visit {
 		}
 	}
 	return refused
+}
+
+// Find returns what became of host:port, preferring a refusal, then an
+// unreachable host, then a reached one.
+func (r *Recorder) Find(host string, port int) (Visit, bool) {
+	host = requestName(host)
+	var found Visit
+	rank := map[Outcome]int{Refused: 3, Unreachable: 2, Reached: 1}
+	for _, visit := range r.Visits() {
+		if visit.Host == host && visit.Port == port && rank[visit.Outcome] > rank[found.Outcome] {
+			found = visit
+		}
+	}
+	return found, found.Outcome != ""
+}
+
+// maxRefusalNotices bounds the refusals a notice names one by one.
+const maxRefusalNotices = 5
+
+// RefusalNotice states each host Kingdom refused, for the agent that asked,
+// since a tool or page that meets a proxy refusal rarely says why.
+func RefusalNotice(visits []Visit) string {
+	refused := Refusals(visits)
+	var lines []string
+	for i, visit := range refused {
+		if i == maxRefusalNotices {
+			lines = append(lines, fmt.Sprintf("Kingdom refused %d more hosts.", len(refused)-maxRefusalNotices))
+			break
+		}
+		lines = append(lines, (&Refusal{Host: visit.Host, Port: visit.Port, Reason: visit.Reason}).Error()+".")
+	}
+	return strings.Join(lines, " ")
 }

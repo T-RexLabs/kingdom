@@ -9,12 +9,12 @@ const (
 	PageSnapshot = "page_snapshot"
 	// PageRead returns a page's readable text, for reading a long page such
 	// as documentation.
-	PageRead = "page_read"
-	PageClick    = "page_click"
-	PageType     = "page_type"
-	PagePress    = "page_press"
-	PageResize   = "page_resize"
-	PageConsole  = "page_console"
+	PageRead    = "page_read"
+	PageClick   = "page_click"
+	PageType    = "page_type"
+	PagePress   = "page_press"
+	PageResize  = "page_resize"
+	PageConsole = "page_console"
 	// PageScreenshot shows the agent's model an image of the page, so only
 	// a model that accepts images is offered it.
 	PageScreenshot = "page_screenshot"

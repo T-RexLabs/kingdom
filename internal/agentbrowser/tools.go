@@ -14,6 +14,7 @@ import (
 	"kingdom/internal/browserruntime"
 	"kingdom/internal/captures"
 	"kingdom/internal/core/agenttools"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/preview"
 	"kingdom/internal/showcase"
 )
@@ -26,6 +27,9 @@ type Result struct {
 	Image []byte
 	// Capture is the screenshot to keep as evidence.
 	Capture *Capture
+	// Network is what became of the hosts outside Kingdom the page asked for
+	// during the call.
+	Network []netaccess.Visit
 }
 
 // Capture is a lossless screenshot of a page.
@@ -95,6 +99,7 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 	}
 	page := &pageCall{m: m, runID: b.runID, browser: b, tab: t}
 	result, err := act(ctx, page)
+	result.Network = page.network
 	if errors.Is(err, browserruntime.ErrStopped) {
 		return Result{}, errors.New("the browser stopped during this call; call the tool again to use a new one")
 	}
@@ -145,6 +150,8 @@ type pageCall struct {
 	tab     *agentTab
 	// notes go at the top of the result.
 	notes []string
+	// network is what the page reached or was refused during the call.
+	network []netaccess.Visit
 }
 
 type action func(context.Context, *pageCall) (Result, error)
@@ -378,6 +385,11 @@ func (p *pageCall) navigate(ctx context.Context, address string) (Result, error)
 		return Result{}, err
 	}
 	if err := tab.Navigate(ctx, address); err != nil {
+		// A page Kingdom refused fails to load; the agent is told why.
+		p.network = append(p.network, s.egress.visits(tab.RequestedHosts())...)
+		if refused := netaccess.RefusalNotice(p.network); refused != "" {
+			return Result{}, fmt.Errorf("%w. %s", err, refused)
+		}
 		return Result{}, err
 	}
 	return p.report(ctx, tab, true)
@@ -501,9 +513,15 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 		return Result{}, err
 	}
 	p.shown(tab, page)
+	if p.tab.session != nil {
+		p.network = append(p.network, p.tab.session.egress.visits(tab.RequestedHosts())...)
+	}
 	var out strings.Builder
 	for _, note := range p.notes {
 		out.WriteString(note + "\n")
+	}
+	if refused := netaccess.RefusalNotice(p.network); refused != "" {
+		out.WriteString(refused + "\n")
 	}
 	fmt.Fprintf(&out, "%s\nPage: %s, %d×%d.\n", untrustedNote, p.m.describe(ctx, p.runID, page), p.tab.width, p.tab.height)
 	writeConsole(&out, tab)
