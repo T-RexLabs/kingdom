@@ -95,38 +95,9 @@ func (s *sessionService) UpdateSession(ctx context.Context, planningSessionID st
 		return state.PlanningSession{}, ErrSessionNotFound
 	}
 
-	title := session.Title
-	titleState := session.TitleState
-	if input.Title != nil {
-		title = strings.TrimSpace(*input.Title)
-		titleState = planningSessionTitleStateCustom
-	}
-	if input.TitleSource != nil {
-		if input.TitleSource.SizeBytes <= 0 {
-			return state.PlanningSession{}, fmt.Errorf("planning session title is required")
-		}
-		titleState = planningSessionTitleStateCustom
-	}
-	if title == "" {
-		return state.PlanningSession{}, fmt.Errorf("planning session title is required")
-	}
-	modelSelectionJSON := session.ModelSelectionJSON
-	if input.ModelSelectionJSON != nil {
-		modelSelectionJSON = strings.TrimSpace(*input.ModelSelectionJSON)
-	}
-	update := state.UpdatePlanningSessionRequest{
-		TitleSource:        input.TitleSource,
-		PlanningSessionID:  session.PlanningSessionID,
-		Title:              &title,
-		TitleState:         &titleState,
-		ModelSelectionJSON: stringPtr(firstNonEmpty(modelSelectionJSON, `{"model":""}`)),
-		UpdatedAt:          s.deps.nowString(),
-	}
-	if input.Title == nil {
-		update.Title = nil
-	}
-	if input.Title == nil && input.TitleSource == nil {
-		update.TitleState = nil
+	update, err := sessionUpdate(session, input, s.deps.nowString())
+	if err != nil {
+		return state.PlanningSession{}, err
 	}
 	if input.TitleSource != nil {
 		update.TitleContentID = s.deps.nextID("planning_title_content")
@@ -237,4 +208,33 @@ func (s *sessionService) RefreshContext(ctx context.Context, planningSessionID s
 		return state.PlanningContextSnapshot{}, state.PlanningSession{}, err
 	}
 	return snapshot, updated, nil
+}
+
+// sessionUpdate writes only the fields a change names, so two changes made at
+// once, such as the model and Internet Access, never undo each other.
+func sessionUpdate(session state.PlanningSession, input UpdateSessionInput, now string) (state.UpdatePlanningSessionRequest, error) {
+	update := state.UpdatePlanningSessionRequest{
+		PlanningSessionID: session.PlanningSessionID,
+		TitleSource:       input.TitleSource,
+		InternetAccess:    input.InternetAccess,
+		UpdatedAt:         now,
+	}
+	if input.Title != nil {
+		title := strings.TrimSpace(*input.Title)
+		if title == "" {
+			return update, fmt.Errorf("planning session title is required")
+		}
+		update.Title = &title
+	}
+	if input.TitleSource != nil && input.TitleSource.SizeBytes <= 0 {
+		return update, fmt.Errorf("planning session title is required")
+	}
+	if input.Title != nil || input.TitleSource != nil {
+		custom := planningSessionTitleStateCustom
+		update.TitleState = &custom
+	}
+	if input.ModelSelectionJSON != nil {
+		update.ModelSelectionJSON = stringPtr(firstNonEmpty(strings.TrimSpace(*input.ModelSelectionJSON), `{"model":""}`))
+	}
+	return update, nil
 }

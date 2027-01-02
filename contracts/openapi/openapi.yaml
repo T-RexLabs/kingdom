@@ -5155,6 +5155,8 @@ components:
           minLength: 1
         model_selection:
           $ref: "#/components/schemas/PlanningAgentModelSelection"
+        internet_access:
+          $ref: "#/components/schemas/InternetAccess"
 
     PlanningSessionSummary:
       type: object
@@ -5222,12 +5224,15 @@ components:
         model_selection:
           model: provider/model-id
           thinking_effort: low
+        internet_access: full
       allOf:
         - $ref: "#/components/schemas/PlanningSessionSummary"
         - type: object
           additionalProperties: false
-          required: [project_root, auto_title_eligible, model_selection, external_sources]
+          required: [project_root, auto_title_eligible, model_selection, internet_access, external_sources]
           properties:
+            internet_access:
+              $ref: "#/components/schemas/InternetAccess"
             project_root:
               type: string
               minLength: 1
@@ -5409,7 +5414,7 @@ components:
       enum: [off, limited, full]
       x-enum-varnames: [InternetAccessOff, InternetAccessLimited, InternetAccessFull]
       description: >-
-        What a run's agents reach on the network. `off` reaches nothing, though Kingdom's own
+        What a run's agents, or a planner chat, reach on the network. `off` reaches nothing, though Kingdom's own
         install step still reaches the package registries; `limited` reaches the package
         registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
 

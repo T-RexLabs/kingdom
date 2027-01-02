@@ -278,6 +278,10 @@ func (s *Server) handleUpdatePlanningSession(w http.ResponseWriter, r *http.Requ
 	}
 
 	input := planning.UpdateSessionInput{TitleSource: titleSource}
+	if req.InternetAccess != nil {
+		access := string(*req.InternetAccess)
+		input.InternetAccess = &access
+	}
 	if req.ModelSelection != nil {
 		raw, err := json.Marshal(req.ModelSelection)
 		if err != nil {

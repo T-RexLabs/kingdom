@@ -3055,6 +3055,7 @@ export interface components {
         UpdatePlanningSessionRequest: {
             title?: string;
             model_selection?: components["schemas"]["PlanningAgentModelSelection"];
+            internet_access?: components["schemas"]["InternetAccess"];
         };
         PlanningSessionSummary: {
             planning_session_id: string;
@@ -3100,10 +3101,12 @@ export interface components {
          *       "model_selection": {
          *         "model": "provider/model-id",
          *         "thinking_effort": "low"
-         *       }
+         *       },
+         *       "internet_access": "full"
          *     }
          */
         PlanningSessionDetail: components["schemas"]["PlanningSessionSummary"] & {
+            internet_access: components["schemas"]["InternetAccess"];
             project_root: string;
             auto_title_eligible: boolean;
             model_selection: components["schemas"]["PlanningAgentModelSelection"];
@@ -3192,7 +3195,7 @@ export interface components {
         /** @enum {string} */
         RunPublishMode: "direct" | "git_worktree";
         /**
-         * @description What a run's agents reach on the network. `off` reaches nothing, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
+         * @description What a run's agents, or a planner chat, reach on the network. `off` reaches nothing, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
          * @enum {string}
          */
         InternetAccess: "off" | "limited" | "full";

@@ -21,6 +21,7 @@ function buildSession(overrides: Partial<PlanningSessionDetail> = {}): PlanningS
     updated_at: "2026-04-21T10:05:00Z",
     project_root: "/tmp/project",
     model_selection: { model: "github-copilot/gpt-5.4" },
+    internet_access: "full",
     ...overrides,
     external_sources: overrides.external_sources ?? [],
   };

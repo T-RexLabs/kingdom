@@ -73,8 +73,10 @@ type PlanningSession struct {
 	ContextSnapshotID       *string
 	ProjectRoot             string
 	ModelSelectionJSON      string
-	CreatedAt               string
-	UpdatedAt               string
+	// InternetAccess is the planner's off, limited or full.
+	InternetAccess string
+	CreatedAt      string
+	UpdatedAt      string
 }
 
 type PlanningMessage struct {
@@ -210,6 +212,7 @@ type UpdatePlanningSessionRequest struct {
 	CurrentDraftID          *string
 	ContextSnapshotID       *string
 	ModelSelectionJSON      *string
+	InternetAccess          *string
 	UpdatedAt               string
 }
 
