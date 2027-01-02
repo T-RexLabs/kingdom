@@ -1118,6 +1118,29 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /planning-sessions/{id}/network:
+    get:
+      tags: [planning]
+      operationId: listPlanningSessionNetworkHosts
+      summary: List the hosts a planning session's planner's page calls asked for and what became of each.
+      parameters:
+        - $ref: "#/components/parameters/PlanningSessionId"
+      responses:
+        "200":
+          description: The session's network hosts, by tool call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkHostList"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /planning-sessions/{id}/captures:
     get:
       tags: [planning]
@@ -5904,10 +5927,12 @@ components:
     NetworkHost:
       type: object
       additionalProperties: false
-      required: [attempt_id, call_id, host, port, outcome, reason, allow_entry, requests]
+      required: [call_id, host, port, outcome, reason, allow_entry, requests]
       description: One host and port a tool call asked for, and what became of it.
       properties:
-        attempt_id: { type: string }
+        attempt_id:
+          type: string
+          description: The run attempt whose call it was; absent for a planner's call.
         call_id: { type: string }
         host: { type: string }
         port: { type: integer, minimum: 1, maximum: 65535 }

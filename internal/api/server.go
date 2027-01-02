@@ -621,6 +621,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /planning-sessions/{id}/plan", s.handleGetPlanningSessionPlan)
 	mux.HandleFunc("GET /planning-sessions/{id}/showcases", s.handleListPlanningSessionShowcases)
 	mux.HandleFunc("GET /planning-sessions/{id}/captures", s.handleListPlanningSessionCaptures)
+	mux.HandleFunc("GET /planning-sessions/{id}/network", s.handleListPlanningSessionNetworkHosts)
 	mux.HandleFunc("GET /planning-sessions/{id}/runs", s.handleListPlanningSessionRuns)
 	mux.HandleFunc("POST /planning-sessions/{id}/context/refresh", s.handleRefreshPlanningSessionContext)
 	mux.HandleFunc("GET /planning-sessions/{id}/context/{snapshotId}/entries", s.handleListPlanningContextEntries)

@@ -26,12 +26,36 @@ func (s *Server) handleListRunNetworkHosts(w http.ResponseWriter, r *http.Reques
 		s.writeInternalError(w, "list run network hosts failed")
 		return
 	}
+	writeJSON(w, http.StatusOK, networkHostList(hosts))
+}
+
+// handleListPlanningSessionNetworkHosts lists the hosts a planning session's
+// planner's page calls asked for, for its chat's activity.
+func (s *Server) handleListPlanningSessionNetworkHosts(w http.ResponseWriter, r *http.Request) {
+	sessionID, ok := s.planningSessionOf(w, r, "api.list_planning_session_network_hosts")
+	if !ok {
+		return
+	}
+	hosts, err := state.PlanningNetworkHosts(r.Context(), s.db, sessionID)
+	if err != nil {
+		s.writeInternalError(w, "list planning session network hosts failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, networkHostList(hosts))
+}
+
+func networkHostList(hosts []state.NetworkHost) gen.NetworkHostList {
 	response := gen.NetworkHostList{Hosts: make([]gen.NetworkHost, 0, len(hosts))}
 	for _, host := range hosts {
-		response.Hosts = append(response.Hosts, gen.NetworkHost{
-			AttemptId: host.AttemptID, CallId: host.CallID, Host: host.Host, Port: host.Port,
+		item := gen.NetworkHost{
+			CallId: host.CallID, Host: host.Host, Port: host.Port,
 			Outcome: gen.NetworkHostOutcome(host.Outcome), Reason: host.Reason, AllowEntry: host.AllowEntry, Requests: host.Requests,
-		})
+		}
+		if host.AttemptID != "" {
+			attempt := host.AttemptID
+			item.AttemptId = &attempt
+		}
+		response.Hosts = append(response.Hosts, item)
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response
 }
