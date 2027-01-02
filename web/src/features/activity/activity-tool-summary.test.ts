@@ -44,6 +44,7 @@ describe("quiet tool summaries", () => {
   it("names page calls without a target by their action alone", () => {
     expect(activityToolSummary(tool({ toolName: "page_click" }))).toBe("Click on Page");
     expect(activityToolSummary(tool({ toolName: "page_snapshot" }))).toBe("Read Page");
+    expect(activityToolSummary(tool({ toolName: "page_read" }))).toBe("Read Page Text");
     expect(activityToolSummary(tool({ toolName: "page_console" }))).toBe("Read Console");
   });
   it("keeps calls without a target honest without inventing a filename", () => {

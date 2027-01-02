@@ -42,7 +42,7 @@ func TestStockPageCallRunsInTheAttemptsBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := h.model.Calls()
-	if offered := strings.Join(calls[0].Tools, ","); offered != "edit,glob,grep,page_click,page_console,page_open,page_press,page_resize,page_snapshot,page_type,read,shell,showcase_publish,write" {
+	if offered := strings.Join(calls[0].Tools, ","); offered != "edit,glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,shell,showcase_publish,write" {
 		t.Fatalf("a builder was offered %s", offered)
 	}
 	if results := calls[len(calls)-1].ToolResults; len(results) != 1 || results[0] != "Page: the run's app at /." {
@@ -179,7 +179,7 @@ func TestStockPlannerLooksAtARun(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := h.model.Calls()
-	if offered := strings.Join(calls[0].Tools, ","); offered != "glob,grep,page_click,page_console,page_press,page_resize,page_screenshot,page_snapshot,page_type,read,run_list,run_open,screenshot_view,showcase_publish" {
+	if offered := strings.Join(calls[0].Tools, ","); offered != "glob,grep,page_click,page_console,page_press,page_read,page_resize,page_screenshot,page_snapshot,page_type,read,run_list,run_open,screenshot_view,showcase_publish" {
 		t.Fatalf("the planner was offered %s", offered)
 	}
 	if len(pages.calls) != 1 || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "op-look"}) || pages.calls[0].RunID != "run" || pages.calls[0].Tool != agenttools.PageOpen {

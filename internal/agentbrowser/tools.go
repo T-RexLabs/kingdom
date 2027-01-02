@@ -195,6 +195,11 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 		return func(ctx context.Context, p *pageCall) (Result, error) {
 			return p.onPage(ctx, func(context.Context, *browserruntime.Tab) error { return nil })
 		}, nil
+	case agenttools.PageRead:
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, p *pageCall) (Result, error) { return p.read(ctx) }, nil
 	case agenttools.PageClick:
 		var in struct {
 			Ref string `json:"ref"`
@@ -545,6 +550,30 @@ func pageLine(text string) string {
 }
 
 // capSnapshot cuts a snapshot at a line within maxSnapshotBytes, and says so.
+// read returns the agent's open page as text, capped like a snapshot.
+func (p *pageCall) read(ctx context.Context) (Result, error) {
+	tab, reopened, err := p.current(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if reopened {
+		p.notes = append(p.notes, "The browser had stopped, so Kingdom reopened the page in a new one.")
+	}
+	result, err := p.report(ctx, tab, false)
+	if err != nil {
+		return Result{}, err
+	}
+	text, err := tab.ReadableText(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(text) > maxSnapshotBytes {
+		text = text[:strings.LastIndexByte(text[:maxSnapshotBytes], '\n')+1] + fmt.Sprintf("(The text was cut at %d KB.)\n", maxSnapshotBytes>>10)
+	}
+	result.Text += "Text:\n" + text + "\n"
+	return result, nil
+}
+
 func capSnapshot(tree string) string {
 	if len(tree) <= maxSnapshotBytes {
 		return tree

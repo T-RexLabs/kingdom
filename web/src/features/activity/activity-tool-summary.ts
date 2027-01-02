@@ -11,6 +11,7 @@ const actions: Record<string, string> = {
   showcase_publish: "Publish",
   page_open: "Open",
   page_snapshot: "Read Page",
+  page_read: "Read Page Text",
   page_click: "Click on Page",
   page_type: "Type",
   page_press: "Press",

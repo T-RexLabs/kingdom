@@ -15,6 +15,7 @@ const toolStatus: Record<string, (count: number) => string> = {
   showcase_publish: () => "Publishing a showcase…",
   page_open: lookingAtThePage,
   page_snapshot: lookingAtThePage,
+  page_read: lookingAtThePage,
   page_click: lookingAtThePage,
   page_type: lookingAtThePage,
   page_press: lookingAtThePage,

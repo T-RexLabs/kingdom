@@ -47,6 +47,11 @@ const PAGE_TOOLS = [
     input: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: "read",
+    description: "Read the page you have open as text: its main content as a person reads it, then its links. Use it to read a long page, such as documentation or an article; use snapshot to act on the page.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "click",
     description: "Click the element with a ref from your latest snapshot, as a person would. Returns the page after the click.",
     input: {
