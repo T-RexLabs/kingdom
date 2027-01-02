@@ -1,12 +1,12 @@
 # Agents' Browser
 
-The plan author, the builder, the reviewer and the validators can look at the pages their work forms, the run's [live app](live-preview.md) and its showcases, and at the web as the run's [Internet Access](config-reference.md#internet-access-and-allowed-hosts) allows. The planner chat can look at any run's. Kingdom gives each run a headless browser, and each agent, and each planner turn that opens the run, a page of its own in it, through the page tools.
+The plan author, the builder, the reviewer and the validators can look at the pages their work forms, the run's [live app](live-preview.md) and its showcases, and at the web as the run's [Internet Access](config-reference.md#internet-access-and-allowed-hosts) allows. The planner chat can look at any run's, and at the web as the chat's own Internet Access allows. Kingdom gives each run a headless browser, and each planning session one for its web pages; each agent, and each planner turn, has a page of its own, through the page tools.
 
 ## The Page Tools
 
 | Tool | What it does |
 |---|---|
-| `page_open` | Opens the run's app at a path, such as `/settings`, the newest version of one of the run's showcases by its title, or a web address. If the app is stopped or crashed, Kingdom starts it and waits until it answers; if it crashes again, the agent gets the reason and the server's last output. A run's agents only; the planner opens a run with `run_open`. |
+| `page_open` | Opens the run's app at a path, such as `/settings`, the newest version of one of the run's showcases by its title, or a web address. If the app is stopped or crashed, Kingdom starts it and waits until it answers; if it crashes again, the agent gets the reason and the server's last output. The planner opens only web addresses with it, and a run's page with `run_open`. |
 | `page_snapshot` | Reads the page again. |
 | `page_read` | Reads the page as text: its main content as a person reads it, then its links. For a long page, such as documentation. |
 | `page_click` | Clicks an element, as a person would. |
@@ -34,7 +34,7 @@ The planner chat has three more tools, for looking at the project's runs:
 | `run_open` | Opens a page of a run, named by its ID, as `page_open` does for an agent: its app at a path, or a showcase by title. It works for a finished run too, while its folder is there. The other page tools then act on this page. |
 | `screenshot_view` | Shows the planner's model a run's stored screenshot, by its ID from `run_list`. Offered only when the model accepts images. |
 
-A planner turn has one page, in the browser of the run it opened last; opening another run moves it there. It closes when the turn ends. The planner's screenshots are kept like an agent's, as the planning session's, and the session keeps which runs it opened.
+The planner also opens web pages with `page_open` and a web address, in a browser of the planning session's own, under the chat's Internet Access, which the chat sets beside its model. A run's page it opens with `run_open` loads what it asks for under the run's Internet Access, not the chat's. A planner turn has one page, in the browser it opened last; opening another run, or a web page, moves it there. It closes when the turn ends. The planner's screenshots of a run's pages are kept like an agent's, as the planning session's, and the session keeps which runs it opened; a screenshot of a page in its own browser is shown to its model and not kept. Its chat's activity lists the hosts each of its page calls, in either browser, reached or was refused.
 
 ## Watching an Agent
 

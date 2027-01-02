@@ -46,7 +46,7 @@ curl -sS --max-time 5 https://refused.example/ 2>&1 | head -1
 	output := runSandboxedShell(t, curl, policy, script)
 	for _, want := range []string{
 		"app app=0", "other=7", "kingdom=7",
-		"Kingdom refused refused.example:80: it isn't in Allowed Hosts, and this run's Internet Access is Limited",
+		"Kingdom refused refused.example:80: it isn't in Allowed Hosts, and Internet Access is Limited",
 		"CONNECT tunnel failed, response 403",
 	} {
 		if !strings.Contains(output, want) {

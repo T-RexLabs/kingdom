@@ -69,7 +69,7 @@ func (p *Proxy) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	}
 	policy, err := p.Policy()
 	if err != nil {
-		http.Error(w, "Kingdom couldn't read what this run may reach: "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "Kingdom couldn't read what may be reached: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), setupTimeout)
@@ -145,7 +145,7 @@ func (p *Proxy) forward(w http.ResponseWriter, request *http.Request) {
 	}
 	policy, err := p.Policy()
 	if err != nil {
-		http.Error(w, "Kingdom couldn't read what this run may reach: "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "Kingdom couldn't read what may be reached: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), setupTimeout)

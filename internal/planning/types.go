@@ -29,6 +29,7 @@ type UpdateSessionInput struct {
 	TitleSource        *state.PlanningTextSource
 	Title              *string
 	ModelSelectionJSON *string
+	InternetAccess     *string
 }
 
 type CreateOperationInput struct {

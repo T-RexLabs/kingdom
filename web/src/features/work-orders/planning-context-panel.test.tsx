@@ -23,6 +23,7 @@ const session: PlanningSessionDetail = {
   conversation_state: "ready",
   project_root: "/project",
   model_selection: { model: "openai/gpt-5.6-luna" },
+  internet_access: "full",
   external_sources: [],
   created_at: "2026-09-30T10:00:00Z",
   updated_at: "2026-09-30T10:00:00Z",

@@ -6,8 +6,8 @@ import (
 	"fmt"
 )
 
-// NetworkHost is one host and port a run's tool call asked for, and what
-// became of it.
+// NetworkHost is one host and port a tool call asked for, and what became
+// of it. AttemptID is empty for a planner's call.
 type NetworkHost struct {
 	AttemptID, CallID  string
 	Host               string
@@ -29,12 +29,32 @@ func RunNetworkHosts(ctx context.Context, db *sql.DB, runID string) ([]NetworkHo
 	if err != nil {
 		return nil, fmt.Errorf("list run network hosts: %w", err)
 	}
+	return scanNetworkHosts(rows)
+}
+
+// PlanningNetworkHosts lists the hosts a planning session's planner's page
+// calls asked for, in its own browser and on the runs' pages it opened, by
+// call, refused first.
+func PlanningNetworkHosts(ctx context.Context, db *sql.DB, planningSessionID string) ([]NetworkHost, error) {
+	rows, err := db.QueryContext(ctx, `SELECT '', nh.call_id, nh.host, nh.port, nh.outcome, nh.reason, nh.allow_entry, nh.requests
+		FROM network_hosts nh
+		JOIN provider_requests pr ON pr.binding_id = nh.binding_id
+		JOIN planning_provider_invocations ppi ON ppi.planning_provider_invocation_id = pr.planning_invocation_id
+		WHERE ppi.planning_session_id = ?
+		ORDER BY nh.call_id, CASE nh.outcome WHEN 'refused' THEN 0 WHEN 'unreachable' THEN 1 ELSE 2 END, nh.host, nh.port`, planningSessionID)
+	if err != nil {
+		return nil, fmt.Errorf("list planning session network hosts: %w", err)
+	}
+	return scanNetworkHosts(rows)
+}
+
+func scanNetworkHosts(rows *sql.Rows) ([]NetworkHost, error) {
 	defer rows.Close()
 	hosts := []NetworkHost{}
 	for rows.Next() {
 		var host NetworkHost
 		if err := rows.Scan(&host.AttemptID, &host.CallID, &host.Host, &host.Port, &host.Outcome, &host.Reason, &host.AllowEntry, &host.Requests); err != nil {
-			return nil, fmt.Errorf("scan run network host: %w", err)
+			return nil, fmt.Errorf("scan network host: %w", err)
 		}
 		hosts = append(hosts, host)
 	}

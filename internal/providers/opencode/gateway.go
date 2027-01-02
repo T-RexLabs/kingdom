@@ -310,17 +310,13 @@ func (g *gateway) invokePage(ctx context.Context, raw json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	call := browserCall(owner, in.Tool, in.Input)
-	result, failure := agentbrowser.Result{}, error(nil)
-	if owner.Kind == providerrequest.OwnerPlanning && in.Tool == agenttools.PageOpen {
-		failure = errors.New("open a run's page with run_open")
-	} else {
-		result, failure = pages.Act(ctx, call)
-	}
+	result, failure := pages.Act(ctx, browserCall(owner, in.Tool, in.Input))
 	// A screenshot and the hosts the page asked for are kept with the
 	// receipt, so they exist exactly when their call completed.
 	keepWithReceipt := func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-		if capture := result.Capture; failure == nil && capture != nil {
+		// A page of the planner's own browser shows no run, so its screenshot
+		// is shown to the model and not kept as a run's evidence.
+		if capture := result.Capture; failure == nil && capture != nil && capture.RunID != "" {
 			if _, err := captures.Record(ctx, tx, captures.Shot{
 				GrantID: grant.ID, RunID: capture.RunID, Taker: taker(owner), MessageID: in.MessageID, CallID: in.CallID,
 				Address: capture.Address, Title: capture.Title, Width: capture.Width, Height: capture.Height, PNG: capture.PNG,
@@ -378,16 +374,20 @@ func (g *gateway) invokeRun(ctx context.Context, raw json.RawMessage) (any, erro
 		}
 		if failure == nil {
 			call := browserCall(owner, agenttools.PageOpen, open)
-			call.RunID = runID
+			call.Scope = agentbrowser.RunScope(runID)
 			var result agentbrowser.Result
 			result, failure = pages.Act(ctx, call)
 			text = result.Text
 			// The planning session keeps the runs it looked at, so it can
-			// show their Live Apps.
-			if failure == nil {
-				keepView = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
-					return runs.RecordView(ctx, tx, owner.PlanningSessionID, runID, now)
+			// show their Live Apps, and the hosts the page asked for.
+			opened := failure == nil
+			keepView = func(ctx context.Context, tx *sql.Tx, now time.Time) error {
+				if opened {
+					if err := runs.RecordView(ctx, tx, owner.PlanningSessionID, runID, now); err != nil {
+						return err
+					}
 				}
+				return providerrequest.RecordToolNetworkTx(ctx, tx, grant.ID, result.Network)
 			}
 		}
 	}
@@ -445,13 +445,18 @@ func (g *gateway) settle(ctx context.Context, identity providerexecution.Request
 	return failure
 }
 
-// browserCall is the browser call a page tool call makes: an attempt acts in
-// its own run, the planner's turn on the run it opened.
+// browserCall is a page call in its owner's browser. An attempt's pages are
+// in its run's; a planner opens web pages in its session's own browser, and
+// a run's page with run_open; its other calls act on the page it has open.
 func browserCall(owner providerrequest.OwnerRecord, tool string, input json.RawMessage) agentbrowser.Call {
 	if owner.Kind == providerrequest.OwnerPlanning {
-		return agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: owner.PlanningOperationID}, Tool: tool, Input: input}
+		call := agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: owner.PlanningOperationID}, Tool: tool, Input: input}
+		if tool == agenttools.PageOpen {
+			call.Scope = agentbrowser.PlanningScope(owner.PlanningSessionID)
+		}
+		return call
 	}
-	return agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: owner.AttemptID}, RunID: owner.RunID, Tool: tool, Input: input}
+	return agentbrowser.Call{Owner: agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: owner.AttemptID}, Scope: agentbrowser.RunScope(owner.RunID), Tool: tool, Input: input}
 }
 
 // taker is who took a screenshot, by the request's owner.

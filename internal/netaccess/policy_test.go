@@ -177,7 +177,7 @@ func TestRefusalNamesTheHostAndReason(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Host != "example.org" || refusal.Port != 443 {
 		t.Fatalf("Resolve returned %v, want a Refusal", err)
 	}
-	if got := err.Error(); got != "Kingdom refused example.org:443: it isn't in Allowed Hosts, and this run's Internet Access is Limited" {
+	if got := err.Error(); got != "Kingdom refused example.org:443: it isn't in Allowed Hosts, and Internet Access is Limited" {
 		t.Fatalf("refusal text = %q", got)
 	}
 }

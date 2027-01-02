@@ -599,7 +599,7 @@ func TestStockPlanningProfileIsOfferedItsTools(t *testing.T) {
 	if _, _, err := h.run("session-tools", "op-tools", "inv-tools", h.planningRequest("inv-tools", "op-tools", "TEXT:x")); err != nil {
 		t.Fatal(err)
 	}
-	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_press,page_read,page_resize,page_snapshot,page_type,read,run_list,run_open,showcase_publish" {
+	if offered := h.model.Calls()[0].Tools; strings.Join(offered, ",") != "glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_snapshot,page_type,read,run_list,run_open,showcase_publish" {
 		t.Fatalf("a planning profile must be offered only read tools, showcases and the run and page tools: %v", offered)
 	}
 }

@@ -848,6 +848,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planning-sessions/{id}/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the hosts a planning session's planner's page calls asked for and what became of each. */
+        get: operations["listPlanningSessionNetworkHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/planning-sessions/{id}/captures": {
         parameters: {
             query?: never;
@@ -3055,6 +3072,7 @@ export interface components {
         UpdatePlanningSessionRequest: {
             title?: string;
             model_selection?: components["schemas"]["PlanningAgentModelSelection"];
+            internet_access?: components["schemas"]["InternetAccess"];
         };
         PlanningSessionSummary: {
             planning_session_id: string;
@@ -3100,10 +3118,12 @@ export interface components {
          *       "model_selection": {
          *         "model": "provider/model-id",
          *         "thinking_effort": "low"
-         *       }
+         *       },
+         *       "internet_access": "full"
          *     }
          */
         PlanningSessionDetail: components["schemas"]["PlanningSessionSummary"] & {
+            internet_access: components["schemas"]["InternetAccess"];
             project_root: string;
             auto_title_eligible: boolean;
             model_selection: components["schemas"]["PlanningAgentModelSelection"];
@@ -3192,7 +3212,7 @@ export interface components {
         /** @enum {string} */
         RunPublishMode: "direct" | "git_worktree";
         /**
-         * @description What a run's agents reach on the network. `off` reaches nothing, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
+         * @description What a run's agents, or a planner chat, reach on the network. `off` reaches nothing, though Kingdom's own install step still reaches the package registries; `limited` reaches the package registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
          * @enum {string}
          */
         InternetAccess: "off" | "limited" | "full";
@@ -3483,7 +3503,8 @@ export interface components {
         };
         /** @description One host and port a tool call asked for, and what became of it. */
         NetworkHost: {
-            attempt_id: string;
+            /** @description The run attempt whose call it was; absent for a planner's call. */
+            attempt_id?: string;
             call_id: string;
             host: string;
             port: number;
@@ -6754,6 +6775,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShowcaseListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    listPlanningSessionNetworkHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PlanningSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session's network hosts, by tool call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkHostList"];
                 };
             };
             400: components["responses"]["BadRequestError"];

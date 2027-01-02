@@ -89,13 +89,12 @@ func (t *agentTab) networkSince(mark networkMark) []netaccess.Visit {
 var errNoPage = errors.New("no page is open")
 
 // noPage says how the owner opens a page: an agent with page_open, the
-// planner with run_open.
+// planner with page_open for a web page or run_open for a run's.
 func noPage(owner Owner) error {
-	open := "page_open"
 	if owner.Kind == OwnerPlanner {
-		open = "run_open"
+		return fmt.Errorf("%w: open a web page with page_open or a run's page with run_open first", errNoPage)
 	}
-	return fmt.Errorf("%w: open one with %s first", errNoPage, open)
+	return fmt.Errorf("%w: open one with page_open first", errNoPage)
 }
 
 // open returns the agent's tab in s, opening a new one if the agent has none

@@ -58,8 +58,10 @@ func insertPlanningSession(ctx context.Context, exec sqlExecutor, req CreatePlan
 		ContextSnapshotID:       nullableString(req.ContextSnapshotID),
 		ProjectRoot:             strings.TrimSpace(req.ProjectRoot),
 		ModelSelectionJSON:      strings.TrimSpace(req.ModelSelectionJSON),
-		CreatedAt:               strings.TrimSpace(req.CreatedAt),
-		UpdatedAt:               strings.TrimSpace(req.UpdatedAt),
+		// A new session starts with Full Internet Access, the column's default.
+		InternetAccess: "full",
+		CreatedAt:      strings.TrimSpace(req.CreatedAt),
+		UpdatedAt:      strings.TrimSpace(req.UpdatedAt),
 	}
 	if ref != nil {
 		row.Title = ""
@@ -205,6 +207,13 @@ func updatePlanningSession(ctx context.Context, exec sqlExecutor, req UpdatePlan
 	if req.ModelSelectionJSON != nil && strings.TrimSpace(*req.ModelSelectionJSON) == "" {
 		return fmt.Errorf("planning session model selection json is required")
 	}
+	if req.InternetAccess != nil {
+		switch *req.InternetAccess {
+		case "off", "limited", "full":
+		default:
+			return fmt.Errorf("invalid planning session internet access: %q", *req.InternetAccess)
+		}
+	}
 
 	builder := newUpdateBuilder("planning_sessions")
 	if req.TitleSource != nil {
@@ -251,6 +260,9 @@ func updatePlanningSession(ctx context.Context, exec sqlExecutor, req UpdatePlan
 	if modelSelectionJSON := trimOptionalString(req.ModelSelectionJSON); modelSelectionJSON != nil {
 		builder.Set("model_selection_json", *modelSelectionJSON)
 	}
+	if req.InternetAccess != nil {
+		builder.Set("internet_access", *req.InternetAccess)
+	}
 	builder.Set("updated_at", strings.TrimSpace(req.UpdatedAt))
 	builder.Where("planning_session_id = ?", strings.TrimSpace(req.PlanningSessionID))
 
@@ -267,7 +279,7 @@ func (s *PlanningStore) GetSession(ctx context.Context, planningSessionID string
 		`SELECT planning_session_id, title, title_state, lifecycle_state, conversation_state,
 		        active_leaf_message_id, current_operation_id, current_title_operation_id,
 		        current_draft_id, context_snapshot_id,
-		        project_root, model_selection_json, created_at, updated_at
+		        project_root, model_selection_json, internet_access, created_at, updated_at
 		 FROM planning_sessions
 		 WHERE planning_session_id = ?`,
 		strings.TrimSpace(planningSessionID),
@@ -325,7 +337,7 @@ func (s *PlanningStore) listSessionsPage(ctx context.Context, limit int, beforeU
 	query := `SELECT planning_session_id, title, title_state, lifecycle_state, conversation_state,
 		        active_leaf_message_id, current_operation_id, current_title_operation_id,
 		        current_draft_id, context_snapshot_id,
-		        project_root, model_selection_json, created_at, updated_at
+		        project_root, model_selection_json, internet_access, created_at, updated_at
 		 FROM planning_sessions`
 	args := make([]any, 0, 3)
 	if beforeID != "" {
@@ -371,7 +383,7 @@ func (s *PlanningStore) ListAutoTitleEligibleSessionsPage(ctx context.Context, a
 		`SELECT s.planning_session_id, s.title, s.title_state, s.lifecycle_state, s.conversation_state,
 		        s.active_leaf_message_id, s.current_operation_id, s.current_title_operation_id,
 		        s.current_draft_id, s.context_snapshot_id,
-		        s.project_root, s.model_selection_json, s.created_at, s.updated_at
+		        s.project_root, s.model_selection_json, s.internet_access, s.created_at, s.updated_at
 		 FROM planning_sessions s
 		 WHERE s.planning_session_id > ?
 		   AND s.title_state = ?
@@ -431,6 +443,7 @@ func scanPlanningSession(row scannable, dest *PlanningSession) error {
 		&contextSnapshotID,
 		&dest.ProjectRoot,
 		&dest.ModelSelectionJSON,
+		&dest.InternetAccess,
 		&dest.CreatedAt,
 		&dest.UpdatedAt,
 	); err != nil {

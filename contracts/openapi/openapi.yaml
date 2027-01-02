@@ -1118,6 +1118,29 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /planning-sessions/{id}/network:
+    get:
+      tags: [planning]
+      operationId: listPlanningSessionNetworkHosts
+      summary: List the hosts a planning session's planner's page calls asked for and what became of each.
+      parameters:
+        - $ref: "#/components/parameters/PlanningSessionId"
+      responses:
+        "200":
+          description: The session's network hosts, by tool call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkHostList"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /planning-sessions/{id}/captures:
     get:
       tags: [planning]
@@ -5155,6 +5178,8 @@ components:
           minLength: 1
         model_selection:
           $ref: "#/components/schemas/PlanningAgentModelSelection"
+        internet_access:
+          $ref: "#/components/schemas/InternetAccess"
 
     PlanningSessionSummary:
       type: object
@@ -5222,12 +5247,15 @@ components:
         model_selection:
           model: provider/model-id
           thinking_effort: low
+        internet_access: full
       allOf:
         - $ref: "#/components/schemas/PlanningSessionSummary"
         - type: object
           additionalProperties: false
-          required: [project_root, auto_title_eligible, model_selection, external_sources]
+          required: [project_root, auto_title_eligible, model_selection, internet_access, external_sources]
           properties:
+            internet_access:
+              $ref: "#/components/schemas/InternetAccess"
             project_root:
               type: string
               minLength: 1
@@ -5409,7 +5437,7 @@ components:
       enum: [off, limited, full]
       x-enum-varnames: [InternetAccessOff, InternetAccessLimited, InternetAccessFull]
       description: >-
-        What a run's agents reach on the network. `off` reaches nothing, though Kingdom's own
+        What a run's agents, or a planner chat, reach on the network. `off` reaches nothing, though Kingdom's own
         install step still reaches the package registries; `limited` reaches the package
         registries and the Allowed Hosts; `full` reaches every public host and the Allowed Hosts.
 
@@ -5899,10 +5927,12 @@ components:
     NetworkHost:
       type: object
       additionalProperties: false
-      required: [attempt_id, call_id, host, port, outcome, reason, allow_entry, requests]
+      required: [call_id, host, port, outcome, reason, allow_entry, requests]
       description: One host and port a tool call asked for, and what became of it.
       properties:
-        attempt_id: { type: string }
+        attempt_id:
+          type: string
+          description: The run attempt whose call it was; absent for a planner's call.
         call_id: { type: string }
         host: { type: string }
         port: { type: integer, minimum: 1, maximum: 65535 }

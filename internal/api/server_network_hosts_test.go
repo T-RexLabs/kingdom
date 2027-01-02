@@ -32,7 +32,7 @@ func TestServerListsARunsNetworkHosts(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Hosts) != 2 || list.Hosts[0].CallId != "call-1" || list.Hosts[0].AttemptId != "attempt-net" || list.Hosts[0].Host != "api.example.com" {
+	if len(list.Hosts) != 2 || list.Hosts[0].CallId != "call-1" || list.Hosts[0].AttemptId == nil || *list.Hosts[0].AttemptId != "attempt-net" || list.Hosts[0].Host != "api.example.com" {
 		t.Fatalf("hosts = %+v", list.Hosts)
 	}
 	if refused := list.Hosts[0]; refused.Outcome != gen.NetworkHostRefused || refused.AllowEntry != "api.example.com" || refused.Reason == "" {
@@ -40,5 +40,26 @@ func TestServerListsARunsNetworkHosts(t *testing.T) {
 	}
 	if response := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/runs/missing/network"}); response.Code != http.StatusNotFound {
 		t.Fatalf("a missing run answered %d", response.Code)
+	}
+}
+
+// A planning session's planner's hosts are listed by call, without an
+// attempt.
+func TestServerListsAPlanningSessionsNetworkHosts(t *testing.T) {
+	handler, db := newAPIServerForTest(t)
+	execShowcaseSeed(t, db,
+		`INSERT INTO planning_sessions(planning_session_id,title,title_state,lifecycle_state,conversation_state,project_root,model_selection_json,created_at,updated_at) VALUES('session-net','Plan','custom','active','processing','/project','{}','`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
+		`INSERT INTO planning_operations(operation_id,acp_run_id,planning_session_id,type,status,request_payload_json,created_at) VALUES('turn-net','acp-net','session-net','reply','running','{}','`+showcaseTestStamp+`')`,
+		`INSERT INTO planning_provider_invocations(planning_provider_invocation_id,planning_operation_id,planning_session_id,logical_session_id,provider_session_id,invocation_state,completion_mode,opened_at,created_at,updated_at) VALUES('inv-pnet','turn-net','session-net','conversation','session-pnet','open','server_response','`+showcaseTestStamp+`','`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
+		`INSERT INTO provider_requests(binding_id,planning_invocation_id,instance_id,generation,location,provider_session_id,profile_id,request_id,logical_session_id,lease_owner,lease_version,dispatch_issued_at,created_at) VALUES('binding-pnet','inv-pnet','instance','generation','/project','session-pnet','profile','request','conversation','worker',1,'`+showcaseTestStamp+`','`+showcaseTestStamp+`')`,
+		`INSERT INTO network_hosts(binding_id,message_id,call_id,host,port,outcome,reason,allow_entry,requests) VALUES('binding-pnet','m','call-web','sqlite.org',443,'reached','','',2)`,
+	)
+	response := performJSONRequest(t, handler, requestSpec{method: http.MethodGet, path: "/api/v1/planning-sessions/session-net/network"})
+	var list gen.NetworkHostList
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &list) != nil {
+		t.Fatalf("status %d: %s", response.Code, response.Body.String())
+	}
+	if len(list.Hosts) != 1 || list.Hosts[0].CallId != "call-web" || list.Hosts[0].AttemptId != nil || list.Hosts[0].Host != "sqlite.org" {
+		t.Fatalf("hosts = %+v", list.Hosts)
 	}
 }

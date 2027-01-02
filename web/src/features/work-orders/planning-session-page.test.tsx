@@ -32,6 +32,9 @@ const mockUsePlanningSession = vi.fn();
 const mockUsePlanningSessionDraft = vi.fn();
 const mockUseUpdatePlanningSessionTitle = vi.fn();
 const mockUseUpdatePlanningSessionModelSelection = vi.fn();
+const internetAccessMutate = vi.fn();
+const internetAccessRetry = vi.fn(() => Promise.resolve());
+let internetAccessState: { isPending: boolean; error: Error | null; hasPendingRecovery: boolean; variables?: { internetAccess: string } } = { isPending: false, error: null, hasPendingRecovery: false };
 const mockUseGeneratePlanningSessionTitle = vi.fn();
 const mockUseCreatePlanningOperation = vi.fn();
 const mockUsePlanningOperation = vi.fn();
@@ -73,6 +76,7 @@ vi.mock("@/api/hooks", () => ({
   usePlanningSessionDraft: (...args: unknown[]) => mockUsePlanningSessionDraft(...args),
   useUpdatePlanningSessionTitle: (...args: unknown[]) => mockUseUpdatePlanningSessionTitle(...args),
   useUpdatePlanningSessionModelSelection: (...args: unknown[]) => mockUseUpdatePlanningSessionModelSelection(...args),
+  useUpdatePlanningSessionInternetAccess: () => ({ mutate: internetAccessMutate, retryRecovery: internetAccessRetry, ...internetAccessState }),
   useGeneratePlanningSessionTitle: (...args: unknown[]) => mockUseGeneratePlanningSessionTitle(...args),
   useCreatePlanningOperation: (...args: unknown[]) => mockUseCreatePlanningOperation(...args),
   usePlanningOperation: (...args: unknown[]) => mockUsePlanningOperation(...args),
@@ -218,6 +222,7 @@ describe("PlanningSessionPage", () => {
           model: "github-copilot/gpt-5.4",
           thinking_effort: "medium",
         },
+        internet_access: "full",
       },
       error: null,
       refetch: refetchPlanningSession,
@@ -276,6 +281,35 @@ describe("PlanningSessionPage", () => {
   it("renders the planner thread content", () => {
     render(<PlanningSessionPage />);
     expect(screen.getByText("Planner Thread planning-session-1")).toBeInTheDocument();
+  });
+
+  it("sets the chat's Internet Access beside its model, and names a restricted level in the summary", async () => {
+    const user = userEvent.setup();
+    render(<PlanningSessionPage />);
+    await user.click(screen.getByLabelText("Planner model and internet access"));
+    const access = screen.getByRole("radiogroup", { name: "Internet Access" });
+    expect(within(access).getByRole("radio", { name: "Full" })).toHaveAttribute("aria-checked", "true");
+    expect(access).toHaveAccessibleDescription("This chat can open any public web page, plus your allowed hosts.");
+    await user.click(within(access).getByRole("radio", { name: "Limited" }));
+    expect(internetAccessMutate).toHaveBeenCalledWith(expect.objectContaining({ internetAccess: "limited" }));
+    expect(screen.getByLabelText("Planner model and internet access")).not.toHaveTextContent("Internet Access");
+  });
+
+  it("shows a pending level in the summary, and opens the settings with Retry when a save is unconfirmed", async () => {
+    internetAccessState = { isPending: true, error: null, hasPendingRecovery: false, variables: { internetAccess: "off" } };
+    const { unmount } = render(<PlanningSessionPage />);
+    expect(screen.getByLabelText("Planner model and internet access")).toHaveTextContent("Internet Access Off");
+    unmount();
+    internetAccessState = { isPending: false, error: null, hasPendingRecovery: true };
+    const user = userEvent.setup();
+    render(<PlanningSessionPage />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("A previous Internet Access save is unconfirmed.");
+    expect(within(screen.getByRole("radiogroup", { name: "Internet Access" })).getByRole("radio", { name: "Off" })).toBeDisabled();
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(internetAccessRetry).toHaveBeenCalled();
+    internetAccessState = { isPending: false, error: null, hasPendingRecovery: false };
   });
 
   it("shows Generate Plan button", () => {

@@ -137,6 +137,7 @@ func planningSessionDetailFromState(item state.PlanningSession, autoTitleEligibl
 		UpdatedAt:         summary.UpdatedAt,
 		ProjectRoot:       item.ProjectRoot,
 		ModelSelection:    modelSelection,
+		InternetAccess:    gen.InternetAccess(item.InternetAccess),
 		AutoTitleEligible: autoTitleEligible,
 	}
 	if summary.ActiveLeafMessageId != nil {

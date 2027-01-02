@@ -37,6 +37,7 @@ const session: PlanningSessionDetail = {
   updated_at: "2026-08-18T10:00:00Z",
   project_root: "/tmp/project",
   model_selection: { model: "github-copilot/gpt-5.4-mini" },
+  internet_access: "full",
   external_sources: [],
 };
 

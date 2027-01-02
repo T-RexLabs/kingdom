@@ -35,7 +35,8 @@ type Result struct {
 
 // Capture is a lossless screenshot of a page.
 type Capture struct {
-	// RunID is the run whose page it shows.
+	// RunID is the run whose page it shows, or empty for a page of a
+	// planner's own browser.
 	RunID         string
 	PNG           []byte
 	Width, Height int
@@ -48,10 +49,10 @@ type Capture struct {
 // run it opened.
 type Call struct {
 	Owner Owner
-	// RunID is the run whose page to act on: an attempt's own run, or the
-	// run a planner opens. A planner's call on the page it has open leaves
-	// it empty.
-	RunID string
+	// Scope is the browser to act in: an attempt's own run, the run a
+	// planner opens, or the planner's own browser for a web page. A
+	// planner's call on the page it has open leaves it empty.
+	Scope Scope
 	Tool  string
 	Input json.RawMessage
 }
@@ -98,7 +99,7 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 	if !current {
 		return Result{}, errors.New("this page closed while the call waited for it; open a page again")
 	}
-	page := &pageCall{m: m, runID: b.runID, browser: b, tab: t}
+	page := &pageCall{m: m, scope: b.scope, browser: b, tab: t}
 	since := t.networkMark()
 	result, err := act(ctx, page)
 	// What the page reached or was refused during the call is kept with it
@@ -118,22 +119,22 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 }
 
 // place returns the browser the call acts in, with the call marked in
-// progress, and the owner's tab in it. Opening a page in another run's
-// browser than the owner's page is in moves the page: the old one closes,
-// since an owner has one page. The move and the new tab happen in one step,
-// so calls that open pages in two runs at once leave one page.
+// progress, and the owner's tab in it. Opening a page in another browser
+// than the owner's page is in moves the page: the old one closes, since an
+// owner has one page. The move and the new tab happen in one step, so calls
+// that open pages in two browsers at once leave one page.
 func (m *Manager) place(call Call) (*runBrowser, *agentTab, error) {
 	m.mu.Lock()
 	current := m.pages[call.Owner]
-	runID := call.RunID
-	if runID == "" {
-		runID = current
+	scope := call.Scope
+	if scope == (Scope{}) {
+		scope = current
 	}
-	if runID == "" {
+	if !scope.valid() {
 		m.mu.Unlock()
 		return nil, nil, noPage(call.Owner)
 	}
-	b, err := m.acquireLocked(runID)
+	b, err := m.acquireLocked(scope)
 	if err != nil {
 		m.mu.Unlock()
 		return nil, nil, err
@@ -141,10 +142,10 @@ func (m *Manager) place(call Call) (*runBrowser, *agentTab, error) {
 	t := b.agentTab(call.Owner)
 	var left *runBrowser
 	if call.Tool == agenttools.PageOpen {
-		if current != "" && current != runID {
+		if current != (Scope{}) && current != scope {
 			left = m.browsers[current]
 		}
-		m.pages[call.Owner] = runID
+		m.pages[call.Owner] = scope
 	}
 	m.mu.Unlock()
 	if left != nil {
@@ -156,7 +157,7 @@ func (m *Manager) place(call Call) (*runBrowser, *agentTab, error) {
 // pageCall is one call's view of the agent's tab.
 type pageCall struct {
 	m       *Manager
-	runID   string
+	scope   Scope
 	browser *runBrowser
 	tab     *agentTab
 	// notes go at the top of the result.
@@ -305,6 +306,10 @@ func decodeInput(raw json.RawMessage, destination any) error {
 	return nil
 }
 
+// errNotARun is a planner's path or showcase in its own browser, which holds
+// no run.
+var errNotARun = errors.New("the planner's own browser opens web addresses; open a run's app or showcase with run_open")
+
 // checkURL accepts an absolute http or https address without a user name,
 // which loads as the run's Internet Access allows.
 func checkURL(address string) (string, error) {
@@ -328,7 +333,10 @@ func checkPath(path string) error {
 // openApp starts the run's preview if it does not run, and opens the app at
 // path.
 func (p *pageCall) openApp(ctx context.Context, path string) (Result, error) {
-	status, err := p.m.cfg.Previews.Serve(ctx, p.runID)
+	if p.scope.RunID == "" {
+		return Result{}, errNotARun
+	}
+	status, err := p.m.cfg.Previews.Serve(ctx, p.scope.RunID)
 	if err != nil {
 		return Result{}, appError(err)
 	}
@@ -365,7 +373,10 @@ const outputTail = 40
 // openShowcase opens the newest version of the run's showcase with the
 // title.
 func (p *pageCall) openShowcase(ctx context.Context, title string) (Result, error) {
-	showcases, err := p.m.cfg.Showcases.ForRun(ctx, p.runID)
+	if p.scope.RunID == "" {
+		return Result{}, errNotARun
+	}
+	showcases, err := p.m.cfg.Showcases.ForRun(ctx, p.scope.RunID)
 	if err != nil {
 		return Result{}, fmt.Errorf("list the run's showcases: %w", err)
 	}
@@ -484,13 +495,13 @@ func (p *pageCall) screenshot(ctx context.Context, options browserruntime.Screen
 	for _, note := range p.notes {
 		out.WriteString(note + "\n")
 	}
-	fmt.Fprintf(&out, "%s\nScreenshot of %s: %s, %d×%d.", untrustedNote, p.m.describe(ctx, p.runID, page), area, shot.Width, shot.Height)
+	fmt.Fprintf(&out, "%s\nScreenshot of %s: %s, %d×%d.", untrustedNote, p.m.describe(ctx, p.scope.RunID, page), area, shot.Width, shot.Height)
 	if shot.Cut {
 		out.WriteString(" It was larger than a screenshot may be, so this shows its top left only.")
 	}
 	out.WriteString("\n")
 	writeConsole(&out, tab)
-	return Result{Text: out.String(), Image: image, Capture: &Capture{RunID: p.runID, PNG: shot.PNG, Width: shot.Width, Height: shot.Height, Address: page.Address, Title: page.Title}}, nil
+	return Result{Text: out.String(), Image: image, Capture: &Capture{RunID: p.scope.RunID, PNG: shot.PNG, Width: shot.Width, Height: shot.Height, Address: page.Address, Title: page.Title}}, nil
 }
 
 // current is the agent's open page, reopened in a new browser if the last
@@ -521,7 +532,7 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 	for _, note := range p.notes {
 		out.WriteString(note + "\n")
 	}
-	fmt.Fprintf(&out, "%s\nPage: %s, %d×%d.\n", untrustedNote, p.m.describe(ctx, p.runID, page), p.tab.width, p.tab.height)
+	fmt.Fprintf(&out, "%s\nPage: %s, %d×%d.\n", untrustedNote, p.m.describe(ctx, p.scope.RunID, page), p.tab.width, p.tab.height)
 	writeConsole(&out, tab)
 	if !snapshot {
 		return Result{Text: out.String()}, nil

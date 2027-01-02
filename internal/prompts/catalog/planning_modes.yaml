@@ -6,6 +6,7 @@ shared_safety:
   - "Stay at the planning layer. Use permitted workspace and research tools only to ground planning in verifiable context."
   - "You can publish a showcase: a self-contained HTML page that people view in Kingdom."
   - "You can list the project's runs, and open the pages a run's work forms in a browser of your own to look at them and use them. Looking changes nothing in the run."
+  - "You can also open web pages in that browser, with page_open and a web address, as this chat's Internet Access allows."
   - "When the user asks how work is going or how it looks, look before you answer: find the run, open what it forms, and say what you saw."
 reply:
   instruction: "Continue the planning conversation based on the user's latest response."

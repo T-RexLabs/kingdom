@@ -11,7 +11,7 @@ import (
 // released it.
 type instance struct {
 	id            string
-	runID         string
+	scope         Scope
 	guardID       string
 	ownershipJSON string
 	// stateDir holds the browser's profile, home and scratch; it goes once
@@ -28,8 +28,8 @@ const (
 )
 
 func registerInstance(ctx context.Context, db *sql.DB, record instance, now time.Time) error {
-	if _, err := db.ExecContext(ctx, `INSERT INTO browser_instances(instance_id,run_id,guard_id,ownership_json,state_dir,started_at) VALUES (?,?,?,?,?,?)`,
-		record.id, record.runID, record.guardID, record.ownershipJSON, record.stateDir, now.UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO browser_instances(instance_id,run_id,planning_session_id,guard_id,ownership_json,state_dir,started_at) VALUES (?,?,?,?,?,?,?)`,
+		record.id, nullable(record.scope.RunID), nullable(record.scope.PlanningSessionID), record.guardID, record.ownershipJSON, record.stateDir, now.UTC().Format(time.RFC3339Nano)); err != nil {
 		return fmt.Errorf("record the browser: %w", err)
 	}
 	return nil
@@ -46,7 +46,7 @@ func closeInstance(ctx context.Context, db *sql.DB, id string, basis closure, no
 }
 
 func openInstances(ctx context.Context, db *sql.DB) ([]instance, error) {
-	rows, err := db.QueryContext(ctx, `SELECT instance_id,run_id,guard_id,ownership_json,state_dir FROM browser_instances WHERE quiescent_at IS NULL ORDER BY instance_id`)
+	rows, err := db.QueryContext(ctx, `SELECT instance_id,COALESCE(run_id,''),COALESCE(planning_session_id,''),guard_id,ownership_json,state_dir FROM browser_instances WHERE quiescent_at IS NULL ORDER BY instance_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list open browsers: %w", err)
 	}
@@ -54,10 +54,18 @@ func openInstances(ctx context.Context, db *sql.DB) ([]instance, error) {
 	var instances []instance
 	for rows.Next() {
 		var record instance
-		if err := rows.Scan(&record.id, &record.runID, &record.guardID, &record.ownershipJSON, &record.stateDir); err != nil {
+		if err := rows.Scan(&record.id, &record.scope.RunID, &record.scope.PlanningSessionID, &record.guardID, &record.ownershipJSON, &record.stateDir); err != nil {
 			return nil, err
 		}
 		instances = append(instances, record)
 	}
 	return instances, rows.Err()
+}
+
+// nullable stores an empty scope field as NULL.
+func nullable(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
 }

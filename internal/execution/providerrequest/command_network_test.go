@@ -77,3 +77,16 @@ func TestRunSetupNetworkFollowsTheRun(t *testing.T) {
 		t.Fatal("setup network without a run")
 	}
 }
+
+func TestPlanningNetworkFollowsTheSession(t *testing.T) {
+	db, _, now := fixture(t, OwnerPlanning)
+	execSQL(t, db, `UPDATE planning_sessions SET internet_access='limited' WHERE planning_session_id='plan'`)
+	execSQL(t, db, `INSERT INTO allowed_hosts(host,created_at) VALUES('docs.example.com',?)`, now.Format(time.RFC3339))
+	policy, err := NewAuthority(db, nil).WithKingdomPorts(47991).PlanningNetwork(t.Context(), "plan")
+	if err != nil || policy.Level != netaccess.Limited || len(policy.Allowed) != 1 || !slices.Equal(policy.KingdomPorts, []int{47991}) {
+		t.Fatalf("planning network = %#v, %v", policy, err)
+	}
+	if _, err := NewAuthority(db, nil).PlanningNetwork(t.Context(), "unknown"); err == nil {
+		t.Fatal("a network for no session")
+	}
+}

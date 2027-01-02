@@ -3,9 +3,13 @@ import {
   usePlanningOperation,
   usePlanningSession,
   usePlanningSessionDraft,
+  useUpdatePlanningSessionInternetAccess,
   useUpdatePlanningSessionModelSelection,
   useUpdatePlanningSessionTitle,
 } from "@/api/hooks";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { fieldLabelClass } from "@/components/ui/field-styles";
+import { internetAccessOptions, type InternetAccess } from "@/features/network/internet-access";
 import { PreviewToggle } from "@/features/preview/preview-toggle";
 import { apiFetch } from "@/api/client";
 import { IssuePicker, type IssueSelection } from "@/features/connections/issue-picker";
@@ -14,7 +18,7 @@ import { usePlanningSourceWrites } from "./use-planning-source-writes";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { usePlanningMutationJournal } from "./use-planning-mutation-journal";
 import { ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ModelSelectField } from "./model-select-field";
 import { getPlanningSessionDisplayTitleValue, hasPlaceholderTitle } from "./planning-session-title";
 import { ThinkingEffortField } from "./thinking-effort-field";
@@ -42,6 +46,12 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { useThemeCopy } from "@/theme";
 import { normalizeThinkingEffortSelection } from "./provider-model-selection";
 
+const plannerInternetAccessNotes: Record<InternetAccess, string> = {
+  full: "This chat can open any public web page, plus your allowed hosts.",
+  limited: "This chat opens only your allowed hosts.",
+  off: "This chat opens no web pages outside Kingdom.",
+};
+
 export function PlanningSessionPage() {
   const { sessionId } = useParams({ from: "/work-orders/planning/$sessionId" });
   const { show_plan: showPlanParam } = useSearch({ from: "/work-orders/planning/$sessionId" });
@@ -57,6 +67,8 @@ export function PlanningSessionPage() {
   const externalSources = session?.external_sources ?? [];
   const updateTitle = useUpdatePlanningSessionTitle(sessionId);
   const updateModelSelection = useUpdatePlanningSessionModelSelection(sessionId);
+  const updateInternetAccess = useUpdatePlanningSessionInternetAccess(sessionId);
+  const internetAccessId = useId();
   const recoverableAttachSource = usePlanningMutationJournal(
     "planning-attach-source",
     (intake: IssueSelection["intake"], key) => apiFetch(`/planning-sessions/${sessionId}/external-sources`, {
@@ -465,8 +477,10 @@ export function PlanningSessionPage() {
 	const visibleDisplayTitle = getPlanningSessionDisplayTitleValue(displayTitle, "New session");
 	const isPlaceholderHeaderTitle = Boolean(session) && hasPlaceholderTitle(session) && displayTitle.trim().length === 0;
 
-  const modelControls = <details className="mt-3 text-xs text-foreground-muted" open={modelError || modelRecoveryPending ? true : undefined}>
-    <summary aria-label="Planner model settings" className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md py-1.5 pr-2 hover:text-foreground">{selectedModel?.model_name ?? (model || "Choose Planner Model")}{thinkingEffort ? ` · ${thinkingEffort}` : ""}<ChevronDown className="h-3 w-3" /></summary>
+  const internetAccess = updateInternetAccess.isPending && updateInternetAccess.variables ? updateInternetAccess.variables.internetAccess : session.internet_access;
+  const internetAccessFailed = updateInternetAccess.error || updateInternetAccess.hasPendingRecovery;
+  const modelControls = <details className="mt-3 text-xs text-foreground-muted" open={modelError || modelRecoveryPending || internetAccessFailed ? true : undefined}>
+    <summary aria-label="Planner model and internet access" className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md py-1.5 pr-2 hover:text-foreground">{selectedModel?.model_name ?? (model || "Choose Planner Model")}{thinkingEffort ? ` · ${thinkingEffort}` : ""}{internetAccess !== "full" ? ` · Internet Access ${internetAccess === "off" ? "Off" : "Limited"}` : ""}<ChevronDown className="h-3 w-3" /></summary>
         <div className="space-y-3 border-t border-border/60 pt-3">
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-full">
@@ -516,6 +530,29 @@ export function PlanningSessionPage() {
               />
             </div>
 
+          </div>
+          <div className="space-y-1.5">
+            <span id={`${internetAccessId}-label`} className={fieldLabelClass}>Internet Access</span>
+            <SegmentedControl
+              labelledBy={`${internetAccessId}-label`}
+              describedBy={`${internetAccessId}-note`}
+              value={internetAccess}
+              options={internetAccessOptions}
+              disabled={updateInternetAccess.isPending || updateInternetAccess.hasPendingRecovery}
+              onChange={(next: InternetAccess) => updateInternetAccess.mutate({ internetAccess: next, key: newIdempotencyKey("planner-internet-access") })}
+              className="max-w-sm"
+            />
+            <p id={`${internetAccessId}-note`}>{plannerInternetAccessNotes[internetAccess]}</p>
+            {internetAccessFailed ? (
+              <div role="alert" className="flex items-center gap-2 rounded-md border border-status-failed/30 bg-status-failed/10 px-2 py-1 text-status-failed">
+                <span className="truncate">{updateInternetAccess.error ? `Couldn’t save Internet Access: ${updateInternetAccess.error.message}` : "A previous Internet Access save is unconfirmed."}</span>
+                {updateInternetAccess.hasPendingRecovery && (
+                  <button type="button" className="ui-button ui-button--outline ml-auto rounded border border-status-failed/40 bg-status-failed/15 px-2 py-0.5 font-medium hover:bg-status-failed/25" onClick={() => void updateInternetAccess.retryRecovery().catch(() => undefined)}>
+                    Retry
+                  </button>
+                )}
+              </div>
+            ) : null}
           </div>
           {(hasModelSelectionChanges && modelError) || modelRecoveryPending ? (
             <div

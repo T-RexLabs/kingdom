@@ -6,6 +6,7 @@ import type { AcpRun, AcpRunEvent, PlanningMessage, PlanningSessionDetail } from
 import { subscribeSSE } from "@/lib/sse-stream";
 import { parseActivityEvent } from "@/features/activity/activity-view";
 import { isPageCallFinished, isScreenshotTaken } from "@/features/activity/activity-capture-model";
+import { isNetworkCallEnded } from "@/features/activity/activity-network-model";
 import { isShowcasePublished } from "@/features/preview/preview-model";
 import {
   buildPlannerOperationState,
@@ -359,6 +360,7 @@ export function refreshPlannerSurfaces(
   const sessionId = operation.planning_session_id;
   if (isShowcasePublished(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.showcases(sessionId), exact: true });
   if (isScreenshotTaken(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.captures(sessionId), exact: true });
+  if (isNetworkCallEnded(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.network(sessionId), exact: true });
   // The planner opens a run's page with run_open, which the session keeps.
   const openedRun = item.kind === "tool" && item.toolName === "run_open" && item.toolStatus === "completed";
   if (openedRun || isPageCallFinished(item)) void queryClient.invalidateQueries({ queryKey: plannerKeys.runs(sessionId), exact: true });
@@ -405,7 +407,7 @@ export function patchPlannerTerminalCaches(
   void queryClient.invalidateQueries({ queryKey: plannerKeys.listPrefix() });
   // A missed publish or screenshot event still shows once the turn has
   // ended, and the planner's page in a run's browser closes with it.
-  for (const key of [plannerKeys.showcases, plannerKeys.captures, plannerKeys.runs]) {
+  for (const key of [plannerKeys.showcases, plannerKeys.captures, plannerKeys.network, plannerKeys.runs]) {
     void queryClient.invalidateQueries({ queryKey: key(operation.planning_session_id), exact: true });
   }
 }
