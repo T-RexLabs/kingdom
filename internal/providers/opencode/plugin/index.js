@@ -136,7 +136,7 @@ const RUN_TOOLS = [
     name: "open",
     permission: "runs",
     description:
-      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. This browser reaches only the run's app and showcases. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
+      "Open a page of a run's app in a browser of your own, or one of the run's showcases; the page tools then act on this page. The app is the dev server the run's folder declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers, for a finished run too while its folder is there. Looking changes nothing in the run, though the app may keep what you do in it, as a person's use would. What the page loads from the internet loads as that run's Internet Access allows. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {

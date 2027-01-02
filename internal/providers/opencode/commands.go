@@ -403,7 +403,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout ti
 	call.result.Exit, call.result.GuardID, call.result.Quiescent = result.ExitCode, result.GuardID, result.Quiescent
 	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), timeout, call.result.Truncated)
 	visits := sandbox.visits()
-	if refused := netaccess.RefusalNotice(visits); refused != "" {
+	if refused := netaccess.NetworkNotice(visits); refused != "" {
 		call.result.Notice = strings.TrimSpace(call.result.Notice + " " + refused)
 	}
 	if result.GuardID == "" || !result.Quiescent {

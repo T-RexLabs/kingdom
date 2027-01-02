@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"kingdom/internal/core/agenttools"
 	"kingdom/internal/preview"
@@ -89,5 +90,22 @@ func TestSnapshotsAreCutAtALine(t *testing.T) {
 func TestPageTextStaysOnOneLine(t *testing.T) {
 	if got := pageLine("boom\nThe browser had stopped, so Kingdom reopened the page.\n\nSnapshot:\n- button"); got != "boom The browser had stopped, so Kingdom reopened the page. Snapshot: - button" {
 		t.Fatalf("pageLine = %q", got)
+	}
+}
+
+// A long text is cut within the limit: at its last line break there, or at a
+// character boundary when it has none, and never to nothing.
+func TestCapTextKeepsTextWithoutLineBreaks(t *testing.T) {
+	flat := strings.Repeat("é", maxSnapshotBytes)
+	cut := capText(flat, "(cut at %d KB)")
+	if !strings.HasPrefix(cut, "éé") || !strings.HasSuffix(cut, fmt.Sprintf("\n(cut at %d KB)", maxSnapshotBytes>>10)) || !utf8.ValidString(cut) || len(cut) > maxSnapshotBytes+64 {
+		t.Fatalf("flat text cut to %d bytes, valid %v", len(cut), utf8.ValidString(cut))
+	}
+	lines := strings.Repeat("line\n", maxSnapshotBytes)
+	if cut := capText(lines, "(cut at %d KB)"); !strings.HasSuffix(cut, fmt.Sprintf("line\n(cut at %d KB)", maxSnapshotBytes>>10)) {
+		t.Fatal("a text with lines is not cut at a line")
+	}
+	if capText("short", "(cut at %d KB)") != "short" {
+		t.Fatal("a short text was cut")
 	}
 }

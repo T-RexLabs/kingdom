@@ -9,17 +9,24 @@ import (
 
 // readableTextScript returns the page's main content as a person sees it,
 // laid out by the browser, then the links in it. The main content is the
-// page's main landmark or article, or its body without navigation, headers,
-// footers and asides.
+// page's main landmark, its one article, or else its body without the page's
+// own navigation, banner, footer and asides; a section's header stays. The
+// page is never changed.
 const readableTextScript = `(() => {
-  const main = document.querySelector('main, [role="main"], article');
+  const articles = document.querySelectorAll("article");
+  const main = document.querySelector('main, [role="main"]') || (articles.length === 1 ? articles[0] : null);
   const root = main || document.body;
   if (!root) return "";
-  const skip = main ? [] : [...root.querySelectorAll('nav, header, footer, aside, [role="navigation"], [role="banner"], [role="contentinfo"]')];
-  const saved = skip.map((element) => [element, element.style.display]);
-  skip.forEach((element) => { element.style.display = "none"; });
-  const text = root.innerText.replace(/\n{3,}/g, "\n\n").trim();
-  saved.forEach(([element, display]) => { element.style.display = display; });
+  const pagePart = 'body > nav, body > header, body > footer, body > aside, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"]';
+  const skip = main ? [] : [...root.querySelectorAll(pagePart)];
+  // The page's own parts are taken out of the text read, so the page is
+  // never changed.
+  let text = root.innerText;
+  for (const element of skip) {
+    const part = element.innerText.trim();
+    if (part) text = text.replace(part, "");
+  }
+  text = text.replace(/\n{3,}/g, "\n\n").trim();
   const links = [];
   const seen = new Set();
   for (const a of root.querySelectorAll("a[href]")) {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"kingdom/internal/browserruntime"
 	"kingdom/internal/captures"
@@ -98,8 +99,18 @@ func (m *Manager) Act(ctx context.Context, call Call) (Result, error) {
 		return Result{}, errors.New("this page closed while the call waited for it; open a page again")
 	}
 	page := &pageCall{m: m, runID: b.runID, browser: b, tab: t}
+	since := t.networkMark()
 	result, err := act(ctx, page)
-	result.Network = page.network
+	// What the page reached or was refused during the call is kept with it
+	// and told to the agent, whether the call succeeded or not.
+	result.Network = t.networkSince(since)
+	if notice := netaccess.NetworkNotice(result.Network); notice != "" {
+		if err != nil {
+			err = fmt.Errorf("%w. %s", err, notice)
+		} else {
+			result.Text += notice + "\n"
+		}
+	}
 	if errors.Is(err, browserruntime.ErrStopped) {
 		return Result{}, errors.New("the browser stopped during this call; call the tool again to use a new one")
 	}
@@ -150,8 +161,6 @@ type pageCall struct {
 	tab     *agentTab
 	// notes go at the top of the result.
 	notes []string
-	// network is what the page reached or was refused during the call.
-	network []netaccess.Visit
 }
 
 type action func(context.Context, *pageCall) (Result, error)
@@ -385,11 +394,6 @@ func (p *pageCall) navigate(ctx context.Context, address string) (Result, error)
 		return Result{}, err
 	}
 	if err := tab.Navigate(ctx, address); err != nil {
-		// A page Kingdom refused fails to load; the agent is told why.
-		p.network = append(p.network, s.egress.visits(tab.RequestedHosts())...)
-		if refused := netaccess.RefusalNotice(p.network); refused != "" {
-			return Result{}, fmt.Errorf("%w. %s", err, refused)
-		}
 		return Result{}, err
 	}
 	return p.report(ctx, tab, true)
@@ -513,15 +517,9 @@ func (p *pageCall) report(ctx context.Context, tab *browserruntime.Tab, snapshot
 		return Result{}, err
 	}
 	p.shown(tab, page)
-	if p.tab.session != nil {
-		p.network = append(p.network, p.tab.session.egress.visits(tab.RequestedHosts())...)
-	}
 	var out strings.Builder
 	for _, note := range p.notes {
 		out.WriteString(note + "\n")
-	}
-	if refused := netaccess.RefusalNotice(p.network); refused != "" {
-		out.WriteString(refused + "\n")
 	}
 	fmt.Fprintf(&out, "%s\nPage: %s, %d×%d.\n", untrustedNote, p.m.describe(ctx, p.runID, page), p.tab.width, p.tab.height)
 	writeConsole(&out, tab)
@@ -567,7 +565,6 @@ func pageLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// capSnapshot cuts a snapshot at a line within maxSnapshotBytes, and says so.
 // read returns the agent's open page as text, capped like a snapshot.
 func (p *pageCall) read(ctx context.Context) (Result, error) {
 	tab, reopened, err := p.current(ctx)
@@ -585,19 +582,31 @@ func (p *pageCall) read(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if len(text) > maxSnapshotBytes {
-		text = text[:strings.LastIndexByte(text[:maxSnapshotBytes], '\n')+1] + fmt.Sprintf("(The text was cut at %d KB.)\n", maxSnapshotBytes>>10)
-	}
-	result.Text += "Text:\n" + text + "\n"
+	result.Text += "Text:\n" + capText(text, "(The text was cut at %d KB.)\n") + "\n"
 	return result, nil
 }
 
+// capSnapshot cuts a snapshot at a line within maxSnapshotBytes, and says so.
 func capSnapshot(tree string) string {
-	if len(tree) <= maxSnapshotBytes {
-		return tree
+	return capText(tree, "(The snapshot was cut at %d KB. Resize the page or open a narrower path to see the rest.)\n")
+}
+
+// capText cuts text within maxSnapshotBytes, at its last line break there,
+// or at a character boundary when it has none, and adds note, which takes the
+// limit in KB.
+func capText(text, note string) string {
+	if len(text) <= maxSnapshotBytes {
+		return text
 	}
-	cut := strings.LastIndexByte(tree[:maxSnapshotBytes], '\n') + 1
-	return tree[:cut] + fmt.Sprintf("(The snapshot was cut at %d KB. Resize the page or open a narrower path to see the rest.)\n", maxSnapshotBytes>>10)
+	cut := strings.LastIndexByte(text[:maxSnapshotBytes], '\n') + 1
+	if cut == 0 {
+		for cut = maxSnapshotBytes; cut > 0 && !utf8.RuneStart(text[cut]); cut-- {
+		}
+		text = text[:cut] + "\n"
+	} else {
+		text = text[:cut]
+	}
+	return text + fmt.Sprintf(note, maxSnapshotBytes>>10)
 }
 
 // describe names a page the way the agent asked for it: a path of the run's

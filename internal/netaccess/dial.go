@@ -38,9 +38,9 @@ func (d Dialer) Resolve(ctx context.Context, policy Policy, host string, port in
 		return decision, nil, &Refusal{Host: host, Port: port, Reason: decision.Reason, Entry: decision.Entry}
 	}
 	var addresses []netip.Addr
-	if addr, err := netip.ParseAddr(requestName(host)); err == nil {
+	if addr, err := netip.ParseAddr(RequestName(host)); err == nil {
 		addresses = []netip.Addr{addr}
-	} else if name := requestName(host); name == "localhost" {
+	} else if name := RequestName(host); name == "localhost" {
 		// An app may listen on either loopback address.
 		addresses = []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.IPv6Loopback()}
 	} else {
@@ -101,10 +101,10 @@ func checkAddress(policy Policy, decision Decision, host string, address netip.A
 			return "it's Kingdom's own port", ""
 		}
 		if !decision.PortListed {
-			return "it resolves to this machine: add it to Allowed Hosts with its port", allowEntry(net.JoinHostPort(requestName(host), strconv.Itoa(port)))
+			return "it resolves to this machine: add it to Allowed Hosts with its port", allowEntry(net.JoinHostPort(RequestName(host), strconv.Itoa(port)))
 		}
 	case !publicAddress(address) && !decision.Listed:
-		return "it resolves to a private address: add it to Allowed Hosts", allowEntry(requestName(host))
+		return "it resolves to a private address: add it to Allowed Hosts", allowEntry(RequestName(host))
 	}
 	return "", ""
 }
