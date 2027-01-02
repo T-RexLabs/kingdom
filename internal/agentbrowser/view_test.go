@@ -11,14 +11,14 @@ import (
 )
 
 // next waits for the viewer's next change.
-func next(t *testing.T, viewer *Viewer) (*FrameView, *PageView, bool) {
+func next(t *testing.T, viewer *Viewer) Update {
 	t.Helper()
 	select {
 	case <-viewer.Changes():
 		return viewer.Take()
 	case <-time.After(10 * time.Second):
 		t.Fatal("the viewer saw nothing")
-		return nil, nil, false
+		return Update{}
 	}
 }
 
@@ -26,8 +26,8 @@ func next(t *testing.T, viewer *Viewer) (*FrameView, *PageView, bool) {
 func waitFrame(t *testing.T, viewer *Viewer) *FrameView {
 	t.Helper()
 	for {
-		if frame, _, _ := next(t, viewer); frame != nil {
-			return frame
+		if update := next(t, viewer); update.Frame != nil {
+			return update.Frame
 		}
 	}
 }
@@ -50,7 +50,7 @@ func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	_, page, _ := next(t, first)
+	page := next(t, first).Page
 	if page == nil || page.Address != f.app+"/" || page.Title != "Home" || page.Width != 1280 {
 		t.Fatalf("page %+v", page)
 	}
@@ -59,12 +59,36 @@ func TestWatchingAnAgentShowsItsPageAndFrames(t *testing.T) {
 	}
 	waitFrame(t, second)
 	f.mustAct(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": refOf(t, home, refOfLink)})
+	// The click shows where it landed before the page it led to.
+	var pointer *PointerView
 	for {
-		if _, page, _ := next(t, first); page != nil {
+		update := next(t, first)
+		if update.Pointer != nil {
+			pointer = update.Pointer
+		}
+		if page := update.Page; page != nil {
 			if page.Address != f.app+"/about" || page.Title != "About" {
 				t.Fatalf("page after the click %+v", page)
 			}
 			break
+		}
+	}
+	if pointer == nil || pointer.Action != PointerClick || pointer.Box.Empty() {
+		t.Fatalf("the click's pointer %+v", pointer)
+	}
+	// A click that fails shows nothing.
+	if _, err := f.act(t, "attempt_1", agenttools.PageClick, map[string]string{"ref": "e999999"}); err == nil {
+		t.Fatal("a click on a ref of no snapshot succeeded")
+	}
+	deadline := time.After(time.Second)
+	for waiting := true; waiting; {
+		select {
+		case <-first.Changes():
+			if update := first.Take(); update.Pointer != nil {
+				t.Fatalf("a failed click showed a pointer %+v", update.Pointer)
+			}
+		case <-deadline:
+			waiting = false
 		}
 	}
 	status := f.manager.Status("run_1")
@@ -106,7 +130,7 @@ func TestWatchingEndsWhenTheAgentsAttemptEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		if _, _, closed := next(t, viewer); closed {
+		if next(t, viewer).Closed {
 			break
 		}
 	}

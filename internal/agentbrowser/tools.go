@@ -225,7 +225,13 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 			return nil, err
 		}
 		return func(ctx context.Context, p *pageCall) (Result, error) {
-			return p.onPageRefs(ctx, func(ctx context.Context, tab *browserruntime.Tab) error { return tab.Click(ctx, in.Ref) })
+			return p.onPageRefs(ctx, func(ctx context.Context, tab *browserruntime.Tab) error {
+				box, err := tab.Click(ctx, in.Ref)
+				if err == nil {
+					p.point(PointerClick, box)
+				}
+				return err
+			})
 		}, nil
 	case agenttools.PageType:
 		var in struct {
@@ -238,7 +244,11 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 		}
 		return func(ctx context.Context, p *pageCall) (Result, error) {
 			return p.onPageRefs(ctx, func(ctx context.Context, tab *browserruntime.Tab) error {
-				return tab.Type(ctx, in.Ref, in.Text, in.Submit)
+				box, err := tab.Type(ctx, in.Ref, in.Text, in.Submit)
+				if err == nil {
+					p.point(PointerType, box)
+				}
+				return err
 			})
 		}, nil
 	case agenttools.PagePress:
@@ -249,7 +259,13 @@ func parseAction(tool string, raw json.RawMessage) (action, error) {
 			return nil, err
 		}
 		return func(ctx context.Context, p *pageCall) (Result, error) {
-			return p.onPage(ctx, func(ctx context.Context, tab *browserruntime.Tab) error { return tab.Press(ctx, in.Key) })
+			return p.onPage(ctx, func(ctx context.Context, tab *browserruntime.Tab) error {
+				box, err := tab.Press(ctx, in.Key)
+				if err == nil {
+					p.point(PointerPress, box)
+				}
+				return err
+			})
 		}, nil
 	case agenttools.PageResize:
 		var in struct {
@@ -424,6 +440,12 @@ func (p *pageCall) onPage(ctx context.Context, do func(context.Context, *browser
 		return Result{}, err
 	}
 	return p.report(ctx, tab, true)
+}
+
+// point shows the people watching the page where the call acted, before the
+// page it led to. Only an action that took place is shown.
+func (p *pageCall) point(action string, box browserruntime.Box) {
+	p.tab.views.point(PointerView{Action: action, Box: box})
 }
 
 // onPageRefs is onPage for an action that names an element by a ref of the

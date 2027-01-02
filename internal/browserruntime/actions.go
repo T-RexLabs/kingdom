@@ -28,9 +28,11 @@ const (
 )
 
 // Click clicks the middle of the element that ref names, as a person would:
-// the element scrolls into view and receives a real mouse click.
-func (t *Tab) Click(ctx context.Context, ref string) error {
-	return t.do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+// the element scrolls into view and receives a real mouse click. It returns
+// where the element was.
+func (t *Tab) Click(ctx context.Context, ref string) (Box, error) {
+	var box Box
+	err := t.do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
 		id, err := t.element(ctx, target, ref)
 		if err != nil {
 			return err
@@ -38,12 +40,11 @@ func (t *Tab) Click(ctx context.Context, ref string) error {
 		if _, err := cdp.Call(ctx, target, dom.ScrollIntoViewIfNeeded, dom.ScrollIntoViewIfNeededParams{BackendNodeID: id}); err != nil {
 			return fmt.Errorf("scroll to %s: %w", ref, err)
 		}
-		quads, err := cdp.Call(ctx, target, dom.GetContentQuads, dom.GetContentQuadsParams{BackendNodeID: id})
-		if err != nil || len(quads.Quads) == 0 || len(quads.Quads[0]) != 8 {
+		box = elementBox(ctx, target, id)
+		if box.Empty() {
 			return fmt.Errorf("the element of %s is not visible", ref)
 		}
-		quad := quads.Quads[0]
-		x, y := (quad[0]+quad[2]+quad[4]+quad[6])/4, (quad[1]+quad[3]+quad[5]+quad[7])/4
+		x, y := box.X+box.Width/2, box.Y+box.Height/2
 		for _, event := range []input.DispatchMouseEventParams{
 			{Type: input.DispatchMouseEventTypeMouseMoved, X: x, Y: y},
 			{Type: input.DispatchMouseEventTypeMousePressed, X: x, Y: y, Button: input.MouseButtonLeft, Buttons: 1, ClickCount: 1},
@@ -55,6 +56,7 @@ func (t *Tab) Click(ctx context.Context, ref string) error {
 		}
 		return nil
 	}))
+	return box, err
 }
 
 // selectContents selects what an element holds, so typed text replaces it.
@@ -69,9 +71,10 @@ const selectContents = `function () {
 
 // Type replaces the text of the field that ref names with text, as a person
 // who selects the field's contents and types would. With submit it then
-// presses Enter.
-func (t *Tab) Type(ctx context.Context, ref, text string, submit bool) error {
-	return t.do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+// presses Enter. It returns where the field was.
+func (t *Tab) Type(ctx context.Context, ref, text string, submit bool) (Box, error) {
+	var box Box
+	err := t.do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
 		id, err := t.element(ctx, target, ref)
 		if err != nil {
 			return err
@@ -79,6 +82,7 @@ func (t *Tab) Type(ctx context.Context, ref, text string, submit bool) error {
 		if _, err := cdp.Call(ctx, target, dom.Focus, dom.FocusParams{BackendNodeID: id}); err != nil {
 			return fmt.Errorf("focus %s: %w", ref, err)
 		}
+		box = elementBox(ctx, target, id)
 		if err := callOn(ctx, target, id, selectContents); err != nil {
 			return fmt.Errorf("select the text of %s: %w", ref, err)
 		}
@@ -90,6 +94,7 @@ func (t *Tab) Type(ctx context.Context, ref, text string, submit bool) error {
 		}
 		return err
 	}))
+	return box, err
 }
 
 // keyNames maps the names of keys that type no character, such as "Enter",
@@ -105,17 +110,26 @@ var keyNames = func() map[string]rune {
 }()
 
 // Press presses one key on the focused element: a character such as "a", or
-// a key name such as "Enter", "Tab", "Escape" or "ArrowDown".
-func (t *Tab) Press(ctx context.Context, key string) error {
+// a key name such as "Enter", "Tab", "Escape" or "ArrowDown". It returns
+// where the focused element was once the key was pressed, or none.
+func (t *Tab) Press(ctx context.Context, key string) (Box, error) {
 	r, ok := keyNames[key]
 	if !ok {
 		first, size := utf8.DecodeRuneInString(key)
 		if size == 0 || size != len(key) {
-			return fmt.Errorf("unknown key %q", key)
+			return Box{}, fmt.Errorf("unknown key %q", key)
 		}
 		r = first
 	}
-	return t.do(ctx, chromedp.KeyEvent(string(r)))
+	var box Box
+	err := t.do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+		if _, err := chromedp.KeyEvent(string(r))(ctx, target); err != nil {
+			return err
+		}
+		box = focusedBox(ctx, target)
+		return nil
+	}))
+	return box, err
 }
 
 // Resize sets the page's viewport, as a window of that size would.

@@ -117,9 +117,20 @@ type agentFrame struct {
 	Height int    `json:"height"`
 }
 
+// agentPointer is the data of a pointer event: where the agent just acted on
+// its page, in the page's CSS pixels, for the viewer to show.
+type agentPointer struct {
+	Action string  `json:"action"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 // handleStreamRunAgentView makes the caller a watcher of one agent's or the
 // planner's page: its page first and on every change, frames of what it
-// shows, and a closed event once the attempt or the planner's turn ends.
+// shows, where it acts, and a closed event once the attempt or the planner's
+// turn ends.
 func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request) {
 	runID, ok := s.browserRun(w, r)
 	if !ok {
@@ -159,14 +170,17 @@ func (s *Server) handleStreamRunAgentView(w http.ResponseWriter, r *http.Request
 				return
 			}
 		case <-viewer.Changes():
-			frame, page, closed := viewer.Take()
-			if page != nil && !stream.send("page", agentPage(owner, *page)) {
+			update := viewer.Take()
+			if page := update.Page; page != nil && !stream.send("page", agentPage(owner, *page)) {
 				return
 			}
-			if frame != nil && !stream.send("frame", agentFrame{Data: frame.JPEG, Width: frame.Width, Height: frame.Height}) {
+			if pointer := update.Pointer; pointer != nil && !stream.send("pointer", agentPointer{Action: pointer.Action, X: pointer.Box.X, Y: pointer.Box.Y, Width: pointer.Box.Width, Height: pointer.Box.Height}) {
 				return
 			}
-			if closed {
+			if frame := update.Frame; frame != nil && !stream.send("frame", agentFrame{Data: frame.JPEG, Width: frame.Width, Height: frame.Height}) {
+				return
+			}
+			if update.Closed {
 				stream.send("closed", struct{}{})
 				return
 			}
