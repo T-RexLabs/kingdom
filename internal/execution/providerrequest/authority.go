@@ -64,17 +64,21 @@ func (a *Authority) PlanningNetwork(ctx context.Context, planningSessionID strin
 	return a.networkPolicy(ctx, a.db, a.db.QueryRowContext(ctx, `SELECT internet_access FROM planning_sessions WHERE planning_session_id=?`, planningSessionID))
 }
 
-// CommandRequiresProxy selects the preflight mode from the attempt's run,
-// before the invocation exists. Admission still checks the bound owner in
-// the command claim transaction.
-func (a *Authority) CommandRequiresProxy(ctx context.Context, attemptID string) (bool, error) {
-	var level string
+// InternetAccess is the level of the run or planner chat a request works for,
+// read from its attempt or planner turn before the invocation exists. It
+// decides the shell preflight and whether the request is offered web search.
+// Admission still checks the bound owner when a command is claimed.
+func (a *Authority) InternetAccess(ctx context.Context, attemptID string) (netaccess.Level, error) {
+	var stored string
 	err := a.db.QueryRowContext(ctx, `SELECT wr.internet_access FROM attempt_executions ae JOIN workflow_runs wr ON wr.run_id=ae.run_id
-		WHERE ae.attempt_id=? AND ae.execution_mode='provider_backed'`, attemptID).Scan(&level)
+		WHERE ae.attempt_id=? AND ae.execution_mode='provider_backed'
+		UNION ALL
+		SELECT ps.internet_access FROM planning_operations po JOIN planning_sessions ps ON ps.planning_session_id=po.planning_session_id
+		WHERE po.operation_id=?`, attemptID, attemptID).Scan(&stored)
 	if err != nil {
-		return false, fmt.Errorf("load the attempt's internet access: %w", err)
+		return "", fmt.Errorf("load the request's internet access: %w", err)
 	}
-	return netaccess.Level(level) != netaccess.Off, nil
+	return netaccess.ParseLevel(stored)
 }
 
 // networkPolicy reads a run's level from row and the Allowed Hosts through q.

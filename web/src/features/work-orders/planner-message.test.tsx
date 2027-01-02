@@ -341,7 +341,7 @@ describe("PlannerMessageCard", () => {
       data: {
         items: [
           { ...apiActivityDefaults, id: "thought-1", event_id: "event-1", sequence: 1, kind: "thinking", label: "Thinking", reasoning: availableActivityContent("Determine the best next action"), occurred_at: "2026-06-12T10:00:00Z" },
-          { ...apiActivityDefaults, id: "source-1", event_id: "event-2", sequence: 2, kind: "tool", tool_name: "webfetch", tool_status: "completed", label: "Fetched https://example.com", input:availableActivityContent('{"url":"https://example.com"}'), occurred_at: "2026-06-12T10:00:01Z" },
+          { ...apiActivityDefaults, id: "source-1", event_id: "event-2", sequence: 2, kind: "tool", tool_name: "page_open", tool_status: "completed", label: "Opened https://example.com", input:availableActivityContent('{"url":"https://example.com"}'), occurred_at: "2026-06-12T10:00:01Z" },
           { ...apiActivityDefaults, id: "tool-1", event_id: "event-3", sequence: 3, kind: "tool", label: "Read planner-message.tsx", input:availableActivityContent('{"filePath":"planner-message.tsx"}'), occurred_at: "2026-06-12T10:00:02Z" },
         ],
       },
@@ -373,7 +373,7 @@ describe("PlannerMessageCard", () => {
     ).not.toBeInTheDocument();
 
     // A few sources show inline (no toggle), as clickable host links; only
-    // webfetches become sources — read/grep/etc. tools do not.
+    // opened web pages become sources — read/grep/etc. tools do not.
     expect(screen.queryByRole("button", { name: /Sources/ })).not.toBeInTheDocument();
     const sourceLink = screen.getByRole("link", { name: /example\.com/ });
     expect(sourceLink).toHaveAttribute("href", "https://example.com");
@@ -388,7 +388,9 @@ describe("PlannerMessageCard", () => {
           ...apiActivityDefaults, event_id:`event-${i}`,sequence:i+1,
           id: `source-${i}`,
           kind: "tool" as const,
-          label: `Fetched https://site${i}.example.com`,
+          tool_name: "page_open",
+          tool_status: "completed",
+          label: `Opened https://site${i}.example.com`,
           input:availableActivityContent(`{"url":"https://site${i}.example.com"}`),
           occurred_at: `2026-06-12T10:00:0${i}Z`,
         })),
@@ -448,7 +450,9 @@ describe("PlannerMessageCard", () => {
             ...apiActivityDefaults,
             id: "source-1",
             kind: "tool",
-            label: "Fetched https://example.com",
+            tool_name: "page_open",
+            tool_status: "completed",
+            label: "Opened https://example.com",
             input:availableActivityContent('{"url":"https://example.com"}'),
             occurred_at: "2026-06-12T10:00:01Z",
           },
@@ -516,9 +520,9 @@ describe("PlannerMessageCard", () => {
           event_id: "fetch-event",
           sequence: 2,
           kind: "tool",
-          tool_name: "webfetch",
+          tool_name: "page_open",
           tool_status: "running",
-          label: "Fetching https://example.com",
+          label: "Opening https://example.com",
           input: availableActivityContent('{"url":"https://example.com"}'),
         }],
       },
@@ -553,9 +557,9 @@ describe("PlannerMessageCard", () => {
           event_id: "fetch-event",
           sequence: 2,
           kind: "tool",
-          tool_name: "webfetch",
+          tool_name: "page_open",
           tool_status: "running",
-          label: "Fetching https://example.com",
+          label: "Opening https://example.com",
           input: availableActivityContent('{"url":"https://example.com"}'),
         }],
       },

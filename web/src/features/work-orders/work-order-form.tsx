@@ -68,9 +68,9 @@ type ModelSelectionDraft = {
 };
 
 const internetAccessNotes: Record<InternetAccess, string> = {
-  full: "Agents' commands and pages reach any public host, plus your allowed hosts.",
-  limited: "Agents' commands and pages reach the package registries and your allowed hosts only.",
-  off: "Agents reach nothing outside Kingdom. Kingdom still installs the project's packages.",
+  full: "Agents can search the web, and their commands and pages reach any public host, plus your allowed hosts.",
+  limited: "Agents can search the web, but their commands and pages reach only the package registries and your allowed hosts.",
+  off: "Agents can't search the web and reach nothing outside Kingdom. Kingdom still installs the project's packages.",
 };
 
 function normalizeModelSelectionDraft(models: ProviderModel[], draft: ModelSelectionDraft): ModelSelectionDraft {

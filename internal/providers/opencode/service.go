@@ -627,6 +627,9 @@ func serviceEnvironment(inherited []string, workDir, runtimeRoot string) ([]stri
 	config["formatter"] = json.RawMessage("false")
 	// Kingdom keeps its own snapshots. OpenCode's would copy every new workspace.
 	config["snapshots"] = json.RawMessage("false")
+	// Search needs a service chosen, or OpenCode asks the user for one, which
+	// no one sees. Parallel's free search needs no key or account.
+	config["websearch"] = json.RawMessage(`{"provider":"parallel"}`)
 	plugins, err := json.Marshal([]string{servicePluginDirectory(runtimeRoot)})
 	if err != nil {
 		return nil, err

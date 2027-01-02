@@ -35,20 +35,28 @@ func TestCommandClaimNetworkComesFromTheRunAndAllowedHosts(t *testing.T) {
 	}
 }
 
-func TestCommandPreflightUsesCanonicalAttemptBeforeInvocationActivation(t *testing.T) {
+// A request's level is its run's, read from the attempt before the
+// invocation exists, or its planner chat's, read from the planner's turn.
+func TestRequestInternetAccessComesFromItsRunOrPlannerChat(t *testing.T) {
 	db, _, _ := fixture(t, OwnerRun)
 	execSQL(t, db, `UPDATE attempt_executions SET state='queued',active_provider_invocation_id=NULL WHERE attempt_id='attempt'`)
 	execSQL(t, db, `DELETE FROM provider_invocations WHERE provider_invocation_id='inv'`)
 	authority := NewAuthority(db, nil)
-	if proxy, err := authority.CommandRequiresProxy(t.Context(), "attempt"); err != nil || !proxy {
-		t.Fatalf("a Full run's preflight mode = %v, error = %v", proxy, err)
+	if level, err := authority.InternetAccess(t.Context(), "attempt"); err != nil || level != netaccess.Full {
+		t.Fatalf("a Full run's request = %v, error = %v", level, err)
 	}
 	execSQL(t, db, `UPDATE workflow_runs SET internet_access='off' WHERE run_id='run'`)
-	if proxy, err := authority.CommandRequiresProxy(t.Context(), "attempt"); err != nil || proxy {
-		t.Fatalf("an Off run's preflight mode = %v, error = %v", proxy, err)
+	if level, err := authority.InternetAccess(t.Context(), "attempt"); err != nil || level != netaccess.Off {
+		t.Fatalf("an Off run's request = %v, error = %v", level, err)
 	}
-	if _, err := authority.CommandRequiresProxy(t.Context(), "unknown"); err == nil {
-		t.Fatal("preflight inferred a network mode without a canonical attempt")
+	if _, err := authority.InternetAccess(t.Context(), "unknown"); err == nil {
+		t.Fatal("a level was inferred without a canonical attempt or planner turn")
+	}
+
+	planning, _, _ := fixture(t, OwnerPlanning)
+	execSQL(t, planning, `UPDATE planning_sessions SET internet_access='limited' WHERE planning_session_id='plan'`)
+	if level, err := NewAuthority(planning, nil).InternetAccess(t.Context(), "operation"); err != nil || level != netaccess.Limited {
+		t.Fatalf("a Limited planner chat's request = %v, error = %v", level, err)
 	}
 }
 

@@ -406,8 +406,11 @@ func TestServiceEnvironmentKeepsOnlyTheUsersProviderSettings(t *testing.T) {
 	if err := json.Unmarshal([]byte(inline), &keys); err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(keys)); !slices.Equal(got, []string{"formatter", "plugins", "policies", "provider", "providers", "snapshots"}) {
+	if got := slices.Sorted(maps.Keys(keys)); !slices.Equal(got, []string{"formatter", "plugins", "policies", "provider", "providers", "snapshots", "websearch"}) {
 		t.Fatalf("inline configuration keys %v", got)
+	}
+	if string(keys["websearch"]) != `{"provider":"parallel"}` {
+		t.Fatalf("search service = %s, want Parallel", keys["websearch"])
 	}
 	local := config.Provider.Local.Options
 	if local.BaseURL != "from-jsonc" || local.APIKey != "{file:"+filepath.Join(userConfig, "keys", "local")+"}" || local.Headers["X-Team"] != "one" {

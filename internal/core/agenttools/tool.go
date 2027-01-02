@@ -26,4 +26,8 @@ type Tool struct {
 	// a tool leaves an unknown effect behind when its receipt is missing, makes
 	// an attempt unsafe to repeat, and is refused Git metadata.
 	ChangesWorkspace bool
+	// Paths is set for a tool whose calls name the files and folders they
+	// use: OpenCode's file tools. Kingdom checks each path before the call
+	// runs, and the call waits for a running command.
+	Paths bool
 }

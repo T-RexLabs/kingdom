@@ -289,7 +289,7 @@ describe("PlanningSessionPage", () => {
     await user.click(screen.getByLabelText("Planner model and internet access"));
     const access = screen.getByRole("radiogroup", { name: "Internet Access" });
     expect(within(access).getByRole("radio", { name: "Full" })).toHaveAttribute("aria-checked", "true");
-    expect(access).toHaveAccessibleDescription("This chat can open any public web page, plus your allowed hosts.");
+    expect(access).toHaveAccessibleDescription("This chat can search the web and open any public web page, plus your allowed hosts.");
     await user.click(within(access).getByRole("radio", { name: "Limited" }));
     expect(internetAccessMutate).toHaveBeenCalledWith(expect.objectContaining({ internetAccess: "limited" }));
     expect(screen.getByLabelText("Planner model and internet access")).not.toHaveTextContent("Internet Access");

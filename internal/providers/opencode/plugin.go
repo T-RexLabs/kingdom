@@ -51,6 +51,7 @@ func installPlugin(directory string) error {
 type pluginTool struct {
 	Name   string `json:"name"`
 	Runner string `json:"runner"`
+	Paths  bool   `json:"paths"`
 }
 
 // pluginTools lists every registered tool for the plugin, which keeps exactly
@@ -59,7 +60,7 @@ func pluginTools() string {
 	tools := agenttools.All()
 	list := make([]pluginTool, len(tools))
 	for i, tool := range tools {
-		list[i] = pluginTool{Name: tool.Name, Runner: string(tool.Runner)}
+		list[i] = pluginTool{Name: tool.Name, Runner: string(tool.Runner), Paths: tool.Paths}
 	}
 	raw, _ := json.Marshal(list) // Plain strings always encode.
 	return string(raw)

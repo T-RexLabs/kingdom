@@ -36,7 +36,7 @@ export default { id: "personal", setup(ctx) { fs.appendFileSync(`+"`"+filepath.J
 			t.Fatalf("the model was shown %q", personal)
 		}
 	}
-	if tools := slices.Sorted(slices.Values(call.Tools)); !slices.Equal(tools, []string{"glob", "grep", "page_click", "page_console", "page_open", "page_press", "page_read", "page_resize", "page_snapshot", "page_type", "read", "run_list", "run_open", "showcase_publish"}) {
+	if tools := slices.Sorted(slices.Values(call.Tools)); !slices.Equal(tools, []string{"glob", "grep", "page_click", "page_console", "page_open", "page_press", "page_read", "page_resize", "page_snapshot", "page_type", "read", "run_list", "run_open", "showcase_publish", "websearch"}) {
 		t.Fatalf("planning tools %v", tools)
 	}
 	for _, marker := range []string{"mcp", "plugin"} {

@@ -1,3 +1,4 @@
+import { buildActivitySources, type ActivitySources } from "./activity-sources-model";
 import type { AcpRunActivityItem } from "@/api/hooks";
 export type ActivityContent = AcpRunActivityItem["input"];
 
@@ -35,20 +36,14 @@ export function isConversationActivity(item: ActivityItem): boolean {
   return item.kind === "thinking" || item.kind === "tool";
 }
 
-export type ActivitySourceEntry = {
-  id: string;
-  label: string;
-  url: string;
-};
-
 export type ActivityState = {
-  sources: ActivitySourceEntry[];
+  sources: ActivitySources;
   items: ActivityItem[];
 };
 
 export function emptyActivityState(): ActivityState {
   return {
-    sources: [],
+    sources: { pages: [], searches: [] },
     items: [],
   };
 }
@@ -124,7 +119,7 @@ export function buildActivityState({
 }): ActivityState {
   const mergedItems = mergeActivityTimeline(durableItems ?? [], liveItems ?? []);
   return {
-    sources: buildSourceEntries(mergedItems),
+    sources: buildActivitySources(mergedItems),
     items: mergedItems,
   };
 }
@@ -142,51 +137,6 @@ export function mergeActivityTimeline(
     if (!existing || item.sequence > existing.sequence) merged.set(key,item);
   }
   return [...merged.values()].sort((left,right) => left.sequence-right.sequence);
-}
-
-export function buildSourceEntries(items: ActivityItem[]): ActivitySourceEntry[] {
-  const result: ActivitySourceEntry[] = [];
-  const seen = new Set<string>();
-  for (const item of items) {
-    if (item.kind !== "tool") {
-      continue;
-    }
-    const url = extractWebfetchURL(item);
-    if (!url) {
-      continue;
-    }
-    const key = url.toLowerCase();
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    result.push({
-      id: item.id,
-      label: item.label,
-      url,
-    });
-  }
-  return result;
-}
-
-function extractWebfetchURL(item: ActivityItem): string | null {
-  if (!item.label.startsWith("Fetching ") && !item.label.startsWith("Fetched ")) {
-    return extractURLFromLabel(item.label);
-  }
-  if (!item.input) {
-    return extractURLFromLabel(item.label);
-  }
-  try {
-    const parsed = JSON.parse(item.input) as { url?: unknown };
-    return typeof parsed.url === "string" && parsed.url.trim() ? parsed.url.trim() : extractURLFromLabel(item.label);
-  } catch {
-    return extractURLFromLabel(item.label);
-  }
-}
-
-function extractURLFromLabel(label: string): string | null {
-  const match = label.match(/https?:\/\/\S+/);
-  return match?.[0] ?? null;
 }
 
 function readString(value: unknown): string | undefined {

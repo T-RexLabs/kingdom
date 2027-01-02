@@ -39,8 +39,8 @@ func TestPluginEnvironmentNamesEveryRegisteredTool(t *testing.T) {
 		t.Fatalf("plugin is told %d tools, registry has %d: %s", len(got), len(all), value)
 	}
 	for i, tool := range all {
-		if got[i] != (pluginTool{Name: tool.Name, Runner: string(tool.Runner)}) {
-			t.Fatalf("plugin tool %d is %+v, want %s run by %s", i, got[i], tool.Name, tool.Runner)
+		if got[i] != (pluginTool{Name: tool.Name, Runner: string(tool.Runner), Paths: tool.Paths}) {
+			t.Fatalf("plugin tool %d is %+v, want %+v", i, got[i], tool)
 		}
 	}
 }

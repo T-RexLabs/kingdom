@@ -42,8 +42,9 @@ type toolAdmission struct {
 	CallID    string                            `json:"callID"`
 	Tool      string                            `json:"tool"`
 	Input     json.RawMessage                   `json:"input"`
-	// Paths are the files and directories the input names.
-	Paths []string `json:"paths"`
+	// Paths are the files and directories the input names, reported for a
+	// tool that names them and absent for one that names none.
+	Paths []string `json:"paths,omitempty"`
 }
 
 // toolReceipt reports how an admitted tool ended. It is also the
@@ -219,7 +220,21 @@ func (g *gateway) admit(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err := decodeStrict(raw, &in); err != nil {
 		return nil, err
 	}
-	grant, err := g.commands.admitFileTool(ctx, providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input}, in.Paths)
+	call := providerrequest.ToolCall{Identity: in.Identity, MessageID: in.MessageID, CallID: in.CallID, Tool: in.Tool, Input: in.Input}
+	var grant providerrequest.Grant
+	var err error
+	switch tool, _ := agenttools.Lookup(in.Tool); {
+	case tool.Runner != agenttools.OpenCode:
+		err = fmt.Errorf("%s is not a tool OpenCode runs", in.Tool)
+	case tool.Paths:
+		grant, err = g.commands.admitFileTool(ctx, call, in.Paths)
+	case in.Paths != nil:
+		err = fmt.Errorf("%s names no paths", in.Tool)
+	default:
+		// A tool that uses no files neither waits for commands nor is checked
+		// against the workspace; Kingdom still grants the exact call once.
+		grant, err = g.authority.AdmitTool(ctx, call)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -210,6 +210,8 @@ function readTools(text) {
 }
 const TOOLS = readTools(toolList)
 const OPENCODE_TOOLS = (TOOLS ?? []).filter((tool) => tool.runner === "opencode").map((tool) => tool.name)
+// OpenCode's file tools report the paths each call names, which Kingdom checks.
+const PATH_TOOLS = new Set((TOOLS ?? []).filter((tool) => tool.paths === true).map((tool) => tool.name))
 // The only tools a managed server keeps: each one runs only through Kingdom.
 // OpenCode files its own tools under broad permissions (its worktree removal
 // counts as an edit), so a role's permissions alone would offer tools that
@@ -482,7 +484,7 @@ export default {
             // a grant without a receipt would keep the request from settling.
             const grant = await call(
               "/v1/tool/admit",
-              { identity, messageID: context.messageID, callID: context.id, tool: name, input, paths: toolPaths(name, input) },
+              { identity, messageID: context.messageID, callID: context.id, tool: name, input, ...(PATH_TOOLS.has(name) ? { paths: toolPaths(name, input) } : {}) },
               null,
             )
             if (!grant.execute) throw new Error("Tool call was already admitted; refusing to run it again")

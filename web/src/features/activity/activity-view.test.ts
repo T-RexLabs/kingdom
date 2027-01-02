@@ -33,18 +33,21 @@ describe("parseActivityEvent", () => {
 });
 
 describe("buildActivityState", () => {
-  it("keeps source entries attached to the run that fetched them", () => {
+  it("lists the web pages opened and the searches made, once each", () => {
+    const tool = (id: string, sequence: number, toolName: string, input: string, toolStatus = "completed") => ({ id, eventId: `event-${sequence}`, sequence, kind: "tool" as const, toolName, toolStatus, label: toolName, input });
     const state = buildActivityState({
       durableItems: [
-        { id: "tool-1", eventId: "event-14", sequence: 14, kind: "tool", toolName: "webfetch", toolStatus: "completed", label: "Fetched https://redbull.com", input: '{"url":"https://redbull.com"}' },
-        { id: "tool-2", eventId: "event-15", sequence: 15, kind: "tool", toolName: "webfetch", toolStatus: "completed", label: "Fetched https://cellucor.com", input: '{"url":"https://cellucor.com"}' },
+        tool("search-1", 1, "websearch", '{"query":"sqlite wal mode"}'),
+        tool("open-1", 2, "page_open", '{"url":"https://sqlite.org/wal.html"}'),
+        tool("open-2", 3, "page_open", '{"url":"https://SQLITE.org/wal.html"}'),
+        tool("open-app", 4, "page_open", '{"path":"/settings"}'),
+        tool("open-failed", 5, "page_open", '{"url":"https://blocked.example/"}', "failed"),
+        tool("search-2", 6, "websearch", '{"query":"Sqlite WAL mode "}'),
+        tool("search-3", 7, "websearch", '{"query":"wal checkpoint"}', "running"),
       ],
     });
-
-    expect(state.sources.map((source) => source.url)).toEqual([
-      "https://redbull.com",
-      "https://cellucor.com",
-    ]);
+    expect(state.sources.pages).toEqual([{ id: "open-1", url: "https://sqlite.org/wal.html", label: "sqlite.org/wal.html" }]);
+    expect(state.sources.searches).toEqual([{ id: "search-1", query: "sqlite wal mode" }]);
   });
 });
 
