@@ -168,7 +168,7 @@ func TestWatchingRecoversFromABrowserCrash(t *testing.T) {
 	defer viewer.Close()
 	waitFrame(t, viewer)
 	f.manager.mu.Lock()
-	b := f.manager.browsers["run_1"]
+	b := f.manager.browsers[RunScope("run_1")]
 	f.manager.mu.Unlock()
 	b.mu.Lock()
 	crashed := b.session

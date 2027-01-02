@@ -179,10 +179,10 @@ func TestStockPlannerLooksAtARun(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := h.model.Calls()
-	if offered := strings.Join(calls[0].Tools, ","); offered != "glob,grep,page_click,page_console,page_press,page_read,page_resize,page_screenshot,page_snapshot,page_type,read,run_list,run_open,screenshot_view,showcase_publish" {
+	if offered := strings.Join(calls[0].Tools, ","); offered != "glob,grep,page_click,page_console,page_open,page_press,page_read,page_resize,page_screenshot,page_snapshot,page_type,read,run_list,run_open,screenshot_view,showcase_publish" {
 		t.Fatalf("the planner was offered %s", offered)
 	}
-	if len(pages.calls) != 1 || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "op-look"}) || pages.calls[0].RunID != "run" || pages.calls[0].Tool != agenttools.PageOpen {
+	if len(pages.calls) != 1 || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerPlanner, ID: "op-look"}) || pages.calls[0].Scope != agentbrowser.RunScope("run") || pages.calls[0].Tool != agenttools.PageOpen {
 		t.Fatalf("browser calls %+v", pages.calls)
 	}
 	var completed int

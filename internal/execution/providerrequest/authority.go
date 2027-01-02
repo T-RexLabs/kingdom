@@ -58,6 +58,12 @@ func (a *Authority) RunNetwork(ctx context.Context, runID string) (netaccess.Pol
 	return a.networkPolicy(ctx, a.db, a.db.QueryRowContext(ctx, `SELECT internet_access FROM workflow_runs WHERE run_id=?`, runID))
 }
 
+// PlanningNetwork is what a planner chat's browser may reach: the session's
+// Internet Access and the Allowed Hosts.
+func (a *Authority) PlanningNetwork(ctx context.Context, planningSessionID string) (netaccess.Policy, error) {
+	return a.networkPolicy(ctx, a.db, a.db.QueryRowContext(ctx, `SELECT internet_access FROM planning_sessions WHERE planning_session_id=?`, planningSessionID))
+}
+
 // CommandRequiresProxy selects the preflight mode from the attempt's run,
 // before the invocation exists. Admission still checks the bound owner in
 // the command claim transaction.

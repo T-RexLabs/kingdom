@@ -74,7 +74,7 @@ func (p Policy) Decide(host string, port int) Decision {
 		return Decision{Reason: "it's Kingdom's own port"}
 	}
 	if p.Level == Off {
-		return Decision{Reason: "this run's Internet Access is Off"}
+		return Decision{Reason: "Internet Access is Off"}
 	}
 	// An entry that names the port wins over one that doesn't, since only it
 	// may reach this machine.
@@ -98,7 +98,7 @@ func (p Policy) Decide(host string, port int) Decision {
 	case slices.Contains(Registries, host):
 		return Decision{Allowed: true}
 	}
-	return Decision{Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Entry: allowEntry(host)}
+	return Decision{Reason: "it isn't in Allowed Hosts, and Internet Access is Limited", Entry: allowEntry(host)}
 }
 
 // LoopbackPorts are the ports of the allowed apps on this machine, which a

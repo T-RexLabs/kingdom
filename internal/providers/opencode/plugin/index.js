@@ -18,24 +18,23 @@ globalThis[CONFIGURATION] ??= (() => {
 })()
 const [authority, token, instanceID, outbox, toolList] = globalThis[CONFIGURATION]
 
-// Kingdom's tools for looking at the pages a run's work forms, in a browser
-// Kingdom runs for the run. OpenCode names each after its namespace and name,
-// such as page_open, and offers them only to a profile granted the tool's
-// permission: page_open to a run's agents, which open their own run's pages,
-// and the rest to them and to the planner, which opens a run's page with
-// run_open. Every call returns the page as text, which comes from the page
-// and is untrusted.
+// Kingdom's tools for looking at pages, in a browser Kingdom runs. OpenCode
+// names each after its namespace and name, such as page_open, and offers them
+// only to a profile granted the tool's permission. A run's agents open their
+// run's pages and web pages with page_open; the planner opens web pages with
+// it, and a run's page with run_open. Every call returns the page as text,
+// which comes from the page and is untrusted.
 const PAGE_TOOLS = [
   {
     name: "open",
     permission: "page_open",
     description:
-      "Open a page in a browser of your own: the run's app, one of the run's showcases, or a web address. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. A web address, and what any page loads from the internet, such as a web font, loads as the run's Internet Access allows. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
+      "Open a page in a browser of your own: a web address or, in a run, the run's app or one of its showcases. The app is the dev server the workspace declares under preview in kingdom.yaml; Kingdom starts it if it does not run and waits until it answers. A web address, and what any page loads from the internet, such as a web font, loads as your Internet Access allows. Returns the page's accessibility snapshot: its structure and each element you can act on, with a ref such as e12. It does not show how the page looks.",
     input: {
       type: "object",
       properties: {
-        path: { type: "string", description: "A path on the app, such as / or /settings?tab=2. Defaults to /." },
-        showcase: { type: "string", description: "The title of one of the run's showcases, to open its newest version instead of the app." },
+        path: { type: "string", description: "In a run, a path on its app, such as / or /settings?tab=2. Defaults to /." },
+        showcase: { type: "string", description: "In a run, the title of one of its showcases, to open its newest version instead of the app." },
         url: { type: "string", description: "An http or https address to open instead of the app, such as https://example.com/docs." },
       },
       additionalProperties: false,

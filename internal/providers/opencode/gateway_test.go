@@ -411,7 +411,7 @@ func TestGatewayRunsPageCallsInTheAttemptsBrowser(t *testing.T) {
 	if status != http.StatusOK || result["text"] != "Page: the run's app at /." {
 		t.Fatalf("page call %d %v", status, result)
 	}
-	if len(pages.calls) != 1 || pages.calls[0].RunID != "run" || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: bound.attempt}) || pages.calls[0].Tool != agenttools.PageOpen {
+	if len(pages.calls) != 1 || pages.calls[0].Scope != agentbrowser.RunScope("run") || pages.calls[0].Owner != (agentbrowser.Owner{Kind: agentbrowser.OwnerAttempt, ID: bound.attempt}) || pages.calls[0].Tool != agenttools.PageOpen {
 		t.Fatalf("calls %+v", pages.calls)
 	}
 	if outcome := grantOutcome(t, bound, "call-1"); outcome != "completed" {
@@ -516,13 +516,13 @@ func TestGatewayLetsThePlannerLookAtRuns(t *testing.T) {
 	if status, result := g.post(t, "/v1/run/invoke", g.token, toolCallBody(planner, "call-open", agenttools.RunOpen, map[string]any{"run": "run", "path": "/about"})); status != http.StatusOK || result["text"] != "Page: the run's app at /." {
 		t.Fatalf("run_open %d %v", status, result)
 	}
-	if len(pages.calls) != 1 || pages.calls[0].Owner != turn || pages.calls[0].RunID != "run" || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/about"}` {
+	if len(pages.calls) != 1 || pages.calls[0].Owner != turn || pages.calls[0].Scope != agentbrowser.RunScope("run") || pages.calls[0].Tool != agenttools.PageOpen || string(pages.calls[0].Input) != `{"path":"/about"}` {
 		t.Fatalf("browser calls %+v", pages.calls)
 	}
 	if views, err := runlook.Views(context.Background(), planner.db, "session"); err != nil || len(views) != 1 || views[0].RunID != "run" {
 		t.Fatalf("the session's views %+v, %v", views, err)
 	}
-	if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(planner, "call-snap", agenttools.PageSnapshot)); status != http.StatusOK || pages.calls[1].Owner != turn || pages.calls[1].RunID != "" {
+	if status, _ := g.post(t, "/v1/page/invoke", g.token, pageCallBody(planner, "call-snap", agenttools.PageSnapshot)); status != http.StatusOK || pages.calls[1].Owner != turn || pages.calls[1].Scope != (agentbrowser.Scope{}) {
 		t.Fatalf("page_snapshot %d, calls %+v", status, pages.calls)
 	}
 	pages.result = agentbrowser.Result{Text: "Screenshot.", Image: []byte("jpeg"), Capture: &agentbrowser.Capture{RunID: "run", PNG: []byte("\x89PNG planner"), Width: 390, Height: 844, Address: "http://localhost:51182/about"}}
@@ -546,7 +546,6 @@ func TestGatewayLetsThePlannerLookAtRuns(t *testing.T) {
 	}{
 		{"/v1/run/invoke", "call-norun", agenttools.RunOpen, map[string]any{"path": "/"}, "give run"},
 		{"/v1/run/invoke", "call-badrun", agenttools.RunOpen, map[string]any{"run": "run_other"}, "no run with that ID"},
-		{"/v1/page/invoke", "call-pageopen", agenttools.PageOpen, map[string]any{}, "open a run's page with run_open"},
 	} {
 		status, result := g.post(t, refused.route, g.token, toolCallBody(planner, refused.callID, refused.tool, refused.input))
 		if status != http.StatusConflict || !strings.Contains(fmt.Sprint(result["error"]), refused.reason) {
@@ -558,6 +557,13 @@ func TestGatewayLetsThePlannerLookAtRuns(t *testing.T) {
 	}
 	if len(pages.calls) != calls {
 		t.Fatalf("a refused call reached the browser: %+v", pages.calls[calls:])
+	}
+	// The planner opens a web page in its session's own browser.
+	if status, _ := g.post(t, "/v1/page/invoke", g.token, toolCallBody(planner, "call-web", agenttools.PageOpen, map[string]any{"url": "https://example.com/"})); status != http.StatusOK {
+		t.Fatalf("the planner's page_open answered %d", status)
+	}
+	if last := pages.calls[len(pages.calls)-1]; last.Scope != agentbrowser.PlanningScope("session") || last.Owner != turn {
+		t.Fatalf("the planner's web page opened in %+v", last)
 	}
 
 	agent := newBoundRun(t)

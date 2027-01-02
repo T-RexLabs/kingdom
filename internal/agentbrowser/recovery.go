@@ -144,7 +144,7 @@ func (m *Manager) sweep(ctx context.Context, b *runBrowser) error {
 			continue
 		}
 		m.mu.Lock()
-		if m.pages[owner] == b.runID {
+		if m.pages[owner] == b.scope {
 			delete(m.pages, owner)
 		}
 		m.mu.Unlock()
@@ -166,8 +166,8 @@ func (m *Manager) sweep(ctx context.Context, b *runBrowser) error {
 	// A browser with nothing in it is forgotten; acquire makes a new one.
 	m.mu.Lock()
 	b.mu.Lock()
-	if b.session == nil && b.busy == 0 && len(b.tabs) == 0 && m.browsers[b.runID] == b {
-		delete(m.browsers, b.runID)
+	if b.session == nil && b.busy == 0 && len(b.tabs) == 0 && m.browsers[b.scope] == b {
+		delete(m.browsers, b.scope)
 	}
 	b.mu.Unlock()
 	m.mu.Unlock()

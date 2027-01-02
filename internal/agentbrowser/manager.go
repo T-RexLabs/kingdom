@@ -88,9 +88,9 @@ type Config struct {
 	// ShowcaseOrigin is Kingdom's showcase listener, such as
 	// http://localhost:47101.
 	ShowcaseOrigin string
-	// Network is what a run's pages may reach besides Kingdom's own: the
-	// run's Internet Access and the Allowed Hosts.
-	Network func(ctx context.Context, runID string) (netaccess.Policy, error)
+	// Network is what a browser's pages may reach besides Kingdom's own: its
+	// run's or planning session's Internet Access and the Allowed Hosts.
+	Network func(ctx context.Context, scope Scope) (netaccess.Policy, error)
 	Now     func() time.Time
 	NewID   func() string
 }
@@ -102,10 +102,10 @@ type Manager struct {
 	cfg Config
 
 	mu       sync.Mutex
-	browsers map[string]*runBrowser
+	browsers map[Scope]*runBrowser
 	// pages are the runs whose browsers hold each owner's page. An owner has
 	// one page, in one run's browser at a time.
-	pages map[Owner]string
+	pages map[Owner]Scope
 	// launching are the instances being started, whose folders recovery
 	// must leave alone before they are recorded.
 	launching map[string]bool
@@ -123,13 +123,13 @@ func NewManager(cfg Config) (*Manager, error) {
 	if _, err := hostOf(cfg.ShowcaseOrigin); err != nil {
 		return nil, fmt.Errorf("browser manager needs the showcase listener's origin: %w", err)
 	}
-	return &Manager{cfg: cfg, browsers: map[string]*runBrowser{}, pages: map[Owner]string{}, launching: map[string]bool{}}, nil
+	return &Manager{cfg: cfg, browsers: map[Scope]*runBrowser{}, pages: map[Owner]Scope{}, launching: map[string]bool{}}, nil
 }
 
 // runBrowser is one run's browser: the one running now, if any, and its
 // owners' tabs, which outlive a restart.
 type runBrowser struct {
-	runID string
+	scope Scope
 	// ops lets one launch or stop change the browser at a time.
 	ops sync.Mutex
 
@@ -159,14 +159,14 @@ type session struct {
 // acquireLocked returns the run's browser with a page call marked in
 // progress, so the sweep neither stops nor forgets it until end. The caller
 // holds the manager's lock, which the sweep forgets browsers under.
-func (m *Manager) acquireLocked(runID string) (*runBrowser, error) {
+func (m *Manager) acquireLocked(scope Scope) (*runBrowser, error) {
 	if m.closed {
 		return nil, errors.New("Kingdom is shutting down")
 	}
-	b := m.browsers[runID]
+	b := m.browsers[scope]
 	if b == nil {
-		b = &runBrowser{runID: runID, tabs: map[Owner]*agentTab{}}
-		m.browsers[runID] = b
+		b = &runBrowser{scope: scope, tabs: map[Owner]*agentTab{}}
+		m.browsers[scope] = b
 	}
 	b.begin()
 	return b, nil
@@ -215,7 +215,7 @@ func (m *Manager) stopIdle(b *runBrowser, timer *idleTimer) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := m.stopSession(ctx, s); err != nil {
-		slog.Warn("stopping an idle browser deferred", "run_id", b.runID, "error", err)
+		slog.Warn("stopping an idle browser deferred", "scope", b.scope, "error", err)
 	}
 }
 
@@ -281,13 +281,13 @@ func (m *Manager) launch(ctx context.Context, b *runBrowser, executable string) 
 		return nil, errors.New("Kingdom is shutting down")
 	}
 	defer m.endLaunch(id)
-	out, err := openEgress(ctx, m.destinations(b.runID), func() (netaccess.Policy, error) {
-		return m.cfg.Network(context.Background(), b.runID)
+	out, err := openEgress(ctx, m.destinations(b.scope), func() (netaccess.Policy, error) {
+		return m.cfg.Network(context.Background(), b.scope)
 	})
 	if err != nil {
 		return nil, err
 	}
-	record := instance{id: id, runID: b.runID, stateDir: filepath.Join(m.cfg.StateRoot, id)}
+	record := instance{id: id, scope: b.scope, stateDir: filepath.Join(m.cfg.StateRoot, id)}
 	launcher := browserruntime.Launcher{Runner: m.cfg.Runner, Executable: executable}
 	browser, err := launcher.Launch(ctx, browserruntime.Options{
 		Dir:   record.stateDir,
@@ -355,13 +355,16 @@ func (m *Manager) stopSession(ctx context.Context, s *session) error {
 	}
 }
 
-// destinations are what the run's pages may reach: its preview's front, once
-// it has one, and the showcase listener.
-func (m *Manager) destinations(runID string) destinations {
+// destinations are Kingdom's own addresses a browser's pages reach directly:
+// the showcase listener, and a run's preview front once it has one.
+func (m *Manager) destinations(scope Scope) destinations {
 	showcases, _ := hostOf(m.cfg.ShowcaseOrigin)
 	return func() map[string]bool {
 		allowed := map[string]bool{showcases: true}
-		if front, err := hostOf(m.cfg.Previews.Origin(runID)); err == nil {
+		if scope.RunID == "" {
+			return allowed
+		}
+		if front, err := hostOf(m.cfg.Previews.Origin(scope.RunID)); err == nil {
 			allowed[front] = true
 		}
 		return allowed

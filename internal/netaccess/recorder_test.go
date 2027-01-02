@@ -135,9 +135,9 @@ func TestNetworkNoticeStatesEachRefusalOnce(t *testing.T) {
 	}
 	visits := []Visit{
 		{Host: "registry.npmjs.org", Port: 443, Outcome: Reached, Requests: 3},
-		{Host: "api.example.com", Port: 443, Outcome: Refused, Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Requests: 2},
+		{Host: "api.example.com", Port: 443, Outcome: Refused, Reason: "it isn't in Allowed Hosts, and Internet Access is Limited", Requests: 2},
 	}
-	want := "Kingdom refused api.example.com:443: it isn't in Allowed Hosts, and this run's Internet Access is Limited."
+	want := "Kingdom refused api.example.com:443: it isn't in Allowed Hosts, and Internet Access is Limited."
 	if got := NetworkNotice(visits); got != want {
 		t.Fatalf("NetworkNotice = %q, want %q", got, want)
 	}

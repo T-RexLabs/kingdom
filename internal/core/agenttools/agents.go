@@ -4,9 +4,9 @@ import "slices"
 
 // Permissions returns the actions an agent may use: OpenCode's own reads,
 // edit and the shell; showcase, which offers showcase_publish; page_open, with
-// which a run's agents open their own run's pages; runs, with which the
-// planner lists the project's runs and opens one's page; and page, the tools
-// that act on the page opened. A request whose model accepts images also gets
+// which a run's agents open their own run's pages and web pages, and the
+// planner web pages; runs, with which the planner lists the project's runs and
+// opens one's page; and page, the tools that act on the page opened. A request whose model accepts images also gets
 // screenshot, and the planner run_screenshot. Every other action, including
 // background work and subagents, stays denied.
 func Permissions(agent string) []string {
@@ -21,7 +21,7 @@ func Permissions(agent string) []string {
 	case "plan-author":
 		return append(actions, "showcase", PageOpen, "page")
 	case "planning-assistant":
-		return append(actions, "showcase", "runs", "page")
+		return append(actions, "showcase", "runs", PageOpen, "page")
 	case "qa-validator", "security-validator":
 		return append(actions, Shell, PageOpen, "page")
 	default:

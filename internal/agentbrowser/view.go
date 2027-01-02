@@ -258,7 +258,7 @@ func (m *Manager) reopenFor(b *runBrowser, t *agentTab) *browserruntime.Tab {
 			return tab
 		}
 	}
-	slog.Warn("reopening an agent's page for its viewers failed", "run_id", b.runID, "error", err)
+	slog.Warn("reopening an agent's page for its viewers failed", "scope", b.scope, "error", err)
 	return nil
 }
 
@@ -271,7 +271,7 @@ var ErrNotOpen = errors.New("this agent has no page open")
 // viewer.
 func (m *Manager) Watch(runID string, owner Owner) (*Viewer, error) {
 	m.mu.Lock()
-	b := m.browsers[runID]
+	b := m.browsers[RunScope(runID)]
 	if b != nil {
 		b.begin()
 	}
@@ -358,7 +358,7 @@ func (m *Manager) Status(runID string) Status {
 		}
 	}
 	m.mu.Lock()
-	b := m.browsers[runID]
+	b := m.browsers[RunScope(runID)]
 	m.mu.Unlock()
 	if b == nil {
 		return status

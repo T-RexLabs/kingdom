@@ -219,7 +219,7 @@ func (f *browserFixture) callAs(t *testing.T, owner Owner, runID, tool string, i
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f.manager.Act(t.Context(), Call{Owner: owner, RunID: runID, Tool: tool, Input: raw})
+	return f.manager.Act(t.Context(), Call{Owner: owner, Scope: scopeOf(runID), Tool: tool, Input: raw})
 }
 
 // browsers is how many runs' browsers the manager keeps.
@@ -317,7 +317,7 @@ func TestLinksElsewhereAreRefusedUnderOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(result.Text, "this run's Internet Access is Off") {
+	if !strings.Contains(result.Text, "Internet Access is Off") {
 		t.Fatalf("the browser left the run's addresses:\n%s", result.Text)
 	}
 	if len(result.Network) != 1 || result.Network[0].Outcome != netaccess.Refused {
@@ -584,7 +584,7 @@ func TestCallDuringTheInstallSaysTheBrowserIsComing(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	_, err = manager.Act(ctx, Call{Owner: attempt("attempt_1"), RunID: "run_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
+	_, err = manager.Act(ctx, Call{Owner: attempt("attempt_1"), Scope: RunScope("run_1"), Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
 	if err == nil || err.Error() != "the browser is still being installed; call the page tool again in a minute" {
 		t.Fatalf("a call during the install: %v", err)
 	}
@@ -614,7 +614,7 @@ func TestCloseDoesNotWaitForACallWaitingOnTheInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		_, _ = manager.Act(t.Context(), Call{Owner: attempt("attempt_1"), RunID: "run_1", Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
+		_, _ = manager.Act(t.Context(), Call{Owner: attempt("attempt_1"), Scope: RunScope("run_1"), Tool: agenttools.PageOpen, Input: json.RawMessage(`{}`)})
 	}()
 	time.Sleep(200 * time.Millisecond)
 	closed := make(chan error, 1)
@@ -696,6 +696,58 @@ func TestStatusGivesTheFixForMissingLibraries(t *testing.T) {
 }
 
 // offNetwork keeps a test browser to Kingdom's own addresses.
-func offNetwork(context.Context, string) (netaccess.Policy, error) {
+func offNetwork(context.Context, Scope) (netaccess.Policy, error) {
 	return netaccess.Policy{Level: netaccess.Off}, nil
+}
+
+// scopeOf is a run's browser, or none for a call on the page the owner has
+// open.
+func scopeOf(runID string) Scope {
+	if runID == "" {
+		return Scope{}
+	}
+	return RunScope(runID)
+}
+
+// The planner opens web pages in its session's own browser, under the
+// session's Internet Access, and opens a run's app only with run_open.
+func TestPlannerOpensWebPagesInItsOwnBrowser(t *testing.T) {
+	f := newBrowserFixture(t, time.Hour)
+	planner := Owner{Kind: OwnerPlanner, ID: "turn_1"}
+	call := func(input any) (Result, error) {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.manager.Act(t.Context(), Call{Owner: planner, Scope: PlanningScope("session_1"), Tool: agenttools.PageOpen, Input: raw})
+	}
+	if _, err := call(map[string]string{"path": "/"}); err == nil || !strings.Contains(err.Error(), "run_open") {
+		t.Fatalf("a path in the planner's own browser: %v", err)
+	}
+	// The fixture's browsers are Off, so a web address is refused by name:
+	// a plain http refusal is a page, which the call reports.
+	result, err := call(map[string]string{"url": "http://example.com/"})
+	if err != nil || !strings.Contains(result.Text, "Kingdom refused example.com:80: Internet Access is Off") {
+		t.Fatalf("a web page under Off: %v\n%s", err, result.Text)
+	}
+	if f.manager.browsers[PlanningScope("session_1")] == nil {
+		t.Fatal("the planner's call did not use its session's browser")
+	}
+	// Opening a run's page moves the turn's one page there, and a web page
+	// moves it back; each move releases the tab it left.
+	if _, err := f.callAs(t, planner, "run_1", agenttools.PageOpen, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := len(f.manager.browsers[PlanningScope("session_1")].tabs); tabs != 0 || len(f.manager.browsers[RunScope("run_1")].tabs) != 1 {
+		t.Fatalf("after run_open: %d tabs left in the session's browser", tabs)
+	}
+	if _, err := call(map[string]string{"url": "http://example.com/"}); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := len(f.manager.browsers[RunScope("run_1")].tabs); tabs != 0 {
+		t.Fatalf("after a web page: %d tabs left in the run's browser", tabs)
+	}
+	if snapshot, err := f.callAs(t, planner, "", agenttools.PageSnapshot, map[string]any{}); err != nil || !strings.Contains(snapshot.Text, "Kingdom refused example.com") {
+		t.Fatalf("the turn's page after moving back: %v\n%s", err, snapshot.Text)
+	}
 }

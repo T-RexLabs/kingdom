@@ -15,6 +15,7 @@ import (
 
 	"kingdom/internal/agentbrowser"
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 	"kingdom/internal/showcase"
 )
@@ -55,10 +56,21 @@ func newBrowserManager(db *sql.DB, runtimeRoot string, browsers agentbrowser.Exe
 		Owners:         browserOwners{o.db},
 		IdleTimeout:    browserIdleTimeout,
 		ShowcaseOrigin: showcaseOrigin,
-		Network:        providerrequest.NewAuthority(db, nil).WithKingdomPorts(kingdomPorts...).RunNetwork,
+		Network:        browserNetwork(providerrequest.NewAuthority(db, nil).WithKingdomPorts(kingdomPorts...)),
 		Now:            time.Now,
 		NewID:          func() string { return "browser_" + rand.Text() },
 	})
+}
+
+// browserNetwork is what a browser's pages may reach: its run's Internet
+// Access, or its planning session's, with the Allowed Hosts.
+func browserNetwork(authority *providerrequest.Authority) func(context.Context, agentbrowser.Scope) (netaccess.Policy, error) {
+	return func(ctx context.Context, scope agentbrowser.Scope) (netaccess.Policy, error) {
+		if scope.RunID != "" {
+			return authority.RunNetwork(ctx, scope.RunID)
+		}
+		return authority.PlanningNetwork(ctx, scope.PlanningSessionID)
+	}
 }
 
 // browserOwners tells the browser manager whether attempts and planner turns
