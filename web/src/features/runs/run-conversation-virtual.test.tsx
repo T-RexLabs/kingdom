@@ -51,6 +51,10 @@ vi.mock("@/api/hooks-captures", () => ({
   useRunCaptures: () => ({ data: { captures: [] } }),
   captureImageUrl: () => "",
 }));
+vi.mock("@/api/hooks-network", () => ({
+  useRunNetworkHosts: () => ({ data: { hosts: [] } }),
+  useAddAllowedHost: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+}));
 vi.mock("@/api/hooks-runs", () => ({
   useRunExecutionActivity: (_runId: string, attemptId: string) => ({
     data: {

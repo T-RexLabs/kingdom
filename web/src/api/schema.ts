@@ -1383,6 +1383,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{id}/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the hosts a run's commands asked for and what became of each. */
+        get: operations["listRunNetworkHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{id}/captures": {
         parameters: {
             query?: never;
@@ -3460,6 +3477,23 @@ export interface components {
             /** @description The width of the agent's viewport, in CSS pixels. */
             width: number;
             height: number;
+        };
+        NetworkHostList: {
+            hosts: components["schemas"]["NetworkHost"][];
+        };
+        /** @description One host and port a tool call asked for, and what became of it. */
+        NetworkHost: {
+            attempt_id: string;
+            call_id: string;
+            host: string;
+            port: number;
+            /** @enum {string} */
+            outcome: "reached" | "refused" | "unreachable";
+            /** @description Why Kingdom refused it, or why it could not be reached; empty when reached. */
+            reason: string;
+            /** @description The Allowed Hosts entry that would allow a refused host; empty when none can. */
+            allow_entry: string;
+            requests: number;
         };
         CaptureListResponse: {
             captures: components["schemas"]["Capture"][];
@@ -7659,6 +7693,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShowcaseListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequestError"];
+            401: components["responses"]["UnauthorizedError"];
+            404: components["responses"]["NotFoundError"];
+            default: components["responses"]["ErrorResponse"];
+        };
+    };
+    listRunNetworkHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's network hosts, by attempt and tool call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkHostList"];
                 };
             };
             400: components["responses"]["BadRequestError"];

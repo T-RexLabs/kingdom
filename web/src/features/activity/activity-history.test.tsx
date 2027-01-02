@@ -1,11 +1,12 @@
 import type { PropsWithChildren } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@/api/client";
 import { ActivityContentReader, ActivityHistory } from "./activity-history";
+import { ActivityNetworkContext } from "./activity-network-model";
 import { availableActivityContent } from "./activity-test-helpers";
 import { mockActivityScrollGeometry } from "./activity-virtual-test-helpers";
 
@@ -191,6 +192,26 @@ describe("full provider content", () => {
     expect(
       screen.getByText(`16 of ${content.byte_length} bytes loaded.`),
     ).toBeVisible();
+  });
+
+  it("marks a command whose hosts Kingdom blocked, and lists them in its details", async () => {
+    render(
+      <ActivityNetworkContext value={[
+        { attempt_id: "a", call_id: "call-net", host: "api.tidesnear.me", port: 443, outcome: "refused", reason: "it isn't in Allowed Hosts", allow_entry: "api.tidesnear.me", requests: 1 },
+        { attempt_id: "a", call_id: "other-call", host: "elsewhere.example", port: 443, outcome: "refused", reason: "no", allow_entry: "", requests: 1 },
+      ]}>
+        <VirtuosoMockContext.Provider value={{ viewportHeight: 400, itemHeight: 100 }}>
+          <ActivityHistory hasEnded={false} scopeKey="network" items={[{
+            id: "t", eventId: "e", sequence: 1, kind: "tool", toolName: "shell", toolCallId: "call-net", toolStatus: "completed", toolTitle: "npm install", label: "Tool Call",
+          }]} gaps={[]} isLoadingMore={false} loadError={null} loadMore={vi.fn()} />
+        </VirtuosoMockContext.Provider>
+      </ActivityNetworkContext>,
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(screen.getByText("1 Host Blocked")).toBeVisible());
+    await userEvent.click(screen.getByText("npm install"));
+    expect(within(screen.getByRole("region", { name: "Network" })).getByText("api.tidesnear.me:443")).toBeVisible();
+    expect(screen.queryByText("elsewhere.example:443")).not.toBeInTheDocument();
   });
 
   it("shows running tools quietly, and a tool cut off by the end of its attempt as Interrupted", async () => {

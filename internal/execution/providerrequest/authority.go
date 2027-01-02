@@ -180,16 +180,23 @@ func (a *Authority) ClaimCommand(ctx context.Context, call ToolCall) (CommandCla
 	return claim, err
 }
 
-func (a *Authority) CompleteCommand(ctx context.Context, identity providerexecution.RequestIdentity, claimID, digest, guardID string) error {
+// CompleteCommand records a command's proven end and the hosts it asked
+// for, together.
+func (a *Authority) CompleteCommand(ctx context.Context, identity providerexecution.RequestIdentity, claimID, digest, guardID string, visits []netaccess.Visit) error {
 	return a.transact(ctx, identity, func(b Binding, now time.Time, tx *sql.Tx) error {
-		var owner string
-		if err := tx.QueryRowContext(ctx, `SELECT binding_id FROM provider_command_calls WHERE claim_id=?`, claimID).Scan(&owner); err != nil {
+		var owner, messageID, callID string
+		var completed sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT binding_id,message_id,call_id,completed_at FROM provider_command_calls WHERE claim_id=?`, claimID).Scan(&owner, &messageID, &callID, &completed); err != nil {
 			return err
 		}
 		if owner != b.ID {
 			return fmt.Errorf("command claim belongs to a different provider request")
 		}
-		return CompleteCommandTx(ctx, tx, claimID, digest, guardID, now)
+		if err := CompleteCommandTx(ctx, tx, claimID, digest, guardID, now); err != nil || completed.Valid {
+			// A replayed completion keeps the hosts the first one kept.
+			return err
+		}
+		return RecordNetworkTx(ctx, tx, b.ID, messageID, callID, visits)
 	})
 }
 

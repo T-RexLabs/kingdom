@@ -1747,7 +1747,7 @@ func TestAnswerAfterACommandTimeoutSettlesAfterRestart(t *testing.T) {
 				})
 				guardID, _, _ := h.persistPendingProviderGuardQuiescence(t, 1)
 				binding := h.requests.issueDispatch(t, invocation.ProviderInvocationID)
-				if err := h.requests.authority.CompleteCommand(ctx, binding.Identity, claim.ID, claim.Digest, guardID); err != nil {
+				if err := h.requests.authority.CompleteCommand(ctx, binding.Identity, claim.ID, claim.Digest, guardID, nil); err != nil {
 					return opencode.ExecuteResponse{}, err
 				}
 				input, err := providerexecution.ToolInputDigests(json.RawMessage(`{"command":"true"}`))

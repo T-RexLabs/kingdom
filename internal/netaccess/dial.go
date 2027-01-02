@@ -23,13 +23,19 @@ type Dialer struct {
 // ErrUnreachable is a host that could not be found or connected to.
 var ErrUnreachable = errors.New("could not be reached")
 
+// unreachable says why a host could not be reached, in words people read.
+type unreachable string
+
+func (u unreachable) Error() string        { return string(u) }
+func (u unreachable) Is(target error) bool { return target == ErrUnreachable }
+
 // Resolve decides a host and returns the addresses it may be reached at. A
 // refused host or address is a *Refusal; a host DNS doesn't know wraps
 // ErrUnreachable.
 func (d Dialer) Resolve(ctx context.Context, policy Policy, host string, port int) (Decision, []netip.Addr, error) {
 	decision := policy.Decide(host, port)
 	if !decision.Allowed {
-		return decision, nil, &Refusal{Host: host, Port: port, Reason: decision.Reason}
+		return decision, nil, &Refusal{Host: host, Port: port, Reason: decision.Reason, Entry: decision.Entry}
 	}
 	var addresses []netip.Addr
 	if addr, err := netip.ParseAddr(requestName(host)); err == nil {
@@ -39,7 +45,7 @@ func (d Dialer) Resolve(ctx context.Context, policy Policy, host string, port in
 		addresses = []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.IPv6Loopback()}
 	} else {
 		if addresses, err = d.lookup(ctx, name); err != nil || len(addresses) == 0 {
-			return decision, nil, fmt.Errorf("%s could not be found: %w", host, ErrUnreachable)
+			return decision, nil, unreachable("no address was found for it")
 		}
 	}
 	local, err := d.localAddresses()
@@ -47,8 +53,8 @@ func (d Dialer) Resolve(ctx context.Context, policy Policy, host string, port in
 		return decision, nil, err
 	}
 	for _, address := range addresses {
-		if reason := checkAddress(policy, decision, address, port, local); reason != "" {
-			return decision, nil, &Refusal{Host: host, Port: port, Reason: reason}
+		if reason, entry := checkAddress(policy, decision, host, address, port, local); reason != "" {
+			return decision, nil, &Refusal{Host: host, Port: port, Reason: reason, Entry: entry}
 		}
 	}
 	return decision, addresses, nil
@@ -69,38 +75,38 @@ func (d Dialer) Connect(ctx context.Context, policy Policy, decision Decision, h
 		if err != nil {
 			return nil, err
 		}
-		if reason := checkAddress(policy, decision, address, port, local); reason != "" {
-			return nil, &Refusal{Host: host, Port: port, Reason: reason}
+		if reason, entry := checkAddress(policy, decision, host, address, port, local); reason != "" {
+			return nil, &Refusal{Host: host, Port: port, Reason: reason, Entry: entry}
 		}
 		if connection, err := dial(ctx, "tcp", net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port))); err == nil {
 			return connection, nil
 		}
 	}
-	return nil, fmt.Errorf("%s %w", host, ErrUnreachable)
+	return nil, unreachable("it didn't answer")
 }
 
-// checkAddress returns why an address may not be reached, or "". This machine
-// and private networks are reached only through an Allowed Hosts entry, and
-// never at Kingdom's own ports; link-local addresses, where cloud metadata
-// services live, never.
-func checkAddress(policy Policy, decision Decision, address netip.Addr, port int, local []netip.Addr) string {
+// checkAddress returns why host's address may not be reached, with the
+// entry that would allow it, or "". This machine and private networks are
+// reached only through an Allowed Hosts entry, and never at Kingdom's own
+// ports; link-local addresses, where cloud metadata services live, never.
+func checkAddress(policy Policy, decision Decision, host string, address netip.Addr, port int, local []netip.Addr) (string, string) {
 	address = address.Unmap()
 	switch {
 	case address.Zone() != "" || address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() || slices.Contains(cloudMetadataAddresses, address):
-		return "it resolves to a link-local or cloud metadata address"
+		return "it resolves to a link-local or cloud metadata address", ""
 	case address.IsUnspecified() || address.IsMulticast():
-		return "it resolves to an address that names no host"
+		return "it resolves to an address that names no host", ""
 	case address.IsLoopback() || slices.Contains(local, address):
 		if slices.Contains(policy.KingdomPorts, port) {
-			return "it's Kingdom's own port"
+			return "it's Kingdom's own port", ""
 		}
 		if !decision.PortListed {
-			return "it resolves to this machine: add it to Allowed Hosts with its port"
+			return "it resolves to this machine: add it to Allowed Hosts with its port", allowEntry(net.JoinHostPort(requestName(host), strconv.Itoa(port)))
 		}
 	case !publicAddress(address) && !decision.Listed:
-		return "it resolves to a private address: add it to Allowed Hosts"
+		return "it resolves to a private address: add it to Allowed Hosts", allowEntry(requestName(host))
 	}
-	return ""
+	return "", ""
 }
 
 func (d Dialer) lookup(ctx context.Context, host string) ([]netip.Addr, error) {

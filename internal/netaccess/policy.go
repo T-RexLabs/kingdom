@@ -57,6 +57,9 @@ type Policy struct {
 type Decision struct {
 	Allowed bool
 	Reason  string
+	// Entry is the Allowed Hosts entry that would allow a refused host, or
+	// empty when no entry can, such as under Off or at Kingdom's own port.
+	Entry string
 	// Listed is a host on the Allowed Hosts, which alone may resolve to a
 	// private network. PortListed is one whose entry names its port, which
 	// alone may resolve to this machine: an entry without a port would open
@@ -73,20 +76,29 @@ func (p Policy) Decide(host string, port int) Decision {
 	if p.Level == Off {
 		return Decision{Reason: "this run's Internet Access is Off"}
 	}
+	// An entry that names the port wins over one that doesn't, since only it
+	// may reach this machine.
+	listed := Decision{}
 	for _, entry := range p.Allowed {
 		if entry.Matches(host, port) {
-			return Decision{Allowed: true, Listed: true, PortListed: entry.Port != 0}
+			listed = Decision{Allowed: true, Listed: true, PortListed: entry.Port != 0}
+			if listed.PortListed {
+				break
+			}
 		}
+	}
+	if listed.Allowed {
+		return listed
 	}
 	switch {
 	case host == "localhost":
-		return Decision{Reason: "it's on this machine: add it to Allowed Hosts with its port"}
+		return Decision{Reason: "it's on this machine: add it to Allowed Hosts with its port", Entry: allowEntry(net.JoinHostPort(host, strconv.Itoa(port)))}
 	case p.Level == Full:
 		return Decision{Allowed: true}
 	case slices.Contains(Registries, host):
 		return Decision{Allowed: true}
 	}
-	return Decision{Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited"}
+	return Decision{Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Entry: allowEntry(host)}
 }
 
 // LoopbackPorts are the ports of the allowed apps on this machine, which a
@@ -103,6 +115,16 @@ func (p Policy) LoopbackPorts() []int {
 	}
 	slices.Sort(ports)
 	return ports
+}
+
+// allowEntry is candidate as Allowed Hosts stores it, or empty when Allowed
+// Hosts would refuse it, so Kingdom never suggests an entry it can't keep.
+func allowEntry(candidate string) string {
+	host, err := ParseHost(candidate)
+	if err != nil {
+		return ""
+	}
+	return host.String()
 }
 
 // requestName is a requested host as entries name it: lower case, without a
@@ -122,11 +144,13 @@ func requestName(host string) string {
 	return host
 }
 
-// Refusal is traffic Kingdom refused, said in words people and agents read.
+// Refusal is traffic Kingdom refused, said in words people and agents read,
+// with the Allowed Hosts entry that would allow it, if any can.
 type Refusal struct {
 	Host   string
 	Port   int
 	Reason string
+	Entry  string
 }
 
 func (r *Refusal) Error() string {

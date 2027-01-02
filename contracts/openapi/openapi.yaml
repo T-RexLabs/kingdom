@@ -1938,6 +1938,29 @@ paths:
         default:
           $ref: "#/components/responses/ErrorResponse"
 
+  /runs/{id}/network:
+    get:
+      tags: [runs]
+      operationId: listRunNetworkHosts
+      summary: List the hosts a run's commands asked for and what became of each.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The run's network hosts, by attempt and tool call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkHostList"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+
   /runs/{id}/captures:
     get:
       tags: [runs]
@@ -5862,6 +5885,38 @@ components:
         height:
           type: integer
           minimum: 1
+
+    NetworkHostList:
+      type: object
+      additionalProperties: false
+      required: [hosts]
+      properties:
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkHost"
+
+    NetworkHost:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, call_id, host, port, outcome, reason, allow_entry, requests]
+      description: One host and port a tool call asked for, and what became of it.
+      properties:
+        attempt_id: { type: string }
+        call_id: { type: string }
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        outcome:
+          type: string
+          enum: [reached, refused, unreachable]
+          x-enum-varnames: [NetworkHostReached, NetworkHostRefused, NetworkHostUnreachable]
+        reason:
+          type: string
+          description: Why Kingdom refused it, or why it could not be reached; empty when reached.
+        allow_entry:
+          type: string
+          description: The Allowed Hosts entry that would allow a refused host; empty when none can.
+        requests: { type: integer, minimum: 1 }
 
     CaptureListResponse:
       type: object

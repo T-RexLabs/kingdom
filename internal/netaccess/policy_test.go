@@ -151,7 +151,7 @@ func TestResolveChecksEveryAddress(t *testing.T) {
 		{"localhost", 47991, "Kingdom"},
 		{"127.0.0.1", 22, "this machine"},
 		{"10.0.0.9", 80, "private address"},
-		{"missing.example", 443, "could not be found"},
+		{"missing.example", 443, "no address was found"},
 	} {
 		_, _, err := dialer.Resolve(context.Background(), policy, tc.host, tc.port)
 		switch {

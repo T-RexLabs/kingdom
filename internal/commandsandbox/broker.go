@@ -60,6 +60,7 @@ type Broker struct {
 	socketDir  string
 	policy     netaccess.Policy
 	dialer     netaccess.Dialer
+	visits     netaccess.Recorder
 	credential []byte
 
 	mu          sync.Mutex
@@ -128,6 +129,9 @@ func NewBroker(parent context.Context, opts Options) (*Broker, error) {
 	}()
 	return b, nil
 }
+
+// Visits are the hosts the command asked for and what became of each.
+func (b *Broker) Visits() []netaccess.Visit { return b.visits.Visits() }
 
 // DuplicateReservation gives the guardian caller-owned descriptors that keep
 // this broker's port reserved even after the broker stops accepting requests:
@@ -205,7 +209,8 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	defer cancel()
 	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
 	if err != nil {
-		refuse(w, err)
+		b.visits.Record(host, port, err)
+		refuse(w, host, port, err)
 		return
 	}
 	hijacker, ok := w.(http.Hijacker)
@@ -235,10 +240,12 @@ func (b *Broker) tunnelRequest(w http.ResponseWriter, request *http.Request) {
 	var first []byte
 	if b.policy.Level == netaccess.Limited && !decision.Listed {
 		if first, err = readApprovedClientHello(buffered.Reader, strings.TrimSuffix(strings.ToLower(host), ".")); err != nil {
+			b.visits.Record(host, port, &netaccess.Refusal{Host: host, Port: port, Reason: "under Limited, a package registry is reached only over TLS that names it"})
 			return
 		}
 	}
 	upstream, err := b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+	b.visits.Record(host, port, err)
 	if err != nil || !b.track(upstream) {
 		return
 	}
@@ -273,7 +280,8 @@ func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
 	decision, addresses, err := b.dialer.Resolve(ctx, b.policy, host, port)
 	cancel()
 	if err != nil {
-		refuse(w, err)
+		b.visits.Record(host, port, err)
+		refuse(w, host, port, err)
 		return
 	}
 	// A download can outlast the setup deadlines the server applies.
@@ -286,23 +294,25 @@ func (b *Broker) forward(w http.ResponseWriter, request *http.Request) {
 		Rewrite: func(*httputil.ProxyRequest) {},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+				connection, err := b.dialer.Connect(ctx, b.policy, decision, host, addresses, port)
+				b.visits.Record(host, port, err)
+				return connection, err
 			},
 			DisableKeepAlives: true,
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { refuse(w, err) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { refuse(w, host, port, err) },
 	}
 	proxy.ServeHTTP(w, request)
 }
 
 // refuse answers a refused or unreachable destination with Kingdom's reason.
-func refuse(w http.ResponseWriter, err error) {
+func refuse(w http.ResponseWriter, host string, port int, err error) {
 	var refusal *netaccess.Refusal
 	if errors.As(err, &refusal) {
 		http.Error(w, refusal.Error(), http.StatusForbidden)
 		return
 	}
-	http.Error(w, err.Error(), http.StatusBadGateway)
+	http.Error(w, fmt.Sprintf("Kingdom couldn't reach %s: %s", net.JoinHostPort(host, strconv.Itoa(port)), err), http.StatusBadGateway)
 }
 
 func splitHostPort(value string, defaultPort int) (string, int, error) {

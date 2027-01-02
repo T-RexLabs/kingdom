@@ -119,7 +119,7 @@ func TestBrokerForwardsPlainHTTP(t *testing.T) {
 		fmt.Fprintf(w, "plain %s %s", r.Host, r.URL.Path)
 	}))
 	defer upstream.Close()
-	_, proxy := startTestBroker(t, t.Context(), Options{
+	broker, proxy := startTestBroker(t, t.Context(), Options{
 		Policy: limitedTo(t, approvedHost),
 		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: upstreamDial(t, upstream.Listener.Addr().String(), "1.1.1.1:80")},
 	})
@@ -141,6 +141,11 @@ func TestBrokerForwardsPlainHTTP(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "Kingdom refused unapproved.example:80") {
 		t.Fatalf("a redirect to a refused host = %d %q", res.StatusCode, body)
+	}
+	visits := broker.Visits()
+	if len(visits) != 2 || visits[0].Host != approvedHost || visits[0].Outcome != netaccess.Reached || visits[0].Requests != 2 ||
+		visits[1].Host != "unapproved.example" || visits[1].Outcome != netaccess.Refused || visits[1].Entry != "unapproved.example" {
+		t.Fatalf("visits = %+v", visits)
 	}
 }
 
@@ -524,5 +529,33 @@ func TestBrokerTunnelsAtOnceWhenTheServerSpeaksFirst(t *testing.T) {
 				t.Fatalf("the server's greeting never arrived: %q %v", greeting, err)
 			}
 		})
+	}
+}
+
+// A tunnel records what became of its host: reached, refused by name, or
+// refused at the TLS check.
+func TestBrokerRecordsTunnelOutcomes(t *testing.T) {
+	upstream, remote := net.Pipe()
+	defer remote.Close()
+	broker, proxy := startTestBroker(t, t.Context(), Options{
+		Policy: limitedTo(t, approvedHost),
+		dialer: netaccess.Dialer{Lookup: publicLookup, Dial: func(context.Context, string, string) (net.Conn, error) { return upstream, nil }},
+	})
+	openTestProxy(t, "tcp", proxy.Host, "CONNECT", approvedHost+":443", proxy.User.String(), 200).Close()
+	openTestProxy(t, "tcp", proxy.Host, "CONNECT", "refused.example:443", proxy.User.String(), 403).Close()
+	plain := openTestProxy(t, "tcp", proxy.Host, "CONNECT", "registry.npmjs.org:80", proxy.User.String(), 200)
+	_, _ = plain.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
+	_, _ = plain.Read(make([]byte, 1))
+	plain.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(broker.Visits()) < 3 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := map[string]netaccess.Outcome{}
+	for _, visit := range broker.Visits() {
+		got[visit.Host] = visit.Outcome
+	}
+	if got[approvedHost] != netaccess.Reached || got["refused.example"] != netaccess.Refused || got["registry.npmjs.org"] != netaccess.Refused {
+		t.Fatalf("tunnel outcomes = %+v", broker.Visits())
 	}
 }

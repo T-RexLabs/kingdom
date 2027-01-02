@@ -18,6 +18,7 @@ import (
 	"kingdom/internal/core/providerexecution"
 	"kingdom/internal/execution/providerrequest"
 	"kingdom/internal/foldergate"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 )
 
@@ -401,6 +402,10 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout ti
 	}
 	call.result.Exit, call.result.GuardID, call.result.Quiescent = result.ExitCode, result.GuardID, result.Quiescent
 	call.result.Notice = commandNotice(result, errors.Is(ctx.Err(), context.DeadlineExceeded), timeout, call.result.Truncated)
+	visits := sandbox.visits()
+	if refused := networkNotice(visits); refused != "" {
+		call.result.Notice = strings.TrimSpace(call.result.Notice + " " + refused)
+	}
 	if result.GuardID == "" || !result.Quiescent {
 		call.err = errors.Join(err, fmt.Errorf("command quiescence is unproved"))
 		return
@@ -408,7 +413,7 @@ func (b *commandBridge) execute(ctx context.Context, in commandInput, timeout ti
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if ingestErr := registration.quiescence(context.Background(), CommandGuardianQuiescence{CommandOrdinal: ordinal, ExitedAt: now, QuiescentAt: now, Result: result}); ingestErr != nil {
 		err = errors.Join(err, fmt.Errorf("record command quiescence: %w", ingestErr))
-	} else if completeErr := b.authority.CompleteCommand(context.Background(), in.Identity, claim.ID, claim.Digest, result.GuardID); completeErr != nil {
+	} else if completeErr := b.authority.CompleteCommand(context.Background(), in.Identity, claim.ID, claim.Digest, result.GuardID, visits); completeErr != nil {
 		err = errors.Join(err, fmt.Errorf("complete command claim: %w", completeErr))
 	} else {
 		call.resolved = true
@@ -439,6 +444,24 @@ func commandNotice(result processguardian.Result, deadlinePassed bool, timeout t
 		notices = append(notices, "The output was too long and was cut off.")
 	}
 	return strings.Join(notices, " ")
+}
+
+// maxRefusalNotices bounds the refusals a notice names one by one.
+const maxRefusalNotices = 5
+
+// networkNotice states each host Kingdom refused the command, since a tool
+// that reports a proxy refusal rarely says why.
+func networkNotice(visits []netaccess.Visit) string {
+	refused := netaccess.Refusals(visits)
+	var lines []string
+	for i, visit := range refused {
+		if i == maxRefusalNotices {
+			lines = append(lines, fmt.Sprintf("Kingdom refused %d more hosts.", len(refused)-maxRefusalNotices))
+			break
+		}
+		lines = append(lines, (&netaccess.Refusal{Host: visit.Host, Port: visit.Port, Reason: visit.Reason}).Error()+".")
+	}
+	return strings.Join(lines, " ")
 }
 
 func timeoutNotice(timeout time.Duration) string {

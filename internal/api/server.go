@@ -637,6 +637,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /runs/{id}/artifacts", s.handleListRunArtifacts)
 	mux.HandleFunc("GET /runs/{id}/showcases", s.handleListRunShowcases)
 	mux.HandleFunc("GET /runs/{id}/captures", s.handleListRunCaptures)
+	mux.HandleFunc("GET /runs/{id}/network", s.handleListRunNetworkHosts)
 	mux.HandleFunc("GET /runs/{id}/captures/{capture_id}", s.handleGetRunCapture)
 	mux.HandleFunc("GET /runs/{id}/browser", s.handleGetRunBrowser)
 	mux.HandleFunc("GET /runs/{id}/browser/pages/{owner_kind}/{owner_id}/view", s.handleStreamRunAgentView)

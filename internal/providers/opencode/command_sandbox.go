@@ -379,6 +379,14 @@ const mavenProxySettings = `<settings>
 </settings>
 `
 
+// visits are the hosts the command asked its proxy for, none without one.
+func (s *commandSandbox) visits() []netaccess.Visit {
+	if s == nil || s.broker == nil {
+		return nil
+	}
+	return s.broker.Visits()
+}
+
 func (s *commandSandbox) close(result processguardian.Result) {
 	if s.mavenSettings != "" {
 		_ = os.Remove(s.mavenSettings)

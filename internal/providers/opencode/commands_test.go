@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"kingdom/internal/execution/providerrequest"
+	"kingdom/internal/netaccess"
 	"kingdom/internal/processguardian"
 )
 
@@ -567,4 +568,25 @@ func TestCommandWaitsWhileItsFolderIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	again()
+}
+
+func TestNetworkNoticeStatesEachRefusalOnce(t *testing.T) {
+	if got := networkNotice(nil); got != "" {
+		t.Fatalf("a command without refusals got %q", got)
+	}
+	visits := []netaccess.Visit{
+		{Host: "registry.npmjs.org", Port: 443, Outcome: netaccess.Reached, Requests: 3},
+		{Host: "api.example.com", Port: 443, Outcome: netaccess.Refused, Reason: "it isn't in Allowed Hosts, and this run's Internet Access is Limited", Requests: 2},
+	}
+	want := "Kingdom refused api.example.com:443: it isn't in Allowed Hosts, and this run's Internet Access is Limited."
+	if got := networkNotice(visits); got != want {
+		t.Fatalf("networkNotice = %q, want %q", got, want)
+	}
+	var many []netaccess.Visit
+	for i := range 8 {
+		many = append(many, netaccess.Visit{Host: fmt.Sprintf("host%d.example", i), Port: 443, Outcome: netaccess.Refused, Reason: "no"})
+	}
+	if got := networkNotice(many); strings.Count(got, "Kingdom refused host") != 5 || !strings.HasSuffix(got, "Kingdom refused 3 more hosts.") {
+		t.Fatalf("many refusals = %q", got)
+	}
 }
